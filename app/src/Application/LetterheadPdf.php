@@ -24,6 +24,7 @@ final class LetterheadPdf
     private float $bottom;
     private float $font;
     private float $y = 0;
+    private float $sectionTopSpacing = 0;
     /** @var (callable():void)|null Wiederholter Tabellenkopf nach Seitenumbruch */
     private $repeatHeader = null;
 
@@ -37,6 +38,12 @@ final class LetterheadPdf
         $this->top = 842 - (float) ($settings['marginTop'] ?? 42) - 25;
         $this->bottom = (float) ($settings['marginBottom'] ?? 82);
         $this->font = (float) ($settings['baseFontSize'] ?? 8);
+    }
+
+    /** Zusätzlicher Abstand oberhalb aller folgenden Abschnittsüberschriften. */
+    public function sectionTopSpacing(float $spacing): void
+    {
+        $this->sectionTopSpacing = max(0, $spacing);
     }
 
     /**
@@ -64,9 +71,16 @@ final class LetterheadPdf
             if (trim($value) === '') {
                 continue;
             }
+            // Die rechte Wertespalte ist nur 115 pt breit. Lange Auftragsbezeichnungen,
+            // Projekt- oder Einsatzortangaben deshalb vollständig umbrechen statt sie seitlich
+            // über den Satzspiegel laufen zu lassen oder fachliche Informationen abzuschneiden.
+            $valueLines = self::wrap($value, 26);
             $this->pdf->text($this->right - 200, $metaY, $this->font, $label, false, '.35 .4 .45');
-            $this->pdf->text($this->right - 115, $metaY, $this->font, self::shorten($value, 34), true);
-            $metaY -= 15;
+            foreach ($valueLines as $valueLine) {
+                $this->pdf->text($this->right - 115, $metaY, $this->font, $valueLine, true);
+                $metaY -= 10;
+            }
+            $metaY -= 5;
         }
         $this->y = min($lineY, $metaY) - 30;
         $this->pdf->text($this->left, $this->y, 17, $documentLabel, true, $this->accent);
@@ -84,7 +98,11 @@ final class LetterheadPdf
     public function section(string $title, float $keepWithNext = 40): void
     {
         $this->repeatHeader = null;
-        $this->ensure(22 + $keepWithNext);
+        // Abschnitte optisch klar vom vorherigen Text bzw. der vorherigen Tabelle trennen.
+        // Der Abstand gehört in die Platzberechnung, damit die Überschrift nicht allein am
+        // Seitenende stehen bleibt.
+        $this->ensure(22 + $this->sectionTopSpacing + $keepWithNext);
+        $this->y -= $this->sectionTopSpacing;
         $this->pdf->text($this->left, $this->y, $this->font + 3, $title, true, $this->accent);
         $this->y -= 6;
         $this->pdf->line($this->left, $this->y, $this->right, $this->y, '.3 .35 .4');
