@@ -31,6 +31,8 @@ use App\Http\CostCenterController;
 use App\Http\WorkReportController;
 use App\Http\MobileController;
 use App\Http\SystemPurgeController;
+use App\Http\NumberRangeController;
+use App\Domain\NumberRangeConflictException;
 use App\Domain\Order\OrderValidationException;
 use App\Domain\Document\DocumentValidationException;
 use App\Domain\DocumentLockException;
@@ -87,6 +89,7 @@ final readonly class Application
         private ?MobileController $mobileController = null,
         private UserInterface $interfaces = new UserInterface(),
         private ?SystemPurgeController $systemPurgeController = null,
+        private ?NumberRangeController $numberRangeController = null,
         private ?\App\Security\LoginThrottle $loginThrottle = null,
     ) {
         $this->registerRoutes();
@@ -126,6 +129,8 @@ final readonly class Application
         } catch (DocumentLockException $exception) {
             return Response::json(['error'=>$exception->getMessage(),'lock'=>$exception->lock],423);
         } catch (OfferConflictException $exception) {
+            return Response::json(['error' => $exception->getMessage()], 409);
+        } catch (NumberRangeConflictException $exception) {
             return Response::json(['error' => $exception->getMessage()], 409);
         } catch (OfferValidationException $exception) {
             return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => $exception->errors], 422);
@@ -175,6 +180,7 @@ final readonly class Application
         $this->costCenterController->register($this->router);
         $this->mobileController?->register($this->router);
         $this->systemPurgeController?->register($this->router);
+        $this->numberRangeController?->register($this->router);
 
         // Einstieg je Konto: Monteure mobil, Büro/Administratoren nach gespeicherter Auswahl
         // (Standard Büro); auf dem optionalen mobilen Hostnamen immer mobil. Keine Geräteerkennung.

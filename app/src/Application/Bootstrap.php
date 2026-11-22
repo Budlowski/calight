@@ -11,6 +11,7 @@ use App\Http\CustomerProjectController;
 use App\Http\OfferCalculationController;
 use App\Http\SettingsController;
 use App\Http\SystemPurgeController;
+use App\Http\NumberRangeController;
 use App\Http\OrderController;
 use App\Http\DocumentLockController;
 use App\Http\UserAccessController;
@@ -145,6 +146,7 @@ final readonly class Bootstrap
                 new SystemPurgePlanner($this->pdo, $this->config->documentsPath, $this->config->offersPath),
                 new SystemPurgeBackup($this->pdo, $this->config->databasePath, $this->config->documentsPath, $this->config->offersPath,
                     $this->config->backupsPath !== '' ? $this->config->backupsPath : dirname($this->config->databasePath, 2) . '/backups'))),
+            new NumberRangeController($view, new NumberRangeService($this->pdo, $numberRanges)),
             new \App\Security\LoginThrottle($this->pdo, $this->config->trustedProxies),
         );
     }
