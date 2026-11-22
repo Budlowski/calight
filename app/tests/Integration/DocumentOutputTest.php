@@ -182,8 +182,15 @@ final class DocumentOutputTest extends TestCase
             ], $technician);
             $submitted = $service->submit($draft['id'], ['version' => $draft['version'], 'createOrder' => true], $technician);
             $pdf = $pdfService->pdf($submitted['id'], $office)['pdf'];
-            $this->assertTrue(str_contains($pdf, '(Werk 2, Produktionshalle 4) Tj'), 'Einsatzort im PDF.');
+            // Der konkrete Umbruch hängt von der verfügbaren Spaltenbreite ab. Entscheidend ist,
+            // dass Einsatzort und automatisch erzeugte Auftragsbezeichnung vollständig enthalten
+            // sind und nicht wie früher am rechten Rand abgeschnitten werden.
+            $this->assertTrue(substr_count($pdf, 'Werk 2,') >= 2
+                && substr_count($pdf, 'Produktionshalle') >= 2
+                && substr_count($pdf, '4) Tj') >= 2, 'Einsatzort und Auftragsbezeichnung werden vollständig umgebrochen.');
             $this->assertTrue(str_contains($pdf, '(Einsatzort / Objekt) Tj'));
+            $this->assertTrue(str_contains($pdf, iconv('UTF-8', 'Windows-1252', 'Regiearbeiten –')),
+                'Die automatisch erzeugte Auftragsbezeichnung ist vollständig vorhanden.');
             $this->assertTrue(!str_contains($pdf, iconv('UTF-8', 'Windows-1252', '(Tätigkeit) Tj')), 'Leere Spalte Tätigkeit entfällt.');
             $this->assertTrue(str_contains($pdf, (string) $submitted['submittedSha256']), 'Prüfsumme vollständig enthalten.');
 

@@ -59,6 +59,7 @@ final readonly class WorkReportPdfService
     {
         $numbers = new PdfNumberFormatter();
         $pdf = new LetterheadPdf($this->settings->get(), $watermark);
+        $pdf->sectionTopSpacing(8);
         // Kurze Einsatzorte stehen im Kopfblock; längere vollständig über den ausgeführten Arbeiten.
         $location = trim((string) ($report['workLocation'] ?? ''));
         $longLocation = mb_strlen($location) > 34;
