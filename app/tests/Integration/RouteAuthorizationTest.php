@@ -25,7 +25,7 @@ final class RouteAuthorizationTest extends TestCase
     private const PUBLIC_ROUTES = ['GET /', 'GET /login', 'POST /login', 'POST /logout', 'GET /mobile/manifest.webmanifest', 'GET /mobile/sw.js'];
 
     /** Nur für Administratoren (Stichproben über alle Bereiche, die Büro und Monteur nie erreichen dürfen). */
-    private const ADMIN_ONLY_PREFIXES = ['/api/users', '/settings/users', '/settings/permissions', '/settings/modules', '/api/modules', '/settings/system', '/api/system/', '/api/operational-settings'];
+    private const ADMIN_ONLY_PREFIXES = ['/api/users', '/settings/users', '/settings/permissions', '/settings/modules', '/api/modules', '/settings/number-ranges', '/api/number-ranges', '/settings/system', '/api/system/', '/api/operational-settings'];
 
     public function testEveryRegisteredRouteHasAnExplicitRule(): void
     {
@@ -89,12 +89,13 @@ final class RouteAuthorizationTest extends TestCase
                 $_SESSION = ['user' => ['id' => 'u-' . $role, 'username' => $role . '-test', 'displayName' => $role, 'role' => $role, 'sessionVersion' => 1], 'csrf_token' => 'token'];
             };
             $login('technician');
-            foreach (['/api/users', '/api/system/purge', '/api/purchase-orders', '/api/operational-settings', '/api/modules'] as $path) {
+            foreach (['/api/users', '/api/system/purge', '/api/purchase-orders', '/api/operational-settings', '/api/modules', '/api/number-ranges'] as $path) {
                 $this->assertSame(403, $application->handle($this->request('GET', $path))->status, 'Monteur: ' . $path);
             }
             $login('office');
             $this->assertSame(403, $application->handle($this->request('GET', '/api/users'))->status, 'Büro: Benutzerverwaltung.');
             $this->assertSame(403, $application->handle($this->request('GET', '/api/system/purge'))->status, 'Büro: Datenbereinigung.');
+            $this->assertSame(403, $application->handle($this->request('GET', '/api/number-ranges'))->status, 'Büro: Nummernkreise.');
             $login('admin');
             $this->assertSame(403, $application->handle($this->request('GET', '/api/gibt-es-nicht'))->status, 'Auch Administratoren: ungeregelte Route gesperrt.');
             $_SESSION = [];

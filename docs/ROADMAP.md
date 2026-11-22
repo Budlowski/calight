@@ -706,7 +706,8 @@ Aktuell umgesetzt (nur implementierte, aktive und berechtigte Einträge; leere G
 
 Beide Verwaltungsbereiche verwenden eine gemeinsame vertikale Unternavigation (`templates/partials/admin-nav.php`, auf kleinen Bildschirmen einklappbar; Einträge nur mit Recht und aktivem Modul):
 - **Stammdaten:** Kalkulation (Artikelstamm, Positionsstamm, Schlepptexte, Kategorien) · Organisation (Mitarbeiter, Kostenstellen) · Geschäftspartner (Lieferanten).
-- **Einstellungen:** Allgemein (Unternehmen, Steuern & Bank, Module) · Benutzerverwaltung (Benutzerkonten, Berechtigungen) · Dokumente (Dokumentlayout, Angebotsbedingungen) · Fachmodule (Arbeitserfassung). Nummernkreise sind noch nicht über die Oberfläche konfigurierbar und erscheinen daher nicht.
+- **Einstellungen:** Allgemein (Unternehmen, Steuern & Bank, Module) · Benutzerverwaltung (Benutzerkonten, Berechtigungen) · Dokumente (Dokumentlayout, Angebotsbedingungen) · Fachmodule (Auftragsabwicklung, Arbeitserfassung) · System (Nummernkreise, Datenbereinigung).
+- **Nummernkreise** (nur Administratoren, `number_ranges.manage`): aktive Kreise für Geschäftsvorgänge und Stammdaten einzeln bearbeiten, mit serverseitiger Live-Vorschau und unveränderlicher Historie der Konfigurationsänderungen. Historische Kreise bleiben gespeichert, werden aber nicht angeboten. Formate und Zähler wirken ausschließlich auf künftige Vergaben; reservierte und bereits in Dokumenten gespeicherte Nummern bleiben unverändert.
 - Bestehende Pfade bleiben gültig (`/master-data#suppliers`, `/settings#settings-finance`); `/settings/employees` leitet auf `/master-data/employees`, `/settings/operations` („Betrieb“) auf `/settings/work-tracking` weiter. Die Werte der früheren Seite „Betrieb“ sind unverändert gespeichert und stehen unter Arbeitserfassung.
 
 ### Auftragssichtbarkeit für Monteure (Migration `0048`)

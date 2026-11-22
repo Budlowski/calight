@@ -56,6 +56,7 @@ $groups = $adminArea === 'master-data'
             ['key' => 'work-tracking', 'label' => 'Arbeitserfassung', 'href' => '/settings/work-tracking', 'visible' => $can('operations.manage') && $moduleEnabled('work_tracking')],
         ],
         'System' => [
+            ['key' => 'number-ranges', 'label' => 'Nummernkreise', 'href' => '/settings/number-ranges', 'visible' => $can('number_ranges.manage')],
             ['key' => 'system-purge', 'label' => 'Datenbereinigung', 'href' => '/settings/system/purge', 'visible' => $can('system.purge')],
         ],
     ];

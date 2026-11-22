@@ -1612,6 +1612,18 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 .admin-form { display: grid; gap: var(--space-4); }
 .admin-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--space-4) var(--space-4); }
 .admin-form-grid > .span-all { grid-column: 1 / -1; }
+
+/* Einstellungen → System → Nummernkreise */
+.number-range-groups { display: grid; gap: var(--space-4); }
+.number-range-group { padding: 0; overflow: hidden; }
+.number-range-group > h2 { margin: 0; padding: var(--space-4); border-bottom: 1px solid var(--border); }
+.number-range-table th:first-child, .number-range-table td:first-child { padding-left: var(--space-4); }
+.number-range-table th:last-child, .number-range-table td:last-child { padding-right: var(--space-4); }
+.number-range-table td code { display: block; overflow-wrap: anywhere; }
+.number-range-table td small { display: block; margin-top: var(--space-1); color: var(--muted); }
+.number-range-action { text-align: right; }
+.number-range-preview { display: grid; gap: var(--space-1); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+.number-range-preview strong { font-size: 1.2rem; overflow-wrap: anywhere; }
 .admin-form label:not(.check-inline) { display: grid; align-content: start; gap: var(--space-1); }
 .admin-form input:not([type="checkbox"]):not([type="radio"]), .admin-form select { min-height: 36px; }
 .field-hint { color: var(--muted); font-size: var(--font-small); font-weight: 400; line-height: 1.35; }
