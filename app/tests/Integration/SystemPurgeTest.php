@@ -297,19 +297,18 @@ final class SystemPurgeTest extends TestCase
     {
         $this->withEnvironment(function (array $env): void {
             ['service' => $service, 'pdo' => $pdo] = $env;
-            $areas = array_values(array_diff(self::BUSINESS, ['orders', 'work_reports']));
-            $before = implode("\n", $service->preview(['areas' => $areas], self::ADMIN)['blockers']);
-            $this->assertTrue(!str_contains($before, '„Aufträge einschließlich Nachträge“') && !str_contains($before, '„Rapporte einschließlich Korrekturen“'), 'Ausgangslage ohne diese Abhängigkeiten.');
+            // Nur Projekte: Blocker der Ausgangslage merken, danach zählen nur die neu hinzukommenden.
+            $before = $service->preview(['areas' => ['projects']], self::ADMIN)['blockers'];
 
             // Migration 0053: Projektverlauf eines Auftrags und Projektkontext eines Rapports verweisen auf p1 (RESTRICT).
             $pdo->exec("INSERT INTO order_project_history (id, order_id, previous_project_id, new_project_id, changed_by_user_id, changed_at)
                 VALUES ('oph1', 'o1', 'p1', NULL, 'u-admin', '2026-03-02T00:00:00Z')");
             $pdo->exec("INSERT INTO work_reports (id, customer_id, project_id, work_date, created_by_user_id, created_at, updated_at)
                 VALUES ('wr-p1', 'c1', 'p1', '2026-03-02', 'u-admin', '2026-03-02T00:00:00Z', '2026-03-02T00:00:00Z')");
-            $blocked = $service->preview(['areas' => $areas], self::ADMIN);
-            $text = implode("\n", $blocked['blockers']);
+            $blocked = $service->preview(['areas' => ['projects']], self::ADMIN);
+            $added = implode("\n", array_diff($blocked['blockers'], $before));
             $this->assertTrue(!$blocked['executable'], 'Projekt darf nicht ohne abhängige Bereiche gelöscht werden.');
-            $this->assertTrue(str_contains($text, '„Aufträge einschließlich Nachträge“') && str_contains($text, '„Rapporte einschließlich Korrekturen“'), $text);
+            $this->assertTrue(str_contains($added, '„Aufträge einschließlich Nachträge“') && str_contains($added, '„Rapporte einschließlich Korrekturen“'), 'Neue Blocker: ' . $added);
 
             // Mit beiden Bereichen ist die vollständige Bereinigung ohne zusätzliche Blocker möglich.
             $this->purge($service, ['areas' => self::BUSINESS]);
