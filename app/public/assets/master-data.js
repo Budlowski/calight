@@ -165,7 +165,7 @@
       // Hierarchie über Einrückung; Reihenfolge wie im Baum.
       table: (items) => table(
         '<th class="cell-title master-cell-wide">Kategorie</th><th class="cell-text master-cell-wide">Beschreibung</th><th class="cell-count">Sortierung</th>',
-        items.map((item) => row("category", item, `<td class="cell-title master-cell-wide" title="${esc(item.name)}"><span class="master-category-indent" style="--depth:${item.depth}">${item.depth ? "↳ " : ""}${esc(item.name)}</span></td>
+        items.map((item) => row("category", item, `<td class="cell-title master-cell-wide" title="${esc(item.name)}"><span class="master-category-indent" data-depth="${Math.min(Math.max(Number(item.depth) || 0, 0), 8)}">${item.depth ? "↳ " : ""}${esc(item.name)}</span></td>
           <td class="cell-text master-cell-wide" title="${esc(item.description)}">${esc(item.description || "–")}</td><td class="cell-count">${item.sortOrder}</td>`)).join(""),
       ),
       card: (item) => {

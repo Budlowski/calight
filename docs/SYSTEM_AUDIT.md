@@ -91,7 +91,7 @@ Schweregrade: kritisch / hoch / mittel / niedrig. Aufwand: XS (< 1 h), S (≤ ½
 - **Dateien:** `MobileWorkspace::selectableOrders(…, true)` → `measurable()` → `MeasurementService::basisPositions` je Auftrag, bis zu 100 Aufträge.
 - **Lösung:** Das Kennzeichen über eine Abfrage ermitteln (Auftragsgrundlage bzw. angenommene Nachträge vorhanden) oder erst nach der Auswahl prüfen. **S**
 
-### F-08 – Inline-Style wird durch die CSP blockiert · UI · **niedrig** · nachgewiesen
+### F-08 – Inline-Style wird durch die CSP blockiert · UI · **niedrig** · nachgewiesen · **umgesetzt** (Paket 3, `data-depth` mit CSS-Regeln, CSP unverändert; Laufzeittests auf OMV ausstehend)
 - **Dateien:** `public/.htaccess:14` (`style-src 'self'`), `master-data.js:168` (`style="--depth:…"`).
 - **Auswirkung:** Bei aktivem `mod_headers` fehlt die Einrückung der Kategorien-Hierarchie.
 - **Lösung:** `data-depth` mit CSS-Klassen bzw. `element.style.setProperty` nach dem Rendern. **XS**
@@ -117,17 +117,17 @@ Schweregrade: kritisch / hoch / mittel / niedrig. Aufwand: XS (< 1 h), S (≤ ½
 - **Auswirkung:** Bei heutigen Mengen unkritisch. Verlangsamt Kundenseiten, Löschprüfungen und die Datenbereinigung.
 - **Lösung:** Eine additive Indexmigration für die genannten Spalten. **S**
 
-### F-12 – Veraltete Projektdokumentation · Dokumentation · **niedrig** · nachgewiesen
+### F-12 – Veraltete Projektdokumentation · Dokumentation · **niedrig** · nachgewiesen · **umgesetzt** (Paket 3, `AGENTS.md`, `ROADMAP.md`, `system-purge.md` bis Migration `0054`)
 - **AGENTS.md 4.17:** Manuelle Buchungen gelten dort noch als „optional ohne Uhrzeiten“. Seit `68019a3` sind Uhrzeiten Pflicht; die Einstellung betrifft nur noch Berichtsstunden.
 - **AGENTS.md 4.18:** „mobile Erfassungsformulare sind noch nicht umgesetzt“. Sie sind umgesetzt.
 - **AGENTS.md Abschnitt 2:** Die Statustabellen reichen nur bis `0025`.
 - **Lösung:** Doku nachziehen. **XS**
 
-### F-13 – Fehlende Fotodateien verschwinden im Tagesbericht-PDF ohne Hinweis · Fehlerbehandlung · **niedrig** · nachgewiesen
+### F-13 – Fehlende Fotodateien verschwinden im Tagesbericht-PDF ohne Hinweis · Fehlerbehandlung · **niedrig** · nachgewiesen · **umgesetzt** (Paket 3, Platzhalter „Bilddatei nicht verfügbar“ und `error_log`; archivierte PDFs unverändert; Laufzeittests auf OMV ausstehend)
 - **Dateien:** `DailyReportPdfService::contents` (`catch (Throwable) { return null; }`).
 - **Lösung:** Im PDF „Datei nicht verfügbar“ ausgeben und `error_log` schreiben. **XS**
 
-### F-14 – Datenbereinigung lässt leere Unterverzeichnisse zurück · Datenbereinigung · **niedrig** · nachgewiesen
+### F-14 – Datenbereinigung lässt leere Unterverzeichnisse zurück · Datenbereinigung · **niedrig** · nachgewiesen · **umgesetzt** (Paket 3, nur leere Verzeichnisse unterhalb von `APP_DOCUMENTS_PATH`, ohne Symlinks; Zähler-Reset zusätzlich in `number_range_history`; Laufzeittests auf OMV ausstehend)
 - **Nachweis:** Sie entfernt Dateien und Angebotsverzeichnisse, aber nicht `daily-reports/<id>/`, `work-reports/<id>/` usw.
 - **Lösung:** Nach dem Löschen leere Elternverzeichnisse unterhalb von `APP_DOCUMENTS_PATH` entfernen. **XS**
 

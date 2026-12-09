@@ -176,8 +176,13 @@ final readonly class NumberRangeService
         throw new DocumentValidationException(['Dieser Nummernkreis kann nicht administrativ bearbeitet werden.']);
     }
 
-    /** @param array<string,mixed> $range @return array<string,mixed> */
-    private function snapshot(array $range): array
+    /**
+     * Konfigurationsstand für number_range_history (auch für den Zähler-Reset der Datenbereinigung).
+     *
+     * @param array<string,mixed> $range
+     * @return array<string,mixed>
+     */
+    public static function snapshot(array $range): array
     {
         return [
             'prefix' => (string) $range['prefix'], 'format' => (string) $range['format'],

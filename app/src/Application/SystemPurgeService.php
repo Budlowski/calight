@@ -162,8 +162,7 @@ final readonly class SystemPurgeService
             $this->deleteSelectedRows();
             foreach ($analysis['numberRanges'] as $range) {
                 if ($range['resetTo'] !== null) {
-                    $this->pdo->prepare('UPDATE number_ranges SET next_counter = :next, updated_at = :now WHERE code = :code AND next_counter = :current')
-                        ->execute(['next' => $range['resetTo'], 'now' => Clock::now(), 'code' => $range['code'], 'current' => $range['next']]);
+                    $this->resetNumberRange($range, $actor);
                 }
             }
             $this->pdo->prepare('DELETE FROM system_purge_guard WHERE run_id = :id')->execute(['id' => $runId]);
@@ -215,6 +214,8 @@ final readonly class SystemPurgeService
                 $warnings[] = 'Angebotsverzeichnis enthält unbekannte Dateien und bleibt erhalten: ' . basename(dirname($directory)) . '/' . basename($directory);
             }
         }
+        // Systemaudit F-14: dadurch leer gewordene Unterverzeichnisse unterhalb von APP_DOCUMENTS_PATH entfernen.
+        $this->removeEmptyDirectories(array_column($analysis['files']['delete'], 'path'));
         $message = sprintf('%d Datensätze und %d Dateien entfernt.', array_sum($counts), $deleted);
         $this->log($runId, $previewId, (string) $backup['id'], $actor, $selection, $counts, 'succeeded', $message, $warnings, $started);
         return ['runId' => $runId, 'counts' => $counts, 'total' => array_sum($counts), 'filesDeleted' => $deleted, 'warnings' => $warnings,
@@ -292,6 +293,76 @@ final readonly class SystemPurgeService
             }
         }
         throw new \RuntimeException('Die Löschreihenfolge konnte nicht aufgelöst werden.');
+    }
+
+    /**
+     * Zähler-Reset eines Nummernkreises innerhalb der Bereinigungstransaktion; derselbe Verlaufseintrag
+     * wie bei der Nummernkreisverwaltung (number_range_history, Konfigurationsstand vorher/nachher).
+     *
+     * @param array{code:string,next:int,resetTo:?int} $range @param array<string,mixed> $actor
+     */
+    private function resetNumberRange(array $range, array $actor): void
+    {
+        $statement = $this->pdo->prepare('SELECT * FROM number_ranges WHERE code = :code');
+        $statement->execute(['code' => $range['code']]);
+        $current = $statement->fetch();
+        if ($current === false || (int) $current['next_counter'] !== $range['next']) {
+            throw new SystemPurgeConflictException('Ein Nummernkreis wurde seit der Vorschau geändert. Bitte die Auswahl erneut prüfen.');
+        }
+        $now = Clock::now();
+        if (strcmp($now, (string) $current['updated_at']) <= 0) {
+            $now = (new \DateTimeImmutable((string) $current['updated_at']))->modify('+1 second')->format('Y-m-d\TH:i:s\Z');
+        }
+        $update = $this->pdo->prepare('UPDATE number_ranges SET next_counter = :next, updated_at = :now WHERE id = :id AND next_counter = :current');
+        $update->execute(['next' => $range['resetTo'], 'now' => $now, 'id' => $current['id'], 'current' => $range['next']]);
+        if ($update->rowCount() !== 1) {
+            throw new SystemPurgeConflictException('Ein Nummernkreis wurde seit der Vorschau geändert. Bitte die Auswahl erneut prüfen.');
+        }
+        $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR;
+        $this->pdo->prepare('INSERT INTO number_range_history (id, number_range_id, changed_by_user_id, previous_config_json, new_config_json, changed_at)
+            VALUES (:id, :range, :user, :previous, :new, :at)')->execute([
+            'id' => Uuid::v4(), 'range' => $current['id'], 'user' => (string) $actor['id'],
+            'previous' => json_encode(NumberRangeService::snapshot($current), $flags),
+            'new' => json_encode(NumberRangeService::snapshot(['next_counter' => $range['resetTo']] + $current), $flags),
+            'at' => $now,
+        ]);
+    }
+
+    /**
+     * Entfernt leere Elternverzeichnisse gelöschter Dateien bis unterhalb von APP_DOCUMENTS_PATH.
+     * Nie das Basisverzeichnis selbst, nie außerhalb (realpath-Prüfung), nie Symlinks, nur wirklich leere
+     * Verzeichnisse (rmdir schlägt bei Inhalt ohnehin fehl). Fehler sind unkritisch und werden übergangen.
+     *
+     * @param list<string> $files
+     */
+    private function removeEmptyDirectories(array $files): void
+    {
+        $base = realpath($this->planner->documentsPath());
+        if ($base === false) {
+            return;
+        }
+        $candidates = [];
+        foreach ($files as $file) {
+            $candidates[dirname((string) $file)] = true;
+        }
+        $directories = array_keys($candidates);
+        // Tiefste Verzeichnisse zuerst.
+        usort($directories, static fn (string $a, string $b): int => substr_count($b, '/') <=> substr_count($a, '/'));
+        foreach ($directories as $directory) {
+            while (true) {
+                if (is_link($directory) || !is_dir($directory)) {
+                    break;
+                }
+                $real = realpath($directory);
+                if ($real === false || $real === $base || !str_starts_with($real, $base . '/')) {
+                    break;
+                }
+                if ((scandir($real) ?: []) !== ['.', '..'] || !@rmdir($real)) {
+                    break;
+                }
+                $directory = dirname($directory);
+            }
+        }
     }
 
     /** @return list<array<string,mixed>> */

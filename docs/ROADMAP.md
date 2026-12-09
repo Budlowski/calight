@@ -1,6 +1,6 @@
 # Calight – Entwicklungsroadmap
 
-**Stand:** 19.11.2026  
+**Stand:** 09.12.2026  
 
 **Status:** Fachliche Zielplanung. Noch nicht implementierte Funktionen sind ausdrücklich als geplant gekennzeichnet.
 
@@ -17,7 +17,7 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 2.1–2.3 | Angebotseditor, Kalkulation, PDF und JSON | Abgeschlossen laut Entwicklungsstand |
 | 2.4 | Angebotsabgabe, Validierung, Snapshot, archivierte PDF, Status | Implementiert; Integrationstests teilweise ausstehend |
 | 2.5 | Angebotsrevisionen und Nachträge | Implementiert (Revisionen `0017`, Nachträge `0019`) |
-| 3.1 | Auftragsverwaltung, projektfreie Angebote, direkte Regieaufträge | Implementiert (`0018`), Rollen und Bearbeitungssperren (`0020`) |
+| 3.1 | Auftragsverwaltung, projektfreie Angebote, direkte Regieaufträge | Implementiert (`0018`), Rollen und Bearbeitungssperren (`0020`), Mitarbeiterzuordnung (`0048`), Statusrücknahme mit Prüfung offener Vorgänge (`0051`), nachträgliche Projektzuordnung mit Projektverlauf (`0053`) |
 | 3.2 | Tagesberichte und interne Ist-Erfassung | Implementiert: Mitarbeiter, Tagesberichte und berichtsbezogene Ist-Zeiten (`0021`); übergreifende Zeiterfassung seit Phase 3.4.3; Berichte ohne Auftrag (`0035`) |
 | 3.2.2 | Materialanforderungen, Fotos und Anhänge zu Tagesberichten | Implementiert (`0023`); PDF-Ausgabe mit Phase 3.2.3 |
 | 3.2.1.x | Einheitliche Übersichts- und Detailseiten; serverseitige Pagination, Sortierung und URL-basierter Listenstatus | Implementiert (`0022`) |
@@ -27,7 +27,7 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 3.4.1 | Bestellungen mit PDF-Ausgabe (schlanke Materialbeschaffung) | Implementiert (`0029`); Versand per E-Mail und Bestellungen am Auftragsdetail geplant |
 | 3.4.1.1 | Bestellverwaltung als Vorgang: AB, Lieferungen, Belege, Zahlungen, Lieferantenanschrift | Implementiert (`0030`); Phase 3.4.1 damit abgeschlossen |
 | 3.4.2 | Zentrale Dokumentenübersicht und geschäftsbezogene Anhänge | Implementiert (`0031`) |
-| 3.4.3 | Zeiterfassung: Arbeits- und Reisezeiten, Einsatz, Kilometer und Auslagen | Abgeschlossen (`0032`, Korrekturen `0033`, `0034`); zentrale Stundenbasis `0037`, Bereinigung `0038` |
+| 3.4.3 | Zeiterfassung: Arbeits- und Reisezeiten, Einsatz, Kilometer und Auslagen | Abgeschlossen (`0032`, Korrekturen `0033`, `0034`); zentrale Stundenbasis `0037`, Bereinigung `0038`; Einsatzort je Zeitbuchung (`0049`); manuelle Buchungen immer mit Beginn und Ende (ohne Migration) |
 | 3.4.4 | Monteurs-Interface (mobile Oberfläche für Zeiterfassung, Berichte, Rapporte) | Phase 1 implementiert (`0046`): mobiles Frontend unter `/mobile/`; Phase 2 implementiert (ohne Migration): vollständige persönliche Zeiterfassung mobil, Schutz verkaufsseitiger Werte für Monteure (`commercial.read`); Phase 3 implementiert (ohne Migration): Tagesberichte und Rapporte mobil inkl. Kundenunterschrift; Materialbedarf und Aufmaße mobil sowie preisfreier Aufmaßnachweis (ohne Migration); **Monteurs-Frontend abgeschlossen** (Abschlussreview) |
 | 3.5 | Nachkalkulation und Soll-Ist-Vergleich | Geplant |
 | 3.6 | Abrechnungstracking, ohne Rechnungsstellung | Geplant |
@@ -40,6 +40,7 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 6.1–6.2 | Erweiterte Dokumentablage und optionales Kundenportal | Geplant |
 | 7.1–7.2 | Optionale Lexware-API und E-Mail-Versand | Geplant |
 | UX | Projektweite Vereinheitlichung von Layout, Navigation und Aktionen | Umgesetzt (Regeln in `docs/ui-guidelines.md`); offene Einzelpunkte dort dokumentiert |
+| Admin | Benutzer/Mitarbeiter (`0047`), Datenbereinigung und Produktivstatus (`0050`), Anmeldedrosselung (`0052`), Nummernkreisverwaltung mit Änderungsverlauf (`0054`) | Implementiert; Laufzeittests auf OMV ausstehend |
 
 ## Fachliche Grundregeln
 
@@ -730,6 +731,10 @@ Beide Verwaltungsbereiche verwenden eine gemeinsame vertikale Unternavigation (`
 Kontakte und Kalender (Allgemein) sowie **Kaufmännisch** (Abrechnung, Nachkalkulation) erscheinen erst mit ihrer Implementierung. Lexware und weitere Integrationen gehören später unter Einstellungen.
 
 Die Auftragsdetailseite ist in Reiter gegliedert: Übersicht (Summen, Kennzahlen, Statusverlauf), Leistungen (Auftragsgrundlage, Nachträge), Ausführung (Tagesberichte, Rapporte), Material (Materialbedarf, Bestellungen), Aufmaße, Dokumente. Reiter abgeschalteter Module erscheinen nur bei vorhandenen Daten und ohne Anlegeaktionen. Stunden kommen in Übersicht und Ausführung aus derselben Aggregation der zentralen Basis (`DailyReportService::orderHours`): gesamt, festgeschrieben, vorläufig sowie davon aus Rapporten, Tagesberichten und manuell; Bestell-Ist-Kosten nur mit `costs.read`, Bestellungen ohne bekannte Ist-Kosten werden gesondert genannt und nicht als 0 gewertet.
+
+### Nummernkreisverwaltung (Migration `0054`)
+
+Einstellungen → Nummernkreise (nur Administratoren): Präfix, Format, Rücksetzmodus und nächster Zählerstand je Kreis mit Vorschau. Jede Änderung steht mit Stand vorher/nachher in `number_range_history`, ebenso ein Zähler-Reset durch die Datenbereinigung. Vergebene Nummern bleiben in `assigned_numbers` reserviert.
 
 ### Datenbereinigung und Produktivstatus (Migration `0050`)
 

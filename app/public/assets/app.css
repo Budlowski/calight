@@ -1344,7 +1344,16 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 .master-table .master-cell-plain { font-weight: 400; }
 .master-table .cell-actions { width: 110px; }
 .master-table .cell-actions .icon-button { vertical-align: middle; }
-.master-category-indent { padding-left: calc(var(--depth, 0) * 18px); }
+/* Einrückung der Kategorienhierarchie über data-depth (CSP ohne Inline-Styles, Systemaudit F-08; ab Ebene 8 gleich). */
+.master-category-indent { padding-left: 0; }
+.master-category-indent[data-depth="1"] { padding-left: 18px; }
+.master-category-indent[data-depth="2"] { padding-left: 36px; }
+.master-category-indent[data-depth="3"] { padding-left: 54px; }
+.master-category-indent[data-depth="4"] { padding-left: 72px; }
+.master-category-indent[data-depth="5"] { padding-left: 90px; }
+.master-category-indent[data-depth="6"] { padding-left: 108px; }
+.master-category-indent[data-depth="7"] { padding-left: 126px; }
+.master-category-indent[data-depth="8"] { padding-left: 144px; }
 
 /* Dokumente (Phase 3.4.2): zentrale Übersicht und Bereich bei Geschäftsobjekten. */
 .document-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-weight: 650; overflow-wrap: anywhere; }

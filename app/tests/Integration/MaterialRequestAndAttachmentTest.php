@@ -172,6 +172,14 @@ final class MaterialRequestAndAttachmentTest extends TestCase
             $this->assertTrue(!str_contains($pdf, 'Geheime Materialanforderung'), 'Materialanforderungen sind nicht Teil des Dokuments.');
             // Entwürfe tragen seit dem Berichtslebenszyklus (0045) das Wasserzeichen ENTWURF.
             $this->assertTrue(str_contains($pdf, 'ENTWURF') && str_ends_with($document['fileName'], '.pdf'));
+
+            // Systemaudit F-13: fehlende Bilddatei wird sichtbar gekennzeichnet statt still weggelassen.
+            $stored = (string) $pdo->query("SELECT storage_path FROM daily_report_attachments WHERE original_name = 'Trasse.jpg'")->fetchColumn();
+            $this->assertTrue($stored !== '' && unlink($tmp . '/documents/' . $stored));
+            $missing = (new DailyReportPdfService($reports, new DocumentSettingsRepository($pdo)))->pdf($report['id'], $office)['pdf'];
+            $this->assertSame(0, substr_count($missing, '/Subtype /Image'));
+            $this->assertTrue(str_contains($missing, 'Bilddatei nicht verf') && str_contains($missing, 'Trasse.jpg'), 'Platzhalter mit Dateiname.');
+            $this->assertTrue(str_contains($missing, 'Skizze.png'), 'Andere Anhänge unverändert aufgeführt.');
         });
     }
 

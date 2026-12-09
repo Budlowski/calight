@@ -118,8 +118,13 @@ final class SystemPurgeTest extends TestCase
             $this->assertThrows(DocumentValidationException::class, fn () => $service->execute(['confirmed' => false] + $request, self::ADMIN), 'Ausdrückliche Bestätigung.');
             $this->assertSame(2, (int) $pdo->query('SELECT COUNT(*) FROM customers')->fetchColumn());
 
+            // Fremde, nicht referenzierte Datei: ihr Verzeichnis darf nicht entfernt werden (F-14).
+            file_put_contents($documents . '/time-statements/e1/fremd.txt', 'x');
             $result = $service->execute($request, self::ADMIN);
             $this->assertSame([28, 4, []], [$result['total'], $result['filesDeleted'], $result['warnings']]);
+            $this->assertTrue(is_dir($documents) && !is_dir($documents . '/daily-report-statements') && !is_dir($documents . '/attachments'),
+                'Leer gewordene Unterverzeichnisse entfernt, Basisverzeichnis bleibt (F-14).');
+            $this->assertTrue(is_file($documents . '/time-statements/e1/fremd.txt'), 'Verzeichnisse mit fremden Dateien bleiben erhalten.');
             foreach (['customers', 'projects', 'orders', 'daily_reports', 'daily_report_statements', 'time_entries', 'time_day_locks', 'time_submissions', 'time_statements',
                 'time_private_trips', 'material_requests', 'attachments', 'attachment_links'] as $table) {
                 $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM ' . $table)->fetchColumn(), $table . ' geleert.');
@@ -254,6 +259,14 @@ final class SystemPurgeTest extends TestCase
             $this->purge($service, ['areas' => $remaining, 'resetNumbers' => true]);
             $this->assertSame([10001, 0], [(int) $pdo->query("SELECT next_counter FROM number_ranges WHERE code = 'customer'")->fetchColumn(),
                 (int) $pdo->query('SELECT COUNT(*) FROM assigned_numbers')->fetchColumn()]);
+            // Der Reset erscheint wie jede Konfigurationsänderung in der Nummernkreishistorie (gleiche Transaktion).
+            $history = $pdo->query("SELECT h.changed_by_user_id, h.previous_config_json, h.new_config_json FROM number_range_history h
+                JOIN number_ranges r ON r.id = h.number_range_id WHERE r.code = 'customer'")->fetchAll();
+            $this->assertSame(1, count($history));
+            $this->assertSame(['u-admin', 10003, 10001], [$history[0]['changed_by_user_id'], json_decode($history[0]['previous_config_json'], true)['nextCounter'],
+                json_decode($history[0]['new_config_json'], true)['nextCounter']]);
+            $this->assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM number_range_history h JOIN number_ranges r ON r.id = h.number_range_id WHERE r.code <> 'customer'")->fetchColumn(),
+                'Nur tatsächlich zurückgesetzte Kreise.');
             $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
         });
     }
@@ -280,6 +293,32 @@ final class SystemPurgeTest extends TestCase
     }
 
     /** Vollständiger Ablauf (Vorschau, Sicherung, Ausführung). @param array<string,mixed> $selection */
+    public function testProjectHistoryAndWorkReportProjectContextBlockProjectPurge(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['service' => $service, 'pdo' => $pdo] = $env;
+            $areas = array_values(array_diff(self::BUSINESS, ['orders', 'work_reports']));
+            $before = implode("\n", $service->preview(['areas' => $areas], self::ADMIN)['blockers']);
+            $this->assertTrue(!str_contains($before, '„Aufträge einschließlich Nachträge“') && !str_contains($before, '„Rapporte einschließlich Korrekturen“'), 'Ausgangslage ohne diese Abhängigkeiten.');
+
+            // Migration 0053: Projektverlauf eines Auftrags und Projektkontext eines Rapports verweisen auf p1 (RESTRICT).
+            $pdo->exec("INSERT INTO order_project_history (id, order_id, previous_project_id, new_project_id, changed_by_user_id, changed_at)
+                VALUES ('oph1', 'o1', 'p1', NULL, 'u-admin', '2026-03-02T00:00:00Z')");
+            $pdo->exec("INSERT INTO work_reports (id, customer_id, project_id, work_date, created_by_user_id, created_at, updated_at)
+                VALUES ('wr-p1', 'c1', 'p1', '2026-03-02', 'u-admin', '2026-03-02T00:00:00Z', '2026-03-02T00:00:00Z')");
+            $blocked = $service->preview(['areas' => $areas], self::ADMIN);
+            $text = implode("\n", $blocked['blockers']);
+            $this->assertTrue(!$blocked['executable'], 'Projekt darf nicht ohne abhängige Bereiche gelöscht werden.');
+            $this->assertTrue(str_contains($text, '„Aufträge einschließlich Nachträge“') && str_contains($text, '„Rapporte einschließlich Korrekturen“'), $text);
+
+            // Mit beiden Bereichen ist die vollständige Bereinigung ohne zusätzliche Blocker möglich.
+            $this->purge($service, ['areas' => self::BUSINESS]);
+            $this->assertSame([0, 0, 0], [(int) $pdo->query('SELECT COUNT(*) FROM projects')->fetchColumn(),
+                (int) $pdo->query('SELECT COUNT(*) FROM order_project_history')->fetchColumn(), (int) $pdo->query('SELECT COUNT(*) FROM work_reports')->fetchColumn()]);
+            $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
+        });
+    }
+
     private function purge(SystemPurgeService $service, array $selection): void
     {
         $preview = $service->preview($selection, self::ADMIN);
