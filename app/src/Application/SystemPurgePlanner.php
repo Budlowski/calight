@@ -124,6 +124,12 @@ final class SystemPurgePlanner
     {
     }
 
+    /** Basisverzeichnis der Dokumentdateien (Grenze für das Aufräumen leerer Verzeichnisse). */
+    public function documentsPath(): string
+    {
+        return $this->documentsPath;
+    }
+
     /**
      * Prüft und normalisiert die Auswahl.
      *

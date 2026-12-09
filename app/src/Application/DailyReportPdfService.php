@@ -42,6 +42,9 @@ final readonly class DailyReportPdfService
         return self::render($report, $this->settings->get(), fn (string $attachmentId): ?string => $this->contents($id, $attachmentId, $actor), $watermark, null);
     }
 
+    /** Platzhalter für fehlende oder nicht lesbare Bilddateien. */
+    public const MISSING_IMAGE = 'Bilddatei nicht verfügbar';
+
     /**
      * Gemeinsamer Renderer für Vorschau und Archiv (ohne Kostensätze).
      *
@@ -107,17 +110,19 @@ final readonly class DailyReportPdfService
         $others = [];
         $photoSection = false;
         foreach ($report['attachments'] as $attachment) {
-            $jpeg = $attachment['mimeType'] === 'image/jpeg' ? $photo((string) $attachment['id']) : null;
-            if ($jpeg === null) {
+            if ($attachment['mimeType'] !== 'image/jpeg') {
                 $others[] = (string) $attachment['name'];
                 continue;
             }
+            $jpeg = $photo((string) $attachment['id']);
             if (!$photoSection) {
                 $pdf->section('Fotos', 230);
                 $photoSection = true;
             }
-            if (!$pdf->image($jpeg, 330, 220, (string) $attachment['name'])) {
-                $others[] = (string) $attachment['name'];
+            // Fehlende oder nicht lesbare Bilddatei: sichtbarer Platzhalter statt stillem Weglassen (Systemaudit F-13).
+            if ($jpeg === null || !$pdf->image($jpeg, 330, 220, (string) $attachment['name'])) {
+                error_log(sprintf('Calight: Bilddatei für Tagesbericht %s, Anhang %s nicht verfügbar oder nicht lesbar.', (string) ($report['id'] ?? ''), (string) $attachment['id']));
+                $pdf->paragraph(self::MISSING_IMAGE . ': ' . (string) $attachment['name'], null, false, '.55 .2 .15');
             }
         }
         if ($others !== []) {
