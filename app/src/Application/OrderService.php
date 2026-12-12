@@ -94,12 +94,22 @@ final readonly class OrderService
   * @param array<string,mixed> $actor
   * @return list<array<string,mixed>>
   */
- public function forProject(string $projectId,array $actor):array
+ public function forProject(string $projectId,array $actor):array{return$this->visibleOrders($projectId,null,$actor);}
+ /**
+  * Aufträge eines Kunden für die Kundendetailansicht: ausschließlich über orders.customer_id
+  * (nie über gemeinsam genutzte Objekte), mit OrderVisibility und ohne verkaufsseitige Werte.
+  *
+  * @param array<string,mixed> $actor
+  * @return list<array<string,mixed>>
+  */
+ public function forCustomer(string $customerId,array $actor):array{return$this->visibleOrders(null,$customerId,$actor);}
+ /** @param array<string,mixed> $actor @return list<array<string,mixed>> */
+ private function visibleOrders(?string $projectId,?string $customerId,array $actor):array
  {
   $items=[];$pageNumber=1;$technician=OrderVisibility::restricted($actor)?(string)($actor['id']??''):null;
   do{
-   $page=$this->orders->page(new ListQuery('',[],'date','desc',$pageNumber,100),$technician,$projectId);
-   foreach($page['items'] as $row){$items[]=['id'=>$row['id'],'orderNumber'=>$row['order_number'],'title'=>$row['title'],'orderType'=>$row['order_type'],'orderDate'=>$row['order_date'],'status'=>$row['status'],'customerId'=>$row['customer_id'],'customerNumber'=>$row['customer_number'],'customerName'=>$row['customer_name']];}
+   $page=$this->orders->page(new ListQuery('',[],'date','desc',$pageNumber,100),$technician,$projectId,$customerId);
+   foreach($page['items'] as $row){$items[]=['id'=>$row['id'],'orderNumber'=>$row['order_number'],'title'=>$row['title'],'orderType'=>$row['order_type'],'orderDate'=>$row['order_date'],'status'=>$row['status'],'customerId'=>$row['customer_id'],'customerNumber'=>$row['customer_number'],'customerName'=>$row['customer_name'],'projectId'=>$row['project_id'],'projectNumber'=>$row['project_number'],'projectName'=>$row['project_name']];}
    $pageNumber++;
   }while($pageNumber<=$page['pageCount']);
   return$items;

@@ -77,6 +77,8 @@ final class AuthorizationPolicy
         if (str_starts_with($path, '/api/cost-centers')) return [$write ? 'cost_centers.manage' : 'master_data.read'];
         if ($path === '/master-data/cost-centers') return ['master_data.read'];
         if (str_starts_with($path, '/master-data') || str_starts_with($path, '/api/master-data')) return [$write ? 'master_data.write' : 'master_data.read', 'costs.read'];
+        // Kundenbearbeitung: eigene Seite neben der schreibgeschützten Detailansicht, nur mit Schreibrecht.
+        if (preg_match('#^/customers/[^/]+/edit$#', $path) === 1) return ['customers.read', 'customers.write'];
         if (str_starts_with($path, '/customers') || str_starts_with($path, '/api/customers')) return [$write ? 'customers.write' : 'customers.read'];
         if (str_starts_with($path, '/projects') || str_starts_with($path, '/api/projects') || $path === '/api/customer-projects') return [$write ? 'projects.write' : 'projects.read'];
         if (str_starts_with($path, '/api/offer-calculation/save-')) return ['offers.write','master_data.write','costs.read'];

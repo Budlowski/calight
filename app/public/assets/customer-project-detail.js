@@ -1,4 +1,5 @@
-// Bearbeitungsseiten für Kunden (/customers/{id}) und Objekte (/projects/{id}/edit).
+// Bearbeitungsseiten für Kunden (/customers/{id}/edit) und Objekte (/projects/{id}/edit).
+// Kunden: Speichern und Abbrechen führen zur schreibgeschützten Detailansicht zurück.
 (() => {
   "use strict";
 
@@ -12,6 +13,7 @@
   const error = root.querySelector("[data-error]");
   const message = root.querySelector("[data-message]");
   const isCustomer = kind === "customer";
+  const returnUrl = root.dataset.returnUrl || "";
   const endpoint = isCustomer ? `/api/customers/${encodeURIComponent(id)}` : `/api/projects/${encodeURIComponent(id)}`;
 
   let item = null;
@@ -102,6 +104,10 @@
     try {
       await api(endpoint, { method: "PUT", body: payload() });
       dirty = false;
+      if (returnUrl) {
+        location.assign(returnUrl);
+        return;
+      }
       await load();
       notify(message, isCustomer ? "Kunde wurde gespeichert." : "Objekt wurde gespeichert.", "success");
     } catch (exception) {
@@ -158,7 +164,8 @@
     const copy = root.querySelector("[data-copy]");
     copy?.addEventListener("click", () => runAction(copy, async () => {
       const saved = await api(`${endpoint}/copy`, { method: "POST", body: {} });
-      location.assign(`/customers/${encodeURIComponent(saved.id)}`);
+      dirty = false;
+      location.assign(`/customers/${encodeURIComponent(saved.id)}/edit`);
     }));
     const archive = root.querySelector("[data-archive]");
     archive?.addEventListener("click", async () => {
@@ -173,6 +180,9 @@
       });
     });
   }
+
+  // Abbrechen verwirft ungespeicherte Änderungen ohne Rückfrage und kehrt zur Detailansicht zurück.
+  root.querySelector("[data-cancel]")?.addEventListener("click", () => { dirty = false; });
 
   window.addEventListener("beforeunload", (event) => {
     if (!dirty) return;

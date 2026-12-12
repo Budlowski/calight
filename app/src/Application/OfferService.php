@@ -121,17 +121,17 @@ final readonly class OfferService
     }
 
     /**
-     * Alle aktuellen Angebotsstände (neueste Revision je Kette), optional für ein Objekt.
+     * Alle aktuellen Angebotsstände (neueste Revision je Kette), optional für ein Objekt oder einen Kunden.
      *
      * @return list<array<string,mixed>>
      */
-    public function overview(?string $projectId = null): array
+    public function overview(?string $projectId = null, ?string $customerId = null): array
     {
         $items = [];
         $pageNumber = 1;
         $this->refreshListings();
         do {
-            $page = $this->offers->page(new ListQuery('', [], 'updated', 'desc', $pageNumber, 100), $projectId);
+            $page = $this->offers->page(new ListQuery('', [], 'updated', 'desc', $pageNumber, 100), $projectId, $customerId);
             array_push($items, ...array_map($this->mapListItem(...), $page['items']));
             $pageNumber++;
         } while ($pageNumber <= $page['pageCount']);

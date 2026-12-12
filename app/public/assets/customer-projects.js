@@ -17,6 +17,8 @@
   const typeLabel = (item) => (item.objectType ? objectTypes[item.objectType] || item.objectType : "");
 
   const customerHref = (item) => `/customers/${encodeURIComponent(item.id)}`;
+  // Neu angelegte und kopierte Kunden öffnen direkt im Formular (Ansprechpartner, Adressen ergänzen).
+  const customerEditHref = (item) => `${customerHref(item)}/edit`;
   const projectHref = (item) => `/projects/${encodeURIComponent(item.id)}`;
   const customerType = (item) => (item.customerType === "company" ? "Unternehmen" : "Privatperson");
   const place = (...parts) => parts.filter(Boolean).join(" ");
@@ -194,7 +196,7 @@
           method: "POST",
           body: { ...data, autoCustomerNumber: !data.customerNumber, country: "Deutschland", contacts: [], addresses: [] },
         });
-        location.assign(customerHref(saved));
+        location.assign(customerEditHref(saved));
       },
     });
   }
@@ -237,7 +239,7 @@
     button.disabled = true;
     try {
       const saved = await api(`/api/customers/${encodeURIComponent(button.dataset.copyCustomer)}/copy`, { method: "POST", body: {} });
-      location.assign(customerHref(saved));
+      location.assign(customerEditHref(saved));
     } catch (exception) {
       button.disabled = false;
       notify(message, exception.message);
