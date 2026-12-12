@@ -17,7 +17,7 @@ final readonly class OrderRepository
      * @param string|null $projectId Nur Aufträge dieses Objekts (Objektübersicht).
      * @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string}
      */
-    public function page(ListQuery $query, ?string $technicianId, ?string $projectId = null): array
+    public function page(ListQuery $query, ?string $technicianId, ?string $projectId = null, ?string $customerId = null): array
     {
         $customer = "CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name || ' ' || c.last_name) END";
         $sourceNumber = 'COALESCE(ofr.offer_number, root.offer_number)';
@@ -28,6 +28,9 @@ final readonly class OrderRepository
         }
         if ($projectId !== null) {
             $page->where('o.project_id = :order_project', ['order_project' => $projectId]);
+        }
+        if ($customerId !== null) {
+            $page->where('o.customer_id = :order_customer', ['order_customer' => $customerId]);
         }
         if (in_array($query->filter('status'), ['open', 'in_progress', 'completed', 'invoiced'], true)) {
             $page->where('o.status = :order_status', ['order_status' => (string) $query->filter('status')]);

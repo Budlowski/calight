@@ -733,6 +733,10 @@ Kontakte und Kalender (Allgemein) sowie **Kaufmännisch** (Abrechnung, Nachkalku
 
 Die Auftragsdetailseite ist in Reiter gegliedert: Übersicht (Summen, Kennzahlen, Statusverlauf), Leistungen (Auftragsgrundlage, Nachträge), Ausführung (Tagesberichte, Rapporte), Material (Materialbedarf, Bestellungen), Aufmaße, Dokumente. Reiter abgeschalteter Module erscheinen nur bei vorhandenen Daten und ohne Anlegeaktionen. Stunden kommen in Übersicht und Ausführung aus derselben Aggregation der zentralen Basis (`DailyReportService::orderHours`): gesamt, festgeschrieben, vorläufig sowie davon aus Rapporten, Tagesberichten und manuell; Bestell-Ist-Kosten nur mit `costs.read`, Bestellungen ohne bekannte Ist-Kosten werden gesondert genannt und nicht als 0 gewertet.
 
+### Kundendetailansicht (ohne Migration)
+
+Kunden öffnen wie Objekte zunächst eine schreibgeschützte Detailansicht (`/customers/{id}`: Kopf mit Nummer, Typ und Status, Hauptanschrift, anklickbare Telefonnummer/E-Mail, Website, USt-ID, interne Notizen, Ansprechpartner, weitere Adressen, Angebote und Aufträge des Kunden mit ergänzender Objektbezeichnung, Dokumente). „Bearbeiten“ öffnet den bestehenden Editor unter `/customers/{id}/edit` (nur mit `customers.write`); Speichern und Abbrechen führen zurück. Vorgänge werden ausschließlich über ihren Kunden ermittelt (`OrderVisibility` für Aufträge, keine Beträge).
+
 ### Universelle Objektverwaltung (Migration `0055`)
 
 Die bisherige Projektverwaltung ist durch eine kundenunabhängige Objektverwaltung ersetzt (sichtbar „Objekte“, technisch weiterhin `projects`/`project_id`). Ein Objekt hat Objektnummer (Nummernkreis `project`, Präfix unverändert), Bezeichnung, optionalen Objekttyp (Gebäude/Liegenschaft, Standort/Werk, Technische Anlage, Projekt/Bauvorhaben, Sonstiges), Objektadresse, Beschreibung/interne Notizen und Archivierungsstatus. Keine Hierarchie.

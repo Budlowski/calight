@@ -30,7 +30,23 @@ final readonly class CustomerProjectController
     {
         $router->add('GET', '/customers', fn (): Response => $this->page(fn () => $this->view->render('customers/index')));
         $router->add('GET', '/projects', fn (): Response => $this->page(fn () => $this->view->render('projects/index')));
-        $router->add('GET','/customers/{id}',fn(Request $r,array $p):Response=>$this->page(fn()=>$this->view->render('customers/show',['customer'=>$this->service->customer($p['id'])])));
+        // Kunden: schreibgeschützte Detailansicht, Bearbeitung auf eigener Seite (wie bei Objekten).
+        $router->add('GET', '/customers/{id}', fn (Request $r, array $p): Response => $this->page(function () use ($p): Response {
+            try {
+                $data = $this->customerOverview($p['id']);
+            } catch (CustomerProjectValidationException) {
+                return new Response('Kunde nicht gefunden.', 404);
+            }
+            return $this->view->render('customers/show', $data);
+        }));
+        $router->add('GET', '/customers/{id}/edit', fn (Request $r, array $p): Response => $this->page(function () use ($p): Response {
+            try {
+                $customer = $this->service->customer($p['id']);
+            } catch (CustomerProjectValidationException) {
+                return new Response('Kunde nicht gefunden.', 404);
+            }
+            return $this->view->render('customers/edit', ['customer' => $customer]);
+        }));
         $router->add('GET', '/projects/{id}', fn (Request $r, array $p): Response => $this->page(function () use ($p): Response {
             try {
                 $data = $this->overview($p['id']);
@@ -63,6 +79,21 @@ final readonly class CustomerProjectController
         $offers = $this->offers !== null && Session::can('offers.read') ? $this->offers->overview($id) : [];
         $orders = $this->orders !== null && Session::can('orders.read') ? $this->orders->forProject($id, Session::user() ?? []) : [];
         return ['project' => $project, 'offers' => $offers, 'orders' => $orders];
+    }
+
+    /**
+     * Kundendetailansicht: Stammdaten sowie Angebote und Aufträge ausschließlich über ihren Kunden
+     * (nie über gemeinsam genutzte Objekte). Angebote nur mit offers.read, Aufträge nur mit
+     * orders.read und nach OrderVisibility; keine verkaufsseitigen Werte.
+     *
+     * @return array<string,mixed>
+     */
+    private function customerOverview(string $id): array
+    {
+        $customer = $this->service->customer($id);
+        $offers = $this->offers !== null && Session::can('offers.read') ? $this->offers->overview(null, $id) : [];
+        $orders = $this->orders !== null && Session::can('orders.read') ? $this->orders->forCustomer($id, Session::user() ?? []) : [];
+        return ['customer' => $customer, 'offers' => $offers, 'orders' => $orders];
     }
 
     private function page(callable $handler): Response { return Session::user()===null?Response::redirect('/login'):$handler(); }

@@ -87,7 +87,7 @@ final readonly class OfferRepository
     }
 
     /** @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string} */
-    public function page(ListQuery $query, ?string $projectId = null): array
+    public function page(ListQuery $query, ?string $projectId = null, ?string $customerId = null): array
     {
         $customer = "CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name || ' ' || c.last_name) END";
         $number = 'COALESCE(o.offer_number, root.offer_number)';
@@ -96,6 +96,9 @@ final readonly class OfferRepository
             ->search($query, ['o.list_title', $customer, 'p.name', 'p.project_number', $number, 'ord.order_number']);
         if ($projectId !== null) {
             $page->where('o.project_id = :project_id', ['project_id' => $projectId]);
+        }
+        if ($customerId !== null) {
+            $page->where('o.customer_id = :customer_id', ['customer_id' => $customerId]);
         }
         if (in_array($query->filter('status'), ['draft', 'submitted', 'commissioned', 'rejected'], true)) {
             $page->where('o.status = :offer_status', ['offer_status' => (string) $query->filter('status')]);
