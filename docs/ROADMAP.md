@@ -41,6 +41,7 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 7.1–7.2 | Optionale Lexware-API und E-Mail-Versand | Geplant |
 | UX | Projektweite Vereinheitlichung von Layout, Navigation und Aktionen | Umgesetzt (Regeln in `docs/ui-guidelines.md`); offene Einzelpunkte dort dokumentiert |
 | Admin | Benutzer/Mitarbeiter (`0047`), Datenbereinigung und Produktivstatus (`0050`), Anmeldedrosselung (`0052`), Nummernkreisverwaltung mit Änderungsverlauf (`0054`) | Implementiert; Laufzeittests auf OMV ausstehend |
+| Objekte | Universelle, kundenunabhängige Objektverwaltung ersetzt die Projektverwaltung (`0055`) | Implementiert; PHP-Tests auf OMV ausstehend |
 
 ## Fachliche Grundregeln
 
@@ -699,7 +700,7 @@ Funktionsbereiche lassen sich global unter **Einstellungen → Module** schalten
 ## Navigation
 
 Aktuell umgesetzt (nur implementierte, aktive und berechtigte Einträge; leere Gruppen entfallen):
-- **Allgemein:** Übersicht · Kunden · Projekte · Dokumente
+- **Allgemein:** Übersicht · Kunden · Objekte · Dokumente
 - **Auftragsabwicklung:** Angebote · Aufträge · Aufmaße
 - **Arbeitserfassung:** Zeiterfassung · Tagesberichte · Rapporte
 - **Beschaffung:** Bestellungen (Reiter „Bestellungen | Materialbedarf“; ohne Bestellrecht direkt „Materialbedarf“)
@@ -731,6 +732,15 @@ Beide Verwaltungsbereiche verwenden eine gemeinsame vertikale Unternavigation (`
 Kontakte und Kalender (Allgemein) sowie **Kaufmännisch** (Abrechnung, Nachkalkulation) erscheinen erst mit ihrer Implementierung. Lexware und weitere Integrationen gehören später unter Einstellungen.
 
 Die Auftragsdetailseite ist in Reiter gegliedert: Übersicht (Summen, Kennzahlen, Statusverlauf), Leistungen (Auftragsgrundlage, Nachträge), Ausführung (Tagesberichte, Rapporte), Material (Materialbedarf, Bestellungen), Aufmaße, Dokumente. Reiter abgeschalteter Module erscheinen nur bei vorhandenen Daten und ohne Anlegeaktionen. Stunden kommen in Übersicht und Ausführung aus derselben Aggregation der zentralen Basis (`DailyReportService::orderHours`): gesamt, festgeschrieben, vorläufig sowie davon aus Rapporten, Tagesberichten und manuell; Bestell-Ist-Kosten nur mit `costs.read`, Bestellungen ohne bekannte Ist-Kosten werden gesondert genannt und nicht als 0 gewertet.
+
+### Universelle Objektverwaltung (Migration `0055`)
+
+Die bisherige Projektverwaltung ist durch eine kundenunabhängige Objektverwaltung ersetzt (sichtbar „Objekte“, technisch weiterhin `projects`/`project_id`). Ein Objekt hat Objektnummer (Nummernkreis `project`, Präfix unverändert), Bezeichnung, optionalen Objekttyp (Gebäude/Liegenschaft, Standort/Werk, Technische Anlage, Projekt/Bauvorhaben, Sonstiges), Objektadresse, Beschreibung/interne Notizen und Archivierungsstatus. Keine Hierarchie.
+
+- **Migration:** Alle Projekte bleiben als Objekte mit Nummer, Zuordnungen und Änderungszeitpunkt erhalten. Kunde, Ansprechpartner, Freitextkunde und alter Status (Entwurf/Abgeschlossen) werden unveränderlich in `project_legacy_customers` gesichert, danach am Objekt geleert; Status nur noch aktiv/archiviert (Trigger `calight_object_model`). Das Objektdetail zeigt den früheren Bezug als Hinweis.
+- **Zuordnung:** Angebote, Aufträge und Tagesberichte wählen jedes aktive Objekt ohne Kundenfilter; der Kunde kommt nie aus dem Objekt. Objektwechsel am Auftrag ändern weder Angebot noch Auftragsgrundlage; Rapporte, Tagesberichte und `order_project_history` behalten ihren historischen Objektkontext.
+- **Objektübersicht:** Stammdaten, Angebote (`offers.read`) und Aufträge (`orders.read`, `OrderVisibility`) je mit Kunde und Status, ohne Beträge. Monteure haben keinen Zugriff auf die Objektverwaltung.
+- **Bekannte Verhaltensänderungen:** Ansprechpartner hängen nicht mehr am Objekt (Ausführungskontext nutzt die Kontakte des Auftragskunden); Objektdokumente erscheinen nicht mehr indirekt beim Kunden; Angebots-PDF-Empfänger stammt ausschließlich aus dem Angebotskunden.
 
 ### Nummernkreisverwaltung (Migration `0054`)
 

@@ -16,10 +16,34 @@ use Throwable;
 
 final readonly class CustomerProjectService
 {
+    /** Archivierungsstatus der Objekte (technisch projects.status). */
+    public const STATUS_LABELS = ['active' => 'Aktiv', 'archived' => 'Archiviert'];
+    /** Objekttypen: nur Organisation und Filter, keine abweichenden Pflichtfelder oder Abläufe. */
+    public const OBJECT_TYPE_LABELS = [
+        'building' => 'Gebäude / Liegenschaft', 'site' => 'Standort / Werk', 'facility' => 'Technische Anlage',
+        'project' => 'Projekt / Bauvorhaben', 'other' => 'Sonstiges',
+    ];
+
     /** @return array<string,mixed> */
     public function customer(string $id):array{return $this->customerById($id);}
     /** @return array<string,mixed> */
     public function project(string $id):array{return $this->projectById($id);}
+    /**
+     * Objektstammdaten mit dem Nachweis eines früheren Kundenbezugs (vor Migration 0055).
+     *
+     * @return array<string,mixed>
+     */
+    public function projectDetail(string $id): array
+    {
+        $project = $this->projectById($id);
+        $legacy = $this->repository->legacyCustomer($id);
+        $project['legacyCustomer'] = $legacy === null ? null : [
+            'customerId' => $legacy['customer_id'], 'customerNumber' => $legacy['customer_number'],
+            'customerName' => $legacy['customer_name'], 'contactName' => $legacy['contact_name'],
+            'previousStatus' => $legacy['previous_status'], 'migratedAt' => $legacy['migrated_at'],
+        ];
+        return $project;
+    }
     public function __construct(private CustomerProjectRepository $repository, private NumberRangeRepository $numberRanges)
     {
     }
@@ -57,9 +81,9 @@ final readonly class CustomerProjectService
     }
 
     /**
-     * Seite der Projektübersicht für die Listenansicht.
+     * Seite der Objektübersicht für die Listenansicht.
      *
-     * @param array<string,mixed> $parameters URL-Parameter (q, status, sort, dir, page, per_page)
+     * @param array<string,mixed> $parameters URL-Parameter (q, status, type, sort, dir, page, per_page)
      * @return array<string,mixed>
      */
     public function projectPage(array $parameters): array
@@ -70,11 +94,13 @@ final readonly class CustomerProjectService
             'id' => $row['id'],
             'projectNumber' => $row['project_number'],
             'name' => $row['name'],
+            'objectType' => $row['object_type'],
             'status' => $row['status'],
-            'customerName' => $row['customer_display_name'],
+            'siteStreet' => trim($row['site_street'] . ' ' . $row['site_house_number']),
             'sitePostalCode' => $row['site_postal_code'],
             'siteCity' => $row['site_city'],
             'offerCount' => (int) $row['offer_count'],
+            'orderCount' => (int) $row['order_count'],
             'updatedAt' => $row['updated_at'],
         ], $page['items']);
         return $page;
@@ -180,7 +206,7 @@ final readonly class CustomerProjectService
     /** @return array<string,mixed> */
     private function projectById(string $id): array { return $this->mapProject($this->requireProject($id)); }
     private function requireCustomer(string $id): array { $row=$this->repository->customer($id); if(!$row) throw new CustomerProjectValidationException(['Kunde wurde nicht gefunden.']); return $row; }
-    private function requireProject(string $id): array { $row=$this->repository->project($id); if(!$row) throw new CustomerProjectValidationException(['Projekt wurde nicht gefunden.']); return $row; }
+    private function requireProject(string $id): array { $row=$this->repository->project($id); if(!$row) throw new CustomerProjectValidationException(['Objekt wurde nicht gefunden.']); return $row; }
 
     /** @return array{array<string,mixed>,list<array<string,mixed>>,list<array<string,mixed>>} */
     private function customerData(array $input): array
@@ -199,14 +225,18 @@ final readonly class CustomerProjectService
         ], is_array($input['contacts']??null)?array_values($input['contacts']):[], is_array($input['addresses']??null)?array_values($input['addresses']):[]];
     }
 
+    /**
+     * Objektstammdaten. Objekte sind kundenunabhängig; ein Kundenbezug entsteht nur über
+     * Angebote und Aufträge. Der Objekttyp dient ausschließlich der Organisation.
+     */
     private function projectData(array $input): array
     {
-        $customerId=$this->nullable($input,'customerId',36); $contactId=$this->nullable($input,'contactId',36);
-        if($customerId!==null){ $customer=$this->requireCustomer($customerId); if(!(bool)$customer['active']) $this->fail('Ein archivierter Kunde kann nicht zugeordnet werden.'); }
-        if($contactId!==null){ $contact=array_values(array_filter($this->repository->contacts((string)$customerId),fn($c)=>$c['id']===$contactId)); if(!$contact) $this->fail('Der Ansprechpartner gehört nicht zum ausgewählten Kunden.'); }
-        $status=(string)($input['status']??'draft'); if(!in_array($status,['draft','active','completed','archived'],true)) $this->fail('Ungültiger Projektstatus.');
-        return ['name'=>$this->required($input,'name','Projektname',200),'description'=>$this->text($input,'description',10000),
-            'customer_id'=>$customerId,'contact_id'=>$contactId,'customer_name'=>$customerId===null?$this->text($input,'customerName',200):'',
+        foreach (['customerId', 'contactId'] as $key) {
+            if (trim((string) ($input[$key] ?? '')) !== '') $this->fail('Objekte werden keinem Kunden zugeordnet. Der Kundenbezug ergibt sich aus Angeboten und Aufträgen.');
+        }
+        $status=(string)($input['status']??'active'); if(!in_array($status,['active','archived'],true)) $this->fail('Ungültiger Objektstatus.');
+        $type=$this->nullable($input,'objectType',20); if($type!==null && !in_array($type,CustomerProjectRepository::OBJECT_TYPES,true)) $this->fail('Ungültiger Objekttyp.');
+        return ['name'=>$this->required($input,'name','Die Objektbezeichnung',200),'object_type'=>$type,'description'=>$this->text($input,'description',10000),
             'site_street'=>$this->text($input,'siteStreet',200),'site_house_number'=>$this->text($input,'siteHouseNumber',30),
             'site_postal_code'=>$this->text($input,'sitePostalCode',20),'site_city'=>$this->text($input,'siteCity',120),
             'site_country'=>$this->text($input,'siteCountry',100) ?: 'Deutschland','site_address'=>$this->text($input,'legacySiteAddress',2000),'status'=>$status];
@@ -224,7 +254,7 @@ final readonly class CustomerProjectService
     private function mapCustomer(array $r): array { return ['id'=>$r['id'],'customerNumber'=>$r['customer_number'],'customerType'=>$r['customer_type'],'companyName'=>$r['company_name'],'firstName'=>$r['first_name'],'lastName'=>$r['last_name'],'displayName'=>$r['customer_type']==='company'?$r['company_name']:trim($r['first_name'].' '.$r['last_name']),'street'=>$r['street'],'houseNumber'=>$r['house_number'],'postalCode'=>$r['postal_code'],'city'=>$r['city'],'country'=>$r['country'],'email'=>$r['email'],'phone'=>$r['phone'],'website'=>$r['website'],'vatId'=>$r['vat_id'],'notes'=>$r['notes'],'active'=>(bool)$r['active'],'copiedFromId'=>$r['copied_from_id'],'updatedAt'=>$r['updated_at'],'projectCount'=>(int)($r['project_count']??0),'offerCount'=>(int)($r['offer_count']??0),'contacts'=>array_map($this->mapContact(...),$this->repository->contacts($r['id'])),'addresses'=>array_map($this->mapAddress(...),$this->repository->addresses($r['id']))]; }
     private function mapContact(array $r): array { return ['id'=>$r['id'],'salutation'=>$r['salutation'],'firstName'=>$r['first_name'],'lastName'=>$r['last_name'],'function'=>$r['function'],'email'=>$r['email'],'phone'=>$r['phone'],'mobile'=>$r['mobile']]; }
     private function mapAddress(array $r): array { return ['id'=>$r['id'],'addressType'=>$r['address_type'],'label'=>$r['label'],'street'=>$r['street'],'houseNumber'=>$r['house_number'],'postalCode'=>$r['postal_code'],'city'=>$r['city'],'country'=>$r['country']]; }
-    private function mapProject(array $r): array { return ['id'=>$r['id'],'projectNumber'=>$r['project_number'],'name'=>$r['name'],'description'=>$r['description'],'customerId'=>$r['customer_id'],'contactId'=>$r['contact_id'],'customerName'=>$r['customer_id']!==null?($r['linked_customer_name']??''):$r['customer_name'],'contactName'=>$r['contact_name']??'','siteStreet'=>$r['site_street'],'siteHouseNumber'=>$r['site_house_number'],'sitePostalCode'=>$r['site_postal_code'],'siteCity'=>$r['site_city'],'siteCountry'=>$r['site_country'],'legacySiteAddress'=>$r['site_address'],'status'=>$r['status'],'updatedAt'=>$r['updated_at'],'offerCount'=>(int)($r['offer_count']??0)]; }
+    private function mapProject(array $r): array { return ['id'=>$r['id'],'projectNumber'=>$r['project_number'],'name'=>$r['name'],'objectType'=>$r['object_type'],'description'=>$r['description'],'siteStreet'=>$r['site_street'],'siteHouseNumber'=>$r['site_house_number'],'sitePostalCode'=>$r['site_postal_code'],'siteCity'=>$r['site_city'],'siteCountry'=>$r['site_country'],'legacySiteAddress'=>$r['site_address'],'status'=>$r['status'],'updatedAt'=>$r['updated_at'],'offerCount'=>(int)($r['offer_count']??0),'orderCount'=>(int)($r['order_count']??0)]; }
 
     private function text(array $a,string $k,int $max): string { $v=trim((string)($a[$k]??'')); if(mb_strlen($v)>$max)$this->fail("Feld {$k} ist zu lang."); return $v; }
     private function nullable(array $a,string $k,int $max): ?string { $v=$this->text($a,$k,$max); return $v===''?null:$v; }

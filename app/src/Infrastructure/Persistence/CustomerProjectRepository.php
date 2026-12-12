@@ -17,7 +17,7 @@ final readonly class CustomerProjectRepository
     public function customers(): array
     {
         return $this->pdo->query('SELECT c.*,
-            (SELECT COUNT(*) FROM projects p WHERE p.customer_id=c.id) AS project_count,
+            ' . self::CUSTOMER_OBJECT_COUNT . ' AS project_count,
             (SELECT COUNT(*) FROM offers o WHERE o.customer_id=c.id) AS offer_count
             FROM customers c
             ORDER BY c.active DESC, c.customer_number COLLATE NOCASE, c.company_name COLLATE NOCASE, c.last_name COLLATE NOCASE')->fetchAll();
@@ -27,6 +27,12 @@ final readonly class CustomerProjectRepository
     public const CUSTOMER_SORTS = ['updated' => 'desc', 'number' => 'asc', 'name' => 'asc', 'city' => 'asc', 'type' => 'asc'];
     public const CUSTOMER_FILTERS = ['type', 'archived'];
     private const CUSTOMER_NAME = "CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name || ' ' || c.last_name) END";
+    /**
+     * Objekte eines Kunden ergeben sich ausschließlich aus seinen Angeboten und Aufträgen
+     * (Objekte selbst sind kundenunabhängig).
+     */
+    private const CUSTOMER_OBJECT_COUNT = '(SELECT COUNT(*) FROM (SELECT o.project_id FROM offers o WHERE o.customer_id=c.id AND o.project_id IS NOT NULL
+        UNION SELECT r.project_id FROM orders r WHERE r.customer_id=c.id AND r.project_id IS NOT NULL))';
 
     /** @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string} */
     public function customerPage(ListQuery $query): array
@@ -45,7 +51,7 @@ final readonly class CustomerProjectRepository
         return $page->fetch(
             "c.id, c.customer_number, c.customer_type, c.postal_code, c.city, c.active, c.updated_at, {$name} AS display_name,
              (SELECT COUNT(*) FROM customer_contacts co WHERE co.customer_id=c.id) AS contact_count,
-             (SELECT COUNT(*) FROM projects p WHERE p.customer_id=c.id) AS project_count,
+             " . self::CUSTOMER_OBJECT_COUNT . " AS project_count,
              (SELECT COUNT(DISTINCT COALESCE(o.revision_root_id, o.id)) FROM offers o WHERE o.customer_id=c.id) AS offer_count",
             'customers c',
             [
@@ -60,31 +66,35 @@ final readonly class CustomerProjectRepository
         );
     }
 
-    /** Sortierbare Spalten der Projektübersicht mit natürlicher Richtung. */
-    public const PROJECT_SORTS = ['updated' => 'desc', 'number' => 'asc', 'name' => 'asc', 'customer' => 'asc', 'status' => 'asc', 'city' => 'asc'];
-    public const PROJECT_FILTERS = ['status'];
+    /** Sortierbare Spalten der Objektübersicht mit natürlicher Richtung. */
+    public const PROJECT_SORTS = ['updated' => 'desc', 'number' => 'asc', 'name' => 'asc', 'type' => 'asc', 'status' => 'asc', 'city' => 'asc'];
+    public const PROJECT_FILTERS = ['status', 'type'];
+    /** Objekttypen (projects.object_type); dienen nur der Organisation und Filterung. */
+    public const OBJECT_TYPES = ['building', 'site', 'facility', 'project', 'other'];
 
     /** @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string} */
     public function projectPage(ListQuery $query): array
     {
-        // Altprojekte ohne verknüpften Kunden zeigen ihren freien Kundennamen.
-        $customer = 'COALESCE(' . self::CUSTOMER_NAME . ", NULLIF(p.customer_name, ''))";
         $page = (new Paginator($this->pdo))
-            ->search($query, ['p.project_number', 'p.name', $customer, "trim(co.first_name || ' ' || co.last_name)", 'p.site_postal_code', 'p.site_city']);
-        if (in_array($query->filter('status'), ['draft', 'active', 'completed', 'archived'], true)) {
+            ->search($query, ['p.project_number', 'p.name', 'p.site_street', 'p.site_postal_code', 'p.site_city', 'p.site_address']);
+        if (in_array($query->filter('status'), ['active', 'archived'], true)) {
             $page->where('p.status = :project_status', ['project_status' => (string) $query->filter('status')]);
+        }
+        if (in_array($query->filter('type'), self::OBJECT_TYPES, true)) {
+            $page->where('p.object_type = :object_type', ['object_type' => (string) $query->filter('type')]);
         }
 
         return $page->fetch(
-            "p.id, p.project_number, p.name, p.status, p.site_postal_code, p.site_city, p.updated_at, {$customer} AS customer_display_name,
-             (SELECT COUNT(DISTINCT COALESCE(o.revision_root_id, o.id)) FROM offers o WHERE o.project_id=p.id) AS offer_count",
-            'projects p LEFT JOIN customers c ON c.id=p.customer_id LEFT JOIN customer_contacts co ON co.id=p.contact_id',
+            "p.id, p.project_number, p.name, p.object_type, p.status, p.site_street, p.site_house_number, p.site_postal_code, p.site_city, p.updated_at,
+             (SELECT COUNT(DISTINCT COALESCE(o.revision_root_id, o.id)) FROM offers o WHERE o.project_id=p.id) AS offer_count,
+             (SELECT COUNT(*) FROM orders r WHERE r.project_id=p.id) AS order_count",
+            'projects p',
             [
                 'updated' => 'p.updated_at',
                 'number' => 'p.project_number COLLATE NOCASE',
                 'name' => 'p.name COLLATE NOCASE',
-                'customer' => "{$customer} COLLATE NOCASE",
-                'status' => "CASE p.status WHEN 'draft' THEN 0 WHEN 'active' THEN 1 WHEN 'completed' THEN 2 ELSE 3 END",
+                'type' => "CASE p.object_type WHEN 'building' THEN 0 WHEN 'site' THEN 1 WHEN 'facility' THEN 2 WHEN 'project' THEN 3 WHEN 'other' THEN 4 END",
+                'status' => "CASE p.status WHEN 'active' THEN 0 ELSE 1 END",
                 'city' => "NULLIF(p.site_city, '') COLLATE NOCASE",
             ],
             'p.id',
@@ -157,49 +167,51 @@ final readonly class CustomerProjectRepository
         $this->execute('UPDATE customers SET customer_number=:number WHERE id=:id', ['number' => $number, 'id' => $id]);
     }
 
-    public function customerHasProjects(string $id): bool
-    {
-        $statement = $this->pdo->prepare('SELECT EXISTS(SELECT 1 FROM projects WHERE customer_id=:id)');
-        $statement->execute(['id' => $id]);
-        return (bool) $statement->fetchColumn();
-    }
-
     /** @return list<array<string,mixed>> */
     public function projects(): array
     {
-        return $this->pdo->query("SELECT p.*, c.customer_number,
-            CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name || ' ' || c.last_name) END AS linked_customer_name,
-            trim(co.first_name || ' ' || co.last_name) AS contact_name,
-            (SELECT COUNT(*) FROM offers o WHERE o.project_id=p.id) AS offer_count
-            FROM projects p LEFT JOIN customers c ON c.id=p.customer_id LEFT JOIN customer_contacts co ON co.id=p.contact_id
-            ORDER BY CASE p.status WHEN 'active' THEN 0 WHEN 'draft' THEN 1 WHEN 'completed' THEN 2 ELSE 3 END, p.updated_at DESC")->fetchAll();
+        return $this->pdo->query("SELECT p.*,
+            (SELECT COUNT(DISTINCT COALESCE(o.revision_root_id, o.id)) FROM offers o WHERE o.project_id=p.id) AS offer_count,
+            (SELECT COUNT(*) FROM orders r WHERE r.project_id=p.id) AS order_count
+            FROM projects p
+            ORDER BY CASE p.status WHEN 'active' THEN 0 ELSE 1 END, p.updated_at DESC")->fetchAll();
     }
 
     /** @return array<string,mixed>|null */
     public function project(string $id): ?array
     {
-        return $this->one("SELECT p.*, c.customer_number,
-            CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name || ' ' || c.last_name) END AS linked_customer_name,
-            trim(co.first_name || ' ' || co.last_name) AS contact_name
-            FROM projects p LEFT JOIN customers c ON c.id=p.customer_id LEFT JOIN customer_contacts co ON co.id=p.contact_id WHERE p.id=:id", ['id' => $id]);
+        return $this->one('SELECT p.*,
+            (SELECT COUNT(DISTINCT COALESCE(o.revision_root_id, o.id)) FROM offers o WHERE o.project_id=p.id) AS offer_count,
+            (SELECT COUNT(*) FROM orders r WHERE r.project_id=p.id) AS order_count
+            FROM projects p WHERE p.id=:id', ['id' => $id]);
+    }
+
+    /**
+     * Nachweis des Kundenbezugs vor der Umstellung auf Objekte (Migration 0055), nur lesend.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function legacyCustomer(string $projectId): ?array
+    {
+        return $this->one('SELECT * FROM project_legacy_customers WHERE project_id=:id', ['id' => $projectId]);
     }
 
     /** @param array<string,mixed> $data */
     public function insertProject(array $data): void
     {
         $this->execute('INSERT INTO projects
-            (id, project_number, name, description, customer_id, contact_id, customer_name, site_street, site_house_number,
+            (id, project_number, name, object_type, description, site_street, site_house_number,
              site_postal_code, site_city, site_country, site_address, status, created_at, updated_at)
-            VALUES (:id,:project_number,:name,:description,:customer_id,:contact_id,:customer_name,:site_street,:site_house_number,
+            VALUES (:id,:project_number,:name,:object_type,:description,:site_street,:site_house_number,
              :site_postal_code,:site_city,:site_country,:site_address,:status,:created_at,:updated_at)', $data);
     }
 
     /** @param array<string,mixed> $data */
     public function updateProject(array $data): void
     {
-        $this->execute('UPDATE projects SET name=:name, description=:description, customer_id=:customer_id, contact_id=:contact_id,
-            customer_name=:customer_name, site_street=:site_street, site_house_number=:site_house_number,
-            site_postal_code=:site_postal_code, site_city=:site_city, site_country=:site_country, site_address=:site_address,
+        $this->execute('UPDATE projects SET name=:name, object_type=:object_type, description=:description,
+            site_street=:site_street, site_house_number=:site_house_number, site_postal_code=:site_postal_code,
+            site_city=:site_city, site_country=:site_country, site_address=:site_address,
             status=:status, updated_at=:updated_at WHERE id=:id', $data);
     }
 

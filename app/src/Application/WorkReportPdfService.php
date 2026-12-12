@@ -77,14 +77,14 @@ final readonly class WorkReportPdfService
                 ['Leistungsdatum', $period],
                 ['Kundennummer', (string) ($report['customerNumber'] ?? '')],
                 ['Auftrag', $report['orderId'] ? trim($report['orderNumber'] . ' · ' . $report['orderTitle']) : ''],
-                ['Projekt', $report['projectNumber'] ? trim($report['projectNumber'] . ' · ' . $report['projectName']) : ''],
-                ['Einsatzort / Objekt', $longLocation ? '' : $location],
+                ['Objekt', $report['projectNumber'] ? trim($report['projectNumber'] . ' · ' . $report['projectName']) : ''],
+                ['Einsatzort', $longLocation ? '' : $location],
                 ['Ansprechpartner', (string) ($report['contactPerson'] ?? '')],
             ],
         );
 
         if ($longLocation) {
-            $pdf->section('Einsatzort / Objekt');
+            $pdf->section('Einsatzort');
             $pdf->paragraph($location);
         }
         $pdf->section('Ausgeführte Arbeiten');

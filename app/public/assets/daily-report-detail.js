@@ -166,7 +166,7 @@
   }
 
   /**
-   * Zuordnung: Kunde, Projekt und Auftrag. Die Arbeitszeiten sind tatsächliche Arbeitszeit und
+   * Zuordnung: Kunde, Objekt und Auftrag. Die Arbeitszeiten sind tatsächliche Arbeitszeit und
    * erscheinen genau einmal in der Zeiterfassung der Mitarbeiter; sie folgen dem Auftrag des
    * Berichts. Büro: Auftrag zuordnen, ändern oder entfernen (protokolliert).
    */
@@ -176,14 +176,14 @@
   function renderAssignment() {
     const box = root.querySelector("[data-assignment]");
     const assigned = report.order_assigned_at ? ` <small class="muted">zugeordnet von ${esc(report.order_assigned_by_name)} am ${format.dateTime(report.order_assigned_at)}</small>` : "";
-    // Primär das Kostenziel, danach Kunde und Projekt als optionale Kontextangaben.
+    // Primär das Kostenziel, danach Kunde und Objekt als optionale Kontextangaben.
     const lines = [
       `<dt>Auftrag / Kostenstelle</dt><dd>${report.order_id
         ? `<a href="${Calight.paths.order(report.order_id)}">${esc(report.order_number)} · ${esc(report.order_title)}</a>${assigned}`
         : report.cost_center_id ? `${esc(report.cost_center_number)} · ${esc(report.cost_center_name)} <small class="muted">Kostenstelle</small>${assigned}`
           : '<span class="muted">Ohne Zuordnung</span>'}</dd>`,
       report.customer_id ? `<dt>Kunde</dt><dd>${esc(report.customer_name)}${report.customer_number ? ` <span class="muted">(${esc(report.customer_number)})</span>` : ""}</dd>` : "",
-      report.project_id ? `<dt>Projekt</dt><dd>${esc([report.project_number, report.project_name].filter(Boolean).join(" · "))}</dd>` : "",
+      report.project_id ? `<dt>Objekt</dt><dd>${esc([report.project_number, report.project_name].filter(Boolean).join(" · "))}</dd>` : "",
     ];
     const events = report.orderEvents || [];
     box.innerHTML = `<dl class="report-assignment">${lines.join("")}</dl>
@@ -312,8 +312,8 @@
       notify(message, "Bitte zuerst die Änderungen speichern.", "warning");
       return;
     }
-    // Gemeinsames Feld: Aufträge dieses Kunden (passendes Projekt) und allgemeine Kostenstellen.
-    // Mit Kunde nur dessen Aufträge (passendes Projekt); ohne Kunde alle erlaubten Aufträge (der Kunde wird übernommen).
+    // Gemeinsames Feld: Aufträge dieses Kunden (passendes Objekt) und allgemeine Kostenstellen.
+    // Mit Kunde nur dessen Aufträge (passendes Objekt); ohne Kunde alle erlaubten Aufträge (der Kunde wird übernommen).
     const customerOrders = new Set(referenceOrders.filter((order) => (!report.customer_id || order.customer_id === report.customer_id)
       && (report.order_id || !report.project_id || !order.project_id || order.project_id === report.project_id)).map((order) => order.id));
     const targets = referenceTargets.filter((target) => target.type !== "order" || customerOrders.has(target.id));

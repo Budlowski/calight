@@ -31,7 +31,7 @@ final class OfferRevisionTest extends TestCase
             $calculator=new OfferCalculator(new PriceCalculator());$store=new OfferJsonStore($tmp.'/offers',$validator);
             $service=new OfferService($pdo,$projects,$repository,$store,$calculator,new NumberRangeRepository($pdo),
                 new OfferPdfService($pdo,new DocumentSettingsRepository($pdo),$validator,$calculator));
-            $project=$projects->create('Revisionen','Kunde','Baustelle');$original=$service->createDraft($project,'Angebot mit Revisionen');
+            [$project,$customer]=self::objectAndCustomer($pdo,'Revisionen','Kunde','Baustelle');$original=$service->createDraft($project,'Angebot mit Revisionen',$customer);
             $loaded=$service->loadDraft($original);$document=$loaded['offer'];$document['nodes']=[[
                 'id'=>Uuid::v4(),'type'=>'position','positionType'=>'normal','workStatus'=>'done','shortText'=>'Leistung','longText'=>'',
                 'quantity'=>'1.000','unit'=>'Stk.','manualUnitPrice'=>'100.00','components'=>[],

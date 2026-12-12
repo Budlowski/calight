@@ -1,4 +1,4 @@
-// Bearbeitungsseiten für Kunden (/customers/{id}) und Projekte (/projects/{id}/edit).
+// Bearbeitungsseiten für Kunden (/customers/{id}) und Objekte (/projects/{id}/edit).
 (() => {
   "use strict";
 
@@ -14,7 +14,6 @@
   const isCustomer = kind === "customer";
   const endpoint = isCustomer ? `/api/customers/${encodeURIComponent(id)}` : `/api/projects/${encodeURIComponent(id)}`;
 
-  let customers = [];
   let item = null;
   let contacts = [];
   let addresses = [];
@@ -22,7 +21,8 @@
   let saving = false;
 
   const CUSTOMER_FIELDS = ["customerNumber", "customerType", "companyName", "firstName", "lastName", "street", "houseNumber", "postalCode", "city", "country", "email", "phone", "website", "vatId", "notes"];
-  const PROJECT_FIELDS = ["projectNumber", "name", "status", "description", "customerId", "customerName", "siteStreet", "siteHouseNumber", "sitePostalCode", "siteCity", "siteCountry"];
+  // Objekte sind kundenunabhängig: keine Kunden- oder Ansprechpartnerfelder.
+  const PROJECT_FIELDS = ["projectNumber", "name", "status", "objectType", "description", "siteStreet", "siteHouseNumber", "sitePostalCode", "siteCity", "siteCountry"];
 
   const input = (row, field, label, type = "text") => `<label>${label}<input data-field="${field}" type="${type}" value="${esc(row[field])}"></label>`;
   const recordHeading = (label, action) => `<div class="inline-record-heading"><strong>${label}</strong><button class="button button-light button-small button-danger-light" type="button" ${action} data-icon="trash">Entfernen</button></div>`;
@@ -62,16 +62,6 @@
     form.elements.lastName.required = !company;
   }
 
-  function renderContactOptions(selected = "") {
-    const customer = customers.find((row) => row.id === form.elements.customerId.value);
-    form.elements.contactId.innerHTML = '<option value="">Kein Ansprechpartner</option>' + (customer?.contacts || [])
-      .map((contact) => `<option value="${esc(contact.id)}"${contact.id === selected ? " selected" : ""}>${esc(`${contact.firstName} ${contact.lastName}`.trim())}${contact.function ? ` · ${esc(contact.function)}` : ""}</option>`)
-      .join("");
-    form.elements.contactId.disabled = !customer;
-    // Der freie Kundenname ist nur für Altprojekte ohne verknüpften Kunden relevant.
-    root.querySelector("[data-legacy]").hidden = Boolean(customer);
-  }
-
   function fillCustomer() {
     for (const name of CUSTOMER_FIELDS) form.elements[name].value = item[name] ?? "";
     contacts = structuredClone(item.contacts || []);
@@ -82,12 +72,7 @@
   }
 
   function fillProject() {
-    form.elements.customerId.innerHTML = '<option value="">Kein Kunde zugeordnet</option>' + customers
-      .filter((row) => row.active || row.id === item.customerId)
-      .map((row) => `<option value="${esc(row.id)}">${esc(row.customerNumber || "Ohne Nr.")} · ${esc(row.displayName)}</option>`)
-      .join("");
     for (const name of PROJECT_FIELDS) form.elements[name].value = item[name] ?? "";
-    renderContactOptions(item.contactId || "");
   }
 
   function payload() {
@@ -98,9 +83,8 @@
 
   async function load() {
     const data = await api("/api/customer-projects");
-    customers = data.customers;
     item = (isCustomer ? data.customers : data.projects).find((row) => row.id === id);
-    if (!item) throw new Error(isCustomer ? "Kunde wurde nicht gefunden." : "Projekt wurde nicht gefunden.");
+    if (!item) throw new Error(isCustomer ? "Kunde wurde nicht gefunden." : "Objekt wurde nicht gefunden.");
     if (isCustomer) fillCustomer();
     else fillProject();
     dirty = false;
@@ -119,7 +103,7 @@
       await api(endpoint, { method: "PUT", body: payload() });
       dirty = false;
       await load();
-      notify(message, isCustomer ? "Kunde wurde gespeichert." : "Projekt wurde gespeichert.", "success");
+      notify(message, isCustomer ? "Kunde wurde gespeichert." : "Objekt wurde gespeichert.", "success");
     } catch (exception) {
       error.textContent = exception.message;
       error.hidden = false;
@@ -187,11 +171,6 @@
         dirty = false;
         location.assign("/customers");
       });
-    });
-  } else {
-    form.elements.customerId.addEventListener("change", () => {
-      renderContactOptions();
-      dirty = true;
     });
   }
 

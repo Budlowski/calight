@@ -30,7 +30,7 @@ final class ModuleService
     public const DEFINITIONS = [
         'core' => [
             'icon' => 'layout-dashboard', 'label' => 'Basissystem', 'implemented' => true,
-            'description' => 'Kunden, Projekte, Angebote, Aufträge, Aufmaße, Dokumente und Stammdaten.',
+            'description' => 'Kunden, Objekte, Angebote, Aufträge, Aufmaße, Dokumente und Stammdaten.',
         ],
         'work_tracking' => [
             'icon' => 'clock-3', 'label' => 'Arbeitserfassung', 'implemented' => true,

@@ -1,5 +1,5 @@
 -- Testdaten für SystemPurgeTest (nur isolierte Testdatenbanken).
--- Admin u-admin, Büro u-office. Kunde c1 mit Projekt p1, Regieauftrag o1, Tagesberichten,
+-- Admin u-admin, Büro u-office. Kunde c1, Objekt p1 (kundenunabhängig), Regieauftrag o1, Tagesberichten,
 -- festgeschriebener Zeiterfassungswoche, Fahrt, Material, Dokumenten; Kunde c2 ohne Vorgänge.
 INSERT INTO users (id, username, password_hash, display_name, role, active, created_at, updated_at) VALUES
     ('u-admin', 'admin-test', 'hash', 'Admin', 'admin', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
@@ -13,8 +13,8 @@ INSERT INTO assigned_numbers (id, number_range_id, business_number, entity_type,
 INSERT INTO assigned_numbers (id, number_range_id, business_number, entity_type, entity_id, counter_value, assigned_manually, assigned_at)
     SELECT 'n2', id, 'K-2', 'customer', 'c2', 10002, 0, '2026-01-01T00:00:00Z' FROM number_ranges WHERE code = 'customer';
 
-INSERT INTO projects (id, project_number, customer_id, name, created_at, updated_at) VALUES
-    ('p1', 'P-1', 'c1', 'Testprojekt', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+INSERT INTO projects (id, project_number, name, status, created_at, updated_at) VALUES
+    ('p1', 'P-1', 'Testobjekt', 'active', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
 INSERT INTO orders (id, order_number, customer_id, order_type, title, order_date, status, created_at, updated_at) VALUES
     ('o1', 'A-1', 'c1', 'regie', 'Regie', '2026-03-01', 'in_progress', '2026-03-01T00:00:00Z', '2026-03-01T00:00:00Z');
 
@@ -52,7 +52,7 @@ INSERT INTO time_statements (id, employee_id, period_type, period_key, from_date
 INSERT INTO material_requests (id, customer_id, order_id, daily_report_id, description, created_by_user_id, created_at, updated_at) VALUES
     ('mr1', 'c1', 'o1', 'd1', 'Kabel', 'u-admin', '2026-03-10T08:00:00Z', '2026-03-10T08:00:00Z');
 
--- Dokumente: a1 nur am Kunden c1, a2 am Projekt p1 und am Kunden c2 (gemeinsam verwendet).
+-- Dokumente: a1 nur am Kunden c1, a2 am Objekt p1 und am Kunden c2 (gemeinsam verwendet).
 INSERT INTO attachments (id, original_name, mime_type, size_bytes, sha256, storage_path, uploaded_by_user_id, created_at) VALUES
     ('a1', 'plan.pdf', 'application/pdf', 10, 'x', 'attachments/a1.pdf', 'u-admin', '2026-01-02T00:00:00Z'),
     ('a2', 'foto.pdf', 'application/pdf', 10, 'x', 'attachments/a2.pdf', 'u-admin', '2026-01-02T00:00:00Z');

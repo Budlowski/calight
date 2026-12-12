@@ -185,9 +185,10 @@ final class MobileFrontendTest extends TestCase
                 ->execute(['id' => $customer, 'now' => $now]);
             $pdo->prepare("INSERT INTO customer_contacts(id,customer_id,first_name,last_name,mobile,created_at,updated_at) VALUES(:id,:customer,'Erika','Muster','0170 1234567',:now,:now)")
                 ->execute(['id' => $contact, 'customer' => $customer, 'now' => $now]);
-            $pdo->prepare("INSERT INTO projects(id,project_number,name,customer_id,contact_id,site_street,site_house_number,site_postal_code,site_city,status,created_at,updated_at)
-                VALUES(:id,'P1','Neubau',:customer,:contact,'Hauptstraße','5','12345','Musterstadt','active',:now,:now)")
-                ->execute(['id' => $project, 'customer' => $customer, 'contact' => $contact, 'now' => $now]);
+            // Objekt ohne Kundenbezug; Ansprechpartner kommen aus dem Auftragskunden.
+            $pdo->prepare("INSERT INTO projects(id,project_number,name,site_street,site_house_number,site_postal_code,site_city,status,created_at,updated_at)
+                VALUES(:id,'P1','Neubau','Hauptstraße','5','12345','Musterstadt','active',:now,:now)")
+                ->execute(['id' => $project, 'now' => $now]);
             $admin = $this->user($pdo, 'admin', $now);
             $office = $this->user($pdo, 'office', $now);
             $technician = $this->user($pdo, 'technician', $now);

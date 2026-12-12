@@ -1,4 +1,4 @@
-// Übersichtsseiten für Kunden und Projekte; `data-page` wählt das Modul.
+// Übersichtsseiten für Kunden und Objekte (technisch „projects“); `data-page` wählt das Modul.
 (() => {
   "use strict";
 
@@ -11,7 +11,10 @@
   const canWrite = root.dataset.canWrite === "1";
   const message = root.querySelector("#admin-message");
   const results = root.querySelector(isCustomers ? "#customer-list" : "#project-list");
-  const projectStatuses = { draft: "Entwurf", active: "Aktiv", completed: "Abgeschlossen", archived: "Archiviert" };
+  // Bezeichnungen aus CustomerProjectService (Template), keine zweite Liste im Skript.
+  const projectStatuses = JSON.parse(root.dataset.statusLabels || "{}");
+  const objectTypes = JSON.parse(root.dataset.objectTypes || "{}");
+  const typeLabel = (item) => (item.objectType ? objectTypes[item.objectType] || item.objectType : "");
 
   const customerHref = (item) => `/customers/${encodeURIComponent(item.id)}`;
   const projectHref = (item) => `/projects/${encodeURIComponent(item.id)}`;
@@ -38,7 +41,7 @@
       <div class="overview-card-meta">
         <span>${esc(place(item.postalCode, item.city) || "Kein Ort")}</span>
         <span>${item.contactCount} Ansprechpartner</span>
-        <span>${item.projectCount} Projekte</span>
+        <span>${item.projectCount} Objekte</span>
         <span>${item.offerCount} Angebote</span>
       </div>
       ${canWrite ? `<div class="overview-card-actions">${customerActions(item)}</div>` : ""}
@@ -47,7 +50,7 @@
   const customerTable = (items, header) => `
     <thead><tr>
       ${header("number", "Kundennummer", "cell-number")}${header("name", "Name / Firma", "cell-title")}${header("city", "Ort", "cell-text")}${header("type", "Kundentyp", "cell-type")}
-      <th class="cell-count">Ansprechp.</th><th class="cell-count">Projekte</th><th class="cell-count">Angebote</th>
+      <th class="cell-count">Ansprechp.</th><th class="cell-count" title="Objekte aus Angeboten und Aufträgen">Objekte</th><th class="cell-count">Angebote</th>
       ${header("updated", "Geändert", "cell-date")}${canWrite ? '<th class="cell-actions">Aktionen</th>' : ""}
     </tr></thead>
     <tbody>${items.map((item) => `
@@ -68,9 +71,9 @@
       <div class="management-card-head"><span class="service-number">${esc(item.projectNumber || "Ohne Nr.")}</span>${projectBadge(item)}</div>
       <div class="overview-card-title" title="${esc(item.name)}">${esc(item.name)}</div>
       <div class="overview-card-meta">
-        <span>${esc(item.customerName || "Kein Kunde")}</span>
-        <span>${esc(place(item.sitePostalCode, item.siteCity) || "Kein Baustellenort")}</span>
-        <span>${item.offerCount} Angebote</span>
+        <span>${esc(typeLabel(item) || "Ohne Objekttyp")}</span>
+        <span>${esc(place(item.sitePostalCode, item.siteCity) || "Kein Ort")}</span>
+        <span>${item.offerCount} Angebote · ${item.orderCount} Aufträge</span>
         <span>Geändert ${format.date(item.updatedAt)}</span>
       </div>
       ${canWrite ? `<div class="overview-card-actions">${projectActions(item)}</div>` : ""}
@@ -78,18 +81,19 @@
 
   const projectTable = (items, header) => `
     <thead><tr>
-      ${header("number", "Projektnummer", "cell-number")}${header("name", "Projektbezeichnung", "cell-title")}${header("customer", "Kunde", "cell-text")}
-      ${header("status", "Status", "cell-status")}${header("city", "Baustellenort", "cell-text")}<th class="cell-count">Angebote</th>
+      ${header("number", "Objektnummer", "cell-number")}${header("name", "Objektbezeichnung", "cell-title")}${header("type", "Objekttyp", "cell-text")}
+      ${header("status", "Status", "cell-status")}${header("city", "Ort", "cell-text")}<th class="cell-count">Angebote</th><th class="cell-count">Aufträge</th>
       ${header("updated", "Geändert", "cell-date")}${canWrite ? '<th class="cell-actions">Aktionen</th>' : ""}
     </tr></thead>
     <tbody>${items.map((item) => `
       <tr tabindex="0" data-href="${projectHref(item)}"${item.status === "archived" ? ' class="archived-row"' : ""}>
         <td class="cell-number">${esc(item.projectNumber || "Ohne Nr.")}</td>
         <td class="cell-title" title="${esc(item.name)}">${esc(item.name)}</td>
-        <td class="cell-text" title="${esc(item.customerName || "")}">${esc(item.customerName || "Kein Kunde")}</td>
+        <td class="cell-text">${esc(typeLabel(item) || "–")}</td>
         <td class="cell-status">${projectBadge(item)}</td>
         <td class="cell-text">${esc(place(item.sitePostalCode, item.siteCity) || "–")}</td>
         <td class="cell-count">${item.offerCount}</td>
+        <td class="cell-count">${item.orderCount}</td>
         <td class="cell-date">${format.date(item.updatedAt)}</td>
         ${canWrite ? `<td class="cell-actions">${projectActions(item)}</td>` : ""}
       </tr>`).join("")}</tbody>`;
@@ -124,7 +128,7 @@
     endpoint: "/api/projects",
     results,
     search: root.querySelector("#project-search"),
-    filters: { status: root.querySelector("#project-status-filter") },
+    filters: { status: root.querySelector("#project-status-filter"), type: root.querySelector("#project-type-filter") },
     sortSelect: root.querySelector("#project-sort"),
     count: root.querySelector("#project-result-count"),
     reset: root.querySelector("#project-reset"),
@@ -132,15 +136,15 @@
     defaultSort: "updated",
     sorts: {
       updated: { label: "Zuletzt geändert", type: "date", dir: "desc" },
-      number: { label: "Projektnummer", dir: "asc" },
-      name: { label: "Projektbezeichnung", dir: "asc" },
-      customer: { label: "Kunde", dir: "asc" },
+      number: { label: "Objektnummer", dir: "asc" },
+      name: { label: "Objektbezeichnung", dir: "asc" },
+      type: { label: "Objekttyp", dir: "asc" },
       status: { label: "Status", dir: "asc" },
-      city: { label: "Baustellenort", dir: "asc" },
+      city: { label: "Ort", dir: "asc" },
     },
-    emptyText: "Noch keine Projekte vorhanden.",
-    noMatchText: "Keine Projekte entsprechen der aktuellen Auswahl.",
-    loadingText: "Projekte werden geladen …",
+    emptyText: "Noch keine Objekte vorhanden.",
+    noMatchText: "Keine Objekte entsprechen der aktuellen Auswahl.",
+    loadingText: "Objekte werden geladen …",
     renderTable: projectTable,
     renderCard: projectCard,
   });
@@ -195,52 +199,34 @@
     });
   }
 
-  // Die Kundenauswahl im Projektdialog braucht Ansprechpartner und wird erst beim Öffnen geladen.
-  async function newProject() {
-    let customers;
-    try {
-      customers = (await api("/api/customer-projects")).customers;
-    } catch (exception) {
-      notify(message, exception.message);
-      return;
-    }
+  // Objekte werden ohne Kundenbezug angelegt; Kunden ergeben sich aus Angeboten und Aufträgen.
+  function newProject() {
     const form = document.createElement("form");
     form.className = "form-stack";
     form.noValidate = true;
-    const customerOptions = customers
-      .filter((item) => item.active)
-      .map((item) => `<option value="${esc(item.id)}">${esc(item.customerNumber || "Ohne Nr.")} · ${esc(item.displayName)}</option>`)
+    const typeOptions = Object.entries(objectTypes)
+      .map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`)
       .join("");
     form.innerHTML = `
       <div class="dialog-form-grid">
-        <label class="span-all">Projektbezeichnung <span aria-hidden="true">*</span><input name="name" maxlength="200" required></label>
-        <label>Kunde (optional)<select name="customerId"><option value="">Kein Kunde</option>${customerOptions}</select></label>
-        <label>Ansprechpartner (optional)<select name="contactId" disabled><option value="">Kein Ansprechpartner</option></select></label>
-        <label>Projektnummer<input name="projectNumber" maxlength="100" placeholder="Automatisch"></label>
-        <label>Status<select name="status"><option value="draft">Entwurf</option><option value="active">Aktiv</option><option value="completed">Abgeschlossen</option></select></label>
+        <label class="span-all">Objektbezeichnung <span aria-hidden="true">*</span><input name="name" maxlength="200" required></label>
+        <label>Objekttyp (optional)<select name="objectType"><option value="">Ohne Objekttyp</option>${typeOptions}</select></label>
+        <label>Objektnummer<input name="projectNumber" maxlength="100" placeholder="Automatisch"></label>
         ${addressFields("site")}
       </div>
       <p class="field-error" data-dialog-error hidden></p>`;
-    form.elements.customerId.addEventListener("change", () => {
-      const customer = customers.find((item) => item.id === form.elements.customerId.value);
-      const select = form.elements.contactId;
-      select.innerHTML = '<option value="">Kein Ansprechpartner</option>' + (customer?.contacts || [])
-        .map((contact) => `<option value="${esc(contact.id)}">${esc(`${contact.firstName} ${contact.lastName}`.trim())}</option>`)
-        .join("");
-      select.disabled = !customer;
-    });
 
     Calight.createDialog({
-      title: "Projekt anlegen",
+      title: "Objekt anlegen",
       form,
       submitLabel: "Anlegen",
-      discardMessage: "Das begonnene Projekt verwerfen?",
+      discardMessage: "Das begonnene Objekt verwerfen?",
       initialFocus: '[name="name"]',
       submit: async () => {
         const data = Object.fromEntries(new FormData(form));
         const saved = await api("/api/projects", {
           method: "POST",
-          body: { ...data, autoProjectNumber: !data.projectNumber, siteCountry: "Deutschland" },
+          body: { ...data, status: "active", autoProjectNumber: !data.projectNumber, siteCountry: "Deutschland" },
         });
         location.assign(projectHref(saved));
       },

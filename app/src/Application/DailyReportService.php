@@ -28,7 +28,7 @@ use Throwable;
  * Tagesberichte (fachlich vormals „Tagesberichte“, technisch daily_reports): interne
  * Dokumentation von Tätigkeiten und tatsächlichen Mitarbeiterstunden – für Kundenaufträge wie für
  * interne Tätigkeiten. Primär optional ein Kostenziel: Kundenauftrag ODER allgemeine Kostenstelle
- * ODER keines. Kunde und Projekt sind optionale Kontextangaben (bei Auftrag dessen Kunde).
+ * ODER keines. Kunde und Objekt sind optionale, voneinander unabhängige Kontextangaben (bei Auftrag die des Auftrags).
  * Jede Mitarbeiterstundenposition ist tatsächliche Arbeitszeit und hat genau eine zentrale
  * Zeitbuchung (ReportTimeBookings, gleiche Transaktion); Stundenkorrekturen am Bericht wirken
  * unmittelbar. Die Stunden folgen dem Kostenziel des Berichts; das Büro kann es nachträglich
@@ -71,9 +71,10 @@ final readonly class DailyReportService
         $visibleOrders=OrderVisibility::visibleIds($this->pdo,$actor,array_map(static fn(array $o):string=>(string)$o['id'],$allOrders));
         $orders=array_values(array_filter($allOrders,static fn(array $o):bool=>isset($visibleOrders[(string)$o['id']])));$allEmployees=$this->employees->all();
         $employees=array_values(array_filter($allEmployees,static fn(array $e):bool=>(int)$e['active']===1&&(!$technician||(string)$e['user_id']===(string)$actor['id'])));$filterEmployees=$technician?array_values(array_filter($allEmployees,static fn(array $e):bool=>(string)$e['user_id']===(string)$actor['id'])):$allEmployees;
-        // Kunden und Projekte nur mit Nummer und Name (wie bei Rapporten), damit Monteure Berichte ohne Auftrag anlegen können.
+        // Kunden und Objekte nur mit Nummer und Name (wie bei Rapporten), damit Monteure Berichte ohne Auftrag anlegen können.
+        // Objekte sind kundenunabhängig; es werden keine Vorgänge oder Kundenbezüge eines Objekts ausgeliefert.
         $customers=array_map(static fn(array $row):array=>['id'=>$row['id'],'customerNumber'=>$row['customer_number'],'name'=>$row['name']],$this->reports->activeCustomers());
-        $projects=array_map(static fn(array $row):array=>['id'=>$row['id'],'projectNumber'=>$row['project_number'],'name'=>$row['name'],'customerId'=>$row['customer_id']],$this->reports->projectsForSelection());
+        $projects=array_map(static fn(array $row):array=>['id'=>$row['id'],'projectNumber'=>$row['project_number'],'name'=>$row['name']],$this->reports->projectsForSelection());
         // Gemeinsames Suchfeld „Auftrag / Kostenstelle“ (Aufträge mit denselben Freigaberegeln).
         // Auswahl für neue Zuordnungen: nur Aufträge, die neue Leistungen annehmen (OrderWorkRules); die Auftragsliste bleibt vollständig (Filter).
         $costTargets=(new CostTargets($this->pdo))->options(array_map(static fn(array $o):array=>['id'=>$o['id'],'orderNumber'=>$o['order_number'],'title'=>$o['title']],array_values(array_filter($orders,static fn(array $o):bool=>OrderWorkRules::acceptsNewWork((string)$o['status'])))));
@@ -172,9 +173,9 @@ final readonly class DailyReportService
 
     /**
      * Zuordnung eines neuen Tagesberichts. Primär das optionale Kostenziel (Auftrag ODER
-     * Kostenstelle); Kunde und Projekt sind optionale Kontextangaben.
-     * - Mit Auftrag: Kunde und Projekt kommen aus dem Auftrag; abweichende Angaben sind ein Fehler.
-     * - Sonst: Kunde optional (aktiv); ein Projekt nur zusammen mit seinem Kunden.
+     * Kostenstelle); Kunde und Objekt sind optionale Kontextangaben.
+     * - Mit Auftrag: Kunde und Objekt kommen aus dem Auftrag; abweichende Angaben sind ein Fehler.
+     * - Sonst: Kunde optional (aktiv); Objekt optional (aktiv), unabhängig vom Kunden.
      *
      * @param array<string,mixed> $input orderId | costCenterId, customerId, projectId
      * @param array<string,mixed> $actor
@@ -191,20 +192,20 @@ final readonly class DailyReportService
             if(!OrderWorkRules::acceptsNewWork((string)$order['status']))throw new DailyReportValidationException([OrderWorkRules::newWorkMessage($order)]);
             if($customerId!==''&&$customerId!==(string)$order['customer_id'])throw new DailyReportValidationException(['Der Auftrag gehört nicht zum ausgewählten Kunden.']);
             $orderProject=$order['project_id']!==null?(string)$order['project_id']:null;
-            if($projectId!==''&&$projectId!==$orderProject)throw new DailyReportValidationException(['Das Projekt passt nicht zum ausgewählten Auftrag.']);
+            if($projectId!==''&&$projectId!==$orderProject)throw new DailyReportValidationException(['Das Objekt passt nicht zum ausgewählten Auftrag.']);
             return['customer_id'=>(string)$order['customer_id'],'project_id'=>$orderProject,'order_id'=>$orderId,'cost_center_id'=>null];
         }
         if($customerId!==''&&!$this->reports->customerIsActive($customerId))throw new DailyReportValidationException(['Bitte einen aktiven Kunden auswählen.']);
+        // Ohne Auftrag: beliebiges aktives Objekt, unabhängig vom (optionalen) Kunden.
         if($projectId!==''){
-            if($customerId==='')throw new DailyReportValidationException(['Ein Projekt kann nur zusammen mit seinem Kunden angegeben werden.']);
-            $project=$this->reports->project($projectId);if($project===null||(string)$project['customer_id']!==$customerId||$project['status']==='archived')throw new DailyReportValidationException(['Das Projekt gehört nicht zum ausgewählten Kunden.']);
+            $project=$this->reports->project($projectId);if($project===null||$project['status']==='archived')throw new DailyReportValidationException(['Bitte ein aktives Objekt auswählen.']);
         }
         return['customer_id'=>$customerId!==''?$customerId:null,'project_id'=>$projectId!==''?$projectId:null,'order_id'=>null,'cost_center_id'=>$costCenterId];
     }
 
     /**
      * Kostenziel eines Berichts setzen, wechseln oder entfernen (Büro, orders.write): Auftrag
-     * desselben Kunden und passenden Projekts ODER aktive Kostenstelle ODER keines. Die
+     * desselben Kunden und passenden Objekts ODER aktive Kostenstelle ODER keines. Die
      * zugehörigen Zeitbuchungen erhalten dasselbe Ziel (keine neuen Buchungen). Protokolliert.
      *
      * @param array<string,mixed> $input version, orderId | costCenterId (beide leer = ohne Zuordnung)
@@ -225,7 +226,7 @@ final readonly class DailyReportService
             // Ohne Kunde übernimmt der Bericht den Auftragskunden; ein anderer Kunde wäre ein Widerspruch.
             if($report['customer_id']!==null&&(string)$order['customer_id']!==(string)$report['customer_id'])throw new DailyReportValidationException(['Der Auftrag gehört nicht zum Kunden des Berichts.']);
             $reportProject=$report['order_id']===null?$report['project_id']:null;
-            if($reportProject!==null&&$order['project_id']!==null&&(string)$reportProject!==(string)$order['project_id'])throw new DailyReportValidationException(['Der Auftrag gehört zu einem anderen Projekt als der Bericht.']);
+            if($reportProject!==null&&$order['project_id']!==null&&(string)$reportProject!==(string)$order['project_id'])throw new DailyReportValidationException(['Der Auftrag gehört zu einem anderen Objekt als der Bericht.']);
         }
         if(($order['id']??null)===$report['order_id']&&$costCenterId===$report['cost_center_id'])throw new DailyReportValidationException(['Der Bericht ist diesem Ziel bereits zugeordnet.']);
         $now=Clock::now();

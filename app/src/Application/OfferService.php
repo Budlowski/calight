@@ -38,10 +38,9 @@ final readonly class OfferService
 
     public function createDraft(?string $projectId,string $title,?string $customerId=null): string
     {
-        $project=$projectId!==null?$this->projects->find($projectId):null;
-        if($projectId!==null&&$project===null)throw new RuntimeException('Projekt wurde nicht gefunden.');
-        if($projectId!==null&&$customerId!==null&&$customerId!==''&&(string)($project['customer_id']??'')!==$customerId)throw new OfferValidationException(['Das Projekt gehört nicht zum ausgewählten Kunden.']);
-        $customerId=$projectId!==null?(string)($project['customer_id']??''):(string)$customerId;
+        // Objekte sind kundenunabhängig: Der Kunde stammt immer aus der Eingabe, nie aus dem Objekt.
+        $this->assertProject($projectId,true);
+        $customerId=(string)$customerId;
         if($customerId===''||!$this->customerExists($customerId))throw new OfferValidationException(['Ein gültiger Kunde ist erforderlich.']);
         $storageKey=$projectId??$customerId;
 
@@ -96,7 +95,8 @@ final readonly class OfferService
         $source['title'] = 'Kopie von ' . (string) $source['title'];
         $this->assignNewNodeIds($source['nodes']);
 
-        return $this->importNew($source['projectId']!==null?(string)$source['projectId']:null,$source,(string)($source['customerId']??''),(string)($source['documentType']??'offer'),$source['orderId']??null);
+        // Die Kopie behält das Objekt der Vorlage, auch wenn es inzwischen archiviert ist.
+        return $this->importNew($source['projectId']!==null?(string)$source['projectId']:null,$source,(string)($source['customerId']??''),(string)($source['documentType']??'offer'),$source['orderId']??null,false);
     }
 
     /** @return array{deleted:true,projectId:string} */
@@ -121,7 +121,7 @@ final readonly class OfferService
     }
 
     /**
-     * Alle aktuellen Angebotsstände (neueste Revision je Kette), optional für ein Projekt.
+     * Alle aktuellen Angebotsstände (neueste Revision je Kette), optional für ein Objekt.
      *
      * @return list<array<string,mixed>>
      */
@@ -465,10 +465,10 @@ final readonly class OfferService
     }
 
     /** @param array<string,mixed> $imported */
-    public function importNew(?string $projectId,array $imported,?string $customerId=null,string $documentType='offer',?string $orderId=null): string
+    public function importNew(?string $projectId,array $imported,?string $customerId=null,string $documentType='offer',?string $orderId=null,bool $requireActiveProject=true): string
     {
-        $project=$projectId!==null?$this->projects->find($projectId):null;if($projectId!==null&&$project===null)throw new RuntimeException('Projekt wurde nicht gefunden.');if($projectId!==null&&$customerId!==null&&$customerId!==''&&(string)($project['customer_id']??'')!==$customerId)throw new OfferValidationException(['Das Projekt gehört nicht zum ausgewählten Kunden.']);
-        $customerId=$projectId!==null?(string)($project['customer_id']??''):(string)$customerId;if($customerId===''||!$this->customerExists($customerId))throw new OfferValidationException(['Ein gültiger Kunde ist erforderlich.']);
+        $this->assertProject($projectId,$requireActiveProject);
+        $customerId=(string)$customerId;if($customerId===''||!$this->customerExists($customerId))throw new OfferValidationException(['Ein gültiger Kunde ist erforderlich.']);
         $storageKey=$projectId??$customerId;
         $id = Uuid::v4();
         if(!in_array($documentType,['offer','change_order'],true)||($documentType==='change_order'&&$orderId===null))throw new OfferValidationException(['Ungültige Dokumentart oder Auftragszuordnung.']);
@@ -497,6 +497,18 @@ final readonly class OfferService
         (new OfferValidator())->validate($offer);
         $this->calculator->calculate($offer);
         return $offer;
+    }
+
+    /**
+     * Objektzuordnung prüfen: beliebiges Objekt ohne Kundenfilter; neue Zuordnungen nur zu aktiven
+     * (nicht archivierten) Objekten. Revisionen, Nachträge und Kopien behalten das bestehende Objekt.
+     */
+    private function assertProject(?string $projectId,bool $requireActive):void
+    {
+        if($projectId===null)return;
+        $project=$this->projects->find($projectId);
+        if($project===null)throw new OfferValidationException(['Objekt wurde nicht gefunden.']);
+        if($requireActive&&(string)$project['status']==='archived')throw new OfferValidationException(['Das Objekt ist archiviert. Bitte ein aktives Objekt auswählen.']);
     }
 
     private function customerExists(string $id):bool{return $this->customer($id)!==null;}

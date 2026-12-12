@@ -10,7 +10,7 @@ Calight ist eine schlanke, selbst gehostete Open-Source-Anwendung für Handwerks
 
 - Artikel- und Positionsstammdaten;
 - nachvollziehbarer Angebotskalkulation;
-- Kunden, optionalen Projekten, Angeboten, Revisionen und Aufträgen;
+- Kunden, optionalen kundenunabhängigen Objekten, Angeboten, Revisionen und Aufträgen;
 - unveränderlichen abgegebenen Dokumentständen;
 - Nachträgen, Mitarbeitern, Tagesberichten und Ist-Zeiten;
 - einer schrittweisen Erweiterung zur Ausführungsdokumentation und Nachkalkulation.
@@ -49,7 +49,7 @@ Vor einer Änderung sind die betroffenen Implementierungen und Dokumente zu lese
 
 ### Bekannte Dokumentationsabweichungen
 
-Stand 09.12.2026 gibt die Statustabelle in `docs/ROADMAP.md` den Implementierungsstand bis Migration `0054` wieder (u. a. Einsatzort je Zeitbuchung `0049`, Datenbereinigung `0050`, Statusrücknahme `0051`, Anmeldedrosselung `0052`, nachträgliche Projektzuordnung von Aufträgen `0053`, Nummernkreisverwaltung `0054`). `docs/README.md` ist weniger detailliert und kann hinterherhinken. Verbleibende bekannte Abweichungen:
+Stand 09.12.2026 gibt die Statustabelle in `docs/ROADMAP.md` den Implementierungsstand bis Migration `0055` wieder (u. a. Einsatzort je Zeitbuchung `0049`, Datenbereinigung `0050`, Statusrücknahme `0051`, Anmeldedrosselung `0052`, nachträgliche Objektzuordnung von Aufträgen `0053`, Nummernkreisverwaltung `0054`, kundenunabhängige Objekte `0055`). `docs/README.md` ist weniger detailliert und kann hinterherhinken. Verbleibende bekannte Abweichungen:
 
 - `app/config/offer-schema-v1.json` bezeichnet `projectId` noch ausschließlich als UUID und bildet nicht alle später ergänzten Dokumentfelder ab. Der tatsächliche Import- und Speichervertrag ergibt sich aus `OfferValidator`, `OfferNormalizer`, `OfferService` und den Tests. Das Schema nicht isoliert als einzige Wahrheit behandeln.
 - `docs/README.md` nennt Ansprechpartnerverwaltung in der Roadmap als geplant, obwohl Kundenkontakte und mehrere Adressen seit Migration `0007` vorhanden sind. Eine weitergehende Kontakt-/CardDAV-Integration bleibt geplant.
@@ -127,7 +127,7 @@ Diese Schichtung SOLL beibehalten werden. Geschäftsregeln nicht in Templates od
 - Manuelle Nummern müssen eindeutig sein und verändern den automatischen Zähler nicht.
 - Formate verwenden insbesondere `{K}`, `{JJJJ}`, `{JJ}`, `{MM}` und `{NR}`; Reset kann nie, jährlich oder monatlich erfolgen.
 - Eine Entwurfserstellung darf keine verbindliche Angebots- oder Nachtragsnummer verbrauchen.
-- Bestehende Kreise umfassen unter anderem Kunden, Projekte, Stammpositionen, Angebote, Aufträge und Nachträge. Nachträge verwenden den Kreis `change_order` mit Standardpräfix `NA`.
+- Bestehende Kreise umfassen unter anderem Kunden, Objekte (technischer Code `project`, Präfix `PR`), Stammpositionen, Angebote, Aufträge und Nachträge. Nachträge verwenden den Kreis `change_order` mit Standardpräfix `NA`.
 - Rechnungsnummern werden nicht durch Calight vergeben. Externe Lexware-Referenzen sind fachlich davon getrennt.
 
 - **Nummernkreisverwaltung (Migration `0054`):** Nur Administratoren ändern Präfix, Format, Rücksetzmodus und nächsten Zählerstand (`NumberRangeService`, Einstellungen). Jede Konfigurationsänderung wird mit Stand vorher/nachher in `number_range_history` protokolliert; das gilt auch für den optionalen Zähler-Reset der Datenbereinigung (gleiche Transaktion). Automatische Vergaben stehen weiterhin ausschließlich in `assigned_numbers`.
@@ -156,16 +156,18 @@ Keine zweite Nummernlogik in einem Controller oder Frontend anlegen.
 - Eine Stammdatenreferenz darf gespeicherte Dokumente niemals beim Öffnen unbemerkt verändern.
 - Vollständiger JSON-Austausch erfolgt je Bereich (`categories`, `suppliers`, `cost-items`, `trailing-texts`, `services`), transaktional und ohne implizites Löschen fehlender Datensätze. Reihenfolge bei Systemübertragung gemäß `docs/master-data-json.md` beachten.
 
-### 4.4 Kunden und Projekte
+### 4.4 Kunden und Objekte
 
 - Kunden sind zentrale Geschäftspartner in SQLite. Automatische oder manuelle Kundennummern sind zulässig.
 - Privatpersonen und Unternehmen, Hauptdaten, Kontakte und mehrere Adressen werden unterstützt.
 - Referenzierte Kunden dürfen nicht physisch gelöscht werden; Archivierung erhält Beziehungen und Nummern.
-- Projekte gehören höchstens einem Kunden und sind eine **optionale** organisatorische Klammer.
-- Angebote und Aufträge dürfen ohne Projekt existieren; ein Kunde bleibt Pflicht.
-- Keine Dummy-Kunden oder Dummy-Projekte automatisch erzeugen.
-- Baustellenadresse und Ansprechpartner eines Projekts sind unabhängig von der Rechnungsadresse.
-- Bestehende projektfreie und ältere projektgebundene Datensätze müssen weiter lesbar bleiben.
+- **Objekte (Migration `0055`)** ersetzen die frühere Projektverwaltung. Ein Objekt (Gebäude, Standort, Anlage, Bauvorhaben …) ist ein eigenständiger, **kundenunabhängiger** Stammdatensatz: Objektnummer (Nummernkreis `project`), Bezeichnung, optionaler Objekttyp (`building`, `site`, `facility`, `project`, `other`; nur Organisation/Filter, keine Fachlogik), Objektadresse, Beschreibung/interne Notizen und Archivierungsstatus (`active`/`archived`). Keine Objekthierarchie, keine zweite Projektverwaltung.
+- Technische Bezeichner bleiben `project` (Tabelle `projects`, Spalten `project_id`, JSON `projectId`, Routen `/projects` und `/api/projects`, Rechte `projects.read`/`projects.write`, Bereinigungsbereich `projects`); sichtbar heißt es überall „Objekt“. Nicht umbenennen.
+- Ein Objekt gehört keinem Kunden. `projects.customer_id`, `contact_id` und `customer_name` sind seit `0055` leer und per Trigger (`calight_object_model`) gesperrt; Status nur `active`/`archived`. Der Kundenbezug ergibt sich ausschließlich aus Angeboten und Aufträgen; an einem Objekt dürfen Vorgänge verschiedener Kunden hängen. Frühere Kundenbezüge und Projektstatus stehen unveränderlich in `project_legacy_customers` (nur Nachweis, kein Fremdschlüssel auf Kunden).
+- Angebote und Aufträge dürfen ohne Objekt existieren; ein Kunde bleibt Pflicht und wird nie aus dem Objekt abgeleitet. Neue Zuordnungen nur zu aktiven Objekten; bestehende Zuordnungen archivierter Objekte bleiben lesbar.
+- Die Objektübersicht zeigt Vorgänge nur über die Dienste der Fachmodule: Angebote mit `offers.read`, Aufträge mit `orders.read` und `OrderVisibility`, ohne Beträge.
+- Keine Dummy-Kunden oder Dummy-Objekte automatisch erzeugen.
+- Bestehende objektfreie und ältere projektgebundene Datensätze müssen weiter lesbar bleiben.
 
 ### 4.5 Angebote und Angebots-JSON
 
@@ -205,11 +207,11 @@ Keine zweite Nummernlogik in einem Controller oder Frontend anlegen.
 
 - Ein Angebotsauftrag kann nur aus einer angenommenen normalen Angebotsrevision entstehen. Dieselbe Revision darf nicht doppelt beauftragt werden.
 - Die Auftragsgrundlage wird als unveränderliches `basis_json` mit SHA-256-Prüfsumme gespeichert. Angebots-, Stamm- oder Kundendatenänderungen dürfen sie nicht verändern.
-- Direkte Regieaufträge benötigen einen Kunden, aber weder Angebot noch Projekt. Für sie keine fiktive ursprüngliche Auftragssumme erzeugen.
+- Direkte Regieaufträge benötigen einen Kunden, aber weder Angebot noch Objekt. Für sie keine fiktive ursprüngliche Auftragssumme erzeugen.
 - Auftragsstatus folgen vorwärts ausschließlich `open → in_progress → completed → invoiced` (Offen → In Bearbeitung → Abgeschlossen → Abgerechnet). Vor „Abgeschlossen“/„Abgerechnet“ werden offene Vorgänge (Rapporte, Tagesberichte, Aufmaß- und Bestellentwürfe, offene Materialanforderungen) angezeigt und müssen ausdrücklich bestätigt werden; nichts wird automatisch abgeschlossen oder storniert. Rücknahme nur um einen Schritt (`invoiced → completed`, `completed → in_progress`), nur Administratoren, mit Begründung (Migration `0051`).
 - Statuswechsel werden transaktional in `order_status_history` protokolliert (Benutzer, Art `create`/`advance`/`revert`, Begründung, bestätigte offene Vorgänge).
 - **Zentrale Statusregeln ausschließlich über `Application\OrderWorkRules`:** neue Leistungen (manuelle Zeitbuchung auf einen Auftrag, neuer bzw. neu zugeordneter Tagesbericht oder Rapport, neues Aufmaß, neue Materialanforderung) nur bei `open`/`in_progress` (`acceptsNewWork`); bestehende Entwürfe einreichen, Korrekturrapporte/Aufmaßkorrekturen und die nachträgliche Zuordnung eingereichter Rapporte zusätzlich bei `completed`, nie bei `invoiced` (`acceptsChanges`); kaufmännische Nachbearbeitung (Bestellungen, Lieferungen, Rechnungen, Gutschriften, Zahlungen, Kostenverteilungen) unabhängig vom Status. Keine eigenen Statuslisten in Modulen.
-- Auftragsbezeichnung, optionale Beschreibung und Projektzuordnung dürfen mit `orders.write` bearbeitet werden; Nummer, Herkunft und Snapshots bleiben unverändert. Das Projekt muss zum Auftragskunden gehören. Projektwechsel werden in `order_project_history` protokolliert; Rapporte speichern ihren Projektkontext in `work_reports.project_id` und behalten ihn bei späteren Wechseln (Migration `0053`).
+- Auftragsbezeichnung, optionale Beschreibung und Objektzuordnung dürfen mit `orders.write` bearbeitet werden; Nummer, Herkunft und Snapshots bleiben unverändert. Jedes vorhandene aktive Objekt ist zulässig (kein Kundenfilter, seit `0055`); ein bereits zugeordnetes archiviertes Objekt darf bleiben. Ein Objektwechsel ändert weder das Angebot noch die Auftragsgrundlage. Objektwechsel werden in `order_project_history` protokolliert; Rapporte und Tagesberichte speichern ihren Objektkontext und behalten ihn bei späteren Wechseln (Migration `0053`).
 - `invoiced` bedeutet nachgehaltenen Geschäftsstatus, nicht eigene Rechnungsstellung durch Calight.
 
 ### 4.9 Nachträge
@@ -234,8 +236,8 @@ Keine zweite Nummernlogik in einem Controller oder Frontend anlegen.
 
 ### 4.11 Tagesberichte und Zeiterfassung
 
-- Tagesberichte (sichtbarer Name seit Migration `0041`, technisch weiterhin `daily_reports`/`DailyReportService`) sind interne Dokumentation. Kostenziel optional: Auftrag ODER Kostenstelle ODER keines (nie beides). Kunde und Projekt sind optionaler Kontext (`daily_reports.customer_id` seit `0041` nullable); ein Projekt nur mit seinem Kunden. Mit Auftrag kommen Kunde und Projekt aus dem Auftrag (Widersprüche werden abgelehnt; ein kundenloser Bericht übernimmt beim Zuordnen den Auftragskunden). Kundenlose Berichte (z. B. Lagerinventur auf K120) funktionieren vollständig inkl. Stunden, Anhängen, Materialanforderungen (`material_requests.customer_id` nullable, `cost_center_id` aus dem Bericht; kein künstlicher Kunde/Auftrag) und PDF (ohne Empfänger und leere Zeilen). Es wird nie ein Auftrag für einen Bericht angelegt. Mehrere Berichte pro Auftrag und Tag sind zulässig.
-- Kostenziel (Auftrag desselben Kunden und passenden Projekts ODER allgemeine Kostenstelle ODER keines) setzen, wechseln oder entfernen nur mit `orders.write` (`DailyReportService::assignOrder`), protokolliert in `daily_report_order_events` (Auftrag und Kostenstelle). Die Stunden folgen dem Kostenziel des Berichts (keine neue Buchung, kein separater Übernahmeschritt). Materialanforderungen behalten Kunde und ggf. Auftrag des Berichts; eine Kostenstelle erzeugt nie einen Auftrag.
+- Tagesberichte (sichtbarer Name seit Migration `0041`, technisch weiterhin `daily_reports`/`DailyReportService`) sind interne Dokumentation. Kostenziel optional: Auftrag ODER Kostenstelle ODER keines (nie beides). Kunde und Objekt sind optionaler, voneinander unabhängiger Kontext (`daily_reports.customer_id` seit `0041` nullable; Objekte kundenunabhängig seit `0055`, neu nur aktive Objekte). Mit Auftrag kommen Kunde und Objekt aus dem Auftrag (Widersprüche werden abgelehnt; ein kundenloser Bericht übernimmt beim Zuordnen den Auftragskunden). Kundenlose Berichte (z. B. Lagerinventur auf K120) funktionieren vollständig inkl. Stunden, Anhängen, Materialanforderungen (`material_requests.customer_id` nullable, `cost_center_id` aus dem Bericht; kein künstlicher Kunde/Auftrag) und PDF (ohne Empfänger und leere Zeilen). Es wird nie ein Auftrag für einen Bericht angelegt. Mehrere Berichte pro Auftrag und Tag sind zulässig.
+- Kostenziel (Auftrag desselben Kunden und passenden Objekts ODER allgemeine Kostenstelle ODER keines) setzen, wechseln oder entfernen nur mit `orders.write` (`DailyReportService::assignOrder`), protokolliert in `daily_report_order_events` (Auftrag und Kostenstelle). Die Stunden folgen dem Kostenziel des Berichts (keine neue Buchung, kein separater Übernahmeschritt). Materialanforderungen behalten Kunde und ggf. Auftrag des Berichts; eine Kostenstelle erzeugt nie einen Auftrag.
 - Jede Mitarbeiterstundenposition ist tatsächliche Arbeitszeit mit genau einer zentralen Buchung (siehe 4.17); Stundenkorrekturen am Bericht (Büro, bzw. Ersteller beim eigenen Bericht) wirken sofort, nachvollziehbar über `daily_report_time_entries.updated_by_user_id`. Positionen werden per Upsert gespeichert (stabile IDs), damit ergänzte Uhrzeiten erhalten bleiben. Dauer in ganzen Minuten. `labor_counts_for_order` ist nur noch historisch relevant (Migration `0037`).
 - **Lebenszyklus der Tagesberichte (Migration `0045`):** `daily_reports.status` = Entwurf → eingereicht (für den Mitarbeiter gesperrt) → festgeschrieben; das Büro (`orders.write`) gibt begründet zurück, öffnet festgeschriebene Berichte wieder oder storniert. Nur nie eingereichte Entwürfe (`submitted_once = 0`) werden gelöscht; stornierte Berichte bleiben erhalten, ihre Zeitbuchungen entfallen (`ReportTimeBookings`) – auf gesperrten Zeiterfassungstagen verhindert das der Trigger, bis die Tage wieder geöffnet sind. Trigger sperren Stundenpositionen und Kostenziel eingereichter, festgeschriebener und stornierter Berichte (`calight_report_locked`). Festschreibung archiviert ein unveränderliches PDF mit festem Datenstand ohne Kostensätze (`daily_report_statements`, Revisionen; ersetzte Fassungen bleiben); nicht festgeschriebene Stände nur als Vorschau mit Wasserzeichen. Einzelfestschreibung oder Sammelfestschreibung mit der Arbeitszeitfreigabe (`DailyReportService::approveCovered`: nur Berichte, deren sämtliche Mitarbeiter-Tage festgeschrieben sind; nie werden Zeiterfassungstage festgeschrieben). Offene Tagesberichte (Entwurf/Korrektur) mit Stunden eines Mitarbeiters sind ein Sperrfehler seiner Zeiterfassungseinreichung. Keine Positionszuordnung je Stundenzeile mehr: alle Stunden folgen dem Kostenziel des Berichts. Protokoll in `daily_report_events`.
 - Ein Bericht enthält Datum, optionale Bezeichnung, Tätigkeit, Bemerkungen und mehrere Zeiteinträge.
@@ -244,7 +246,7 @@ Keine zweite Nummernlogik in einem Controller oder Frontend anlegen.
 - Ziele können aus ursprünglicher Auftragsgrundlage oder angenommenem Nachtrag stammen. Direkte Regieaufträge ohne Struktur bleiben auf Auftragsebene.
 - Dauer × Kostensatz-Snapshot ergibt die Ist-Lohnkosten mit exakter Dezimalarithmetik.
 - Kostenfelder werden nur mit `costs.read` ausgeliefert/angezeigt.
-- Techniker sehen eigene Berichte immer, fremde nur an freigegebenen Aufträgen (derzeit nicht Status `open`) und fremde Berichte ohne Auftrag nie; sie buchen nur eigene Zeiten und bearbeiten nur eigene Berichte. Für Berichte ohne Auftrag erhalten sie aktive Kunden und nicht archivierte Projekte nur mit Nummer und Name.
+- Techniker sehen eigene Berichte immer, fremde nur an freigegebenen Aufträgen (derzeit nicht Status `open`) und fremde Berichte ohne Auftrag nie; sie buchen nur eigene Zeiten und bearbeiten nur eigene Berichte. Für Berichte ohne Auftrag erhalten sie aktive Kunden und aktive Objekte nur mit Nummer und Name.
 - Berichte verwenden ihre eigene Versionsnummer für konkurrierende Änderungen. Sie benötigen bewusst keine globale Auftragssperre.
 - **Anhänge** (`daily_report_attachments`) liegen über `AttachmentStore` unter `APP_DOCUMENTS_PATH/daily-reports/<bericht>/<anhang>.<ext>`. Der Dateityp wird mit `finfo` am Inhalt geprüft (Whitelist in `DailyReportService::ATTACHMENT_TYPES`), Speicherpfade entstehen nur aus UUIDs. Auslieferung ausschließlich über die geschützte Route mit denselben Leserechten wie der Bericht; nur Vorschaubilder inline, alles andere als Download. Hinzufügen/Entfernen wie Bearbeiten des Berichts.
 - **Materialanforderungen** (`material_requests`) sind eigenständige Datensätze mit Pflicht-Kundenbezug (`customer_id`), Auftragsbezug (Pflicht außer bei Anforderungen aus einem Bericht ohne Auftrag; es wird nie ein Auftrag erzeugt) und optionalem Bericht (`ON DELETE SET NULL`). Sie werden nur über die eigene API geändert, nie über das Speichern eines Berichts. Erfassen mit `reports.write`, Erledigen/Wiedereröffnen nur mit `materials.manage` (Büro/Admin); Monteure ändern nur eigene offene Anforderungen freigegebener Aufträge. Erledigte Anforderungen bleiben erhalten. Sie sind keine Bestellung und keine Ist-Kosten.
@@ -288,7 +290,7 @@ Keine zweite Nummernlogik in einem Controller oder Frontend anlegen.
 ### 4.16 Dokumente und Anhänge (Phase 3.4.2)
 
 - Calight ist kein DMS. Fachdokumente bleiben in ihren Modulen; `DocumentService` liefert nur eine Leseprojektion mit Links auf die Download-Routen der Module. Keine Kopien, keine Verschiebung bestehender Dateien.
-- Allgemeine Anhänge: `attachments` + `attachment_links` (Kunde, Ansprechpartner, Projekt, Angebot, Auftrag); Datei einmal unter `attachments/JJJJ/MM/<uuid>.<ext>`.
+- Allgemeine Anhänge: `attachments` + `attachment_links` (Kunde, Ansprechpartner, Objekt, Angebot, Auftrag; Objektdokumente erscheinen nicht beim Kunden); Datei einmal unter `attachments/JJJJ/MM/<uuid>.<ext>`.
 - Rechte: `documents.read` für Übersicht und Dokumentbereiche; je Quelle zusätzlich das Leserecht des Fachmoduls (Lieferantenrechnungen und Bestell-PDFs `costs.read`). Anhänge nur sichtbar, wenn **alle** zugeordneten Objekte lesbar sind; Schreiben erfordert Schreibrecht auf jedes Ziel. Neue Dokumentquellen (z. B. Lieferscheine) als weitere Methode in `DocumentRepository`/`DocumentService` ergänzen.
 
 ### 4.17 Zeiterfassung (Phase 3.4.3)
@@ -351,7 +353,7 @@ Folgende Punkte sind Zielbild, soweit nicht durch aktuelle Migrationen/Code impl
 `Security\RolePermissions` definiert feste Gruppen:
 
 - `admin`: alle Rechte (`*`);
-- `office`: Kunden, Projekte, Angebote, Aufträge, Stammdaten, Kosten, Einstellungen, Mitarbeiter und Berichte gemäß Matrix;
+- `office`: Kunden, Objekte, Angebote, Aufträge, Stammdaten, Kosten, Einstellungen, Mitarbeiter und Berichte gemäß Matrix;
 - `technician`: Dashboard, freigegebene Aufträge und Berichte; keine vertraulichen Kosten und keine verkaufsseitigen Werte (`commercial.read`).
 
 Die historische Rolle `employee` wird nur für bereits bestehende PHP-Sessions als Vollzugriff toleriert; Datenbankrollen sind `admin`, `office`, `technician`. Migration `0020` hat bestehende Benutzer zu Administratoren übernommen, um Rechteverlust zu verhindern.
@@ -434,7 +436,7 @@ Verbindliche Regeln für Buttons, Menüs, Suchfelder, Formulare, Status, Dialoge
 
 ### Übersichts- und Detailseiten
 
-Der aktuelle Standard aus Phase 3.2.1.2 gilt für Kunden, Projekte, Angebote, Aufträge und Tagesberichte:
+Der aktuelle Standard aus Phase 3.2.1.2 gilt für Kunden, Objekte, Angebote, Aufträge und Tagesberichte:
 
 - Übersichten nutzen die volle Inhaltsbreite für Suche, Filter, Sortierung und Ergebnisse.
 - Kein dauerhaft sichtbares großes Erstellungs-/Bearbeitungsformular neben der Liste.
@@ -522,7 +524,7 @@ Im Bestand existieren einige sehr kompakte Einzeiler, besonders in jüngeren PHP
 
 - `app/tests/run.php` ist ein projektspezifischer Testläufer, kein PHPUnit.
 - `app/tests/Unit` prüft Kalkulation, Validierung, Normalisierung, Sicherheit und PDF-Bausteine.
-- `app/tests/Integration` prüft Migrationen, Persistenz, Stammdaten, Kunden/Projekte, Angebotsabgabe/-revision, Aufträge, Nachträge, Rechte/Sperren und Tagesberichte.
+- `app/tests/Integration` prüft Migrationen, Persistenz, Stammdaten, Kunden/Objekte, Angebotsabgabe/-revision, Aufträge, Nachträge, Rechte/Sperren und Tagesberichte.
 - `app/tests/js` enthält Node-basierte JavaScript-Tests.
 - Composer-Script `test` ruft `php tests/run.php` auf.
 - GitHub Actions installiert Abhängigkeiten, validiert Composer, prüft PHP-Syntax, führt PHP-Tests und JS-Syntax aus, validiert Compose und baut das Image.
@@ -606,7 +608,7 @@ Empfohlener Ablauf größerer Aufgaben:
 ## 12. Typische Fehler, die zu vermeiden sind
 
 - Dokumentations-Roadmap als aktuellen Implementierungsstand behandeln, ohne Code/Migrationen zu prüfen.
-- `projectId` wieder verpflichtend machen oder Dummy-Projekte anlegen.
+- `projectId` wieder verpflichtend machen, Dummy-Objekte anlegen oder Objekte wieder an Kunden binden.
 - Angebotsnummer beim Entwurf verbrauchen.
 - Abgegebene Snapshots/PDFs neu berechnen oder überschreiben.
 - Stammdatenpreise beim Öffnen automatisch in Dokumente übernehmen.

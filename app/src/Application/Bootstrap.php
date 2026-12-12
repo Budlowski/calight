@@ -86,15 +86,17 @@ final readonly class Bootstrap
         $masterDataService=new MasterDataService(new MasterDataRepository($this->pdo),$priceCalculator,new NumberRangeRepository($this->pdo));
         $masterData = new MasterDataController($view,$masterDataService);
         $numberRanges = new NumberRangeRepository($this->pdo);
-        $customerProjects = new CustomerProjectController(
-            $view,
-            new CustomerProjectService(new CustomerProjectRepository($this->pdo), $numberRanges),
-        );
         $documentSettingsRepository=new DocumentSettingsRepository($this->pdo);
         $settingsService=new DocumentSettingsService($documentSettingsRepository);
         $offerPdfService=new OfferPdfService($this->pdo,$documentSettingsRepository,new OfferValidator(),$offerCalculator);
         $offerService=new OfferService($this->pdo,$projects,$offers,$store,$offerCalculator,$numberRanges,$offerPdfService);
         $orderService=new OrderService($this->pdo,new OrderRepository($this->pdo),$offers,$offerService,$numberRanges);
+        $customerProjects = new CustomerProjectController(
+            $view,
+            new CustomerProjectService(new CustomerProjectRepository($this->pdo), $numberRanges),
+            $offerService,
+            $orderService,
+        );
         $documentLockService=new DocumentLockService($this->pdo,new DocumentLockRepository($this->pdo));
         $userRepository=new UserRepository($this->pdo);
         $employeeRepository=new EmployeeRepository($this->pdo);

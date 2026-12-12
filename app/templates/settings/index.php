@@ -85,7 +85,7 @@
                     <div class="settings-switches">
                         <label class="settings-switch"><input name="showHeader" type="checkbox"><span><strong>Kopfbereich anzeigen</strong><small>Firmenname und Logo im Dokumentkopf</small></span></label>
                         <label class="settings-switch"><input name="showFooter" type="checkbox"><span><strong>Fußbereich anzeigen</strong><small>Firmen-, Steuer- und Bankangaben</small></span></label>
-                        <label class="settings-switch"><input name="showProjectInfo" type="checkbox"><span><strong>Projektinformationen anzeigen</strong><small>Belegnummer, Datum, Projekt und Objekt</small></span></label>
+                        <label class="settings-switch"><input name="showProjectInfo" type="checkbox"><span><strong>Beleg- und Objektangaben anzeigen</strong><small>Belegnummer, Datum, Objektnummer und Objekt</small></span></label>
                         <label class="settings-switch"><input name="showEmptyTitles" type="checkbox"><span><strong>Leere Titel anzeigen</strong><small>Titel ohne Positionen in die Ausgabe aufnehmen</small></span></label>
                         <label class="settings-switch"><input name="showTitleSummary" type="checkbox"><span><strong>Titelübersicht als Abschlussseite</strong><small>Alle Haupttitel und Summen am Dokumentende</small></span></label>
                     </div>

@@ -44,7 +44,7 @@ $mobile = (bool) ($mobile ?? false); ?>
         </div>
         <div class="form-grid work-report-head-grid">
             <label><span class="field-label">Ansprechpartner vor Ort (optional)</span><input name="contactPerson" maxlength="200" autocomplete="off"></label>
-            <label class="work-report-location"><span class="field-label">Einsatzort / Objekt (optional)</span><input name="workLocation" maxlength="200" autocomplete="off" placeholder="z. B. Werk 2, Produktionshalle 4"></label>
+            <label class="work-report-location"><span class="field-label">Einsatzort (optional)</span><input name="workLocation" maxlength="200" autocomplete="off" placeholder="z. B. Werk 2, Produktionshalle 4"></label>
         </div>
         <label><span class="field-label">Ausgeführte Arbeiten <span aria-hidden="true">*</span></span><textarea name="description" rows="4" maxlength="5000"></textarea></label>
 

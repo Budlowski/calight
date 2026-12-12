@@ -38,6 +38,24 @@ abstract class TestCase
             VALUES ('orders.technician_visibility', 'released', NULL, '2026-01-01T00:00:00Z')");
     }
 
+    /**
+     * Testobjekt und unabhängiger Testkunde. Objekte (technisch projects) gehören seit Migration 0055
+     * keinem Kunden; Angebote und Aufträge tragen den Kunden selbst.
+     *
+     * @return array{0:string,1:string} [Objekt-ID, Kunden-ID]
+     */
+    protected static function objectAndCustomer(\PDO $pdo, string $objectName, string $customerName, string $siteAddress = ''): array
+    {
+        $now = '2026-01-01T00:00:00Z';
+        $customer = \App\Support\Uuid::v4();
+        $pdo->prepare("INSERT INTO customers(id,customer_type,company_name,first_name,last_name,country,created_at,updated_at)
+            VALUES(:id,'company',:name,'','','Deutschland',:now,:now)")->execute(['id' => $customer, 'name' => $customerName, 'now' => $now]);
+        $object = \App\Support\Uuid::v4();
+        $pdo->prepare("INSERT INTO projects(id,name,site_address,status,created_at,updated_at) VALUES(:id,:name,:site,'active',:now,:now)")
+            ->execute(['id' => $object, 'name' => $objectName, 'site' => $siteAddress, 'now' => $now]);
+        return [$object, $customer];
+    }
+
     /** @param class-string<Throwable> $class */
     protected function assertThrows(string $class, callable $callback): void
     {

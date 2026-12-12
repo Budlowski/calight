@@ -20,7 +20,7 @@
       <div class="overview-card-title" title="${esc(order.title)}">${esc(order.title)}</div>
       <div class="overview-card-meta">
         <span>${esc(order.customerName)}</span>
-        <span>${esc(order.projectName || "Ohne Projekt")}</span>
+        <span>${esc(order.projectName || "Ohne Objekt")}</span>
         <span>${esc(source(order))}</span>
         <span>${format.date(order.orderDate)}</span>
         ${order.contractNetTotal !== null ? `<span>${total(order)} netto</span>` : ""}
@@ -30,7 +30,7 @@
   const renderTable = (orders, header) => `
     <thead><tr>
       ${header("number", "Auftragsnummer", "cell-number")}${header("title", "Bezeichnung", "cell-title")}${header("customer", "Kunde", "cell-text")}
-      <th class="cell-text">Projekt</th><th class="cell-text">Auftragsart</th>${header("status", "Status", "cell-status")}${header("date", "Auftragsdatum", "cell-date")}
+      <th class="cell-text">Objekt</th><th class="cell-text">Auftragsart</th>${header("status", "Status", "cell-status")}${header("date", "Auftragsdatum", "cell-date")}
       ${header("total", "Auftragssumme", "cell-money")}
     </tr></thead>
     <tbody>${orders.map((order) => `
@@ -38,7 +38,7 @@
         <td class="cell-number">${esc(order.orderNumber)}</td>
         <td class="cell-title" title="${esc(order.title)}">${esc(order.title)}</td>
         <td class="cell-text" title="${esc(order.customerName)}">${esc(order.customerName)}</td>
-        <td class="cell-text" title="${esc(order.projectName || "")}">${esc(order.projectName || "Ohne Projekt")}</td>
+        <td class="cell-text" title="${esc(order.projectName || "")}">${esc(order.projectName || "Ohne Objekt")}</td>
         <td class="cell-text">${esc(source(order))}</td>
         <td class="cell-status">${badge(order)}</td>
         <td class="cell-date">${format.date(order.orderDate)}</td>
@@ -75,8 +75,9 @@
 
   function newOrder() {
     const form = root.querySelector("[data-order-template]").content.firstElementChild.cloneNode(true);
-    Calight.bindProjectToCustomer(form);
+    // Objekte sind kundenunabhängig: jedes aktive Objekt ist wählbar.
     Calight.searchableSelect(form.elements.customerId, { placeholder: "Kundennummer oder Name eingeben …" });
+    Calight.searchableSelect(form.elements.projectId, { placeholder: "Objektnummer oder Bezeichnung eingeben …" });
     Calight.createDialog({
       title: "Regieauftrag anlegen",
       form,

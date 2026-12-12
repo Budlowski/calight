@@ -228,16 +228,16 @@ final readonly class DailyReportRepository
             FROM customers WHERE active = 1 ORDER BY name COLLATE NOCASE, id")->fetchAll();
     }
 
-    /** Nicht archivierte Projekte mit Kunde (nur Nummer und Name). @return list<array<string,mixed>> */
+    /** Aktive Objekte, kundenunabhängig (nur Nummer und Name). @return list<array<string,mixed>> */
     public function projectsForSelection(): array
     {
-        return $this->pdo->query("SELECT id, project_number, name, customer_id FROM projects WHERE status <> 'archived' AND customer_id IS NOT NULL ORDER BY name COLLATE NOCASE, id")->fetchAll();
+        return $this->pdo->query("SELECT id, project_number, name FROM projects WHERE status = 'active' ORDER BY name COLLATE NOCASE, id")->fetchAll();
     }
 
     /** @return array<string,mixed>|null */
     public function project(string $id): ?array
     {
-        $statement = $this->pdo->prepare('SELECT id, customer_id, status FROM projects WHERE id = :id');
+        $statement = $this->pdo->prepare('SELECT id, status FROM projects WHERE id = :id');
         $statement->execute(['id' => $id]);
         $row = $statement->fetch();
         return is_array($row) ? $row : null;

@@ -11,7 +11,7 @@
   let projects = [];
   let reference = null;
 
-  /** Auswahllisten einmal laden (Aufträge, Kostenziele, Kunden, Projekte mit den Freigaberegeln). */
+  /** Auswahllisten einmal laden (Aufträge, Kostenziele, Kunden, Objekte mit den Freigaberegeln). */
   async function loadReference() {
     if (reference) return reference;
     reference = await api("/api/daily-reports/reference-data");
@@ -34,8 +34,8 @@
 
   /**
    * Anlegen: primär optional ein Kostenziel „Auftrag / Kostenstelle“, dann Datum und Bezeichnung;
-   * Kunde und Projekt sind nachgeordnete, optionale Kontextangaben. Mit Auftrag gelten dessen Kunde
-   * und Projekt (nur dezent angezeigt). Es wird nie ein Auftrag oder Kunde angelegt.
+   * Kunde und Objekt sind nachgeordnete, optionale und voneinander unabhängige Kontextangaben. Mit
+   * Auftrag gelten dessen Kunde und Objekt (nur dezent angezeigt). Es wird nie ein Auftrag oder Kunde angelegt.
    */
   async function createReport({ orderId = "", customerId = "" } = {}) {
     await loadReference();
@@ -51,7 +51,7 @@
       <label><span class="field-label">Bezeichnung (optional)</span><input name="title" maxlength="200" placeholder="z. B. Lagerinventur, Besichtigung, Montage"></label>
       <div class="dialog-form-grid" data-context-fields>
         <label><span class="field-label">Kunde (optional)</span><select name="customerId"><option value="">Ohne Kunde</option>${customers.map((customer) => customerOption(customer, preselectedOrder ? "" : customerId)).join("")}</select></label>
-        <label data-project-field><span class="field-label">Projekt (optional)</span><select name="projectId"></select></label>
+        <label><span class="field-label">Objekt (optional)</span><select name="projectId"><option value="">Ohne Objekt</option>${projects.map((project) => projectOption(project)).join("")}</select></label>
       </div>
       <p class="field-error" data-dialog-error hidden></p>`;
     const now = new Date();
@@ -60,20 +60,16 @@
     const sync = () => {
       const target = Calight.parseCostTarget(form.elements.costTarget.value);
       const order = orders.find((item) => item.id === target.orderId);
-      // Mit Auftrag: Kunde und Projekt kommen aus dem Auftrag – keine widersprüchliche Auswahl.
+      // Mit Auftrag: Kunde und Objekt kommen aus dem Auftrag – keine widersprüchliche Auswahl.
       form.querySelector("[data-context-fields]").hidden = Boolean(order);
       const context = form.querySelector("[data-order-context]");
       context.hidden = !order;
-      context.textContent = order ? `Kunde: ${order.customer_name || "–"}${order.project_name ? ` · Projekt: ${order.project_name}` : ""} (aus dem Auftrag)` : "";
-      const customerId = order ? "" : form.elements.customerId.value;
-      const customerProjects = projects.filter((project) => customerId && project.customerId === customerId);
-      form.elements.projectId.innerHTML = '<option value="">Ohne Projekt</option>' + customerProjects.map((project) => projectOption(project, form.elements.projectId.value)).join("");
-      form.querySelector("[data-project-field]").hidden = customerProjects.length === 0;
+      context.textContent = order ? `Kunde: ${order.customer_name || "–"}${order.project_name ? ` · Objekt: ${order.project_name}` : ""} (aus dem Auftrag)` : "";
     };
     form.elements.costTarget.addEventListener("change", sync);
-    form.elements.customerId.addEventListener("change", sync);
     sync();
     Calight.searchableSelect(form.elements.customerId, { placeholder: "Kundennummer oder Name eingeben …" });
+    Calight.searchableSelect(form.elements.projectId, { placeholder: "Objektnummer oder Bezeichnung eingeben …" });
     Calight.createDialog({
       title: "Tagesbericht anlegen",
       form,
@@ -166,7 +162,7 @@
     // Filteroptionen zuerst laden, damit Werte aus der URL ausgewählt werden können.
     await loadReference();
     customerFilter.innerHTML = '<option value="">Alle Kunden</option>' + customers.map((customer) => customerOption(customer)).join("");
-    projectFilter.innerHTML = '<option value="">Alle Projekte</option>' + projects.map((project) => projectOption(project)).join("");
+    projectFilter.innerHTML = '<option value="">Alle Objekte</option>' + projects.map((project) => projectOption(project)).join("");
     const employees = reference.filterEmployees || reference.employees;
     orderFilter.innerHTML = '<option value="">Alle Aufträge</option>' + orders.map((order) => orderOption(order)).join("");
     employeeFilter.innerHTML = '<option value="">Alle Mitarbeiter</option>' + employees
