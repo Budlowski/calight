@@ -3,7 +3,7 @@
     <div class="page-heading">
         <div>
             <h1>Dokumente</h1>
-            <p class="muted">Alle Dokumente der Geschäftsvorgänge an einer Stelle – nur zum Finden und Öffnen. Hochladen und Verwalten erfolgt beim jeweiligen Kunden, Projekt, Angebot oder Auftrag.</p>
+            <p class="muted">Alle Dokumente der Geschäftsvorgänge an einer Stelle – nur zum Finden und Öffnen. Hochladen und Verwalten erfolgt beim jeweiligen Kunden, Objekt, Angebot oder Auftrag.</p>
         </div>
     </div>
     <div class="notice" data-message role="status" hidden></div>
@@ -11,7 +11,7 @@
         <input type="search" data-search placeholder="Titel, Dateiname, Kunde, Auftrag durchsuchen">
         <select data-type-filter aria-label="Dokumentart"><option value="">Alle Dokumentarten</option></select>
         <select data-filter="customer" aria-label="Kunde"><option value="">Alle Kunden</option></select>
-        <select data-filter="project" aria-label="Projekt"><option value="">Alle Projekte</option></select>
+        <select data-filter="project" aria-label="Objekt"><option value="">Alle Objekte</option></select>
         <select data-filter="order" aria-label="Auftrag"><option value="">Alle Aufträge</option></select>
         <select data-filter="period" aria-label="Zeitraum"><option value="">Gesamter Zeitraum</option></select>
         <select data-filter="format" aria-label="Dateityp"><option value="">Alle Dateitypen</option></select>

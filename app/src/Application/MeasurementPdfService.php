@@ -81,7 +81,7 @@ final readonly class MeasurementPdfService
                 ['Aufmaßdatum', (new DateTimeImmutable((string) $measurement['measurementDate']))->format('d.m.Y')],
                 ['Kundennummer', (string) ($context['customer_number'] ?? '')],
                 ['Auftrag', trim($measurement['orderNumber'] . ' · ' . $measurement['orderTitle'])],
-                ['Projekt', ($context['project_number'] ?? null) ? trim($context['project_number'] . ' · ' . $context['project_name']) : ''],
+                ['Objekt', ($context['project_number'] ?? null) ? trim($context['project_number'] . ' · ' . $context['project_name']) : ''],
                 ['Korrektur zu', (string) ($measurement['correctedNumber'] ?? '')],
             ],
         );

@@ -265,7 +265,7 @@ final readonly class WorkReportRepository
         return $statement->rowCount() === 1;
     }
 
-    /** Anschrift des Kunden sowie Auftrag und Projekt für die Dokumentausgabe. @return array<string,mixed> */
+    /** Anschrift des Kunden sowie Auftrag und Objekt für die Dokumentausgabe. @return array<string,mixed> */
     public function documentContext(string $id): array
     {
         $statement = $this->pdo->prepare('SELECT c.street, c.house_number, c.postal_code, c.city, c.country,

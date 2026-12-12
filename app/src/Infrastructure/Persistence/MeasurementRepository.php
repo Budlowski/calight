@@ -79,7 +79,7 @@ final readonly class MeasurementRepository
         return $statement->fetchAll();
     }
 
-    /** Kundenanschrift und Projekt für die Dokumentausgabe. @return array<string,mixed> */
+    /** Kundenanschrift und Objekt für die Dokumentausgabe. @return array<string,mixed> */
     public function documentContext(string $id): array
     {
         $statement = $this->pdo->prepare('SELECT c.customer_number, c.street, c.house_number, c.postal_code, c.city, p.project_number, p.name AS project_name

@@ -208,19 +208,23 @@ final class ListViewTest extends TestCase
         });
     }
 
-    public function testProjectsSearchCustomerNameAndFilterStatus(): void
+    public function testObjectsSearchAddressAndFilterStatusAndType(): void
     {
         $this->withDatabase(function (PDO $pdo): void {
             $service = new CustomerProjectService(new CustomerProjectRepository($pdo), new NumberRangeRepository($pdo));
-            $customer = $this->customer($pdo, 'K1', 'Bauherr Schmidt', '2026-11-01T10:00:00Z');
-            $active = $service->createProject(['name' => 'Neubau', 'customerId' => $customer, 'status' => 'active', 'autoProjectNumber' => true]);
-            $service->createProject(['name' => 'Altbau', 'status' => 'draft', 'autoProjectNumber' => true]);
+            $active = $service->createProject(['name' => 'Werk Ehningen', 'objectType' => 'site', 'siteStreet' => 'Industriestraße', 'siteCity' => 'Ehningen', 'status' => 'active', 'autoProjectNumber' => true]);
+            $service->createProject(['name' => 'Altbau', 'objectType' => 'building', 'status' => 'archived', 'autoProjectNumber' => true]);
+            $service->createProject(['name' => 'Sonderobjekt', 'status' => 'active', 'autoProjectNumber' => true]);
 
-            $this->assertSame(2, $service->projectPage([])['total']);
-            $this->assertSame($active['id'], $service->projectPage(['q' => 'schmidt'])['items'][0]['id']);
-            $this->assertSame(1, $service->projectPage(['status' => 'draft'])['total']);
-            $byCustomer = $service->projectPage(['sort' => 'customer', 'dir' => 'desc']);
-            $this->assertSame('Bauherr Schmidt', $byCustomer['items'][0]['customerName'], 'Projekte ohne Kunde stehen am Ende.');
+            $this->assertSame(3, $service->projectPage([])['total']);
+            $this->assertSame($active['id'], $service->projectPage(['q' => 'ehningen'])['items'][0]['id'], 'Suche über die Objektadresse.');
+            $this->assertSame(1, $service->projectPage(['status' => 'archived'])['total']);
+            $this->assertSame(1, $service->projectPage(['type' => 'site'])['total']);
+            $this->assertSame(3, $service->projectPage(['type' => 'unbekannt'])['total'], 'Ungültige Filter werden ignoriert.');
+            $byType = $service->projectPage(['sort' => 'type', 'dir' => 'asc']);
+            $this->assertSame('Altbau', $byType['items'][0]['name'], 'Sortierung nach Objekttyp (Gebäude zuerst, ohne Typ am Ende).');
+            $this->assertSame('Sonderobjekt', $byType['items'][2]['name']);
+            $this->assertTrue(!array_key_exists('customerName', $byType['items'][0]), 'Objektliste ohne Kundenbezug.');
         });
     }
 

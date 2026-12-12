@@ -125,9 +125,10 @@ final class DocumentTest extends TestCase
             $this->assertTrue(in_array($customer, array_column($reference['customers'], 'id'), true) && in_array($regie['id'], array_column($reference['orders'], 'id'), true), 'Auswahllisten für Kunde und Auftrag.');
             $this->assertThrows(AccessDeniedException::class, fn () => $documents->referenceData($env['technician']));
 
-            // Indirekt: Anhang am Projekt erscheint beim Kunden des Projekts.
-            $documents->upload($this->pdf($tmp), 'Plan.pdf', 'Projektplan', '', [['type' => 'project', 'id' => $project]], $office);
-            $this->assertSame(2, $this->count($documents->page(['customer' => $customer], $office), 'attachment'));
+            // Objekte sind kundenunabhängig: Ein Anhang am Objekt erscheint beim Objekt, nicht bei einem Kunden.
+            $documents->upload($this->pdf($tmp), 'Plan.pdf', 'Objektplan', '', [['type' => 'project', 'id' => $project]], $office);
+            $this->assertSame(1, $this->count($documents->page(['customer' => $customer], $office), 'attachment'));
+            $this->assertSame(1, $this->count($documents->page(['project' => $project], $office), 'attachment'));
 
             $path = (string) $pdo->query('SELECT storage_path FROM attachments WHERE id = ' . $pdo->quote($upload['id']))->fetchColumn();
             $this->assertThrows(DocumentValidationException::class, fn () => $documents->unlink($upload['id'], 'order', $second['id'], $office), 'Nicht bestehende Zuordnung.');
@@ -220,7 +221,7 @@ final class DocumentTest extends TestCase
             $contact = Uuid::v4();
             $pdo->prepare("INSERT INTO customer_contacts(id,customer_id,first_name,last_name,sort_order,created_at,updated_at) VALUES(:id,:customer,'Eva','Klein',0,:now,:now)")->execute(['id' => $contact, 'customer' => $customer, 'now' => $now]);
             $project = Uuid::v4();
-            $pdo->prepare("INSERT INTO projects(id,project_number,name,customer_id,status,created_at,updated_at) VALUES(:id,'P1','Neubau',:customer,'active',:now,:now)")->execute(['id' => $project, 'customer' => $customer, 'now' => $now]);
+            $pdo->prepare("INSERT INTO projects(id,project_number,name,status,created_at,updated_at) VALUES(:id,'P1','Neubau','active',:now,:now)")->execute(['id' => $project, 'now' => $now]);
             $supplier = Uuid::v4();
             $pdo->prepare("INSERT INTO suppliers(id,name,contact,active,created_at,updated_at) VALUES(:id,'Großhandel','',1,:now,:now)")->execute(['id' => $supplier, 'now' => $now]);
             $offers = new OfferRepository($pdo);

@@ -13,7 +13,7 @@ final class OfferSubmissionValidatorTest extends TestCase
     public function testFreeRegularPositionProducesWarningsButNoBlockingError():void
     {
         $offer=$this->offer([$this->position('normal','0.00','1.000')]);
-        $result=(new OfferSubmissionValidator())->inspect($offer,$this->calculated($offer,'0.00'),['customer_id'=>null,'customer_name'=>'Bestandskunde']);
+        $result=(new OfferSubmissionValidator())->inspect($offer,$this->calculated($offer,'0.00'),['id'=>Uuid::v4()],[],['id'=>Uuid::v4()]);
         $this->assertSame([], $result['errors']);
         $this->assertTrue(in_array('zero_sales_price',array_column($result['warnings'],'code'),true));
         $this->assertTrue(in_array('incomplete_cost_basis',array_column($result['warnings'],'code'),true));
@@ -24,17 +24,18 @@ final class OfferSubmissionValidatorTest extends TestCase
     {
         $offer=$this->offer([$this->position('normal','10.00','1.000'),$this->position('bedarf',null,'1.000')]);
         $calculated=$this->calculated($offer,'10.00');$calculated['nodes'][1]['calculation']=null;
-        $result=(new OfferSubmissionValidator())->inspect($offer,$calculated,['customer_id'=>Uuid::v4(),'customer_name'=>'']);
+        $result=(new OfferSubmissionValidator())->inspect($offer,$calculated,['id'=>Uuid::v4()],[],['id'=>Uuid::v4()]);
         $this->assertTrue(in_array('missing_sales_price',array_column($result['errors'],'code'),true));
         $onlyOptional=$this->offer([$this->position('alternative','10.00','1.000')]);
-        $result=(new OfferSubmissionValidator())->inspect($onlyOptional,$this->calculated($onlyOptional,'0.00'),['customer_id'=>Uuid::v4()]);
+        $result=(new OfferSubmissionValidator())->inspect($onlyOptional,$this->calculated($onlyOptional,'0.00'),null,[],['id'=>Uuid::v4()]);
         $this->assertTrue(in_array('missing_regular_position',array_column($result['errors'],'code'),true));
     }
 
     public function testZeroQuantityAndMissingCustomerBlockSubmission():void
     {
         $offer=$this->offer([$this->position('normal','10.00','0.000')]);
-        $result=(new OfferSubmissionValidator())->inspect($offer,$this->calculated($offer,'0.00'),['customer_id'=>null,'customer_name'=>'']);
+        // Ein Objekt ersetzt nie den Kunden des Angebots (Objekte sind kundenunabhängig).
+        $result=(new OfferSubmissionValidator())->inspect($offer,$this->calculated($offer,'0.00'),['id'=>Uuid::v4(),'name'=>'Werk Ehningen']);
         $codes=array_column($result['errors'],'code');
         $this->assertTrue(in_array('invalid_quantity',$codes,true));
         $this->assertTrue(in_array('missing_customer',$codes,true));

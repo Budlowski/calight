@@ -27,7 +27,7 @@ final class SystemPurgePlanner
     /** Bereiche: Schlüssel => [Gruppe, Bezeichnung, Zeitraum unterstützt]. Reihenfolge = Auswahlreihenfolge. */
     public const AREAS = [
         'customers' => ['business', 'Kunden', false],
-        'projects' => ['business', 'Projekte', false],
+        'projects' => ['business', 'Objekte', false],
         'orders' => ['business', 'Aufträge einschließlich Nachträge', false],
         'offers' => ['business', 'Angebote einschließlich Revisionen', false],
         'measurements' => ['business', 'Aufmaße', false],
@@ -51,7 +51,7 @@ final class SystemPurgePlanner
     /** Tabelle => Bereich (für verständliche Konfliktmeldungen). */
     private const TABLE_AREAS = [
         'customers' => 'customers', 'customer_contacts' => 'customers', 'customer_addresses' => 'customers',
-        'projects' => 'projects',
+        'projects' => 'projects', 'project_legacy_customers' => 'projects',
         'offers' => 'offers',
         'orders' => 'orders', 'order_status_history' => 'orders', 'order_project_history' => 'orders', 'order_employees' => 'orders', 'order_addenda' => 'orders',
         'measurements' => 'measurements', 'measurement_items' => 'measurements', 'measurement_source_totals' => 'measurements',
@@ -76,8 +76,8 @@ final class SystemPurgePlanner
     /** Verständliche Tabellenbezeichnungen für die Vorschau. */
     public const TABLE_LABELS = [
         'customers' => 'Kunden', 'customer_contacts' => 'Ansprechpartner', 'customer_addresses' => 'Kundenadressen',
-        'projects' => 'Projekte', 'offers' => 'Angebote/Nachträge (alle Revisionen)', 'orders' => 'Aufträge',
-        'order_status_history' => 'Auftragsstatusverlauf', 'order_project_history' => 'Auftragsprojektverlauf', 'order_employees' => 'Mitarbeiterzuordnungen zu Aufträgen', 'order_addenda' => 'Angenommene Nachträge',
+        'projects' => 'Objekte', 'project_legacy_customers' => 'Frühere Kundenbezüge von Objekten', 'offers' => 'Angebote/Nachträge (alle Revisionen)', 'orders' => 'Aufträge',
+        'order_status_history' => 'Auftragsstatusverlauf', 'order_project_history' => 'Objektverlauf von Aufträgen', 'order_employees' => 'Mitarbeiterzuordnungen zu Aufträgen', 'order_addenda' => 'Angenommene Nachträge',
         'measurements' => 'Aufmaße', 'measurement_items' => 'Aufmaßpositionen', 'measurement_source_totals' => 'Aufmaßsummen',
         'work_reports' => 'Rapporte', 'work_report_labor' => 'Rapport-Stundenpositionen', 'work_report_materials' => 'Rapport-Materialpositionen',
         'work_report_billing_items' => 'Rapport-Abrechnungspositionen',
@@ -299,9 +299,13 @@ final class SystemPurgePlanner
                 $this->add('customers');
                 $this->add('customer_contacts');
                 $this->add('customer_addresses');
+                // Objekte sind kundenunabhängig und bleiben erhalten; nur der Nachweis eines früheren
+                // Kundenbezugs (Migration 0055) zu bereinigten Kunden entfällt (in der Vorschau aufgeführt).
+                $this->add('project_legacy_customers', 'customer_id IN ' . $in('customers'));
                 break;
             case 'projects':
                 $this->add('projects');
+                $this->add('project_legacy_customers');
                 break;
             case 'orders':
                 $this->add('orders');
@@ -406,7 +410,7 @@ final class SystemPurgePlanner
 
     /**
      * Verknüpfungen ohne Fremdschlüssel, die zu gelöschten Datensätzen gehören: Dokument-
-     * verknüpfungen (Ziel Kunde/Ansprechpartner/Projekt/Angebot/Auftrag) und Bearbeitungssperren.
+     * verknüpfungen (Ziel Kunde/Ansprechpartner/Objekt/Angebot/Auftrag) und Bearbeitungssperren.
      */
     private function selectDependentLinks(): void
     {

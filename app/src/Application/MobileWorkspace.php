@@ -466,7 +466,7 @@ final readonly class MobileWorkspace
     }
 
     /**
-     * Einsatzort: Baustellenadresse des Projekts; ohne Projektadresse keine Annahme.
+     * Einsatzort: Adresse des Objekts; ohne Objektadresse keine Annahme.
      *
      * @param array<string,mixed> $context
      * @return array{lines:list<string>,query:string}|null

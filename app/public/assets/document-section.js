@@ -1,4 +1,4 @@
-// Dokumentbereich eines Geschäftsobjekts (Kunde, Projekt, Angebot, Auftrag): zeigt direkt und
+// Dokumentbereich eines Geschäftsobjekts (Kunde, Objekt, Angebot, Auftrag): zeigt direkt und
 // indirekt zugehörige Dokumente; allgemeine Anhänge lassen sich hochladen und entfernen.
 // <section data-document-section data-target-type="order" data-target-id="…" data-can-upload="1"
 //          data-contacts='[{"id":"…","name":"…"}]'>  (Ansprechpartner nur beim Kunden)

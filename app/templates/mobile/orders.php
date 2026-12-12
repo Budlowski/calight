@@ -13,7 +13,7 @@ $listUrl = static function (array $changes) use ($list): string {
 
     <form class="mobile-search" action="/mobile/orders" method="get" role="search">
         <label class="visually-hidden" for="mobile-order-search">Aufträge durchsuchen</label>
-        <input id="mobile-order-search" type="search" name="q" value="<?= $escape($list['q']) ?>" placeholder="Nummer, Bezeichnung, Kunde, Projekt" enterkeyhint="search" autocomplete="off">
+        <input id="mobile-order-search" type="search" name="q" value="<?= $escape($list['q']) ?>" placeholder="Nummer, Bezeichnung, Kunde, Objekt" enterkeyhint="search" autocomplete="off">
         <?php if ($list['status'] !== 'active'): ?><input type="hidden" name="status" value="<?= $escape($list['status']) ?>"><?php endif; ?>
         <button class="button" type="submit">Suchen</button>
     </form>

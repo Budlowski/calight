@@ -14,9 +14,10 @@ final readonly class OrderRepository
 
     /**
      * @param string|null $technicianId Monteur: nur für ihn sichtbare Aufträge (OrderVisibility).
+     * @param string|null $projectId Nur Aufträge dieses Objekts (Objektübersicht).
      * @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string}
      */
-    public function page(ListQuery $query, ?string $technicianId): array
+    public function page(ListQuery $query, ?string $technicianId, ?string $projectId = null): array
     {
         $customer = "CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name || ' ' || c.last_name) END";
         $sourceNumber = 'COALESCE(ofr.offer_number, root.offer_number)';
@@ -24,6 +25,9 @@ final readonly class OrderRepository
             ->search($query, ['o.order_number', 'o.title', $customer, 'c.customer_number', 'p.name', 'p.project_number', $sourceNumber]);
         if ($technicianId !== null) {
             $page->where(OrderVisibility::condition('o', 'order_visibility'), ['order_visibility' => $technicianId]);
+        }
+        if ($projectId !== null) {
+            $page->where('o.project_id = :order_project', ['order_project' => $projectId]);
         }
         if (in_array($query->filter('status'), ['open', 'in_progress', 'completed', 'invoiced'], true)) {
             $page->where('o.status = :order_status', ['order_status' => (string) $query->filter('status')]);
@@ -86,8 +90,9 @@ final readonly class OrderRepository
     }
 
     /**
-     * Ausführungsbezogener Kontext eines Auftrags: Baustellenadresse und Ansprechpartner des
-     * Projekts sowie Anschrift und Kontaktdaten des Kunden. Enthält keine kaufmännischen Werte.
+     * Ausführungsbezogener Kontext eines Auftrags: Adresse seines Objekts sowie Anschrift, Kontaktdaten
+     * und Ansprechpartner des Auftragskunden. Enthält keine kaufmännischen Werte und keine weiteren
+     * Vorgänge oder Kunden des Objekts (Objekte sind kundenunabhängig).
      *
      * @return array{project:array<string,mixed>|null,customer:array<string,mixed>|null,contacts:list<array<string,mixed>>}
      */
@@ -95,7 +100,7 @@ final readonly class OrderRepository
     {
         $statement = $this->pdo->prepare(
             "SELECT o.customer_id, o.project_id,
-                p.site_street, p.site_house_number, p.site_postal_code, p.site_city, p.site_country, p.site_address, p.contact_id,
+                p.site_street, p.site_house_number, p.site_postal_code, p.site_city, p.site_country, p.site_address,
                 c.street, c.house_number, c.postal_code, c.city, c.country, c.phone, c.email
              FROM orders o
              JOIN customers c ON c.id = o.customer_id
@@ -107,20 +112,19 @@ final readonly class OrderRepository
         if (!is_array($row)) {
             return ['project' => null, 'customer' => null, 'contacts' => []];
         }
-        // Ansprechpartner: der des Projekts, sonst die Kontakte des Kunden in ihrer Reihenfolge.
+        // Ansprechpartner: die Kontakte des Auftragskunden in ihrer Reihenfolge.
         $contacts = $this->pdo->prepare(
             'SELECT id, salutation, first_name, last_name, function, email, phone, mobile
              FROM customer_contacts
-             WHERE customer_id = :customer AND (:has_contact = 0 OR id = :contact)
+             WHERE customer_id = :customer
              ORDER BY sort_order, last_name COLLATE NOCASE, id
              LIMIT 5'
         );
-        $contacts->execute(['customer' => $row['customer_id'], 'has_contact' => $row['contact_id'] !== null ? 1 : 0, 'contact' => (string) ($row['contact_id'] ?? '')]);
+        $contacts->execute(['customer' => $row['customer_id']]);
         return [
             'project' => $row['project_id'] !== null ? [
                 'street' => $row['site_street'], 'houseNumber' => $row['site_house_number'], 'postalCode' => $row['site_postal_code'],
                 'city' => $row['site_city'], 'country' => $row['site_country'], 'freeText' => $row['site_address'],
-                'hasContact' => $row['contact_id'] !== null,
             ] : null,
             'customer' => [
                 'street' => $row['street'], 'houseNumber' => $row['house_number'], 'postalCode' => $row['postal_code'],

@@ -88,21 +88,6 @@
     element.hidden = false;
   }
 
-  // Projektauswahl auf die Projekte des gewählten Kunden einschränken.
-  function bindProjectToCustomer(form) {
-    const customer = form.elements.customerId;
-    const project = form.elements.projectId;
-    if (!customer || !project) return;
-    const sync = () => {
-      for (const option of project.options) {
-        if (option.value) option.hidden = option.dataset.customerId !== customer.value;
-      }
-      if (project.selectedOptions[0]?.hidden) project.value = "";
-    };
-    customer.addEventListener("change", sync);
-    sync();
-  }
-
   // Standardablauf für Neuanlage-Dialoge: Validierung, Doppelklickschutz,
   // Fehlermeldung im Dialog und Warnung bei ungespeicherten Eingaben.
   function createDialog({ title, form, submitLabel, discardMessage, initialFocus, submit, extraActions = [], wide = false }) {
@@ -443,6 +428,6 @@
     return { workLocation, assignmentKind };
   }
 
-  globalThis.Calight = Object.freeze({ ui, paths, moduleReadOnly, readOnly, esc, api, format, exact, collator, normalize, matches, notify, bindProjectToCustomer, createDialog, suggest, searchableSelect, suggestPlacement,
+  globalThis.Calight = Object.freeze({ ui, paths, moduleReadOnly, readOnly, esc, api, format, exact, collator, normalize, matches, notify, createDialog, suggest, searchableSelect, suggestPlacement,
     costTargetOptions, costTargetSelect, parseCostTarget, workLocationFields, readWorkLocation });
 })();

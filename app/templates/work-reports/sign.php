@@ -12,7 +12,7 @@ $date = static fn (?string $value): string => $value ? (new DateTimeImmutable($v
         <h1>Leistungsnachweis <?= $escape((string) $report['reportNumber']) ?></h1>
         <p class="muted"><?= $escape((string) $report['customerName']) ?> · <?= $escape($date($report['workDate'])) ?><?= $report['workDateTo'] ? ' – ' . $escape($date($report['workDateTo'])) : '' ?></p>
         <?php if (trim((string) ($report['workLocation'] ?? '')) !== ''): ?>
-            <p class="sign-location"><span>Einsatzort / Objekt:</span> <strong><?= $escape((string) $report['workLocation']) ?></strong></p>
+            <p class="sign-location"><span>Einsatzort:</span> <strong><?= $escape((string) $report['workLocation']) ?></strong></p>
         <?php endif; ?>
     </header>
 

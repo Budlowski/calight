@@ -26,7 +26,7 @@ $relatedSections = [
         <span class="<?= $escape($mobileStatusClass($order['status'])) ?>"><?= $escape($order['statusLabel']) ?></span>
         <dl class="mobile-facts">
             <div><dt>Kunde</dt><dd><?= $escape($order['customerName']) ?><?= $order['customerNumber'] ? ' <span class="muted">(' . $escape($order['customerNumber']) . ')</span>' : '' ?></dd></div>
-            <div><dt>Projekt</dt><dd><?= $order['projectName'] ? $escape($order['projectName']) . ($order['projectNumber'] ? ' <span class="muted">(' . $escape($order['projectNumber']) . ')</span>' : '') : '<span class="muted">Ohne Projekt</span>' ?></dd></div>
+            <div><dt>Objekt</dt><dd><?= $order['projectName'] ? $escape($order['projectName']) . ($order['projectNumber'] ? ' <span class="muted">(' . $escape($order['projectNumber']) . ')</span>' : '') : '<span class="muted">Ohne Projekt</span>' ?></dd></div>
             <div><dt>Auftragsdatum</dt><dd><?= $escape($mobileDate($order['orderDate'])) ?></dd></div>
         </dl>
         <?php if (trim((string) $order['description']) !== ''): ?><p class="mobile-description"><?= nl2br($escape($order['description'])) ?></p><?php endif; ?>

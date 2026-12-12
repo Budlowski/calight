@@ -9,7 +9,7 @@ use PDO;
 /**
  * Lesende Abfragen auf bereits vorhandene Fachdokumente (Phase 3.4.2). Es werden keine
  * Dateien kopiert oder verschoben; jede Quelle liefert nur Metadaten und den Kontext
- * (Kunde, Projekt, Auftrag), aus dem die Übersicht Links auf die Download-Routen der
+ * (Kunde, Objekt, Auftrag), aus dem die Übersicht Links auf die Download-Routen der
  * Fachmodule bildet. Eine weitere Quelle (z. B. Lieferscheine) ist eine weitere Methode.
  */
 final readonly class DocumentRepository

@@ -67,9 +67,11 @@ final class SystemPurgeTest extends TestCase
             $customers = $service->preview(['areas' => ['customers']], self::ADMIN);
             $text = implode("\n", $customers['blockers']);
             $this->assertTrue(!$customers['executable'], 'Konflikte verhindern die Ausführung.');
-            foreach (['„Projekte“', '„Aufträge einschließlich Nachträge“', '„Tagesberichte“', '„Materialanforderungen“', '„Sonstige Geschäftsdokumente“'] as $needed) {
+            foreach (['„Aufträge einschließlich Nachträge“', '„Tagesberichte“', '„Materialanforderungen“', '„Sonstige Geschäftsdokumente“'] as $needed) {
                 $this->assertTrue(str_contains($text, $needed), 'Fehlende Auswahl genannt: ' . $needed);
             }
+            // Objekte sind kundenunabhängig und blockieren die Kundenbereinigung nicht.
+            $this->assertTrue(!str_contains($text, '„Objekte“'), 'Objekte dürfen Kunden nicht binden: ' . $text);
             $this->assertThrows(DocumentValidationException::class, fn () => $service->execute(['previewId' => $customers['previewId'], 'backupId' => 'x',
                 'password' => self::PASSWORD, 'confirmation' => SystemPurgeService::CONFIRMATION, 'confirmed' => true], self::ADMIN));
 
@@ -314,6 +316,31 @@ final class SystemPurgeTest extends TestCase
             $this->purge($service, ['areas' => self::BUSINESS]);
             $this->assertSame([0, 0, 0], [(int) $pdo->query('SELECT COUNT(*) FROM projects')->fetchColumn(),
                 (int) $pdo->query('SELECT COUNT(*) FROM order_project_history')->fetchColumn(), (int) $pdo->query('SELECT COUNT(*) FROM work_reports')->fetchColumn()]);
+            $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
+        });
+    }
+
+    public function testCustomersAndObjectsArePurgedIndependently(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['service' => $service, 'pdo' => $pdo] = $env;
+            // Früherer Kundenbezug aus Migration 0055: Textsnapshot ohne Fremdschlüssel auf den Kunden.
+            $pdo->exec("INSERT INTO project_legacy_customers (project_id, customer_id, customer_number, customer_name, contact_name, previous_status, migrated_at)
+                VALUES ('p1', 'c1', 'K-1', 'Kunde', '', 'completed', '2026-01-01T00:00:00Z')");
+            $this->assertThrows(PDOException::class, fn () => $pdo->exec("DELETE FROM project_legacy_customers WHERE project_id = 'p1'"), 'Nachweis nur über die Bereinigung löschbar.');
+            $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE project_legacy_customers SET customer_name = 'X' WHERE project_id = 'p1'"));
+            $areas = array_column($service->preview(['areas' => ['projects']], self::ADMIN)['areas'], 'total', 'key');
+            $this->assertSame(2, $areas['projects'], 'Objekt und früherer Kundenbezug werden gemeinsam bereinigt.');
+
+            // Alle Geschäftsbereiche außer Objekten: Kunden verschwinden samt Kundensnapshot, das Objekt bleibt.
+            $this->purge($service, ['areas' => array_values(array_diff(self::BUSINESS, ['projects']))]);
+            $this->assertSame([0, 1, 0], [(int) $pdo->query('SELECT COUNT(*) FROM customers')->fetchColumn(),
+                (int) $pdo->query('SELECT COUNT(*) FROM projects')->fetchColumn(), (int) $pdo->query('SELECT COUNT(*) FROM project_legacy_customers')->fetchColumn()]);
+            $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
+
+            // Danach lassen sich die Objekte allein bereinigen.
+            $this->purge($service, ['areas' => ['projects']]);
+            $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM projects')->fetchColumn());
             $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
         });
     }

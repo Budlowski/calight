@@ -1,4 +1,5 @@
-// Projektdetailseite: Neuanlage eines Angebots direkt im Projektkontext.
+// Objektdetailseite: Neuanlage eines Angebots im Objektkontext. Objekte sind kundenunabhängig,
+// deshalb wird der Kunde des Angebots im Dialog frei gewählt.
 (() => {
   "use strict";
 
@@ -6,14 +7,27 @@
   const template = root?.querySelector("[data-offer-template]");
   if (!root || !template) return;
 
-  root.querySelector("[data-new-offer]")?.addEventListener("click", () => {
+  const message = root.querySelector("[data-message]");
+
+  root.querySelector("[data-new-offer]")?.addEventListener("click", async () => {
+    let customers;
+    try {
+      customers = (await Calight.api("/api/customer-projects")).customers.filter((customer) => customer.active);
+    } catch (exception) {
+      Calight.notify(message, exception.message);
+      return;
+    }
     const form = template.content.firstElementChild.cloneNode(true);
+    form.elements.customerId.insertAdjacentHTML("beforeend", customers
+      .map((customer) => `<option value="${Calight.esc(customer.id)}">${Calight.esc(customer.customerNumber || "Ohne Nr.")} · ${Calight.esc(customer.displayName)}</option>`)
+      .join(""));
+    Calight.searchableSelect(form.elements.customerId, { placeholder: "Kundennummer oder Name eingeben …" });
     Calight.createDialog({
       title: "Angebot anlegen",
       form,
       submitLabel: "Entwurf anlegen",
       discardMessage: "Den begonnenen Angebotsentwurf verwerfen?",
-      initialFocus: '[name="title"]',
+      initialFocus: ".suggest-select input",
       submit: async () => {
         const result = await Calight.api("/api/offers", {
           method: "POST",

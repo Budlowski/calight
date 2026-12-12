@@ -28,11 +28,11 @@ Der Fokus liegt auf einer übersichtlichen Bedienung, detaillierter Kalkulation 
 
 ### Stammdaten
 - Kundenverwaltung
-- Projektverwaltung
+- Objektverwaltung (kundenunabhängige Gebäude, Standorte, Anlagen und Bauvorhaben)
 - Artikel- und Positionsstamm
 - Lohnkostengruppen
 
-Die derzeitige Projektzuordnung bei Angeboten soll künftig optional werden.
+Die Objektzuordnung von Angeboten und Aufträgen ist optional. Objekte gehören keinem Kunden; der Kundenbezug entsteht über Angebote und Aufträge (Migration `0055`).
 
 ## Auftragsabwicklung
 
@@ -50,7 +50,7 @@ Tagesberichte dienen der internen Dokumentation und Ist-Kostenerfassung. Die Nac
 ```mermaid
 flowchart TD
     K["Kunde"]
-    P["Projekt (optional)"]
+    P["Objekt (optional, kundenunabhängig)"]
     A["Angebot"]
     AU["Auftrag"]
     BT["Tagesbericht"]
@@ -59,7 +59,6 @@ flowchart TD
     RE["Rechnung (extern)"]
     NK["Nachkalkulation"]
 
-    K --> P
     K --> A
     P --> A
 
@@ -90,7 +89,7 @@ flowchart TD
     class RE,NK result
 ```
 
-Projekte sind dabei eine optionale organisatorische Zusammenfassung mehrerer Angebote und Aufträge. Einfache Angebote und Regieaufträge sollen auch ohne Projekt möglich sein.
+Objekte sind dabei ein optionaler, kundenunabhängiger Bezugspunkt für Angebote und Aufträge auch verschiedener Kunden. Einfache Angebote und Regieaufträge sind auch ohne Objekt möglich.
 
 Aufmaße und Rapporte sind eigenständige Leistungsnachweise. Tagesberichte sind davon unabhängig und dokumentieren die tatsächliche Ausführung.
 
@@ -105,7 +104,7 @@ Die folgenden Funktionen sind geplant und teilweise noch nicht implementiert.
 | 2.1–2.3 | Angebotseditor, Kalkulation, PDF und JSON | Abgeschlossen |
 | 2.4 | Angebotsabgabe, Prüfung, Archivierung und Statusverwaltung | Implementiert, weitere Tests ausstehend |
 | 2.5 | Angebotsrevisionen und Nachträge | Implementiert |
-| 3.1 | Auftragsverwaltung, optionale Projekte, direkte Regieaufträge, Rollen und Bearbeitungssperren | Implementiert |
+| 3.1 | Auftragsverwaltung, optionale Objekte (seit `0055` kundenunabhängig), direkte Regieaufträge, Rollen und Bearbeitungssperren | Implementiert |
 | 3.2 | Tagesberichte mit Zeiterfassung, Materialanforderungen, Fotos und Anhängen; einheitliche Listen mit Pagination und URL-Status | Implementiert |
 | 3.3 | Aufmaße für Angebotsarbeiten (Teilaufmaße, Fortschritt, Korrekturen) | Implementiert |
 | 3.4 | Rapporte für Regiearbeiten (Leistungsnachweis, kaufmännische Bearbeitung, vorbereitete Kundenbestätigung) | Implementiert |

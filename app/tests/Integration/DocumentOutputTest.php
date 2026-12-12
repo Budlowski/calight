@@ -188,7 +188,7 @@ final class DocumentOutputTest extends TestCase
             $this->assertTrue(substr_count($pdf, 'Werk 2,') >= 2
                 && substr_count($pdf, 'Produktionshalle') >= 2
                 && substr_count($pdf, '4) Tj') >= 2, 'Einsatzort und Auftragsbezeichnung werden vollständig umgebrochen.');
-            $this->assertTrue(str_contains($pdf, '(Einsatzort / Objekt) Tj'));
+            $this->assertTrue(str_contains($pdf, '(Einsatzort) Tj'));
             $this->assertTrue(str_contains($pdf, iconv('UTF-8', 'Windows-1252', 'Regiearbeiten –')),
                 'Die automatisch erzeugte Auftragsbezeichnung ist vollständig vorhanden.');
             $this->assertTrue(!str_contains($pdf, iconv('UTF-8', 'Windows-1252', '(Tätigkeit) Tj')), 'Leere Spalte Tätigkeit entfällt.');
@@ -198,7 +198,7 @@ final class DocumentOutputTest extends TestCase
             $orders->changeStatus($regie['id'], 'open', 'in_progress');
             $plain = $this->submitted($service, ['orderId' => $regie['id']], $technician, $env['anna']);
             $this->assertSame('', $plain['workLocation']);
-            $this->assertTrue(!str_contains($pdfService->pdf($plain['id'], $office)['pdf'], '(Einsatzort / Objekt) Tj'));
+            $this->assertTrue(!str_contains($pdfService->pdf($plain['id'], $office)['pdf'], '(Einsatzort) Tj'));
 
             // Unterschriftsseite: Einsatzort sichtbar, Bestätigungstext identisch zum PDF, keine Preise.
             $detail = $service->detail($submitted['id'], $technician);

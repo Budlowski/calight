@@ -68,7 +68,7 @@ final readonly class AttachmentRepository
     }
 
     /**
-     * Zuordnungsziel mit Kontext (Kunde/Projekt/Auftrag des Objekts) – null, wenn es nicht existiert.
+     * Zuordnungsziel mit Kontext (Kunde/Objekt/Auftrag des Ziels) – null, wenn es nicht existiert.
      *
      * @return array{label:string,href:string,customer_id:?string,project_id:?string,order_id:?string,status:?string}|null
      */
@@ -77,7 +77,7 @@ final readonly class AttachmentRepository
         $sql = match ($type) {
             'customer' => "SELECT COALESCE(NULLIF(company_name, ''), trim(first_name || ' ' || last_name)) AS name, customer_number AS number, id AS customer_id, NULL AS project_id, NULL AS order_id, NULL AS status FROM customers WHERE id = :id",
             'contact' => "SELECT trim(first_name || ' ' || last_name) AS name, NULL AS number, customer_id, NULL AS project_id, NULL AS order_id, NULL AS status FROM customer_contacts WHERE id = :id",
-            'project' => 'SELECT name, project_number AS number, customer_id, id AS project_id, NULL AS order_id, NULL AS status FROM projects WHERE id = :id',
+            'project' => 'SELECT name, project_number AS number, NULL AS customer_id, id AS project_id, NULL AS order_id, NULL AS status FROM projects WHERE id = :id',
             'offer' => "SELECT COALESCE(NULLIF(list_title, ''), 'Angebot') AS name, offer_number AS number, customer_id, project_id, order_id, status FROM offers WHERE id = :id",
             'order' => 'SELECT title AS name, order_number AS number, customer_id, project_id, id AS order_id, status FROM orders WHERE id = :id',
             default => null,
@@ -99,7 +99,7 @@ final readonly class AttachmentRepository
             'offer' => '/offers/' . rawurlencode($id),
             'order' => '/orders/' . rawurlencode($id),
         };
-        $prefix = ['customer' => 'Kunde', 'contact' => 'Ansprechpartner', 'project' => 'Projekt', 'offer' => 'Angebot', 'order' => 'Auftrag'][$type];
+        $prefix = ['customer' => 'Kunde', 'contact' => 'Ansprechpartner', 'project' => 'Objekt', 'offer' => 'Angebot', 'order' => 'Auftrag'][$type];
         $label = trim((string) ($row['number'] ?? '') . ' ' . (string) $row['name']);
         return [
             'label' => $prefix . ' ' . ($label !== '' ? $label : '–'),

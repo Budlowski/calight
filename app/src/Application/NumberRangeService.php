@@ -25,7 +25,7 @@ final readonly class NumberRangeService
             'measurement' => 'Aufmaße', 'work_report' => 'Rapporte', 'purchase_order' => 'Bestellungen',
         ]],
         'master_data' => ['label' => 'Stammdaten', 'codes' => [
-            'customer' => 'Kunden', 'project' => 'Projekte', 'service_template' => 'Leistungspositionen',
+            'customer' => 'Kunden', 'project' => 'Objekte', 'service_template' => 'Leistungspositionen',
         ]],
     ];
 

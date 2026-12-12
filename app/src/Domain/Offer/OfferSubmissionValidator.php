@@ -24,7 +24,7 @@ final readonly class OfferSubmissionValidator
             foreach($exception->errors as $message)$errors[]=$this->problem('invalid_structure',$message);
         }
         if(trim((string)($offer['title']??''))==='')$errors[]=$this->problem('missing_title','Die Angebotsbezeichnung fehlt.');
-        if($customer===null&&$project!==null&&(trim((string)($project['customer_id']??''))!==''||trim((string)($project['customer_name']??''))!==''))$customer=['id'=>$project['customer_id']??null];
+        // Der Kunde stammt ausschließlich aus dem Angebot; Objekte sind kundenunabhängig.
         if($customer===null)$errors[]=$this->problem('missing_customer','Dem Angebot ist kein Kunde zugeordnet.');
         foreach($calculationErrors as $message)$errors[]=$this->problem('invalid_calculation',$message);
         if($calculated!==null){

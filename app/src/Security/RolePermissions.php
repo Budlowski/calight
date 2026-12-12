@@ -48,9 +48,9 @@ final class RolePermissions
             'interface.switch' => 'Zwischen Büro- und mobiler Oberfläche wechseln',
             'documents.read' => 'Dokumentenübersicht und Anhänge',
         ],
-        'Kunden und Aufträge' => [
+        'Kunden, Objekte und Aufträge' => [
             'customers.read' => 'Kunden ansehen', 'customers.write' => 'Kunden bearbeiten',
-            'projects.read' => 'Projekte ansehen', 'projects.write' => 'Projekte bearbeiten',
+            'projects.read' => 'Objekte ansehen', 'projects.write' => 'Objekte bearbeiten',
             'offers.read' => 'Angebote ansehen', 'offers.write' => 'Angebote bearbeiten',
             'orders.read' => 'Aufträge ansehen (Monteure: nur freigegebene)', 'orders.write' => 'Aufträge bearbeiten, Berichte zuordnen',
             'commercial.read' => 'Verkaufspreise, Auftrags- und Aufmaßsummen sehen',

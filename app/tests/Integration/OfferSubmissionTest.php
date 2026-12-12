@@ -31,7 +31,7 @@ final class OfferSubmissionTest extends TestCase
             $calculator=new OfferCalculator(new PriceCalculator());$store=new OfferJsonStore($tmp.'/offers',$validator);
             $pdf=new OfferPdfService($pdo,new DocumentSettingsRepository($pdo),$validator,$calculator);
             $service=new OfferService($pdo,$projects,$offers,$store,$calculator,new NumberRangeRepository($pdo),$pdf);
-            $project=$projects->create('Abschlussprojekt','Kunde','Baustelle');$id=$service->createDraft($project,'Verbindliches Angebot');
+            [$project,$customer]=self::objectAndCustomer($pdo,'Abschlussprojekt','Kunde','Baustelle');$id=$service->createDraft($project,'Verbindliches Angebot',$customer);
             $loaded=$service->loadDraft($id);$offer=$loaded['offer'];$offer['nodes']=[[
                 'id'=>Uuid::v4(),'type'=>'position','positionType'=>'normal','shortText'=>'Montage','longText'=>'','quantity'=>'2.000','unit'=>'Stk.',
                 'manualUnitPrice'=>'25.00','components'=>[],
@@ -55,7 +55,7 @@ final class OfferSubmissionTest extends TestCase
             $this->assertSame($snapshotHash,hash_file('sha256',$snapshotPath),'Wiederholte Abgabe oder Statuswechsel hat den Snapshot verändert.');
             $this->assertSame($pdfHash,hash_file('sha256',$pdfPath),'Wiederholte Abgabe oder Statuswechsel hat die archivierte PDF verändert.');
             $archive=$service->submittedPdf($id);$this->assertTrue(str_starts_with($archive['pdf'],'%PDF-1.4'));
-            $collision=$service->createDraft($project,'Nummernkollision');$collisionDraft=$service->loadDraft($collision);
+            $collision=$service->createDraft($project,'Nummernkollision',$customer);$collisionDraft=$service->loadDraft($collision);
             $collisionOffer=$collisionDraft['offer'];$collisionOffer['nodes']=[[
                 'id'=>Uuid::v4(),'type'=>'position','positionType'=>'normal','workStatus'=>'done','shortText'=>'Kollision','longText'=>'','quantity'=>'1.000','unit'=>'Stk.','manualUnitPrice'=>'10.00','components'=>[],
             ]];

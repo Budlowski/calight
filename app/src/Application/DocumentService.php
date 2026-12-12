@@ -25,7 +25,7 @@ use Throwable;
  *   ihren Modulen; hier entsteht nur eine Leseprojektion mit Links auf deren Download-Routen.
  *   Je Quelle gelten die Leserechte des Fachmoduls (Lieferantenrechnungen zusätzlich costs.read).
  * - Allgemeine Anhänge werden einmal gespeichert und direkt Kunden, Ansprechpartnern,
- *   Projekten, Angeboten oder Aufträgen zugeordnet.
+ *   Objekten, Angeboten oder Aufträgen zugeordnet.
  * - Rechteregel für Anhänge: Lesen nur, wenn der Benutzer JEDES zugeordnete Objekt lesen
  *   darf (die strengste Zuordnung gilt, keine Rechteausweitung durch Mehrfachzuordnung).
  *   Hochladen und Zuordnen erfordern Schreibrecht auf jedes Zielobjekt; eine Zuordnung
@@ -132,7 +132,7 @@ final readonly class DocumentService
     }
 
     /**
-     * Auswahllisten der Übersicht. Kunden, Projekte und Aufträge nur mit dem jeweiligen Leserecht.
+     * Auswahllisten der Übersicht. Kunden, Objekte und Aufträge nur mit dem jeweiligen Leserecht.
      *
      * @param array<string,mixed> $actor
      * @return array<string,mixed>
@@ -297,7 +297,7 @@ final readonly class DocumentService
             $ctx = ['customer' => [], 'contact' => [], 'project' => [], 'offer' => [], 'order' => []];
             foreach ($resolved as $target) {
                 $ctx[$target['type']][] = $target['id'];
-                // Indirekter Kontext: Objekt gehört zu Kunde/Projekt/Auftrag.
+                // Indirekter Kontext: Ziel gehört zu Kunde/Objekt/Auftrag (Objekte selbst haben keinen Kunden).
                 foreach (['customer' => 'customer_id', 'project' => 'project_id', 'order' => 'order_id'] as $key => $column) {
                     if ($target[$column] !== null) {
                         $ctx[$key][] = $target[$column];

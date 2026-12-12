@@ -43,7 +43,7 @@ final readonly class OrderController
  {
   $actor=Session::user()??[];
   $order=$this->service->readableDetail($id,$actor);
-  $orderProjects=$this->service->projectsForOrderEdit((string)$order['customerId'],$order['projectId']!==null?(string)$order['projectId']:null);
+  $orderProjects=$this->service->projectsForOrderEdit($order['projectId']!==null?(string)$order['projectId']:null);
   $workTracking=$this->modules===null||$this->modules->isEnabled('work_tracking');
   $procurement=$this->modules===null||$this->modules->isEnabled('procurement');
   $reportPage=$this->dailyReports!==null&&Session::can('reports.read')?$this->dailyReports->page(['order'=>$id,'per_page'=>'10'],$actor):['items'=>[],'total'=>0];

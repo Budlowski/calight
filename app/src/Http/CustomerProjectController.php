@@ -5,14 +5,25 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Application\CustomerProjectService;
+use App\Application\OfferService;
+use App\Application\OrderService;
 use App\Domain\Customer\CustomerProjectValidationException;
 use App\View\View;
 use JsonException;
 
+/**
+ * Kunden und Objekte (technisch weiterhin „projects“). Objekte sind kundenunabhängige Stammdaten;
+ * ihre Übersicht zeigt Angebote und Aufträge beliebiger Kunden, jeweils nur mit dem Leserecht des
+ * Fachmoduls und ohne verkaufsseitige Werte.
+ */
 final readonly class CustomerProjectController
 {
-    public function __construct(private View $view, private CustomerProjectService $service)
-    {
+    public function __construct(
+        private View $view,
+        private CustomerProjectService $service,
+        private ?OfferService $offers = null,
+        private ?OrderService $orders = null,
+    ) {
     }
 
     public function register(Router $router): void
@@ -20,6 +31,14 @@ final readonly class CustomerProjectController
         $router->add('GET', '/customers', fn (): Response => $this->page(fn () => $this->view->render('customers/index')));
         $router->add('GET', '/projects', fn (): Response => $this->page(fn () => $this->view->render('projects/index')));
         $router->add('GET','/customers/{id}',fn(Request $r,array $p):Response=>$this->page(fn()=>$this->view->render('customers/show',['customer'=>$this->service->customer($p['id'])])));
+        $router->add('GET', '/projects/{id}', fn (Request $r, array $p): Response => $this->page(function () use ($p): Response {
+            try {
+                $data = $this->overview($p['id']);
+            } catch (CustomerProjectValidationException) {
+                return new Response('Objekt nicht gefunden.', 404);
+            }
+            return $this->view->render('projects/show', $data);
+        }));
         $router->add('GET','/projects/{id}/edit',fn(Request $r,array $p):Response=>$this->page(fn()=>$this->view->render('projects/edit',['project'=>$this->service->project($p['id'])])));
         $router->add('GET', '/api/customers', fn (Request $r): Response => $this->api(fn () => Response::json(['data' => $this->service->customerPage($r->query)])));
         $router->add('GET', '/api/projects', fn (Request $r): Response => $this->api(fn () => Response::json(['data' => $this->service->projectPage($r->query)])));
@@ -30,6 +49,20 @@ final readonly class CustomerProjectController
         $router->add('POST', '/api/customers/{id}/archive', fn (Request $r, array $p): Response => $this->mutation($r, fn ($d) => $this->service->setCustomerArchived($p['id'], (bool)($d['archived']??true))));
         $router->add('POST', '/api/projects', fn (Request $r): Response => $this->mutation($r, fn ($d) => $this->service->createProject($d), 201));
         $router->add('PUT', '/api/projects/{id}', fn (Request $r, array $p): Response => $this->mutation($r, fn ($d) => $this->service->updateProject($p['id'], $d)));
+    }
+
+    /**
+     * Objektübersicht: Stammdaten, Angebote und Aufträge (je Vorgang mit Kunde und Status).
+     * Angebote nur mit offers.read, Aufträge nur mit orders.read und nach OrderVisibility.
+     *
+     * @return array<string,mixed>
+     */
+    private function overview(string $id): array
+    {
+        $project = $this->service->projectDetail($id);
+        $offers = $this->offers !== null && Session::can('offers.read') ? $this->offers->overview($id) : [];
+        $orders = $this->orders !== null && Session::can('orders.read') ? $this->orders->forProject($id, Session::user() ?? []) : [];
+        return ['project' => $project, 'offers' => $offers, 'orders' => $orders];
     }
 
     private function page(callable $handler): Response { return Session::user()===null?Response::redirect('/login'):$handler(); }
