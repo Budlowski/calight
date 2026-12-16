@@ -33,7 +33,7 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 3.6 | Abrechnungstracking, ohne Rechnungsstellung | Geplant |
 | 3.7 | Lieferscheine mit PDF-Ausgabe (Liefernachweise) | Geplant |
 | 4.1 | Kontaktgrundlage: vCard-basierte Kontakte, lokale Kontaktbücher, Kunden-/Lieferantenrollen, wiederaufnehmbare Migration mit atomarer Umschaltung | Implementiert (`0056`, `0057`, `contacts:migrate`; Abweichungen `docs/CONTACTS_CONCEPT.md` Abschnitt 19) |
-| 4.2 | Kontaktoberfläche „Kontakte“, Rollen, Ansprechpartner als eigenständige Kontakte, Kontaktbuchrechte | Geplant |
+| 4.2 | Kontaktoberfläche „Kontakte“, Rollen, Ansprechpartner als eigenständige Kontakte, Kontaktbuchrechte | Implementiert (`0058`, GD im Docker-Image; Abweichungen `docs/CONTACTS_CONCEPT.md` Abschnitt 20) |
 | 4.3 | Einheitliche Kontakt-/Rollenauswahl in Angeboten, Aufträgen, Berichten, Bestellungen und Artikeln | Geplant |
 | 4.4 | Optionales Modul „CardDAV-Anbindung“ (standardmäßig aus): Lesecache mit Abgleich, Pausen je Verbindung/Buch, Umwandlung in lokale Bücher, danach direktes Schreiben mit ETags | Geplant (nach 4.1–4.3) |
 | 4.5 | Konsolidierung: Altoberflächen entfernen, Zusammenführen, Anonymisierung | Geplant |
@@ -703,7 +703,7 @@ Beide Verwaltungsbereiche verwenden eine gemeinsame vertikale Unternavigation (`
 - **Mitarbeiter** (Stammdaten → Organisation): kein Konto, vorhandenes Konto verknüpfen oder – mit `users.manage` – neues Konto in derselben Transaktion anlegen. Ein Konto gehört höchstens zu einem Mitarbeiter und umgekehrt (`UNIQUE employees.user_id`); keine Zuordnung über Namen. Mitarbeiter- und Benutzerdeaktivierung bleiben getrennt, mit Hinweis auf die jeweils andere Seite. Kostensätze wirken nur auf künftige Buchungen.
 - Die CLI `php bin/console user:create` bleibt für die Ersteinrichtung verfügbar.
 
-Kontakte (mit Phase 4.2, Basissystem) und Kalender (Modul) unter Allgemein sowie **Kaufmännisch** (Abrechnung, Nachkalkulation) erscheinen erst mit ihrer Implementierung. Lexware und weitere Integrationen gehören später unter Einstellungen.
+Kontakte (seit Phase 4.2, Basissystem, ersetzt „Kunden“) unter Allgemein; Kalender (Modul) unter Allgemein sowie **Kaufmännisch** (Abrechnung, Nachkalkulation) erscheinen erst mit ihrer Implementierung. Lexware und weitere Integrationen gehören später unter Einstellungen.
 
 Die Auftragsdetailseite ist in Reiter gegliedert: Übersicht (Summen, Kennzahlen, Statusverlauf), Leistungen (Auftragsgrundlage, Nachträge), Ausführung (Tagesberichte, Rapporte), Material (Materialbedarf, Bestellungen), Aufmaße, Dokumente. Reiter abgeschalteter Module erscheinen nur bei vorhandenen Daten und ohne Anlegeaktionen. Stunden kommen in Übersicht und Ausführung aus derselben Aggregation der zentralen Basis (`DailyReportService::orderHours`): gesamt, festgeschrieben, vorläufig sowie davon aus Rapporten, Tagesberichten und manuell; Bestell-Ist-Kosten nur mit `costs.read`, Bestellungen ohne bekannte Ist-Kosten werden gesondert genannt und nicht als 0 gewertet.
 

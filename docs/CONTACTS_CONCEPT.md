@@ -1,6 +1,6 @@
 # Calight – Konzept: Einheitliche Kontaktverwaltung mit lokalen und CardDAV-Kontaktbüchern
 
-**Stand:** 16.12.2026 (Überarbeitung 2: Modularität) · **Status:** Phase 4.1 (Kontaktgrundlage und Migration, Migrationen `0056`/`0057`) **implementiert**; Phasen 4.2–4.5 Konzeption. Umsetzungsstand und Abweichungen siehe Abschnitt 19. Freigegebene Entscheidungen siehe Abschnitt 17.
+**Stand:** 16.12.2026 (Überarbeitung 2: Modularität) · **Status:** Phase 4.1 (Kontaktgrundlage und Migration, `0056`/`0057`) und Phase 4.2 (Kontaktoberfläche, Rollen, Beziehungen, `0058`) **implementiert**; Phasen 4.3–4.5 Konzeption. Umsetzungsstand und Abweichungen siehe Abschnitte 19 und 20. Freigegebene Entscheidungen siehe Abschnitt 17.
 Grundlage: Code und Migrationen bis `0055` (kundenunabhängige Objekte), `AGENTS.md`, `docs/ROADMAP.md`, `docs/ui-guidelines.md`, `docs/system-purge.md`, `docs/master-data-json.md`.
 
 > Dieses Dokument ersetzt die frühere Planung in `ROADMAP.md`, Phase 4 („CardDAV lesend, manuelle Kontaktübernahme, keine allgemeine lokale Kontaktverwaltung“). Die Roadmap ist entsprechend angepasst (E10).
@@ -1080,4 +1080,30 @@ Dienste: `VCardDocument` (Adapter), `ContactService`, `BusinessRoleService`, `Bu
 8. Inaktive Kunden/Lieferanten: Kontakt bei der Migration archiviert; spätere Archivierung über die bisherige Oberfläche ändert nur `active` der Rolle.
 9. Lokale Kontakte gehören zum Basissystem; das Modul heißt `carddav` (nicht implementiert, aus).
 
-**Offen (Phase 4.2 ff.):** Kontaktoberfläche, Auswahl in Vorgängen, CardDAV, Zusammenführen, Anonymisieren, Verwendung von `role_ended_at`.
+**Offen (Phase 4.3 ff.):** Auswahl in Vorgängen, CardDAV, Zusammenführen, Anonymisieren (Kontaktoberfläche und `role_ended_at` siehe Abschnitt 20).
+
+## 20. Umsetzungsstand Phase 4.2 und Abweichungen
+
+**Umgesetzt:**
+
+- **Migration `0058`:** `contact_photos` (abgeleitete Vorschau, CASCADE) sowie Trigger, die den Widerspruch „Rolle beendet, aber aktiv“ (`role_ended_at` gesetzt und `active = 1`) für `customers` und `suppliers` verhindern.
+- **Navigation:** Unter „Allgemein“ steht „Kontakte“ statt „Kunden“ (`contacts.read`). `/customers` und `/customers/{id}` leiten Benutzer mit Kontaktzugriff (und Buchleserecht) auf `/contacts?role=customer` bzw. die Kontaktseite um; ohne Kontaktzugriff bleiben die bisherigen Seiten. `/customers/{id}/edit` und alle `/api/customers…`-Endpunkte bleiben unverändert. Stammdaten → „Lieferanten“ und `/master-data#suppliers` führen zu `/contacts?role=supplier`; die Lieferantenauswahl der Stammartikel bleibt. Einstellungen → Kontakte → Kontaktbücher (`contact_books.manage`).
+- **Übersicht `/contacts`:** Reiter Alle Kontakte / Kunden / Lieferanten / Ohne Geschäftsrolle (Reiter = aktive Rolle; Kontakte mit beiden Rollen erscheinen in beiden), Suche über `search_text` und Rollennummern, Filter Art, Kontaktbuch, Status (archivierte standardmäßig ausgeblendet), serverseitige Seiten über `list-view.js`, Rollenbadges mit Nummer, bevorzugte Kommunikation, Ort, Fotovorschau. Die Liste lädt nie vCards.
+- **Detail `/contacts/{id}`:** Lesemodus mit Reitern Übersicht, Beziehungen, Geschäftsrollen, Vorgänge (Angebote/Aufträge über die Kundenrolle, Bestellungen über die Lieferantenrolle, je Modulrecht), Dokumente (Kundenrolle → Ziel `customer`, sonst `contact`). tel:/mailto:-Links, Kartenlink (OpenStreetMap-Suche, erst beim Klick). Aktionen im Menü „Weitere Aktionen“.
+- **Editor `/contacts/new`, `/contacts/{id}/edit`:** ein Editor für Personen und Organisationen; mehrere Telefonnummern (geschäftlich, privat, mobil, Fax, sonstige) und E-Mail-Adressen mit genau einem bevorzugten Wert, mehrere Anschriften mit Zweck, Bezeichnung und Hauptanschrift, Websites, Kategorien, Notiz, optionaler Anzeigename. `VCardDocument::editable()/applyEditable()` arbeitet mit Eigenschaftsreferenzen (`TEL:0`) und ändert nur betroffene Eigenschaften (Parameter, Gruppen, unbekannte `TYPE`-Werte und alle übrigen Eigenschaften bleiben; Hinweis „Weitere vCard-Angaben bleiben erhalten“). Versionsprüfung (409), Warnung bei ungespeicherten Änderungen.
+- **Rollen:** „Als Kunde/Lieferant führen“ vergibt die Nummer erst dann (Nummernkreis `customer`/`supplier` oder geprüfte manuelle Nummer). „Rolle beenden“ setzt `role_ended_at` und `active = 0`; Lieferantenrollen mit aktiven Stammartikeln lassen sich nicht beenden. „Rolle reaktivieren“ (auch „Als … führen“ bei beendeter Rolle) behält ID und Nummer und reaktiviert einen archivierten Kontakt. Archivieren der bisherigen Kunden- bzw. Lieferantenoberfläche beendet bzw. reaktiviert die Rolle über denselben Dienst (`BusinessRoleService`).
+- **Archiv/Löschen:** Archivieren eines Kontakts beendet seine aktiven Rollen (im Dialog genannt); Reaktivieren stellt nur den Kontakt her. Archivierte Kontakte erhalten keine neue Rolle und werden nicht bearbeitet. Physisches Löschen nur ohne Rollen, Beziehungen (auch beendete), Dokumentverknüpfungen und Übernahmenachweis (`contact_migration_map`); Server prüft erneut.
+- **Beziehungen:** bestehende Person verknüpfen oder neue Person direkt anlegen (`/contacts/new?relate_to=…`), Funktion, Hauptansprechpartner, Anzeige in beiden Richtungen („Ansprechpartner“ / „Ansprechpartner bei“), Ansprechpartner auch für Privatpersonen, Beziehung beenden ohne Kontaktverlust. Leserecht auf beide Kontakte, Schreibrecht auf den bearbeiteten; nicht lesbare Gegenseiten werden nur gezählt.
+- **Kontaktbücher:** anlegen, umbenennen, Büro-Recht (kein/lesen/schreiben), Standardbuch wechseln, leere Bücher entfernen (archivieren; Name bleibt reserviert). Verschieben zwischen lokalen Büchern mit Schreibrecht in beiden Büchern; ID, UID, Rollen, Beziehungen und Dokumente bleiben (`moved_book`).
+- **Fotos:** Upload JPEG/PNG/GIF bis 10 MiB (finfo), Verkleinerung auf höchstens 1024 px und 1 MiB als JPEG in `PHOTO` der vCard, Vorschau 256 × 256 unter `documents/contact-photos/<Kontakt>/<UUID>.jpg`. Ohne GD: Platzhalter, Upload mit Hinweis abgelehnt.
+- **Rechte:** Pfadregeln `contacts.read` / `contacts.write` / `contacts.roles` / `contact_books.manage`; Datensatz- und Buchprüfung in `ContactManagementService`. Monteure haben weiterhin keinen Zugang; ihre Kundenauswahl und Kundendaten in Vorgängen laufen unverändert über `BusinessPartnerInfo`.
+- **Bereinigung:** `contact_photos` gehört zum Bereich „Kontakte“, Vorschaudateien werden mit entfernt.
+
+**Abweichungen (mit Begründung):**
+
+1. Monteurrechte je Buch werden in der Oberfläche nicht angeboten (Monteure haben kein `contacts.read`); vorhandene Einträge bleiben unverändert, eine spätere Lesefreigabe braucht nur Rollenrecht und Buchrecht.
+2. Entfernte Kontaktbücher werden archiviert statt gelöscht (Protokoll `contact_events` verweist per RESTRICT auf Bücher); ihr Name bleibt reserviert.
+3. Rollen-Reiter zeigen nur aktive Rollen; Kontakte mit beendeter Rolle erscheinen unter „Ohne Geschäftsrolle“ und tragen ein gedämpftes Badge.
+4. Altzustand „inaktiv ohne Enddatum“ (frühere Deaktivierung) gilt als beendete Rolle; neue Beendigungen setzen immer das Enddatum.
+5. Die Funktion „Kopieren“ eines Kunden gibt es nur noch auf der bisherigen Bearbeitungsseite; die Kontaktverwaltung legt neue Kontakte an.
+6. Der Kartenlink nutzt die OpenStreetMap-Suche; es werden keine Daten vorab übertragen.

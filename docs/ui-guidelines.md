@@ -108,7 +108,7 @@ Nur `CalightModal` bzw. `Calight.createDialog`. Aufbau:
 
 **Rollen & Rechte:** einklappbare Gruppen je Fachbereich, auf Desktop Vergleichstabelle der drei Rollen, mobil Liste mit Rollenkennzeichen; technische Rechteschlüssel nur auf Wunsch („Technische Schlüssel anzeigen“). Reine Information, keine Bearbeitung.
 
-Die Sidebar ist nach Arbeitsbereichen gegliedert: **Allgemein** (Übersicht, Kunden, Projekte, Dokumente), **Auftragsabwicklung** (Angebote, Aufträge, Aufmaße), **Arbeitserfassung** (Zeiterfassung, Tagesberichte, Rapporte), **Beschaffung** (Bestellungen), **Verwaltung**.
+Die Sidebar ist nach Arbeitsbereichen gegliedert: **Allgemein** (Übersicht, Kontakte, Projekte, Dokumente; „Kontakte“ ersetzt seit Phase 4.2 „Kunden“, Kunden und Lieferanten sind Reiter bzw. Rollen), **Auftragsabwicklung** (Angebote, Aufträge, Aufmaße), **Arbeitserfassung** (Zeiterfassung, Tagesberichte, Rapporte), **Beschaffung** (Bestellungen), **Verwaltung**.
 - Ein Eintrag erscheint nur für implementierte, aktive Module (`ModuleService`, im Template `$moduleEnabled`) und mit Leserecht; eine Gruppe nur mit mindestens einem Eintrag.
 - Es gibt keine deaktivierten Platzhalter. **Kaufmännisch** (Abrechnung, Nachkalkulation), Kontakte und Kalender kommen erst mit ihrer Implementierung hinzu.
 - Materialbedarf ist ein Reiter unter Bestellungen (`partials/procurement-tabs.php`, „Bestellungen | Materialbedarf“); ohne Bestellrecht führt der Beschaffungseintrag direkt zum Materialbedarf.
