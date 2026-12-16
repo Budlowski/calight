@@ -40,7 +40,7 @@ final class SystemPurgePlanner
         'documents' => ['business', 'Sonstige Geschäftsdokumente', false],
         'employees' => ['master', 'Mitarbeiter', false],
         'suppliers' => ['master', 'Lieferanten', false],
-        'contacts' => ['master', 'Kontakte einschließlich Ansprechpartner, Beziehungen und Kontaktverlauf', false],
+        'contacts' => ['master', 'Kontakte einschließlich Ansprechpartner, Beziehungen, Fotos und Kontaktverlauf', false],
         'cost_items' => ['master', 'Artikelstamm', false],
         'service_templates' => ['master', 'Positionsstamm', false],
         'categories_texts' => ['master', 'Kategorien und Schlepptexte', false],
@@ -69,7 +69,7 @@ final class SystemPurgePlanner
         'material_requests' => 'materials',
         'attachments' => 'documents', 'attachment_links' => 'documents',
         'employees' => 'employees', 'suppliers' => 'suppliers', 'cost_items' => 'cost_items',
-        'contacts' => 'contacts', 'contact_relations' => 'contacts', 'contact_events' => 'contacts', 'contact_migration_map' => 'contacts',
+        'contacts' => 'contacts', 'contact_relations' => 'contacts', 'contact_events' => 'contacts', 'contact_migration_map' => 'contacts', 'contact_photos' => 'contacts',
         'service_templates' => 'service_templates', 'service_template_components' => 'service_templates',
         'master_categories' => 'categories_texts', 'trailing_texts' => 'categories_texts',
         'cost_centers' => 'cost_centers',
@@ -99,13 +99,14 @@ final class SystemPurgePlanner
         'cost_centers' => 'Kostenstellen',
         'contacts' => 'Kontakte', 'contact_relations' => 'Kontaktbeziehungen', 'contact_events' => 'Kontaktverlauf',
         'contact_migration_map' => 'Zuordnung migrierter Altdatensätze zu Kontakten',
+        'contact_photos' => 'Vorschaubilder der Kontaktfotos',
     ];
 
     /** Spalten mit Dateiverweisen relativ zu APP_DOCUMENTS_PATH. */
     private const DOCUMENT_FILE_COLUMNS = [
         ['attachments', 'storage_path'], ['daily_report_attachments', 'storage_path'], ['daily_report_statements', 'storage_path'],
         ['time_statements', 'storage_path'], ['time_expenses', 'receipt_path'], ['purchase_order_documents', 'storage_path'],
-        ['generated_documents', 'storage_path'], ['work_reports', 'confirmation_evidence_path'],
+        ['generated_documents', 'storage_path'], ['work_reports', 'confirmation_evidence_path'], ['contact_photos', 'storage_path'],
     ];
 
     /** Vergabetyp in assigned_numbers => Tabelle des Datensatzes. */
@@ -417,6 +418,7 @@ final class SystemPurgePlanner
                 $this->add('contact_relations');
                 $this->add('contact_events');
                 $this->add('contact_migration_map');
+                $this->add('contact_photos');
                 break;
         }
     }

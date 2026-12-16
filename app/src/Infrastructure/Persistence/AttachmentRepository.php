@@ -97,8 +97,8 @@ final readonly class AttachmentRepository
         }
         $href = match ($type) {
             'customer' => '/customers/' . rawurlencode($id),
-            // Ansprechpartner haben keine eigene Seite; sie stehen beim Kunden.
-            'contact' => $row['customer_id'] !== null ? '/customers/' . rawurlencode((string) $row['customer_id']) : '/documents',
+            // Kontakte haben seit Phase 4.2 eine eigene Seite (Buchrechte prüft die Kontaktverwaltung).
+            'contact' => '/contacts/' . rawurlencode($id),
             'project' => '/projects/' . rawurlencode($id),
             'offer' => '/offers/' . rawurlencode($id),
             'order' => '/orders/' . rawurlencode($id),

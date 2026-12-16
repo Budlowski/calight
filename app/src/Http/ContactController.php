@@ -1,0 +1,231 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http;
+
+use App\Application\ContactBookService;
+use App\Application\ContactManagementService;
+use App\Application\ContactPhotoService;
+use App\Application\OfferService;
+use App\Application\OrderService;
+use App\Application\PurchaseOrderService;
+use App\Domain\Contact\ContactValidationException;
+use App\View\View;
+use JsonException;
+
+/**
+ * Kontaktverwaltung (Phase 4.2): Übersicht, Detailseite, Editor, Rollen, Beziehungen, Fotos und
+ * Kontaktbücher. Pfadrechte regelt AuthorizationPolicy, Buch- und Datensatzrechte prüfen
+ * ContactManagementService bzw. ContactBookService.
+ */
+final readonly class ContactController
+{
+    public function __construct(
+        private View $view,
+        private ContactManagementService $contacts,
+        private ContactBookService $books,
+        private ?OfferService $offers = null,
+        private ?OrderService $orders = null,
+        private ?PurchaseOrderService $purchaseOrders = null,
+    ) {
+    }
+
+    public function register(Router $router): void
+    {
+        $router->add('GET', '/contacts', fn (): Response => $this->page(fn () => $this->view->render('contacts/index', [
+            'books' => $this->contacts->books($this->actor()),
+        ])));
+        $router->add('GET', '/contacts/new', fn (Request $r): Response => $this->page(fn () => $this->view->render('contacts/edit', [
+            'contact' => null, 'books' => $this->contacts->books($this->actor()),
+            'relateTo' => $this->relateTarget((string) ($r->query['relate_to'] ?? '')),
+            'initialKind' => ($r->query['kind'] ?? '') === 'org' ? 'org' : 'individual',
+            'initialRole' => in_array($r->query['role'] ?? '', ['customer', 'supplier'], true) ? (string) $r->query['role'] : '',
+        ])));
+        $router->add('GET', '/contacts/{id}', fn (Request $r, array $p): Response => $this->page(function () use ($p): Response {
+            try {
+                $contact = $this->contacts->detail($p['id'], $this->actor());
+            } catch (ContactValidationException) {
+                return new Response('Kontakt nicht gefunden.', 404);
+            }
+            return $this->view->render('contacts/show', ['contact' => $contact, 'books' => $this->contacts->books($this->actor())] + $this->processes($contact));
+        }));
+        $router->add('GET', '/contacts/{id}/edit', fn (Request $r, array $p): Response => $this->page(function () use ($p): Response {
+            try {
+                $contact = $this->contacts->detail($p['id'], $this->actor());
+            } catch (ContactValidationException) {
+                return new Response('Kontakt nicht gefunden.', 404);
+            }
+            if (!$contact['permissions']['write'] || $contact['status'] === 'archived') {
+                return Response::redirect('/contacts/' . rawurlencode($p['id']));
+            }
+            return $this->view->render('contacts/edit', ['contact' => $contact, 'books' => [], 'relateTo' => null, 'initialKind' => $contact['kind'], 'initialRole' => '']);
+        }));
+        $router->add('GET', '/settings/contact-books', fn (): Response => $this->page(fn () => $this->view->render('settings/contact-books')));
+
+        $router->add('GET', '/api/contacts', fn (Request $r): Response => $this->api(fn () => Response::json(['data' => $this->contacts->page($r->query, $this->actor())])));
+        $router->add('GET', '/api/contacts/search', fn (Request $r): Response => $this->api(fn () => Response::json(['data' => $this->contacts->search(
+            (string) ($r->query['q'] ?? ''), isset($r->query['kind']) ? (string) $r->query['kind'] : null, $this->actor())])));
+        $router->add('POST', '/api/contacts', fn (Request $r): Response => $this->mutation($r, fn (array $d) => ['id' => $this->contacts->create($d, $this->actor())], 201));
+        $router->add('GET', '/api/contacts/{id}', fn (Request $r, array $p): Response => $this->api(fn () => Response::json(['data' => $this->contacts->detail($p['id'], $this->actor())])));
+        $router->add('PUT', '/api/contacts/{id}', fn (Request $r, array $p): Response => $this->mutation($r, function (array $d) use ($p): array {
+            $this->contacts->update($p['id'], $d, $this->actor());
+            return $this->contacts->detail($p['id'], $this->actor());
+        }));
+        $router->add('DELETE', '/api/contacts/{id}', fn (Request $r, array $p): Response => $this->mutation($r, function (array $d) use ($p): array {
+            $this->contacts->delete($p['id'], (int) ($d['version'] ?? 0), $this->actor());
+            return ['deleted' => true];
+        }));
+        $router->add('POST', '/api/contacts/{id}/archive', fn (Request $r, array $p): Response => $this->mutation($r, function (array $d) use ($p): array {
+            $this->contacts->setArchived($p['id'], (bool) ($d['archived'] ?? true), $this->actor());
+            return $this->contacts->detail($p['id'], $this->actor());
+        }));
+        $router->add('POST', '/api/contacts/{id}/move', fn (Request $r, array $p): Response => $this->mutation($r, function (array $d) use ($p): array {
+            $this->contacts->move($p['id'], (string) ($d['book_id'] ?? ''), (int) ($d['version'] ?? 0), $this->actor());
+            return $this->contacts->detail($p['id'], $this->actor());
+        }));
+        $router->add('GET', '/api/contacts/{id}/events', fn (Request $r, array $p): Response => $this->api(fn () => Response::json(['data' => $this->contacts->events($p['id'], $this->actor())])));
+        $router->add('GET', '/api/contacts/{id}/photo', fn (Request $r, array $p): Response => $this->api(function () use ($p): Response {
+            $jpeg = $this->contacts->thumbnail($p['id'], $this->actor());
+            return $jpeg === null ? new Response('', 404) : FileResponse::make($jpeg, 'kontakt.jpg', 'image/jpeg', true);
+        }));
+        $router->add('POST', '/api/contacts/{id}/photo', fn (Request $r, array $p): Response => $this->api(function () use ($r, $p): Response {
+            $this->verifyCsrf($r);
+            $file = $r->files['photo'] ?? null;
+            if (!is_array($file) || (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string) $file['tmp_name'])) {
+                throw new ContactValidationException(['Das Foto konnte nicht hochgeladen werden (höchstens 10 MiB).']);
+            }
+            if ((int) $file['size'] > ContactPhotoService::MAX_UPLOAD_BYTES) {
+                throw new ContactValidationException(['Das Foto ist größer als 10 MiB.']);
+            }
+            $this->contacts->setPhoto($p['id'], (string) file_get_contents((string) $file['tmp_name']), (int) ($r->post['version'] ?? 0), $this->actor());
+            return Response::json(['data' => $this->contacts->detail($p['id'], $this->actor())]);
+        }));
+        $router->add('DELETE', '/api/contacts/{id}/photo', fn (Request $r, array $p): Response => $this->mutation($r, function (array $d) use ($p): array {
+            $this->contacts->removePhoto($p['id'], (int) ($d['version'] ?? 0), $this->actor());
+            return $this->contacts->detail($p['id'], $this->actor());
+        }));
+        foreach (['customer', 'supplier'] as $type) {
+            $router->add('POST', "/api/contacts/{id}/{$type}-role", fn (Request $r, array $p): Response => $this->roleAction($r, $p['id'], $type, 'assign'));
+            $router->add('PUT', "/api/contacts/{id}/{$type}-role", fn (Request $r, array $p): Response => $this->roleAction($r, $p['id'], $type, 'update'));
+            $router->add('POST', "/api/contacts/{id}/{$type}-role/end", fn (Request $r, array $p): Response => $this->roleAction($r, $p['id'], $type, 'end'));
+            $router->add('POST', "/api/contacts/{id}/{$type}-role/reactivate", fn (Request $r, array $p): Response => $this->roleAction($r, $p['id'], $type, 'reactivate'));
+        }
+        $router->add('POST', '/api/contacts/{id}/relations', fn (Request $r, array $p): Response => $this->mutation($r, function (array $d) use ($p): array {
+            $this->contacts->relate($p['id'], $d, $this->actor());
+            return $this->contacts->detail($p['id'], $this->actor());
+        }, 201));
+        $router->add('PUT', '/api/contacts/{id}/relations/{relation}', fn (Request $r, array $p): Response => $this->mutation($r, function (array $d) use ($p): array {
+            $this->contacts->updateRelation($p['id'], $p['relation'], $d, $this->actor());
+            return $this->contacts->detail($p['id'], $this->actor());
+        }));
+        $router->add('POST', '/api/contacts/{id}/relations/{relation}/end', fn (Request $r, array $p): Response => $this->mutation($r, function () use ($p): array {
+            $this->contacts->updateRelation($p['id'], $p['relation'], ['ended' => true], $this->actor());
+            return $this->contacts->detail($p['id'], $this->actor());
+        }));
+
+        $router->add('GET', '/api/contact-books', fn (): Response => $this->api(fn () => Response::json(['data' => $this->books->all($this->actor())])));
+        $router->add('POST', '/api/contact-books', fn (Request $r): Response => $this->mutation($r, fn (array $d) => ['id' => $this->books->create($d, $this->actor())], 201));
+        $router->add('PUT', '/api/contact-books/{id}', fn (Request $r, array $p): Response => $this->mutation($r, function (array $d) use ($p): array {
+            $this->books->update($p['id'], $d, $this->actor());
+            return $this->books->all($this->actor());
+        }));
+        $router->add('POST', '/api/contact-books/{id}/default', fn (Request $r, array $p): Response => $this->mutation($r, function () use ($p): array {
+            $this->books->makeDefault($p['id'], $this->actor());
+            return $this->books->all($this->actor());
+        }));
+        $router->add('POST', '/api/contact-books/{id}/remove', fn (Request $r, array $p): Response => $this->mutation($r, function () use ($p): array {
+            $this->books->remove($p['id'], $this->actor());
+            return $this->books->all($this->actor());
+        }));
+    }
+
+    /**
+     * Vorgänge eines Kontakts über seine Rollen, jeweils nur mit dem Leserecht des Fachmoduls
+     * (Aufträge zusätzlich nach OrderVisibility). Keine verkaufsseitigen Werte.
+     *
+     * @param array<string,mixed> $contact
+     * @return array{offers:list<array<string,mixed>>,orders:list<array<string,mixed>>,purchaseOrders:list<array<string,mixed>>,purchaseOrderTotal:int}
+     */
+    private function processes(array $contact): array
+    {
+        $customerId = $contact['customer']['id'] ?? null;
+        $supplierId = $contact['supplier']['id'] ?? null;
+        $result = ['offers' => [], 'orders' => [], 'purchaseOrders' => [], 'purchaseOrderTotal' => 0];
+        if ($customerId !== null && $this->offers !== null && Session::can('offers.read')) {
+            $result['offers'] = $this->offers->overview(null, (string) $customerId);
+        }
+        if ($customerId !== null && $this->orders !== null && Session::can('orders.read')) {
+            $result['orders'] = $this->orders->forCustomer((string) $customerId, $this->actor());
+        }
+        // Deaktivierte Module bleiben lesbar (ModuleService); daher nur das Leserecht.
+        if ($supplierId !== null && $this->purchaseOrders !== null && Session::can('purchases.read')) {
+            $page = $this->purchaseOrders->page(['supplier' => (string) $supplierId, 'per_page' => '25', 'sort' => 'date'], $this->actor());
+            $result['purchaseOrders'] = $page['items'];
+            $result['purchaseOrderTotal'] = (int) $page['total'];
+        }
+        return $result;
+    }
+
+    /** @return array<string,mixed>|null */
+    private function relateTarget(string $id): ?array
+    {
+        if ($id === '') {
+            return null;
+        }
+        try {
+            $target = $this->contacts->detail($id, $this->actor());
+        } catch (ContactValidationException) {
+            return null;
+        }
+        return ['id' => $target['id'], 'displayName' => $target['displayName']];
+    }
+
+    private function roleAction(Request $request, string $id, string $type, string $action): Response
+    {
+        return $this->mutation($request, function (array $d) use ($id, $type, $action): array {
+            $this->contacts->role($id, $type, $action, $d, $this->actor());
+            return $this->contacts->detail($id, $this->actor());
+        }, $action === 'assign' ? 201 : 200);
+    }
+
+    /** @return array<string,mixed> */
+    private function actor(): array
+    {
+        return Session::user() ?? [];
+    }
+
+    private function page(callable $handler): Response
+    {
+        return Session::user() === null ? Response::redirect('/login') : $handler();
+    }
+
+    private function api(callable $handler): Response
+    {
+        return Session::user() === null ? Response::json(['error' => 'Anmeldung erforderlich.'], 401) : $handler();
+    }
+
+    private function verifyCsrf(Request $request): void
+    {
+        $token = $request->headers['x-csrf-token'] ?? ($request->post['_csrf'] ?? null);
+        if (!Session::verifyCsrf(is_string($token) ? $token : null)) {
+            throw new CsrfException('Sicherheitsprüfung fehlgeschlagen.');
+        }
+    }
+
+    private function mutation(Request $request, callable $operation, int $status = 200): Response
+    {
+        return $this->api(function () use ($request, $operation, $status): Response {
+            $this->verifyCsrf($request);
+            try {
+                $data = $request->body === '' ? [] : json_decode($request->body, true, flags: JSON_THROW_ON_ERROR);
+            } catch (JsonException) {
+                throw new ContactValidationException(['Ungültiger JSON-Anfrageinhalt.']);
+            }
+            if (!is_array($data)) {
+                throw new ContactValidationException(['Der Anfrageinhalt muss ein JSON-Objekt sein.']);
+            }
+            return Response::json(['data' => $operation($data)], $status);
+        });
+    }
+}

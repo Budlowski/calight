@@ -111,11 +111,6 @@ final readonly class CustomerProjectRepository
         );
     }
 
-    public function setCustomerActive(string $id, bool $active, string $updatedAt): void
-    {
-        $this->execute('UPDATE customers SET active=:active, updated_at=:updated_at WHERE id=:id', ['active' => $active ? 1 : 0, 'updated_at' => $updatedAt, 'id' => $id]);
-    }
-
     public function setCustomerNumber(string $id, string $number): void
     {
         $this->execute('UPDATE customers SET customer_number=:number WHERE id=:id', ['number' => $number, 'id' => $id]);

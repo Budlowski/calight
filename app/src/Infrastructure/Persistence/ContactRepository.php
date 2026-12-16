@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence;
 
+use App\Support\ListQuery;
 use PDO;
 
 /**
@@ -16,8 +17,224 @@ final readonly class ContactRepository
         'organization', 'search_text', 'primary_email', 'primary_phone', 'primary_postal_code', 'primary_city', 'status',
         'source_missing_since', 'version', 'created_at', 'updated_at'];
 
+    /** Sortierfelder der Kontaktübersicht mit natürlicher Richtung. */
+    public const SORTS = ['name' => 'asc', 'city' => 'asc', 'customer_number' => 'asc', 'supplier_number' => 'asc', 'updated' => 'desc'];
+    /** Filter der Kontaktübersicht (role: customer|supplier|none, kind, book, status). */
+    public const FILTERS = ['role', 'kind', 'book', 'status'];
+
     public function __construct(private PDO $pdo)
     {
+    }
+
+    /**
+     * Seite der Kontaktübersicht. Lädt nie die vCard; nur Index- und Rollenspalten.
+     *
+     * @param array{0:string,1:array<string,string>} $bookCondition aus ContactBookAccess::condition()
+     * @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string}
+     */
+    public function page(ListQuery $query, array $bookCondition): array
+    {
+        $from = 'contacts c JOIN contact_books b ON b.id = c.book_id
+            LEFT JOIN customers cu ON cu.contact_id = c.id
+            LEFT JOIN suppliers su ON su.contact_id = c.id';
+        $paginator = (new Paginator($this->pdo))
+            ->where($bookCondition[0], $bookCondition[1])
+            ->search($query, ['c.search_text', "COALESCE(cu.customer_number, '')", "COALESCE(su.supplier_number, '')"]);
+        $customerActive = 'cu.id IS NOT NULL AND cu.active = 1 AND cu.role_ended_at IS NULL';
+        $supplierActive = 'su.id IS NOT NULL AND su.active = 1 AND su.role_ended_at IS NULL';
+        match ($query->filter('role')) {
+            'customer' => $paginator->where($customerActive),
+            'supplier' => $paginator->where($supplierActive),
+            'none' => $paginator->where("NOT ({$customerActive}) AND NOT ({$supplierActive})"),
+            default => null,
+        };
+        $kind = $query->filter('kind');
+        if ($kind === 'individual' || $kind === 'org') {
+            $paginator->where('c.kind = :filter_kind', ['filter_kind' => $kind]);
+        }
+        if ($query->filter('book') !== null) {
+            $paginator->where('c.book_id = :filter_book', ['filter_book' => (string) $query->filter('book')]);
+        }
+        match ($query->filter('status')) {
+            'archived' => $paginator->where("c.status = 'archived'"),
+            'all' => null,
+            default => $paginator->where("c.status <> 'archived'"),
+        };
+        return $paginator->fetch(
+            "c.id, c.kind, c.display_name, c.organization, c.primary_email, c.primary_phone, c.primary_postal_code, c.primary_city,
+             c.status, c.updated_at, c.book_id, b.name AS book_name,
+             EXISTS (SELECT 1 FROM contact_photos ph WHERE ph.contact_id = c.id) AS has_photo,
+             cu.id AS customer_id, cu.customer_number, cu.active AS customer_active, cu.role_ended_at AS customer_ended_at,
+             su.id AS supplier_id, su.supplier_number, su.active AS supplier_active, su.role_ended_at AS supplier_ended_at",
+            $from,
+            [
+                'name' => 'c.sort_name COLLATE NOCASE', 'city' => "NULLIF(c.primary_city, '') COLLATE NOCASE",
+                'customer_number' => 'cu.customer_number COLLATE NOCASE', 'supplier_number' => "NULLIF(su.supplier_number, '') COLLATE NOCASE",
+                'updated' => 'c.updated_at',
+            ],
+            'c.id',
+            $query,
+        );
+    }
+
+    /**
+     * Kurzsuche für die Verknüpfung bestehender Kontakte (nur Index, mit Buchbedingung).
+     *
+     * @param array{0:string,1:array<string,string>} $bookCondition
+     * @return list<array<string,mixed>>
+     */
+    public function search(string $term, ?string $kind, array $bookCondition, int $limit = 20): array
+    {
+        $conditions = [$bookCondition[0], "c.status = 'active'"];
+        $parameters = $bookCondition[1];
+        foreach (array_slice(preg_split('/\s+/u', trim($term), -1, PREG_SPLIT_NO_EMPTY) ?: [], 0, 6) as $index => $word) {
+            $conditions[] = "calight_fold(c.search_text) LIKE :term_{$index} ESCAPE '\\'";
+            $parameters['term_' . $index] = '%' . addcslashes(mb_strtolower($word, 'UTF-8'), '%_\\') . '%';
+        }
+        if ($kind !== null) {
+            $conditions[] = 'c.kind = :kind';
+            $parameters['kind'] = $kind;
+        }
+        $statement = $this->pdo->prepare('SELECT c.id, c.kind, c.display_name, c.organization, c.primary_city, c.primary_email, c.book_id
+            FROM contacts c WHERE ' . implode(' AND ', array_map(static fn (string $c): string => '(' . $c . ')', $conditions)) . '
+            ORDER BY c.sort_name COLLATE NOCASE, c.id LIMIT ' . max(1, min(50, $limit)));
+        $statement->execute($parameters);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** @return list<array<string,mixed>> Kontaktbücher mit Anzahl der Kontakte (inkl. archivierter) */
+    public function books(): array
+    {
+        return $this->all("SELECT b.*, (SELECT COUNT(*) FROM contacts c WHERE c.book_id = b.id) AS contact_count,
+            (SELECT access FROM contact_book_permissions p WHERE p.book_id = b.id AND p.role = 'office') AS office_access,
+            (SELECT access FROM contact_book_permissions p WHERE p.book_id = b.id AND p.role = 'technician') AS technician_access
+            FROM contact_books b ORDER BY b.archived_at IS NOT NULL, b.is_default DESC, b.name COLLATE NOCASE", []);
+    }
+
+    /** @param array<string,mixed> $row */
+    public function insertBook(array $row): void
+    {
+        $this->execute("INSERT INTO contact_books (id, name, kind, is_default, created_at, updated_at)
+            VALUES (:id, :name, 'local', 0, :created_at, :updated_at)", $row);
+    }
+
+    public function renameBook(string $id, string $name, string $updatedAt): void
+    {
+        $this->execute('UPDATE contact_books SET name = :name, updated_at = :updated_at WHERE id = :id', ['name' => $name, 'updated_at' => $updatedAt, 'id' => $id]);
+    }
+
+    public function setBookPermission(string $bookId, string $role, ?string $access): void
+    {
+        $this->execute('DELETE FROM contact_book_permissions WHERE book_id = :book AND role = :role', ['book' => $bookId, 'role' => $role]);
+        if ($access !== null) {
+            $this->execute('INSERT INTO contact_book_permissions (book_id, role, access) VALUES (:book, :role, :access)',
+                ['book' => $bookId, 'role' => $role, 'access' => $access]);
+        }
+    }
+
+    public function setDefaultBook(string $id, string $updatedAt): void
+    {
+        $this->execute('UPDATE contact_books SET is_default = 0, updated_at = :updated_at WHERE is_default = 1 AND id <> :id', ['id' => $id, 'updated_at' => $updatedAt]);
+        $this->execute('UPDATE contact_books SET is_default = 1, updated_at = :updated_at WHERE id = :id', ['id' => $id, 'updated_at' => $updatedAt]);
+    }
+
+    public function archiveBook(string $id, string $archivedAt): void
+    {
+        $this->execute('UPDATE contact_books SET archived_at = :archived_at, updated_at = :archived_at WHERE id = :id AND is_default = 0',
+            ['archived_at' => $archivedAt, 'id' => $id]);
+    }
+
+    public function bookContactCount(string $id): int
+    {
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM contacts WHERE book_id = :id');
+        $statement->execute(['id' => $id]);
+        return (int) $statement->fetchColumn();
+    }
+
+    public function moveContact(string $id, string $bookId, string $updatedAt): void
+    {
+        $this->execute('UPDATE contacts SET book_id = :book, updated_at = :updated_at, version = version + 1 WHERE id = :id',
+            ['book' => $bookId, 'updated_at' => $updatedAt, 'id' => $id]);
+    }
+
+    /**
+     * Alle Beziehungen eines Kontakts in beiden Richtungen (aktive und beendete).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function relationsOf(string $contactId): array
+    {
+        return $this->all("SELECT r.id, r.person_contact_id, r.target_contact_id, r.function, r.department, r.is_primary, r.sort_order, r.ended_at,
+                CASE WHEN r.target_contact_id = :id THEN 'contact_person' ELSE 'contact_person_for' END AS direction,
+                o.id AS other_id, o.kind AS other_kind, o.display_name AS other_name, o.book_id AS other_book_id, o.status AS other_status,
+                o.primary_email AS other_email, o.primary_phone AS other_phone
+            FROM contact_relations r
+            JOIN contacts o ON o.id = CASE WHEN r.target_contact_id = :id2 THEN r.person_contact_id ELSE r.target_contact_id END
+            WHERE r.target_contact_id = :id3 OR r.person_contact_id = :id4
+            ORDER BY r.ended_at IS NOT NULL, direction, r.sort_order, o.sort_name COLLATE NOCASE, r.id",
+            ['id' => $contactId, 'id2' => $contactId, 'id3' => $contactId, 'id4' => $contactId]);
+    }
+
+    /** @return array<string,mixed>|null */
+    public function relation(string $id): ?array
+    {
+        return $this->one('SELECT * FROM contact_relations WHERE id = :id', ['id' => $id]);
+    }
+
+    /**
+     * Verweise, die ein physisches Löschen verhindern (Rollen, Beziehungen, Dokumentverknüpfungen).
+     *
+     * Übernommene Kontakte (contact_migration_map) bleiben als Herkunftsnachweis erhalten.
+     *
+     * @return array{roles:int,relations:int,documents:int,migrated:int}
+     */
+    public function references(string $contactId): array
+    {
+        $statement = $this->pdo->prepare('SELECT
+            (SELECT COUNT(*) FROM customers WHERE contact_id = :a) + (SELECT COUNT(*) FROM suppliers WHERE contact_id = :b) AS roles,
+            (SELECT COUNT(*) FROM contact_relations WHERE person_contact_id = :c OR target_contact_id = :d) AS relations,
+            (SELECT COUNT(*) FROM attachment_links WHERE target_type = \'contact\' AND target_id = :e) AS documents,
+            (SELECT COUNT(*) FROM contact_migration_map WHERE contact_id = :f) AS migrated');
+        $statement->execute(['a' => $contactId, 'b' => $contactId, 'c' => $contactId, 'd' => $contactId, 'e' => $contactId, 'f' => $contactId]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC) ?: [];
+        return ['roles' => (int) ($row['roles'] ?? 0), 'relations' => (int) ($row['relations'] ?? 0),
+            'documents' => (int) ($row['documents'] ?? 0), 'migrated' => (int) ($row['migrated'] ?? 0)];
+    }
+
+    /** Physisches Löschen eines unverknüpften Kontakts samt Protokoll und Vorschaubild. */
+    public function delete(string $id): void
+    {
+        $this->execute('DELETE FROM contact_events WHERE contact_id = :id', ['id' => $id]);
+        $this->execute('DELETE FROM contact_photos WHERE contact_id = :id', ['id' => $id]);
+        $this->execute('DELETE FROM contacts WHERE id = :id', ['id' => $id]);
+    }
+
+    /** @return array<string,mixed>|null */
+    public function photo(string $contactId): ?array
+    {
+        return $this->one('SELECT * FROM contact_photos WHERE contact_id = :id', ['id' => $contactId]);
+    }
+
+    /** @param array<string,mixed> $row */
+    public function savePhoto(array $row): void
+    {
+        $this->execute('INSERT INTO contact_photos (contact_id, source_sha256, mime_type, storage_path, created_at)
+            VALUES (:contact_id, :source_sha256, \'image/jpeg\', :storage_path, :created_at)
+            ON CONFLICT(contact_id) DO UPDATE SET source_sha256 = excluded.source_sha256, storage_path = excluded.storage_path,
+            created_at = excluded.created_at', $row);
+    }
+
+    public function deletePhoto(string $contactId): void
+    {
+        $this->execute('DELETE FROM contact_photos WHERE contact_id = :id', ['id' => $contactId]);
+    }
+
+    /** @return list<array<string,mixed>> letzte Protokolleinträge eines Kontakts */
+    public function events(string $contactId, int $limit = 20): array
+    {
+        return $this->all('SELECT e.event_type, e.details_json, e.created_at, u.display_name AS user_name FROM contact_events e
+            LEFT JOIN users u ON u.id = e.user_id WHERE e.contact_id = :id ORDER BY e.created_at DESC, e.id DESC LIMIT ' . max(1, min(100, $limit)),
+            ['id' => $contactId]);
     }
 
     public function pdo(): PDO

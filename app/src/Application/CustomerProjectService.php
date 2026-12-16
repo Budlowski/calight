@@ -172,7 +172,12 @@ final readonly class CustomerProjectService
     public function setCustomerArchived(string $id, bool $archived): array
     {
         $this->requireCustomer($id);
-        $this->repository->setCustomerActive($id, !$archived, Clock::now());
+        // Archivieren der alten Oberfläche = Kundenrolle beenden (Kontakt bleibt unverändert).
+        $this->repository->begin();
+        try {
+            $archived ? $this->roles->endCustomer($id, null) : $this->roles->reactivateCustomer($id, null);
+            $this->repository->commit();
+        } catch (Throwable $e) { $this->repository->rollBack(); $this->writeError($e); }
         return $this->customerById($id);
     }
 
