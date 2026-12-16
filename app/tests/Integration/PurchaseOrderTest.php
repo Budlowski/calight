@@ -500,7 +500,7 @@ final class PurchaseOrderTest extends TestCase
                 ->execute(['id' => Uuid::v4(), 'order' => $order, 'user' => $user['id'], 'now' => $now]);
 
             // Upgrade auf den aktuellen Stand.
-            (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate(); self::useReleasedOrderVisibility($pdo);
+            self::migrateAll($pdo); self::useReleasedOrderVisibility($pdo);
             $service = new PurchaseOrderService($pdo, new PurchaseOrderRepository($pdo), new NumberRangeRepository($pdo), new AttachmentStore($tmp),
                 new PurchaseOrderPdfService(new DocumentSettingsRepository($pdo)));
             $detail = $service->detail($order, $user);

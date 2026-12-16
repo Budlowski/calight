@@ -47,7 +47,7 @@ final class SystemPurgeTest extends TestCase
                 ['POST', '/api/system/purge/execute'], ['POST', '/api/system/production']] as [$method, $path]) {
                 $this->assertSame(['system.purge'], AuthorizationPolicy::required(new Request($method, $path, [], [], [], '')), $path);
             }
-            $this->assertSame(18, count($service->overview(self::ADMIN)['areas']));
+            $this->assertSame(19, count($service->overview(self::ADMIN)['areas']));
         });
     }
 
