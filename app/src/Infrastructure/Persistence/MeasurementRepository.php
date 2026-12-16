@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence;
 
+use App\Application\BusinessPartnerInfo;
+
 use App\Support\ListQuery;
 use PDO;
 
@@ -13,7 +15,7 @@ final readonly class MeasurementRepository
     public const LIST_SORTS = ['updated' => 'desc', 'date' => 'desc', 'number' => 'asc', 'order' => 'asc', 'customer' => 'asc', 'status' => 'asc', 'total' => 'desc'];
     public const LIST_FILTERS = ['status', 'order'];
 
-    private const CUSTOMER_NAME = "CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name || ' ' || c.last_name) END";
+    private const CUSTOMER_NAME = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
     private const SELECT = 'm.*, o.order_number, o.title AS order_title, o.status AS order_status, c.customer_number, %s AS customer_name,
         u.display_name AS creator_name, cu.display_name AS completed_by_name, corrected.measurement_number AS corrected_number,
         (SELECT COUNT(*) FROM measurement_items i WHERE i.measurement_id = m.id) AS item_count';
@@ -82,12 +84,12 @@ final readonly class MeasurementRepository
     /** Kundenanschrift und Objekt für die Dokumentausgabe. @return array<string,mixed> */
     public function documentContext(string $id): array
     {
-        $statement = $this->pdo->prepare('SELECT c.customer_number, c.street, c.house_number, c.postal_code, c.city, p.project_number, p.name AS project_name
+        $statement = $this->pdo->prepare('SELECT c.id AS customer_id, c.customer_number, p.project_number, p.name AS project_name
             FROM measurements m JOIN orders o ON o.id = m.order_id JOIN customers c ON c.id = o.customer_id
             LEFT JOIN projects p ON p.id = o.project_id WHERE m.id = :id');
         $statement->execute(['id' => $id]);
         $row = $statement->fetch();
-        return is_array($row) ? $row : [];
+        return is_array($row) ? WorkReportRepository::withCustomerAddress($this->pdo, $row) : [];
     }
 
     /** @return list<array<string,mixed>> */

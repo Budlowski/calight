@@ -13,7 +13,7 @@ final readonly class PurchaseOrderRepository
     public const LIST_SORTS = ['updated' => 'desc', 'date' => 'desc', 'number' => 'asc', 'supplier' => 'asc', 'order' => 'asc', 'expected' => 'desc', 'confirmed' => 'desc', 'actual' => 'desc'];
     public const LIST_FILTERS = ['supplier', 'order', 'origin', 'status', 'delivery', 'payment'];
 
-    private const SELECT = "p.*, s.name AS supplier_name, s.supplier_number, o.order_number AS job_number, o.title AS job_title,
+    private const SELECT = "p.*, (SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = s.contact_id) AS supplier_name, s.supplier_number, o.order_number AS job_number, o.title AS job_title,
         cc.number AS cost_center_number, cc.name AS cost_center_name,
         u.display_name AS creator_name, iu.display_name AS issued_by_name,
         (SELECT c.confirmed_net_total FROM purchase_order_confirmations c WHERE c.purchase_order_id = p.id AND c.is_current = 1) AS confirmed_net_total,
@@ -32,7 +32,7 @@ final readonly class PurchaseOrderRepository
     public function page(ListQuery $query, bool $amountSort): array
     {
         $page = (new Paginator($this->pdo))
-            ->search($query, ['p.order_number', 'p.external_reference', 'p.title', 'p.notes', 's.name', 's.supplier_number', 'o.order_number', 'o.title']);
+            ->search($query, ['p.order_number', 'p.external_reference', 'p.title', 'p.notes', '(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = s.contact_id)', 's.supplier_number', 'o.order_number', 'o.title']);
         $filters = [
             'supplier' => ['p.supplier_id = :po_supplier', null],
             'order' => ['p.order_id = :po_order', null],
@@ -53,7 +53,7 @@ final readonly class PurchaseOrderRepository
             'updated' => 'p.updated_at',
             'date' => 'COALESCE(p.order_date, p.created_at)',
             'number' => 'p.order_number COLLATE NOCASE',
-            'supplier' => 's.name COLLATE NOCASE',
+            'supplier' => '(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = s.contact_id) COLLATE NOCASE',
             'order' => 'o.order_number COLLATE NOCASE',
             'expected' => $amountSort ? 'CAST(p.expected_net_total AS REAL)' : 'p.updated_at',
             'confirmed' => $amountSort ? self::CONFIRMED_SORT : 'p.updated_at',
@@ -307,15 +307,13 @@ final readonly class PurchaseOrderRepository
     /** @return array<string,mixed>|null */
     public function supplier(string $id): ?array
     {
-        $statement = $this->pdo->prepare('SELECT * FROM suppliers WHERE id = :id');
-        $statement->execute(['id' => $id]);
-        return $statement->fetch() ?: null;
+        return (new \App\Application\BusinessPartnerInfo($this->pdo))->supplier($id);
     }
 
     /** @return list<array<string,mixed>> */
     public function activeSuppliers(): array
     {
-        return $this->pdo->query('SELECT id, supplier_number, name FROM suppliers WHERE active = 1 ORDER BY name COLLATE NOCASE')->fetchAll();
+        return $this->pdo->query('SELECT s.id, s.supplier_number, k.display_name AS name FROM suppliers s JOIN contacts k ON k.id = s.contact_id WHERE s.active = 1 ORDER BY k.display_name COLLATE NOCASE, s.id')->fetchAll();
     }
 
     /** @return array<string,mixed>|null */

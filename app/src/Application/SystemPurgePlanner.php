@@ -40,6 +40,7 @@ final class SystemPurgePlanner
         'documents' => ['business', 'Sonstige Geschäftsdokumente', false],
         'employees' => ['master', 'Mitarbeiter', false],
         'suppliers' => ['master', 'Lieferanten', false],
+        'contacts' => ['master', 'Kontakte einschließlich Ansprechpartner, Beziehungen und Kontaktverlauf', false],
         'cost_items' => ['master', 'Artikelstamm', false],
         'service_templates' => ['master', 'Positionsstamm', false],
         'categories_texts' => ['master', 'Kategorien und Schlepptexte', false],
@@ -68,6 +69,7 @@ final class SystemPurgePlanner
         'material_requests' => 'materials',
         'attachments' => 'documents', 'attachment_links' => 'documents',
         'employees' => 'employees', 'suppliers' => 'suppliers', 'cost_items' => 'cost_items',
+        'contacts' => 'contacts', 'contact_relations' => 'contacts', 'contact_events' => 'contacts', 'contact_migration_map' => 'contacts',
         'service_templates' => 'service_templates', 'service_template_components' => 'service_templates',
         'master_categories' => 'categories_texts', 'trailing_texts' => 'categories_texts',
         'cost_centers' => 'cost_centers',
@@ -95,6 +97,8 @@ final class SystemPurgePlanner
         'employees' => 'Mitarbeiter', 'suppliers' => 'Lieferanten', 'cost_items' => 'Artikel', 'service_templates' => 'Stammpositionen',
         'service_template_components' => 'Bestandteile von Stammpositionen', 'master_categories' => 'Kategorien', 'trailing_texts' => 'Schlepptexte',
         'cost_centers' => 'Kostenstellen',
+        'contacts' => 'Kontakte', 'contact_relations' => 'Kontaktbeziehungen', 'contact_events' => 'Kontaktverlauf',
+        'contact_migration_map' => 'Zuordnung migrierter Altdatensätze zu Kontakten',
     ];
 
     /** Spalten mit Dateiverweisen relativ zu APP_DOCUMENTS_PATH. */
@@ -117,6 +121,7 @@ final class SystemPurgePlanner
         'Firmen-, Dokument- und Betriebseinstellungen sowie Modulkonfiguration',
         'Nummernkreiskonfiguration (Zählerstände nur mit ausdrücklicher Option)',
         'Migrationen, Benutzer- und Sicherheitsprotokolle sowie Bereinigungsprotokolle',
+        'Kontaktbücher, Kontaktbuchrechte und CardDAV-Verbindungen sowie Kontaktmigrationsläufe',
         'Sicherungen',
     ];
 
@@ -405,6 +410,14 @@ final class SystemPurgePlanner
             case 'cost_centers':
                 $this->add('cost_centers');
                 break;
+            case 'contacts':
+                // Kontakte sind eigenständige Stammdaten; Kunden- und Lieferantenrollen verweisen auf
+                // sie (RESTRICT) und müssen daher mit ausgewählt sein, sonst entsteht ein Konflikt.
+                $this->add('contacts');
+                $this->add('contact_relations');
+                $this->add('contact_events');
+                $this->add('contact_migration_map');
+                break;
         }
     }
 
@@ -414,7 +427,7 @@ final class SystemPurgePlanner
      */
     private function selectDependentLinks(): void
     {
-        foreach (['customer' => 'customers', 'contact' => 'customer_contacts', 'project' => 'projects', 'offer' => 'offers', 'order' => 'orders'] as $type => $table) {
+        foreach (['customer' => 'customers', 'contact' => 'contacts', 'project' => 'projects', 'offer' => 'offers', 'order' => 'orders'] as $type => $table) {
             $this->add('attachment_links', 'target_type = ' . self::literal($type) . ' AND target_id IN ' . self::selectedValues($table, 'id'));
         }
         $this->add('document_locks', 'document_id IN ' . self::selectedValues('offers', 'id'));

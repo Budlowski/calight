@@ -44,14 +44,24 @@ final readonly class CustomerProjectService
         ];
         return $project;
     }
-    public function __construct(private CustomerProjectRepository $repository, private NumberRangeRepository $numberRanges)
+    /** Kunden sind seit Phase 4.1 Kundenrollen mit Kontakt (BusinessRoleService). */
+    private BusinessRoleService $roles;
+    private BusinessPartnerInfo $partners;
+
+    public function __construct(private CustomerProjectRepository $repository, private NumberRangeRepository $numberRanges, ?BusinessRoleService $roles = null)
     {
+        $this->roles = $roles ?? BusinessRoleService::forPdo($repository->pdo());
+        $this->partners = $this->roles->partners();
     }
 
     /** @return array<string,mixed> */
     public function overview(): array
     {
-        return ['customers' => array_map($this->mapCustomer(...), $this->repository->customers()), 'projects' => array_map($this->mapProject(...), $this->repository->projects())];
+        $customers = [];
+        foreach ($this->repository->customers() as $row) {
+            $customers[] = $this->mapCustomer(($this->partners->customer((string) $row['id']) ?? []) + $row);
+        }
+        return ['customers' => $customers, 'projects' => array_map($this->mapProject(...), $this->repository->projects())];
     }
 
     /**
@@ -117,8 +127,7 @@ final readonly class CustomerProjectService
             $data['customer_number'] = $number === null
                 ? $this->numberRanges->allocate('customer', 'customer', $data['id'], Uuid::v4(), new DateTimeImmutable())
                 : $this->numberRanges->reserveManual('customer', 'customer', $data['id'], Uuid::v4(), $number, new DateTimeImmutable());
-            $this->repository->insertCustomer($data);
-            $this->repository->replaceCustomerChildren($data['id'], $this->prepareContacts($data['id'], $contacts), $this->prepareAddresses($data['id'], $addresses));
+            $this->roles->createCustomer($data['id'], $data, $this->prepareContacts($data['id'], $contacts), $this->prepareAddresses($data['id'], $addresses));
             $this->repository->commit();
         } catch (Throwable $e) { $this->repository->rollBack(); $this->writeError($e); }
         return $this->customerById($data['id']);
@@ -140,8 +149,7 @@ final readonly class CustomerProjectService
                 // Nummer wird separat gesetzt, weil sie nach der ersten Vergabe unveränderlich bleibt.
                 $this->repository->setCustomerNumber($id, $number);
             }
-            $this->repository->updateCustomer($data);
-            $this->repository->replaceCustomerChildren($id, $this->prepareContacts($id, $contacts), $this->prepareAddresses($id, $addresses));
+            $this->roles->updateCustomer($id, $data, $this->prepareContacts($id, $contacts), $this->prepareAddresses($id, $addresses));
             $this->repository->commit();
         } catch (Throwable $e) { $this->repository->rollBack(); $this->writeError($e); }
         return $this->customerById($id);
@@ -205,7 +213,7 @@ final readonly class CustomerProjectService
     private function customerById(string $id): array { return $this->mapCustomer($this->requireCustomer($id)); }
     /** @return array<string,mixed> */
     private function projectById(string $id): array { return $this->mapProject($this->requireProject($id)); }
-    private function requireCustomer(string $id): array { $row=$this->repository->customer($id); if(!$row) throw new CustomerProjectValidationException(['Kunde wurde nicht gefunden.']); return $row; }
+    private function requireCustomer(string $id): array { $row=$this->partners->customer($id); if(!$row) throw new CustomerProjectValidationException(['Kunde wurde nicht gefunden.']); return $row; }
     private function requireProject(string $id): array { $row=$this->repository->project($id); if(!$row) throw new CustomerProjectValidationException(['Objekt wurde nicht gefunden.']); return $row; }
 
     /** @return array{array<string,mixed>,list<array<string,mixed>>,list<array<string,mixed>>} */
@@ -251,7 +259,7 @@ final readonly class CustomerProjectService
         $out=[];foreach($rows as $i=>$row){if(!is_array($row))$this->fail('Adresse ist ungültig.');$type=(string)($row['addressType']??'other');if(!in_array($type,['invoice','site','other'],true))$this->fail('Ungültiger Adresstyp.');$now=Clock::now();$out[]=['id'=>Uuid::isValid((string)($row['id']??''))?(string)$row['id']:Uuid::v4(),'customer_id'=>$customerId,'address_type'=>$type,'label'=>$this->text($row,'label',120),'street'=>$this->text($row,'street',200),'house_number'=>$this->text($row,'houseNumber',30),'postal_code'=>$this->text($row,'postalCode',20),'city'=>$this->text($row,'city',120),'country'=>$this->text($row,'country',100)?:'Deutschland','sort_order'=>$i,'created_at'=>$now,'updated_at'=>$now];}return $out;
     }
 
-    private function mapCustomer(array $r): array { return ['id'=>$r['id'],'customerNumber'=>$r['customer_number'],'customerType'=>$r['customer_type'],'companyName'=>$r['company_name'],'firstName'=>$r['first_name'],'lastName'=>$r['last_name'],'displayName'=>$r['customer_type']==='company'?$r['company_name']:trim($r['first_name'].' '.$r['last_name']),'street'=>$r['street'],'houseNumber'=>$r['house_number'],'postalCode'=>$r['postal_code'],'city'=>$r['city'],'country'=>$r['country'],'email'=>$r['email'],'phone'=>$r['phone'],'website'=>$r['website'],'vatId'=>$r['vat_id'],'notes'=>$r['notes'],'active'=>(bool)$r['active'],'copiedFromId'=>$r['copied_from_id'],'updatedAt'=>$r['updated_at'],'projectCount'=>(int)($r['project_count']??0),'offerCount'=>(int)($r['offer_count']??0),'contacts'=>array_map($this->mapContact(...),$this->repository->contacts($r['id'])),'addresses'=>array_map($this->mapAddress(...),$this->repository->addresses($r['id']))]; }
+    private function mapCustomer(array $r): array { return ['id'=>$r['id'],'customerNumber'=>$r['customer_number'],'customerType'=>$r['customer_type'],'companyName'=>$r['company_name'],'firstName'=>$r['first_name'],'lastName'=>$r['last_name'],'displayName'=>(string)$r['display_name'],'street'=>$r['street'],'houseNumber'=>$r['house_number'],'postalCode'=>$r['postal_code'],'city'=>$r['city'],'country'=>$r['country'],'email'=>$r['email'],'phone'=>$r['phone'],'website'=>$r['website'],'vatId'=>$r['vat_id'],'notes'=>$r['notes'],'active'=>(bool)$r['active'],'copiedFromId'=>$r['copied_from_id'],'updatedAt'=>$r['updated_at'],'projectCount'=>(int)($r['project_count']??0),'offerCount'=>(int)($r['offer_count']??0),'contacts'=>array_map($this->mapContact(...),$this->partners->contactPersons((string)$r['id'])),'addresses'=>array_map($this->mapAddress(...),$r['addresses']??[])]; }
     private function mapContact(array $r): array { return ['id'=>$r['id'],'salutation'=>$r['salutation'],'firstName'=>$r['first_name'],'lastName'=>$r['last_name'],'function'=>$r['function'],'email'=>$r['email'],'phone'=>$r['phone'],'mobile'=>$r['mobile']]; }
     private function mapAddress(array $r): array { return ['id'=>$r['id'],'addressType'=>$r['address_type'],'label'=>$r['label'],'street'=>$r['street'],'houseNumber'=>$r['house_number'],'postalCode'=>$r['postal_code'],'city'=>$r['city'],'country'=>$r['country']]; }
     private function mapProject(array $r): array { return ['id'=>$r['id'],'projectNumber'=>$r['project_number'],'name'=>$r['name'],'objectType'=>$r['object_type'],'description'=>$r['description'],'siteStreet'=>$r['site_street'],'siteHouseNumber'=>$r['site_house_number'],'sitePostalCode'=>$r['site_postal_code'],'siteCity'=>$r['site_city'],'siteCountry'=>$r['site_country'],'legacySiteAddress'=>$r['site_address'],'status'=>$r['status'],'updatedAt'=>$r['updated_at'],'offerCount'=>(int)($r['offer_count']??0),'orderCount'=>(int)($r['order_count']??0)]; }

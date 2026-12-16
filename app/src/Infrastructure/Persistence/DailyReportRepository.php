@@ -14,7 +14,7 @@ final readonly class DailyReportRepository
     /** @return list<array<string,mixed>> */
     public function all():array
     {
-        return$this->pdo->query("SELECT r.*,o.order_number,o.title order_title,o.status order_status,cc.number cost_center_number,cc.name cost_center_name,c.customer_number,CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name||' '||c.last_name) END customer_name,u.display_name creator_name,(SELECT COUNT(*) FROM daily_report_time_entries t WHERE t.report_id=r.id) entry_count,(SELECT group_concat(t.duration_hours,'|') FROM daily_report_time_entries t WHERE t.report_id=r.id) duration_values,(SELECT group_concat(t.labor_cost,'|') FROM daily_report_time_entries t WHERE t.report_id=r.id) cost_values,(SELECT group_concat(DISTINCT t.employee_id) FROM daily_report_time_entries t WHERE t.report_id=r.id) employee_ids,(SELECT group_concat(DISTINCT e.display_name) FROM daily_report_time_entries t JOIN employees e ON e.id=t.employee_id WHERE t.report_id=r.id) employee_names FROM daily_reports r LEFT JOIN orders o ON o.id=r.order_id LEFT JOIN cost_centers cc ON cc.id=r.cost_center_id LEFT JOIN customers c ON c.id=r.customer_id JOIN users u ON u.id=r.created_by_user_id ORDER BY r.report_date DESC,r.created_at DESC")->fetchAll();
+        return$this->pdo->query("SELECT r.*,o.order_number,o.title order_title,o.status order_status,cc.number cost_center_number,cc.name cost_center_name,c.customer_number,(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id) customer_name,u.display_name creator_name,(SELECT COUNT(*) FROM daily_report_time_entries t WHERE t.report_id=r.id) entry_count,(SELECT group_concat(t.duration_hours,'|') FROM daily_report_time_entries t WHERE t.report_id=r.id) duration_values,(SELECT group_concat(t.labor_cost,'|') FROM daily_report_time_entries t WHERE t.report_id=r.id) cost_values,(SELECT group_concat(DISTINCT t.employee_id) FROM daily_report_time_entries t WHERE t.report_id=r.id) employee_ids,(SELECT group_concat(DISTINCT e.display_name) FROM daily_report_time_entries t JOIN employees e ON e.id=t.employee_id WHERE t.report_id=r.id) employee_names FROM daily_reports r LEFT JOIN orders o ON o.id=r.order_id LEFT JOIN cost_centers cc ON cc.id=r.cost_center_id LEFT JOIN customers c ON c.id=r.customer_id JOIN users u ON u.id=r.created_by_user_id ORDER BY r.report_date DESC,r.created_at DESC")->fetchAll();
     }
 
     /** Sortierbare Spalten der Berichtsübersicht mit natürlicher Richtung. */
@@ -27,7 +27,7 @@ final readonly class DailyReportRepository
      */
     public function page(ListQuery $query, ?string $technicianId): array
     {
-        $customer = "CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name || ' ' || c.last_name) END";
+        $customer = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
         $employeeNames = '(SELECT group_concat(DISTINCT e.display_name) FROM daily_report_time_entries t JOIN employees e ON e.id = t.employee_id WHERE t.report_id = r.id)';
         $page = (new Paginator($this->pdo))
             ->search($query, ['o.order_number', 'o.title', 'cc.number', 'cc.name', $customer, 'c.customer_number', 'p.project_number', 'p.name', 'r.title', 'r.activities', $employeeNames]);
@@ -96,7 +96,7 @@ final readonly class DailyReportRepository
     /** @return array<string,mixed>|null */
     public function find(string $id):?array
     {
-        $s=$this->pdo->prepare("SELECT r.*,o.order_number,o.title order_title,o.status order_status,o.basis_json,o.project_id order_project_id,cc.number cost_center_number,cc.name cost_center_name,c.customer_number,CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name||' '||c.last_name) END customer_name,p.project_number,p.name project_name,u.display_name creator_name,ua.display_name order_assigned_by_name FROM daily_reports r LEFT JOIN orders o ON o.id=r.order_id LEFT JOIN cost_centers cc ON cc.id=r.cost_center_id LEFT JOIN customers c ON c.id=r.customer_id LEFT JOIN projects p ON p.id=r.project_id JOIN users u ON u.id=r.created_by_user_id LEFT JOIN users ua ON ua.id=r.order_assigned_by_user_id WHERE r.id=:id");$s->execute(['id'=>$id]);$row=$s->fetch();return is_array($row)?$row:null;
+        $s=$this->pdo->prepare("SELECT r.*,o.order_number,o.title order_title,o.status order_status,o.basis_json,o.project_id order_project_id,cc.number cost_center_number,cc.name cost_center_name,c.customer_number,(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id) customer_name,p.project_number,p.name project_name,u.display_name creator_name,ua.display_name order_assigned_by_name FROM daily_reports r LEFT JOIN orders o ON o.id=r.order_id LEFT JOIN cost_centers cc ON cc.id=r.cost_center_id LEFT JOIN customers c ON c.id=r.customer_id LEFT JOIN projects p ON p.id=r.project_id JOIN users u ON u.id=r.created_by_user_id LEFT JOIN users ua ON ua.id=r.order_assigned_by_user_id WHERE r.id=:id");$s->execute(['id'=>$id]);$row=$s->fetch();return is_array($row)?$row:null;
     }
 
     /** @return list<array<string,mixed>> */
@@ -224,7 +224,7 @@ final readonly class DailyReportRepository
     /** Aktive Kunden nur mit Nummer und Name (Auswahl auch für Monteure). @return list<array{id:string,customer_number:?string,name:string}> */
     public function activeCustomers(): array
     {
-        return $this->pdo->query("SELECT id, customer_number, CASE WHEN customer_type='company' THEN company_name ELSE trim(first_name||' '||last_name) END AS name
+        return $this->pdo->query("SELECT id, customer_number, (SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = customers.contact_id) AS name
             FROM customers WHERE active = 1 ORDER BY name COLLATE NOCASE, id")->fetchAll();
     }
 

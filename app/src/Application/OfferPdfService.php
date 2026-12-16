@@ -137,8 +137,8 @@ final readonly class OfferPdfService
   */
  private function project(?string $id,string $customerId):array
  {
-  $s=$this->pdo->prepare("SELECT CASE WHEN customer_type='company' THEN company_name ELSE trim(first_name||' '||last_name) END customer_display,street customer_street,house_number customer_house_number,postal_code customer_postal_code,city customer_city FROM customers WHERE id=:id");
-  $s->execute(['id'=>$customerId]);$row=$s->fetch();if(!is_array($row))throw new RuntimeException('Kunde wurde nicht gefunden.');
+  $customer=(new BusinessPartnerInfo($this->pdo))->customer($customerId);if($customer===null)throw new RuntimeException('Kunde wurde nicht gefunden.');
+  $row=['customer_display'=>$customer['display_name'],'customer_street'=>$customer['street'],'customer_house_number'=>$customer['house_number'],'customer_postal_code'=>$customer['postal_code'],'customer_city'=>$customer['city']];
   $row['project_number']='';$row['name']='';
   if($id!==null){
    $p=$this->pdo->prepare('SELECT project_number,name FROM projects WHERE id=:id');$p->execute(['id'=>$id]);$object=$p->fetch();

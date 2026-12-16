@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence;
 
+use App\Application\BusinessPartnerInfo;
 use App\Support\ListQuery;
 use PDO;
 
@@ -13,20 +14,26 @@ final readonly class CustomerProjectRepository
     {
     }
 
+    public function pdo(): PDO
+    {
+        return $this->pdo;
+    }
+
     /** @return list<array<string,mixed>> */
     public function customers(): array
     {
-        return $this->pdo->query('SELECT c.*,
+        // Kontaktdaten liefert BusinessPartnerInfo; hier nur Rolle, Reihenfolge und Zähler.
+        return $this->pdo->query('SELECT c.id,
             ' . self::CUSTOMER_OBJECT_COUNT . ' AS project_count,
             (SELECT COUNT(*) FROM offers o WHERE o.customer_id=c.id) AS offer_count
             FROM customers c
-            ORDER BY c.active DESC, c.customer_number COLLATE NOCASE, c.company_name COLLATE NOCASE, c.last_name COLLATE NOCASE')->fetchAll();
+            ORDER BY c.active DESC, c.customer_number COLLATE NOCASE, ' . BusinessPartnerInfo::customerName('c') . ' COLLATE NOCASE')->fetchAll();
     }
 
     /** Sortierbare Spalten der Kundenübersicht mit natürlicher Richtung. */
     public const CUSTOMER_SORTS = ['updated' => 'desc', 'number' => 'asc', 'name' => 'asc', 'city' => 'asc', 'type' => 'asc'];
     public const CUSTOMER_FILTERS = ['type', 'archived'];
-    private const CUSTOMER_NAME = "CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name || ' ' || c.last_name) END";
+    // Kontaktdaten kommen aus dem Kontakt der Kundenrolle (Phase 4.1, BusinessPartnerInfo).
     /**
      * Objekte eines Kunden ergeben sich ausschließlich aus seinen Angeboten und Aufträgen
      * (Objekte selbst sind kundenunabhängig).
@@ -37,20 +44,22 @@ final readonly class CustomerProjectRepository
     /** @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string} */
     public function customerPage(ListQuery $query): array
     {
-        $name = self::CUSTOMER_NAME;
+        $name = BusinessPartnerInfo::customerName('c');
+        $type = BusinessPartnerInfo::customerType('c');
+        $city = BusinessPartnerInfo::city('c');
         $page = (new Paginator($this->pdo))
-            ->search($query, ['c.customer_number', $name, 'c.city', 'c.postal_code', 'c.email', 'c.phone',
-                "(SELECT group_concat(co.first_name || ' ' || co.last_name, ' ') FROM customer_contacts co WHERE co.customer_id=c.id)"]);
+            ->search($query, ['c.customer_number', BusinessPartnerInfo::searchText('c'), BusinessPartnerInfo::contactPersonNames('c')]);
         if ($query->filter('archived') !== '1') {
             $page->where('c.active = 1');
         }
         if (in_array($query->filter('type'), ['company', 'private'], true)) {
-            $page->where('c.customer_type = :customer_type', ['customer_type' => (string) $query->filter('type')]);
+            $page->where("{$type} = :customer_type", ['customer_type' => (string) $query->filter('type')]);
         }
 
         return $page->fetch(
-            "c.id, c.customer_number, c.customer_type, c.postal_code, c.city, c.active, c.updated_at, {$name} AS display_name,
-             (SELECT COUNT(*) FROM customer_contacts co WHERE co.customer_id=c.id) AS contact_count,
+            "c.id, c.customer_number, {$type} AS customer_type, " . BusinessPartnerInfo::postalCode('c') . " AS postal_code, {$city} AS city,
+             c.active, c.updated_at, {$name} AS display_name,
+             " . BusinessPartnerInfo::contactPersonCount('c') . " AS contact_count,
              " . self::CUSTOMER_OBJECT_COUNT . " AS project_count,
              (SELECT COUNT(DISTINCT COALESCE(o.revision_root_id, o.id)) FROM offers o WHERE o.customer_id=c.id) AS offer_count",
             'customers c',
@@ -58,8 +67,8 @@ final readonly class CustomerProjectRepository
                 'updated' => 'c.updated_at',
                 'number' => 'c.customer_number COLLATE NOCASE',
                 'name' => "{$name} COLLATE NOCASE",
-                'city' => "NULLIF(c.city, '') COLLATE NOCASE",
-                'type' => 'c.customer_type',
+                'city' => "NULLIF({$city}, '') COLLATE NOCASE",
+                'type' => $type,
             ],
             'c.id',
             $query,
@@ -100,61 +109,6 @@ final readonly class CustomerProjectRepository
             'p.id',
             $query,
         );
-    }
-
-    /** @return array<string,mixed>|null */
-    public function customer(string $id): ?array
-    {
-        return $this->one('SELECT * FROM customers WHERE id = :id', ['id' => $id]);
-    }
-
-    /** @return list<array<string,mixed>> */
-    public function contacts(string $customerId): array
-    {
-        return $this->all('SELECT * FROM customer_contacts WHERE customer_id = :id ORDER BY sort_order, last_name COLLATE NOCASE', ['id' => $customerId]);
-    }
-
-    /** @return list<array<string,mixed>> */
-    public function addresses(string $customerId): array
-    {
-        return $this->all('SELECT * FROM customer_addresses WHERE customer_id = :id ORDER BY sort_order, label COLLATE NOCASE', ['id' => $customerId]);
-    }
-
-    /** @param array<string,mixed> $data */
-    public function insertCustomer(array $data): void
-    {
-        $this->execute('INSERT INTO customers
-            (id, customer_number, customer_type, company_name, first_name, last_name, street, house_number, postal_code, city,
-             country, email, phone, website, vat_id, notes, copied_from_id, created_at, updated_at)
-            VALUES (:id, :customer_number, :customer_type, :company_name, :first_name, :last_name, :street, :house_number, :postal_code, :city,
-             :country, :email, :phone, :website, :vat_id, :notes, :copied_from_id, :created_at, :updated_at)', $data);
-    }
-
-    /** @param array<string,mixed> $data */
-    public function updateCustomer(array $data): void
-    {
-        $this->execute('UPDATE customers SET customer_type=:customer_type, company_name=:company_name, first_name=:first_name,
-            last_name=:last_name, street=:street, house_number=:house_number, postal_code=:postal_code, city=:city, country=:country,
-            email=:email, phone=:phone, website=:website, vat_id=:vat_id, notes=:notes, updated_at=:updated_at WHERE id=:id', $data);
-    }
-
-    /** @param list<array<string,mixed>> $contacts @param list<array<string,mixed>> $addresses */
-    public function replaceCustomerChildren(string $customerId, array $contacts, array $addresses): void
-    {
-        $this->deleteMissingChildren('customer_contacts', $customerId, array_column($contacts, 'id'));
-        $this->deleteMissingChildren('customer_addresses', $customerId, array_column($addresses, 'id'));
-        foreach ($contacts as $row) $this->execute('INSERT INTO customer_contacts
-            (id, customer_id, salutation, first_name, last_name, function, email, phone, mobile, sort_order, created_at, updated_at)
-            VALUES (:id,:customer_id,:salutation,:first_name,:last_name,:function,:email,:phone,:mobile,:sort_order,:created_at,:updated_at)
-            ON CONFLICT(id) DO UPDATE SET salutation=excluded.salutation, first_name=excluded.first_name, last_name=excluded.last_name,
-            function=excluded.function, email=excluded.email, phone=excluded.phone, mobile=excluded.mobile,
-            sort_order=excluded.sort_order, updated_at=excluded.updated_at', $row);
-        foreach ($addresses as $row) $this->execute('INSERT INTO customer_addresses
-            (id, customer_id, address_type, label, street, house_number, postal_code, city, country, sort_order, created_at, updated_at)
-            VALUES (:id,:customer_id,:address_type,:label,:street,:house_number,:postal_code,:city,:country,:sort_order,:created_at,:updated_at)
-            ON CONFLICT(id) DO UPDATE SET address_type=excluded.address_type, label=excluded.label, street=excluded.street,
-            house_number=excluded.house_number, postal_code=excluded.postal_code, city=excluded.city, country=excluded.country,
-            sort_order=excluded.sort_order, updated_at=excluded.updated_at', $row);
     }
 
     public function setCustomerActive(string $id, bool $active, string $updatedAt): void
@@ -238,14 +192,5 @@ final readonly class CustomerProjectRepository
     private function execute(string $sql, array $parameters): void
     {
         $statement = $this->pdo->prepare($sql); $statement->execute($parameters);
-    }
-
-    /** @param list<string> $keepIds */
-    private function deleteMissingChildren(string $table, string $customerId, array $keepIds): void
-    {
-        if ($keepIds === []) { $this->execute("DELETE FROM {$table} WHERE customer_id=:customer_id", ['customer_id'=>$customerId]); return; }
-        $placeholders=[]; $parameters=['customer_id'=>$customerId];
-        foreach($keepIds as $index=>$id){$key='keep_'.$index;$placeholders[]=':'.$key;$parameters[$key]=$id;}
-        $this->execute("DELETE FROM {$table} WHERE customer_id=:customer_id AND id NOT IN (".implode(',',$placeholders).')',$parameters);
     }
 }

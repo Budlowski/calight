@@ -14,7 +14,7 @@ use PDO;
  */
 final readonly class DocumentRepository
 {
-    private const CUSTOMER_NAME = "COALESCE(NULLIF(c.company_name, ''), trim(c.first_name || ' ' || c.last_name))";
+    private const CUSTOMER_NAME = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
 
     public function __construct(private PDO $pdo)
     {
@@ -33,7 +33,7 @@ final readonly class DocumentRepository
     public function purchaseDocuments(): array
     {
         return $this->pdo->query('SELECT d.id, d.purchase_order_id, d.kind, d.revision, d.original_name, d.mime_type, d.storage_path, d.created_at,
-                p.order_number, p.order_id, s.name AS supplier_name, o.customer_id, o.project_id
+                p.order_number, p.order_id, (SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = s.contact_id) AS supplier_name, o.customer_id, o.project_id
             FROM purchase_order_documents d JOIN purchase_orders p ON p.id = d.purchase_order_id JOIN suppliers s ON s.id = p.supplier_id
             LEFT JOIN orders o ON o.id = p.order_id')->fetchAll();
     }
@@ -89,7 +89,7 @@ final readonly class DocumentRepository
     /** Auswahlliste Kunden (aktive und archivierte, damit alte Dokumente auffindbar bleiben). @return list<array{id:string,label:string}> */
     public function customers(): array
     {
-        return $this->pdo->query("SELECT id, trim(COALESCE(customer_number || ' · ', '') || COALESCE(NULLIF(company_name, ''), trim(first_name || ' ' || last_name))) AS label
+        return $this->pdo->query("SELECT id, trim(COALESCE(customer_number || ' · ', '') || (SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = customers.contact_id)) AS label
             FROM customers ORDER BY label COLLATE NOCASE")->fetchAll();
     }
 
