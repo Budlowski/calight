@@ -34,7 +34,8 @@ $groups = $adminArea === 'master-data'
             ['key' => 'cost-centers', 'label' => 'Kostenstellen', 'href' => '/master-data/cost-centers', 'visible' => $costCenters && $can('master_data.read')],
         ],
         'Geschäftspartner' => [
-            ['key' => 'suppliers', 'label' => 'Lieferanten', 'href' => '/master-data#suppliers', 'tab' => 'suppliers', 'visible' => $catalog],
+            // Lieferanten werden seit Phase 4.2 als Geschäftsrolle unter „Kontakte“ gepflegt.
+            ['key' => 'suppliers', 'label' => 'Lieferanten', 'href' => '/contacts?role=supplier', 'visible' => $can('contacts.read')],
         ],
     ]
     : [
@@ -54,6 +55,9 @@ $groups = $adminArea === 'master-data'
         'Fachmodule' => [
             ['key' => 'orders', 'label' => 'Auftragsabwicklung', 'href' => '/settings/orders', 'visible' => $can('operations.manage')],
             ['key' => 'work-tracking', 'label' => 'Arbeitserfassung', 'href' => '/settings/work-tracking', 'visible' => $can('operations.manage') && $moduleEnabled('work_tracking')],
+        ],
+        'Kontakte' => [
+            ['key' => 'contact-books', 'label' => 'Kontaktbücher', 'href' => '/settings/contact-books', 'visible' => $can('contact_books.manage')],
         ],
         'System' => [
             ['key' => 'number-ranges', 'label' => 'Nummernkreise', 'href' => '/settings/number-ranges', 'visible' => $can('number_ranges.manage')],
