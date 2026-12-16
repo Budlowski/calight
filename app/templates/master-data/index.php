@@ -53,10 +53,7 @@ $toolbar = static function (string $scope, string $placeholder, string $newLabel
         <div class="overview-results" data-list aria-live="polite"></div>
     </section>
 
-    <section class="tab-panel" data-panel="suppliers" hidden>
-        <?= $toolbar('suppliers', 'Nummer, Name, Ort oder Kundennummer durchsuchen', 'Lieferant anlegen') ?>
-        <div class="overview-results" data-list aria-live="polite"></div>
-    </section>
+    <?php // Lieferanten werden seit Phase 4.2 unter „Kontakte“ gepflegt (Rolle Lieferant); #suppliers leitet dorthin. ?>
 </div>
 </div>
 <input id="master-import-file" type="file" accept="application/json,.json" hidden>

@@ -173,21 +173,6 @@
         return card("category", item, { number: parent ? `Unter ${parent.name}` : "Oberste Ebene", title: item.name, meta: [esc(item.description || "")] });
       },
     },
-    suppliers: {
-      kind: "supplier",
-      empty: "Keine Lieferanten gefunden.",
-      items: (panel, query) => state.suppliers.filter(visible).filter((item) => matches(query, item.supplierNumber, item.name, item.contact, supplierPlace(item), item.customerNumber)),
-      table: (items) => table(
-        '<th class="cell-number">Nummer</th><th class="cell-title master-cell-wide">Name</th><th class="cell-text master-cell-wide">Anschrift</th><th class="cell-text">Unsere Kd.-Nr.</th><th class="cell-text">Kontakt</th>',
-        items.map((item) => row("supplier", item, `<td class="cell-number">${esc(item.supplierNumber || "–")}</td><td class="cell-title master-cell-wide" title="${esc(item.name)}">${esc(item.name)}</td>
-          <td class="cell-text master-cell-wide" title="${esc(supplierPlace(item))}">${esc(supplierPlace(item) || "–")}</td><td class="cell-text">${esc(item.customerNumber || "–")}</td>
-          <td class="cell-text" title="${esc(item.contact)}">${esc(item.contact || "–")}</td>`)).join(""),
-      ),
-      card: (item) => card("supplier", item, {
-        number: item.supplierNumber, title: item.name,
-        meta: [esc(supplierPlace(item) || "Keine Anschrift"), item.customerNumber ? `Kd.-Nr. ${esc(item.customerNumber)}` : "", esc(item.contact || "")],
-      }),
-    },
   };
 
   const views = {};
@@ -223,6 +208,11 @@
   // Bereich steht in der URL (#suppliers), damit Direktlinks und Zurück funktionieren.
   const tabs = [...root.querySelectorAll("[data-tab]")];
   function selectTab(scope, push = false) {
+    // Lieferanten sind seit Phase 4.2 eine Geschäftsrolle unter „Kontakte“ (alte Links bleiben gültig).
+    if (scope === "suppliers") {
+      location.replace("/contacts?role=supplier");
+      return;
+    }
     if (!sections[scope]) scope = "cost-items";
     tabs.forEach((tab) => {
       if (tab.dataset.tab === scope) tab.setAttribute("aria-current", "page");
