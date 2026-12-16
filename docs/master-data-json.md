@@ -21,3 +21,7 @@ Für eine Übertragung auf eine andere Calight-Installation gilt diese Reihenfol
 5. Positionsstamm
 
 Damit sind alle Referenzen verfügbar, bevor abhängige Artikel und Stammpositionen importiert werden.
+
+## Lieferanten seit Phase 4.1
+
+Format und Schlüssel bleiben unverändert. Beim Import wird je Lieferant der Organisationskontakt (Name, Anschrift in der vCard) und die Lieferantenrolle (Nummer, eigene Kundennummer, `contact` als Bestell-Empfängerzusatz `order_recipient`, Aktivstatus) angelegt bzw. über die stabile Lieferanten-ID aktualisiert; unbekannte vCard-Eigenschaften eines vorhandenen Kontakts bleiben erhalten.

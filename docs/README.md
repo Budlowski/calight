@@ -174,6 +174,22 @@ Für den Betrieb hinter HTTPS muss `APP_SECURE_COOKIES=1` in der lokalen, von Gi
 
 Das mobile Monteurs-Frontend ist unter `/mobile/` erreichbar und lässt sich als App installieren (PWA; der Service Worker setzt HTTPS voraus). Optional kann es über einen eigenen Hostnamen angeboten werden: `APP_MOBILE_HOST=m.calight.example.de` in der `.env` setzen und den Hostnamen im Reverse Proxy auf dieselbe Calight-Instanz leiten. Auf diesem Host führt der Einstieg nach der Anmeldung immer zur mobilen Oberfläche; Rechte und Daten bleiben identisch. Die Sitzung gilt je Hostname, eine erneute Anmeldung ist dort also nötig.
 
+### Update auf Phase 4.1 (Kontaktumstellung, bestehende Installationen)
+
+Neuinstallationen brauchen nichts Zusätzliches. Bei vorhandenen Kunden/Lieferanten hält `migrate` vor `0057` geführt an (Exit-Code 2, die Anwendung zeigt bis zur Umschaltung eine Wartungsseite). Ablauf im Container (Benutzer `www-data`, damit keine root-eigenen SQLite-Dateien entstehen):
+
+```bash
+C="docker exec -u www-data -w /var/www/app <container>"
+docker exec -w /var/www/app <container> composer install --no-dev --classmap-authoritative   # sabre/vobject; nur nötig, wenn /var/www/app eingebunden ist (sonst Image neu bauen)
+$C php bin/console migrate              # 0056 additiv, hält vor 0057 an
+$C php bin/console contacts:backup      # gibt Pfad und SHA-256 aus
+$C php bin/console contacts:migrate --backup=<pfad> --backup-sha256=<sha>
+$C php bin/console contacts:status
+$C php bin/console migrate              # 0057 schaltet atomar um
+```
+
+`contacts:migrate` ist wiederaufnehmbar; `--verify-only` prüft erneut, `--discard --confirm` verwirft die Übernahme vor der Umschaltung. Rücksicherung: Container stoppen, Datei aus `contacts:backup` als `app.sqlite` zurückkopieren (WAL/SHM-Dateien entfernen), alten Code-Stand starten. Details: [CONTACTS_CONCEPT.md](CONTACTS_CONCEPT.md), Abschnitte 10 und 19.
+
 ### Installation ohne Docker
 
 Der Document-Root des Webservers muss auf `app/public` zeigen. Anschließend:

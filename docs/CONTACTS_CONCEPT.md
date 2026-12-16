@@ -1,6 +1,6 @@
 # Calight – Konzept: Einheitliche Kontaktverwaltung mit lokalen und CardDAV-Kontaktbüchern
 
-**Stand:** 16.12.2026 (Überarbeitung 2: Modularität) · **Status:** Fachliche und technische Konzeption, **nicht implementiert**. Freigegebene Entscheidungen siehe Abschnitt 17.
+**Stand:** 16.12.2026 (Überarbeitung 2: Modularität) · **Status:** Phase 4.1 (Kontaktgrundlage und Migration, Migrationen `0056`/`0057`) **implementiert**; Phasen 4.2–4.5 Konzeption. Umsetzungsstand und Abweichungen siehe Abschnitt 19. Freigegebene Entscheidungen siehe Abschnitt 17.
 Grundlage: Code und Migrationen bis `0055` (kundenunabhängige Objekte), `AGENTS.md`, `docs/ROADMAP.md`, `docs/ui-guidelines.md`, `docs/system-purge.md`, `docs/master-data-json.md`.
 
 > Dieses Dokument ersetzt die frühere Planung in `ROADMAP.md`, Phase 4 („CardDAV lesend, manuelle Kontaktübernahme, keine allgemeine lokale Kontaktverwaltung“). Die Roadmap ist entsprechend angepasst (E10).
@@ -1059,3 +1059,25 @@ Die vorgeschlagene Reihenfolge weicht bewusst von der Ausgangsskizze ab: **CardD
 - Zusammenführen (Administrator), Anonymisierung (E8).
 - Optionale Konsolidierungsmigration: eingefrorene Altspalten und `customer_contacts`/`customer_addresses` entfernen (nur nach Produktivbewährung und Sicherung; `contact_migration_map` bleibt als Herkunftsnachweis).
 - Regressionstests, Prüfung Datenbereinigung und Berechtigungen, abschließende UI-Tests; Doku (`AGENTS.md`, `ROADMAP.md`, `master-data-json.md`, `system-purge.md`, `ui-guidelines.md`) nachziehen.
+
+---
+
+## 19. Umsetzungsstand Phase 4.1 und Abweichungen
+
+**Umgesetzt:** `sabre/vobject` ^5.0 (Composer); Tabellen `carddav_connections` (nur Schema, ungenutzt), `contact_books`, `contact_book_permissions`, `contacts`, `contact_relations`, `contact_events`, `contact_migration_map`, `contact_migration_runs` (`0056`, additiv); Rollenspalten `customers.contact_id`/`role_ended_at`, `suppliers.contact_id`/`role_ended_at`/`order_recipient`; Standardbuch „Calight“ (lokal, Büro schreibend). `0057` schaltet atomar um (Zuordnung, Umschreiben der Dokumentverknüpfungen „Ansprechpartner“, Schutztrigger, Einfrieren der Altspalten und -tabellen) und verweigert sich mit `calight_contacts_not_verified`, solange kein aktueller bestandener Prüflauf vorliegt. Neuinstallationen (leerer Altbestand) laufen ohne Eingriff durch.
+
+Dienste: `VCardDocument` (Adapter), `ContactService`, `BusinessRoleService`, `BusinessPartnerInfo`, `ContactBookAccess`, `ContactMigrationService`, `DatabaseBackup`, `MaintenanceGate`. Konsole: `contacts:backup`, `contacts:status`, `contacts:migrate [--backup=… --backup-sha256=…] [--verify-only] [--discard --confirm]`. Kunden-, Lieferanten-, Stammdaten-, Angebots-, Auftrags-, Rapport-, Tagesbericht-, Aufmaß-, Bestell-, Dokument-, Mobil- und PDF-Zugriffe lesen Namen, Anschriften und Ansprechpartner aus den Kontakten. Bereinigung: neuer Bereich „Kontakte“ (Stammdaten).
+
+**Abweichungen (mit Begründung):**
+
+1. Beschriftung weiterer Anschriften in `X-CALIGHT-LABEL` statt `LABEL`: `LABEL` bezeichnet in vCard die formatierte Postanschrift und würde von Clients als solche angezeigt.
+2. Hausnummer zusätzlich in `X-CALIGHT-HOUSE-NUMBER`; die Straßenkomponente von `ADR` enthält „Straße Hausnummer“, damit externe Clients vollständige Anschriften zeigen und die Trennung verlustfrei bleibt.
+3. Zusätzliche Indexspalte `contacts.primary_postal_code` (Suche und Listen nach PLZ wie bisher).
+4. `customers.customer_type` wird bei neuen Rollen weiterhin geschrieben (Schemazwang `NOT NULL`), maßgeblich ist aber die Kontaktart; neue Lieferanten erhalten `name = ''`.
+5. USt-ID und kaufmännische Notiz bleiben Rollendaten in `customers` (nicht in der vCard).
+6. Funktion eines Ansprechpartners steht in `contact_relations.function`; `TITLE` der Person wird nur beim Anlegen gesetzt.
+7. Verwaiste Altverknüpfungen „Ansprechpartner“ (Ziel bereits gelöscht) bleiben unverändert und sind nur eine Warnung (P8), kein Abbruchgrund.
+8. Inaktive Kunden/Lieferanten: Kontakt bei der Migration archiviert; spätere Archivierung über die bisherige Oberfläche ändert nur `active` der Rolle.
+9. Lokale Kontakte gehören zum Basissystem; das Modul heißt `carddav` (nicht implementiert, aus).
+
+**Offen (Phase 4.2 ff.):** Kontaktoberfläche, Auswahl in Vorgängen, CardDAV, Zusammenführen, Anonymisieren, Verwendung von `role_ended_at`.

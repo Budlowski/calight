@@ -32,7 +32,7 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 3.5 | Nachkalkulation und Soll-Ist-Vergleich | Geplant |
 | 3.6 | Abrechnungstracking, ohne Rechnungsstellung | Geplant |
 | 3.7 | Lieferscheine mit PDF-Ausgabe (Liefernachweise) | Geplant |
-| 4.1 | Kontaktgrundlage: vCard-basierte Kontakte, lokale Kontaktbücher, Kunden-/Lieferantenrollen, wiederaufnehmbare Migration mit atomarer Umschaltung | Geplant (Konzept `docs/CONTACTS_CONCEPT.md`) |
+| 4.1 | Kontaktgrundlage: vCard-basierte Kontakte, lokale Kontaktbücher, Kunden-/Lieferantenrollen, wiederaufnehmbare Migration mit atomarer Umschaltung | Implementiert (`0056`, `0057`, `contacts:migrate`; Abweichungen `docs/CONTACTS_CONCEPT.md` Abschnitt 19) |
 | 4.2 | Kontaktoberfläche „Kontakte“, Rollen, Ansprechpartner als eigenständige Kontakte, Kontaktbuchrechte | Geplant |
 | 4.3 | Einheitliche Kontakt-/Rollenauswahl in Angeboten, Aufträgen, Berichten, Bestellungen und Artikeln | Geplant |
 | 4.4 | Optionales Modul „CardDAV-Anbindung“ (standardmäßig aus): Lesecache mit Abgleich, Pausen je Verbindung/Buch, Umwandlung in lokale Bücher, danach direktes Schreiben mit ETags | Geplant (nach 4.1–4.3) |
@@ -664,7 +664,7 @@ Funktionsbereiche lassen sich global unter **Einstellungen → Module** schalten
 | Basissystem | `core` | immer aktiv |
 | Arbeitserfassung | `work_tracking` | implementiert, schaltbar |
 | Beschaffung | `procurement` | implementiert, schaltbar (inkl. Materialbedarf) |
-| Abrechnung, Nachkalkulation, Kontakte, Kalender, Lexware | `billing`, `job_costing`, `contacts`, `calendar`, `lexware` | vorgesehen, noch nicht aktivierbar (geplant: `contacts` wird mit Phase 4.1 zu `carddav` „CardDAV-Anbindung“, standardmäßig aus; lokale Kontakte gehören zum Basissystem) |
+| Abrechnung, Nachkalkulation, CardDAV-Anbindung, Kalender, Lexware | `billing`, `job_costing`, `carddav`, `calendar`, `lexware` | vorgesehen, noch nicht aktivierbar (`contacts` heißt seit Phase 4.1 `carddav` „CardDAV-Anbindung“, standardmäßig aus; lokale Kontakte gehören zum Basissystem) |
 
 - Deaktiviert: lesende Aufrufe und Direktlinks bleiben möglich (Hinweis im Seitenkopf), schreibende Aufrufe der Modulrouten lehnt `Application::handle` mit 409 ab – zusätzlich zur Berechtigung. Keine Daten werden gelöscht; Einstellungen bleiben gespeichert und sind nach Reaktivierung wieder sichtbar.
 - Deaktivierung ist nach ausdrücklicher Bestätigung auch bei offenen Vorgängen möglich; der Dialog führt Entwürfe, offene Berichte, Freigaben, nicht eingereichte Arbeitszeiten, Bestellungen und Materialanforderungen auf. Nichts wird geändert, abgeschlossen oder storniert; nach Wiederaktivierung geht es regulär weiter. Dynamisch aufgebaute Seiten deaktivierter Module blenden alle Bearbeitungs-, Lösch- und Statusaktionen aus.

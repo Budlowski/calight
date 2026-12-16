@@ -22,6 +22,7 @@ Calight trennt strikt zwischen **Quellcode**, **interner Anwendungsdaten** und (
 │   └── expenses/<mitarbeiter>/<uuid>.<ext>         Belege zu Auslagen der Zeiterfassung (Phase 3.4.3)
 ├── templates/                   benutzerdefinierte Vorlagen   APP_TEMPLATES_PATH (derzeit ungenutzt)
 └── backups/                     Sicherungen der Datenbereinigung  APP_BACKUPS_PATH (siehe docs/system-purge.md)
+    └── database/                Datenbanksicherungen von `contacts:backup` (VACUUM INTO, 0600)
 ```
 
 Weitere Unterordner von `documents/` (z. B. `measurements/`, `reports/`, `orders/`, `delivery-notes/`) entstehen erst, wenn die jeweilige Funktion Dateien speichert.
@@ -76,3 +77,21 @@ Beispiel mit einem neuen Datenverzeichnis `/srv/calight-data` (Pfad frei wählba
    ```
 6. **Container starten**, `storage:check` ausführen und stichprobenartig ein Angebot (PDF) und einen Anhang eines Tagesberichts öffnen.
 7. Erst nach erfolgreicher Prüfung die alten Kopien im Projektordner **von Hand** entfernen (z. B. `docs/daily-reports/`). Die Sicherung aus Schritt 3 aufbewahren.
+
+## Sicherungsverzeichnis persistent einbinden
+
+`APP_BACKUPS_PATH` (Standard `/var/www/data/backups`) muss persistent sein, sonst gehen Sicherungen der Datenbereinigung und von `contacts:backup` beim Neuerstellen des Containers verloren. Mit dem Standard aus `compose.yml` (ein Volume für ganz `/var/www/data`) ist das gegeben. Wer – wie bei Einzel-Mounts für `database`, `documents`, `offers`, `templates` – Unterverzeichnisse einzeln einbindet, ergänzt einen weiteren Mount, z. B.:
+
+```yaml
+    volumes:
+      - /srv/calight/backups:/var/www/data/backups
+```
+
+Vorhandene Sicherungen **vor** dem Neuerstellen aus dem laufenden Container übernehmen (Host-Verzeichnis zuvor anlegen, Rechte `0700`, Eigentümer wie der Webserver-Benutzer `www-data`, im Image UID 33):
+
+```bash
+docker cp kalkulationssoftware:/var/www/data/backups/. /srv/calight/backups/
+sudo chown -R 33:33 /srv/calight/backups && sudo chmod 700 /srv/calight/backups
+```
+
+Danach Mount ergänzen, Container neu erstellen und mit `storage:check` sowie `ls -l` im Container prüfen, dass die Dateien sichtbar sind.
