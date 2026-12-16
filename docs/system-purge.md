@@ -117,3 +117,7 @@ Auf derselben Seite lässt sich der Produktivstatus aktivieren, mit Passwort und
 - in der Datenbank selbst: Ein Trigger verhindert das Setzen von `system_purge_guard`.
 
 Trigger verhindern Ändern und Löschen des Status. Eine Rücknahme über die Anwendung gibt es nicht.
+
+## Kontakte (seit Phase 4.1)
+
+Bereich „Kontakte“ (Stammdaten): `contacts`, `contact_relations`, `contact_events`, `contact_migration_map`. Kunden- und Lieferantenrollen verweisen auf Kontakte; der Bereich ist daher nur zusammen mit „Kunden“ und „Lieferanten“ ausführbar (sonst Konflikt in der Vorschau). Wird nur „Kunden“ bereinigt, bleiben die Kontakte als eigenständige Stammdaten erhalten. Dokumentverknüpfungen mit Ziel „Ansprechpartner“ verweisen auf `contacts`. Kontaktbücher, Buchrechte, CardDAV-Verbindungen und Kontaktmigrationsläufe bleiben immer erhalten.
