@@ -42,20 +42,24 @@ final class CustomerDetailViewTest extends TestCase
             ['customer' => $customer, 'foreign' => $foreign, 'offers' => $offers, 'orders' => $orders] = $this->scenario($pdo, $tmp);
             $this->login('office');
 
-            $response = $application->handle($this->get('/customers/' . $customer['id']));
-            $this->assertSame(200, $response->status, 'Kundendetailansicht erreichbar.');
+            // Seit Phase 4.2 leitet der bisherige Kundenlink auf die Kontaktseite weiter.
+            $redirect = $application->handle($this->get('/customers/' . $customer['id']));
+            $contactId = (string) $pdo->query("SELECT contact_id FROM customers WHERE id = " . $pdo->quote($customer['id']))->fetchColumn();
+            $this->assertSame([303, '/contacts/' . $contactId], [$redirect->status, $redirect->headers['Location'] ?? null], 'Weiterleitung auf den Kontakt.');
+            $response = $application->handle($this->get('/contacts/' . $contactId));
+            $this->assertSame(200, $response->status, 'Kontaktdetailansicht erreichbar.');
             $html = $response->body;
             // Kopf, Stammdaten und Aktion „Bearbeiten“.
-            foreach (['10001', 'Muster Elektro GmbH', 'Unternehmen', 'Aktiv', 'Werkstraße 12', 'href="tel:0711123"', 'href="mailto:info@muster.test"',
-                'https://muster.test', 'DE123456789', 'Nur intern', '/customers/' . $customer['id'] . '/edit'] as $needle) {
+            foreach (['Kunde 10001', 'Muster Elektro GmbH', 'Organisation', 'Aktive Rolle', 'Werkstraße 12', 'href="tel:0711123"', 'href="mailto:info@muster.test"',
+                'https://muster.test', 'DE123456789', 'Nur intern', '/contacts/' . $contactId . '/edit'] as $needle) {
                 $this->assertTrue(str_contains($html, $needle), 'Detailansicht enthält: ' . $needle);
             }
             // Anzeige statt Bearbeitung: kein Kundenformular, kein Editor-Skript.
             $this->assertTrue(!str_contains($html, 'customer-detail-form') && !str_contains($html, 'customer-project-detail.js') && !str_contains($html, 'name="companyName"'), 'Detailansicht ist schreibgeschützt.');
             // Ansprechpartner und weitere Adressen.
-            $this->assertSame(2, substr_count($html, 'data-contact>'));
+            $this->assertSame(2, substr_count($html, 'class="contact-relation-row"'));
             $this->assertTrue(str_contains($html, 'Erika Muster') && str_contains($html, 'Bauleitung') && str_contains($html, 'mailto:erika@muster.test'));
-            $this->assertSame(1, substr_count($html, 'data-address>'));
+            $this->assertSame(2, substr_count($html, 'data-address>'), 'Hauptanschrift und Rechnungsadresse.');
             $this->assertTrue(str_contains($html, 'Rechnungsadresse · Buchhaltung') && str_contains($html, 'Rechnungsweg 3'));
             // Eigene Vorgänge mit Objektbezeichnung, keine Vorgänge des Fremdkunden am selben Objekt.
             $this->assertTrue(str_contains($html, '/offers/' . $offers['own']) && str_contains($html, 'Angebot Muster'), 'Eigenes Angebot.');
@@ -67,8 +71,8 @@ final class CustomerDetailViewTest extends TestCase
             $this->assertTrue(!str_contains($html, '1.234') && !str_contains($html, 'netTotal'), 'Keine verkaufsseitigen Werte.');
 
             // Leerzustände beim Kunden ohne Ansprechpartner, Adressen und Vorgänge.
-            $empty = $application->handle($this->get('/customers/' . $foreign['id']))->body;
-            $this->assertTrue(str_contains($empty, 'Noch keine Ansprechpartner hinterlegt.') && str_contains($empty, 'Keine weiteren Adressen hinterlegt.'));
+            $empty = $this->follow($application, '/customers/' . $foreign['id'])->body;
+            $this->assertTrue(str_contains($empty, 'Keine Ansprechpartner zugeordnet.') && str_contains($empty, 'Keine Anschrift hinterlegt.'));
             $this->assertTrue(!str_contains($empty, '/offers/' . $offers['own']) && !str_contains($empty, '/orders/' . $orders['own']));
             $this->assertSame(404, $application->handle($this->get('/customers/00000000-0000-4000-8000-000000000000'))->status);
 
@@ -115,9 +119,9 @@ final class CustomerDetailViewTest extends TestCase
             $data['addresses'][] = ['addressType' => 'site', 'label' => 'Halle 2', 'street' => 'Baustellenweg', 'houseNumber' => '8', 'postalCode' => '54321', 'city' => 'Bauort'];
             $saved = $application->handle(new Request('PUT', '/api/customers/' . $customer['id'], [], [], ['x-csrf-token' => 'token'], json_encode($data, JSON_THROW_ON_ERROR)));
             $this->assertSame(200, $saved->status, 'Speichern: ' . $saved->body);
-            $html = $application->handle($this->get('/customers/' . $customer['id']))->body;
+            $html = $this->follow($application, '/customers/' . $customer['id'])->body;
             $this->assertTrue(str_contains($html, '0711999') && str_contains($html, 'Neu Kontakt') && str_contains($html, 'Baustelle · Halle 2'), 'Gespeicherte Daten in der Detailansicht.');
-            $this->assertSame(3, substr_count($html, 'data-contact>'));
+            $this->assertSame(3, substr_count($html, 'class="contact-relation-row"'));
             $invalid = $data;
             $invalid['companyName'] = '';
             $this->assertSame(422, $application->handle(new Request('PUT', '/api/customers/' . $customer['id'], [], [], ['x-csrf-token' => 'token'], json_encode($invalid, JSON_THROW_ON_ERROR)))->status, 'Validierung unverändert.');
@@ -131,7 +135,7 @@ final class CustomerDetailViewTest extends TestCase
             $this->assertSame(200, $application->handle($this->get('/customers/' . $copyId . '/edit'))->status, 'Kopie öffnet im Formular.');
             $archived = $application->handle(new Request('POST', '/api/customers/' . $customer['id'] . '/archive', [], [], ['x-csrf-token' => 'token'], '{"archived":true}'));
             $this->assertSame(200, $archived->status);
-            $this->assertTrue(str_contains($application->handle($this->get('/customers/' . $customer['id']))->body, 'Archiviert'));
+            $this->assertTrue(str_contains($this->follow($application, '/customers/' . $customer['id'])->body, 'Kunde 10001 · beendet'), 'Archivieren beendet die Kundenrolle.');
         });
     }
 
@@ -170,6 +174,13 @@ final class CustomerDetailViewTest extends TestCase
     private function login(string $role): void
     {
         $_SESSION = ['user' => ['id' => 'u-' . $role, 'username' => $role . '-test', 'displayName' => $role, 'role' => $role, 'sessionVersion' => 1], 'csrf_token' => 'token'];
+    }
+
+    /** Folgt einer Weiterleitung (bisherige Kundenlinks → Kontaktseite). */
+    private function follow(Application $application, string $path): \App\Http\Response
+    {
+        $response = $application->handle($this->get($path));
+        return isset($response->headers['Location']) ? $application->handle($this->get((string) $response->headers['Location'])) : $response;
     }
 
     private function get(string $path): Request
