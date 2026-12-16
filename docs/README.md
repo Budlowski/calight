@@ -190,6 +190,17 @@ $C php bin/console migrate              # 0057 schaltet atomar um
 
 `contacts:migrate` ist wiederaufnehmbar; `--verify-only` prüft erneut, `--discard --confirm` verwirft die Übernahme vor der Umschaltung. Rücksicherung: Container stoppen, Datei aus `contacts:backup` als `app.sqlite` zurückkopieren (WAL/SHM-Dateien entfernen), alten Code-Stand starten. Details: [CONTACTS_CONCEPT.md](CONTACTS_CONCEPT.md), Abschnitte 10 und 19.
 
+### Update auf Phase 4.2 (Kontaktoberfläche)
+
+Das Image enthält jetzt die PHP-Erweiterung GD (Kontaktfotos). Image neu bauen und Container neu erstellen, danach migrieren:
+
+```bash
+docker compose build && docker compose up -d
+docker exec -u www-data -w /var/www/app <container> php bin/console migrate   # 0058 contact_photos
+```
+
+Ohne GD bleibt alles nutzbar; nur neue Kontaktfotos werden abgelehnt.
+
 ### Installation ohne Docker
 
 Der Document-Root des Webservers muss auf `app/public` zeigen. Anschließend:

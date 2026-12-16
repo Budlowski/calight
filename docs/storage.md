@@ -13,6 +13,7 @@ Calight trennt strikt zwischen **Quellcode**, **interner Anwendungsdaten** und (
 │                                archivierte Angebots-PDFs
 ├── documents/                   Dokumente und Anhänge         APP_DOCUMENTS_PATH
 │   ├── daily-reports/<bericht>/<anhang>.<ext>   Anhänge von Tagesberichten
+│   ├── contact-photos/<kontakt>/<uuid>.jpg      Vorschaubilder der Kontaktfotos (Original steht in der vCard)
 │   ├── daily-report-statements/<bericht>/<id>.pdf  festgeschriebene Tagesbericht-PDFs (Revisionen, unveränderlich)
 │   ├── time-statements/<mitarbeiter>/<id>.pdf   festgeschriebene Wochen-/Monatsstundennachweise (Revisionen)
 │   ├── work-reports/<rapport>/<datei>.<ext>     archivierte Rapport-PDFs, Unterschriften, Rückläufe
