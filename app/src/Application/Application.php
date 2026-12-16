@@ -7,6 +7,8 @@ namespace App\Application;
 use App\Domain\Offer\OfferValidationException;
 use App\Domain\MasterData\MasterDataValidationException;
 use App\Domain\Customer\CustomerProjectValidationException;
+use App\Domain\Contact\ContactConflictException;
+use App\Domain\Contact\ContactValidationException;
 use App\Http\Request;
 use App\Http\Response;
 use App\Http\Router;
@@ -140,6 +142,10 @@ final readonly class Application
             return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => $exception->errors], 422);
         } catch (OrderValidationException $exception) {
             return Response::json(['error'=>'Validierung fehlgeschlagen.','details'=>$exception->errors],422);
+        } catch (ContactValidationException $exception) {
+            return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => $exception->errors], 422);
+        } catch (ContactConflictException $exception) {
+            return Response::json(['error' => $exception->getMessage(), 'details' => [$exception->getMessage()]], 409);
         } catch (DocumentValidationException $exception) {
             return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => $exception->errors], 422);
         } catch (CsrfException $exception) {
@@ -148,6 +154,10 @@ final readonly class Application
             // Zentrale Tagessperre der Zeiterfassung (Trigger, Migration 0042) – gilt für alle Module.
             if (str_contains($exception->getMessage(), 'calight_time_locked')) {
                 return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => [self::TIME_LOCKED_MESSAGE]], 422);
+            }
+            // Kontaktmodell (Migrationen 0056/0057): Altdaten eingefroren, referenzierte Kontakte bleiben.
+            if (str_contains($exception->getMessage(), 'calight_contact_referenced')) {
+                return Response::json(['error' => 'Der Kontakt ist noch mit Dokumenten verknüpft.', 'details' => ['Der Kontakt ist noch mit Dokumenten verknüpft.']], 409);
             }
             if (str_contains($exception->getMessage(), 'calight_report_locked')) {
                 return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => ['Der Tagesbericht ist eingereicht, festgeschrieben oder storniert und kann so nicht geändert werden.']], 422);

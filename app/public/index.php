@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Application\Bootstrap;
+use App\Http\MaintenanceGate;
 use App\Http\Request;
 use App\Http\Session;
 
@@ -17,8 +18,21 @@ if (!is_file($root . '/vendor/autoload.php')) {
 
 require $root . '/vendor/autoload.php';
 
+if (!class_exists(\Sabre\VObject\Reader::class)) {
+    http_response_code(503);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo "Abhaengigkeiten unvollstaendig (sabre/vobject). Bitte im Container 'composer install' ausfuehren.\n";
+    exit;
+}
+
 try {
     $bootstrap = Bootstrap::create($root);
+    // Startsperre bis zur Umschaltung auf das Kontaktmodell (Migration 0057); Konsole bleibt verfügbar.
+    $maintenance = MaintenanceGate::response($bootstrap->pdo, (string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
+    if ($maintenance !== null) {
+        $maintenance->send();
+        exit;
+    }
     Session::start($bootstrap->config->sessionName, $bootstrap->config->secureCookies);
     $bootstrap->application($root)->handle(Request::fromGlobals())->send();
 } catch (Throwable $exception) {
