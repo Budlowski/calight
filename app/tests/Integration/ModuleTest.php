@@ -31,7 +31,7 @@ final class ModuleTest extends TestCase
             foreach (['core', 'work_tracking', 'procurement'] as $module) {
                 $this->assertTrue($modules->isEnabled($module), $module . ' muss ohne Konfiguration aktiv sein.');
             }
-            foreach (['billing', 'job_costing', 'contacts', 'calendar', 'lexware', 'unknown'] as $module) {
+            foreach (['billing', 'job_costing', 'carddav', 'contacts', 'calendar', 'lexware', 'unknown'] as $module) {
                 $this->assertTrue(!$modules->isEnabled($module), $module . ' ist nicht implementiert.');
             }
             $this->assertTrue($modules->costCentersEnabled());
@@ -83,7 +83,7 @@ final class ModuleTest extends TestCase
             $modules = new ModuleService($pdo);
             $now = '2026-09-01T08:00:00Z';
             $customer = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K1','company','Kunde',:now,:now)")->execute(['id' => $customer, 'now' => $now]);
+            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Kunde']);
             $request = Uuid::v4();
             $pdo->prepare("INSERT INTO material_requests(id,customer_id,description,status,created_by_user_id,created_at,updated_at) VALUES(:id,:customer,'Kabel','open',:user,:now,:now)")
                 ->execute(['id' => $request, 'customer' => $customer, 'user' => $admin['id'], 'now' => $now]);

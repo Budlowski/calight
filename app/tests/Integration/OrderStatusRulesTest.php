@@ -93,7 +93,7 @@ final class OrderStatusRulesTest extends TestCase
             }
 
             // Kaufmännische Nachbearbeitung bleibt zulässig (Bestellung/Beleg zu abgerechnetem Auftrag).
-            $pdo->exec("INSERT INTO suppliers (id, supplier_number, name, created_at, updated_at) VALUES ('s1', 'L-1', 'Großhandel', '2026-11-01T08:00:00Z', '2026-11-01T08:00:00Z')");
+            self::insertSupplier($pdo, ['id' => 's1', 'supplier_number' => 'L-1', 'name' => 'Großhandel']);
             $purchase = $env['purchases']->createInternal(['supplierId' => 's1', 'orderId' => $order], $env['admin']);
             $this->assertSame($order, $purchase['orderId'] ?? $purchase['order']['id'] ?? null, 'Bestellung zu abgerechnetem Auftrag möglich.');
         });
@@ -166,8 +166,7 @@ final class OrderStatusRulesTest extends TestCase
             (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate();
             self::useReleasedOrderVisibility($pdo);
             $customer = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K1','company','Kunde','2026-11-01T08:00:00Z','2026-11-01T08:00:00Z')")
-                ->execute(['id' => $customer]);
+            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Kunde']);
             $offers = new OfferRepository($pdo);
             $validator = new OfferValidator();
             $calculator = new OfferCalculator(new PriceCalculator());

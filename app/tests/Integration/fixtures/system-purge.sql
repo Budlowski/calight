@@ -5,9 +5,13 @@ INSERT INTO users (id, username, password_hash, display_name, role, active, crea
     ('u-admin', 'admin-test', 'hash', 'Admin', 'admin', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
     ('u-office', 'office-test', 'hash', 'Büro', 'office', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
 
-INSERT INTO customers (id, customer_number, customer_type, company_name, created_at, updated_at) VALUES
-    ('c1', 'K-1', 'company', 'Testkunde', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
-    ('c2', 'K-2', 'company', 'Zweitkunde', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+-- Kunden seit Migration 0057: Kontakt (vCard im Standardbuch) + Kundenrolle mit contact_id.
+INSERT INTO contacts (id, book_id, kind, vcard, vcard_sha256, vcard_version, uid, display_name, sort_name, organization, search_text, created_at, updated_at) VALUES
+    ('k-c1', (SELECT id FROM contact_books WHERE is_default = 1), 'org', 'BEGIN:VCARD' || char(13, 10) || 'VERSION:4.0' || char(13, 10) || 'PRODID:-//Calight//Kontakte//DE' || char(13, 10) || 'UID:urn:uuid:8a1b5c3e-0000-4000-8000-000000000001' || char(13, 10) || 'KIND:org' || char(13, 10) || 'FN:Testkunde' || char(13, 10) || 'ORG:Testkunde' || char(13, 10) || 'END:VCARD' || char(13, 10) || '', '3aedac6006ccf8e958f768fab561e5a6e0a6f1c8fac8df5539216d43254d59b9', '4.0', 'urn:uuid:8a1b5c3e-0000-4000-8000-000000000001', 'Testkunde', 'Testkunde', 'Testkunde', 'testkunde', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+    ('k-c2', (SELECT id FROM contact_books WHERE is_default = 1), 'org', 'BEGIN:VCARD' || char(13, 10) || 'VERSION:4.0' || char(13, 10) || 'PRODID:-//Calight//Kontakte//DE' || char(13, 10) || 'UID:urn:uuid:8a1b5c3e-0000-4000-8000-000000000002' || char(13, 10) || 'KIND:org' || char(13, 10) || 'FN:Zweitkunde' || char(13, 10) || 'ORG:Zweitkunde' || char(13, 10) || 'END:VCARD' || char(13, 10) || '', '405cf6e75a0e0ead42c82f32fbae5741e4849ff950d6bf37841399e75225e015', '4.0', 'urn:uuid:8a1b5c3e-0000-4000-8000-000000000002', 'Zweitkunde', 'Zweitkunde', 'Zweitkunde', 'zweitkunde', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+INSERT INTO customers (id, customer_number, customer_type, contact_id, created_at, updated_at) VALUES
+    ('c1', 'K-1', 'company', 'k-c1', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+    ('c2', 'K-2', 'company', 'k-c2', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
 INSERT INTO assigned_numbers (id, number_range_id, business_number, entity_type, entity_id, counter_value, assigned_manually, assigned_at)
     SELECT 'n1', id, 'K-1', 'customer', 'c1', 10001, 0, '2026-01-01T00:00:00Z' FROM number_ranges WHERE code = 'customer';
 INSERT INTO assigned_numbers (id, number_range_id, business_number, entity_type, entity_id, counter_value, assigned_manually, assigned_at)

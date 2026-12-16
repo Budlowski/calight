@@ -10,8 +10,7 @@ final class OrderManagementTest extends TestCase
   try{
    $pdo=ConnectionFactory::create($tmp.'/db.sqlite');(new Migrator($pdo,$root.'/migrations'))->migrate();$now=Clock::now();$user=Uuid::v4();$customer=Uuid::v4();$foreignCustomer=Uuid::v4();
    $pdo->prepare("INSERT INTO users(id,username,password_hash,display_name,role,created_at,updated_at) VALUES(:id,'office','x','Büro','office',:now,:now)")->execute(['id'=>$user,'now'=>$now]);
-   $customers=$pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,:number,'company',:name,:now,:now)");
-   $customers->execute(['id'=>$customer,'number'=>'10003','name'=>'Kunde','now'=>$now]);$customers->execute(['id'=>$foreignCustomer,'number'=>'10004','name'=>'Fremdkunde','now'=>$now]);
+   self::insertCustomer($pdo,['id'=>$customer,'customer_number'=>'10003','company_name'=>'Kunde']);self::insertCustomer($pdo,['id'=>$foreignCustomer,'customer_number'=>'10004','company_name'=>'Fremdkunde']);
    // Objekte sind kundenunabhängig (Migration 0055).
    $projectA=$this->project($pdo,'PR-A','Objekt A',$now);$projectB=$this->project($pdo,'PR-B','Objekt B',$now);$archivedProject=$this->project($pdo,'PR-X','Archiviertes Objekt',$now,'archived');
    $offers=new OfferRepository($pdo);$projects=new ProjectRepository($pdo);$validator=new OfferValidator();$calculator=new OfferCalculator(new PriceCalculator());$numbers=new NumberRangeRepository($pdo);

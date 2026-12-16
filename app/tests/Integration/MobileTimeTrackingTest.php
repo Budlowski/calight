@@ -146,8 +146,7 @@ final class MobileTimeTrackingTest extends TestCase
             $now = '2026-11-01T08:00:00Z';
             $customer = Uuid::v4();
             $order = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K1','company','Kunde',:now,:now)")
-                ->execute(['id' => $customer, 'now' => $now]);
+            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Kunde']);
             $pdo->prepare("INSERT INTO orders(id,order_number,customer_id,order_type,title,description,order_date,status,created_at,updated_at)
                 VALUES(:id,'AU-1',:customer,'regie','Montage','','2026-11-01','in_progress',:now,:now)")
                 ->execute(['id' => $order, 'customer' => $customer, 'now' => $now]);

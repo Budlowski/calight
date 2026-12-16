@@ -304,7 +304,7 @@ final class CostCenterTest extends TestCase
             $this->assertSame([$customers, $orders], [(int) $pdo->query('SELECT COUNT(*) FROM customers')->fetchColumn(), (int) $pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn()], 'Kein künstlicher Kunde oder Auftrag.');
             // Widersprüche werden abgelehnt.
             $other = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K9','company','Andere','2026-11-12T08:00:00Z','2026-11-12T08:00:00Z')")->execute(['id' => $other]);
+            self::insertCustomer($pdo, ['id' => $other, 'customer_number' => 'K9', 'customer_type' => 'company', 'company_name' => 'Andere']);
             $this->assertThrows(\RuntimeException::class, fn () => $reports->create(['orderId' => $order, 'customerId' => $other, 'reportDate' => '2026-11-20', 'activities' => 'x', 'entries' => []], $tech));
             $this->assertThrows(\RuntimeException::class, fn () => $reports->create(['orderId' => $order, 'costCenterId' => $k120, 'reportDate' => '2026-11-20', 'activities' => 'x', 'entries' => []], $tech));
 
@@ -377,11 +377,11 @@ final class CostCenterTest extends TestCase
             $now = '2026-11-12T08:00:00Z';
             $user = $this->user($pdo, 'office', $now);
             $customer = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K1','company','Kunde',:now,:now)")->execute(['id' => $customer, 'now' => $now]);
+            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Kunde']);
             $order = Uuid::v4();
             $pdo->prepare("INSERT INTO orders(id,order_number,customer_id,order_type,title,order_date,status,created_at,updated_at) VALUES(:id,'A1',:customer,'regie','A','2026-01-01','in_progress',:now,:now)")->execute(['id' => $order, 'customer' => $customer, 'now' => $now]);
             $supplier = Uuid::v4();
-            $pdo->prepare("INSERT INTO suppliers(id,supplier_number,name,active,created_at,updated_at) VALUES(:id,'7','Lieferant',1,:now,:now)")->execute(['id' => $supplier, 'now' => $now]);
+            self::insertSupplier($pdo, ['id' => $supplier, 'supplier_number' => '7', 'name' => 'Lieferant', 'active' => 1]);
             $purchase = Uuid::v4();
             $pdo->prepare("INSERT INTO purchase_orders(id,order_number,origin,status,supplier_id,order_id,actual_net_total,created_by_user_id,created_at,updated_at) VALUES(:id,'BE1','external','ordered',:supplier,:order,'100.00',:user,:now,:now)")
                 ->execute(['id' => $purchase, 'supplier' => $supplier, 'order' => $order, 'user' => $user['id'], 'now' => $now]);
@@ -424,9 +424,9 @@ final class CostCenterTest extends TestCase
             (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate(); self::useReleasedOrderVisibility($pdo);
             $now = '2026-11-12T08:00:00Z';
             $customer = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K1','company','Matzko-Mack',:now,:now)")->execute(['id' => $customer, 'now' => $now]);
+            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Matzko-Mack']);
             $supplier = Uuid::v4();
-            $pdo->prepare("INSERT INTO suppliers(id,supplier_number,name,active,created_at,updated_at) VALUES(:id,'70001','Großhandel',1,:now,:now)")->execute(['id' => $supplier, 'now' => $now]);
+            self::insertSupplier($pdo, ['id' => $supplier, 'supplier_number' => '70001', 'name' => 'Großhandel', 'active' => 1]);
             $offers = new OfferRepository($pdo);
             $validator = new OfferValidator();
             $calculator = new OfferCalculator(new PriceCalculator());

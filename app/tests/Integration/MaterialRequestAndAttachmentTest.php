@@ -193,8 +193,7 @@ final class MaterialRequestAndAttachmentTest extends TestCase
             (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate(); self::useReleasedOrderVisibility($pdo);
             $now = '2026-11-10T08:00:00Z';
             $customer = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K1','company','Kunde',:now,:now)")
-                ->execute(['id' => $customer, 'now' => $now]);
+            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Kunde']);
             $office = $this->user($pdo, 'office', 'Büro', $now);
             $technician = $this->user($pdo, 'technician', 'Monteur', $now);
             $otherTechnician = $this->user($pdo, 'technician', 'Kollege', $now);

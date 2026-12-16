@@ -205,11 +205,9 @@ final class WorkReportTest extends TestCase
                 'regie' => $regie, 'offerOrder' => $offerOrder, 'orders' => $orders, 'labor' => $laborItem, 'anna' => $anna, 'customer' => $customer] = $env;
             $now = '2026-11-12T08:00:00Z';
             $other = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K2','company','Fremdkunde',:now,:now)")
-                ->execute(['id' => $other, 'now' => $now]);
+            self::insertCustomer($pdo, ['id' => $other, 'customer_number' => 'K2', 'customer_type' => 'company', 'company_name' => 'Fremdkunde']);
             $archived = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,active,created_at,updated_at) VALUES(:id,'K3','company','Archiviert',0,:now,:now)")
-                ->execute(['id' => $archived, 'now' => $now]);
+            self::insertCustomer($pdo, ['id' => $archived, 'customer_number' => 'K3', 'customer_type' => 'company', 'company_name' => 'Archiviert', 'active' => 0]);
 
             // Kunde ist Pflicht, Auftrag optional; ein Auftrag muss zum Kunden gehören.
             $this->assertThrows(OrderValidationException::class, fn () => $service->create([], $technician));
@@ -355,7 +353,7 @@ final class WorkReportTest extends TestCase
             $this->assertThrows(AccessDeniedException::class, fn () => $service->submit($draft['id'], ['version' => $draft['version'], 'orderId' => $regie['id']], $technician));
             // Auftrag eines anderen Kunden und abgeschlossene Aufträge sind unzulässig.
             $other = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K9','company','Fremd','2026-11-12T08:00:00Z','2026-11-12T08:00:00Z')")->execute(['id' => $other]);
+            self::insertCustomer($pdo, ['id' => $other, 'customer_number' => 'K9', 'customer_type' => 'company', 'company_name' => 'Fremd']);
             $foreign = $orders->createRegie(['customerId' => $other, 'title' => 'Fremd', 'orderDate' => '2026-11-12']);
             $orders->changeStatus($foreign['id'], 'open', 'in_progress');
             $this->assertThrows(OrderValidationException::class, fn () => $service->submit($draft['id'], ['version' => $draft['version'], 'orderId' => $foreign['id']], $technician));
@@ -598,8 +596,7 @@ final class WorkReportTest extends TestCase
             (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate(); self::useReleasedOrderVisibility($pdo);
             $now = '2026-11-12T08:00:00Z';
             $customer = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K1','company','Matzko-Mack',:now,:now)")
-                ->execute(['id' => $customer, 'now' => $now]);
+            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Matzko-Mack']);
             $laborItem = $this->costItem($pdo, 'Monteurstunde', 'labor', 'h', '50.0000', '70.00', $now);
             $materialItem = $this->costItem($pdo, 'Temperaturfühler PT1000', 'material', 'Stk.', '30.0000', '40.00', $now);
             $anna = Uuid::v4();

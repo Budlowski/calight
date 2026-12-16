@@ -302,8 +302,7 @@ final class DocumentOutputTest extends TestCase
             (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate(); self::useReleasedOrderVisibility($pdo);
             $now = '2026-11-18T08:00:00Z';
             $customer = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,street,house_number,postal_code,city,created_at,updated_at)
-                VALUES(:id,'K1','company','Matzko-Mack','Hauptstr.','1','71101','Schoenaich',:now,:now)")->execute(['id' => $customer, 'now' => $now]);
+            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Matzko-Mack', 'street' => 'Hauptstr.', 'house_number' => '1', 'postal_code' => '71101', 'city' => 'Schoenaich']);
             $anna = Uuid::v4();
             $pdo->prepare("INSERT INTO employees(id,display_name,hourly_cost_rate,active,created_at,updated_at) VALUES(:id,'Anna Monteur','40.0000',1,:now,:now)")
                 ->execute(['id' => $anna, 'now' => $now]);

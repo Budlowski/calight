@@ -179,12 +179,9 @@ final class MobileFrontendTest extends TestCase
             (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate(); self::useReleasedOrderVisibility($pdo);
             $now = '2026-11-20T08:00:00Z';
             $customer = Uuid::v4();
-            $contact = Uuid::v4();
             $project = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,phone,created_at,updated_at) VALUES(:id,'K1','company','Kunde GmbH','089 123',:now,:now)")
-                ->execute(['id' => $customer, 'now' => $now]);
-            $pdo->prepare("INSERT INTO customer_contacts(id,customer_id,first_name,last_name,mobile,created_at,updated_at) VALUES(:id,:customer,'Erika','Muster','0170 1234567',:now,:now)")
-                ->execute(['id' => $contact, 'customer' => $customer, 'now' => $now]);
+            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Kunde GmbH', 'phone' => '089 123'],
+                [['first_name' => 'Erika', 'last_name' => 'Muster', 'mobile' => '0170 1234567']]);
             // Objekt ohne Kundenbezug; Ansprechpartner kommen aus dem Auftragskunden.
             $pdo->prepare("INSERT INTO projects(id,project_number,name,site_street,site_house_number,site_postal_code,site_city,status,created_at,updated_at)
                 VALUES(:id,'P1','Neubau','Hauptstraße','5','12345','Musterstadt','active',:now,:now)")
