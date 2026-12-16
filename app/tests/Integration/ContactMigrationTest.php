@@ -158,7 +158,7 @@ final class ContactMigrationTest extends TestCase
                 'contacts' => array_map(static fn (array $c): array => $c, $view['contacts']), 'addresses' => $view['addresses']]);
             $this->assertSame(['Böblingen', 2], [$edited['city'], count($edited['contacts'])]);
             $this->assertSame([$max], array_values(array_filter(array_column($edited['contacts'], 'id'), static fn (string $id): bool => $id === $max)), 'Ansprechpartner behalten ihre Kontakt-ID.');
-            $this->assertSame(['Muster GmbH'], array_column(array_filter($customers->overview(), static fn (array $c): bool => $c['id'] === 'c1'), 'displayName'));
+            $this->assertSame(['Muster GmbH'], array_column(array_filter($customers->overview()['customers'], static fn (array $c): bool => $c['id'] === 'c1'), 'displayName'));
             $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
         });
     }
@@ -180,9 +180,9 @@ final class ContactMigrationTest extends TestCase
             $this->assertSame([3, 4, true], [$resumed['copy']['unchanged'], $resumed['copy']['created'], $resumed['verify']['passed']]);
 
             // Verfälschte Zieldaten werden erkannt; 0057 bleibt gesperrt.
-            $pdo->exec("UPDATE contacts SET display_name = 'Falsch' WHERE id = (SELECT contact_id FROM contact_migration_map WHERE source_id = 'c1')");
+            $pdo->exec("UPDATE contacts SET vcard = replace(vcard, 'Muster GmbH', 'Falsch GmbH') WHERE id = (SELECT contact_id FROM contact_migration_map WHERE source_id = 'c1')");
             $verify = $service->verify();
-            $this->assertTrue(!$verify['passed'] && $verify['failures'] !== []);
+            $this->assertTrue(!$verify['passed'] && $verify['failures'] !== [], 'Verfälschte vCard muss auffallen: ' . json_encode($verify));
             $this->assertMigrateBlocked($pdo, $tmp);
 
             // Verwerfen: Ausgangszustand, Altdaten unberührt; danach vollständige Neuübernahme.
@@ -250,8 +250,9 @@ Zeile 2','$now','$now')");
             $this->assertSame([true, true], [$access->canRead('admin', $book), $access->canWrite('admin', $book)]);
             $this->assertSame([true, true], [$access->canRead('office', $book), $access->canWrite('office', $book)]);
             $this->assertSame([false, false], [$access->canRead('technician', $book), $access->canWrite('technician', $book)]);
+            // Buchrecht allein genügt nicht: Monteure haben (noch) kein Rollenrecht contacts.read.
             $pdo->exec("INSERT INTO contact_book_permissions(book_id, role, access) VALUES(" . $pdo->quote($book) . ", 'technician', 'read')");
-            $this->assertSame([true, false], [$access->canRead('technician', $book), $access->canWrite('technician', $book)]);
+            $this->assertSame([false, false], [$access->canRead('technician', $book), $access->canWrite('technician', $book)]);
             $pdo->exec('UPDATE contact_book_permissions SET access = \'read\' WHERE role = \'office\'');
             $this->assertSame([true, false], [$access->canRead('office', $book), $access->canWrite('office', $book)]);
             $this->assertThrows(PDOException::class, fn () => $pdo->exec("INSERT INTO contact_book_permissions(book_id, role, access) VALUES(" . $pdo->quote($book) . ", 'admin', 'write')"), 'Admins brauchen keine Buchrechte.');

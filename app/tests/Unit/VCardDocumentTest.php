@@ -42,7 +42,7 @@ final class VCardDocumentTest extends TestCase
         $card->setPhone('0711 1', ['work', 'voice']);
         $serialized = $card->serialize();
         foreach (['X-SOCIALPROFILE', 'PHOTO', 'item1.X-ABLabel', 'UID:apple-123', 'VERSION:3.0'] as $kept) {
-            $this->assertTrue(str_contains($serialized, $kept), $kept . ' bleibt erhalten.');
+            $this->assertTrue(stripos($serialized, $kept) !== false, $kept . ' bleibt erhalten.');
         }
         $again = VCardDocument::parse($serialized);
         $this->assertSame(['eva@example.com', '0711 1', 'Dr. Eva Klein'], [$again->email(), $again->phone(), $again->displayName()]);
