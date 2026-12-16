@@ -2,8 +2,9 @@ FROM composer:2.11 AS composer
 FROM php:8.4-apache
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libonig-dev libsqlite3-dev \
-    && docker-php-ext-install mbstring pdo_sqlite \
+    && apt-get install -y --no-install-recommends libonig-dev libsqlite3-dev libjpeg62-turbo-dev libpng-dev \
+    && docker-php-ext-configure gd --with-jpeg \
+    && docker-php-ext-install mbstring pdo_sqlite gd \
     && a2enmod headers rewrite \
     && rm -rf /var/lib/apt/lists/*
 

@@ -91,11 +91,19 @@ final readonly class Bootstrap
         $offerPdfService=new OfferPdfService($this->pdo,$documentSettingsRepository,new OfferValidator(),$offerCalculator);
         $offerService=new OfferService($this->pdo,$projects,$offers,$store,$offerCalculator,$numberRanges,$offerPdfService);
         $orderService=new OrderService($this->pdo,new OrderRepository($this->pdo),$offers,$offerService,$numberRanges);
+        // Kontaktverwaltung (Phase 4.2): Buchrechte, Rollen, Beziehungen, Fotos und Kontaktbücher.
+        $contactRepository = new \App\Infrastructure\Persistence\ContactRepository($this->pdo);
+        $contactBookAccess = new \App\Security\ContactBookAccess($this->pdo);
+        $contactService = new ContactService($contactRepository, $contactBookAccess);
+        $contactManagement = new ContactManagementService($contactRepository, $contactService,
+            new BusinessRoleService(new \App\Infrastructure\Persistence\BusinessRoleRepository($this->pdo), $contactService, new BusinessPartnerInfo($this->pdo), $numberRanges),
+            $contactBookAccess, new ContactPhotoService($contactRepository, new AttachmentStore($this->config->documentsPath)));
         $customerProjects = new CustomerProjectController(
             $view,
             new CustomerProjectService(new CustomerProjectRepository($this->pdo), $numberRanges),
             $offerService,
             $orderService,
+            $contactManagement,
         );
         $documentLockService=new DocumentLockService($this->pdo,new DocumentLockRepository($this->pdo));
         $userRepository=new UserRepository($this->pdo);
@@ -150,6 +158,7 @@ final readonly class Bootstrap
                     $this->config->backupsPath !== '' ? $this->config->backupsPath : dirname($this->config->databasePath, 2) . '/backups'))),
             new NumberRangeController($view, new NumberRangeService($this->pdo, $numberRanges)),
             new \App\Security\LoginThrottle($this->pdo, $this->config->trustedProxies),
+            new \App\Http\ContactController($view, $contactManagement, new ContactBookService($contactRepository), $offerService, $orderService, $purchaseOrderService),
         );
     }
 }

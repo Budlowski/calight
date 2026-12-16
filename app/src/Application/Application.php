@@ -93,6 +93,7 @@ final readonly class Application
         private ?SystemPurgeController $systemPurgeController = null,
         private ?NumberRangeController $numberRangeController = null,
         private ?\App\Security\LoginThrottle $loginThrottle = null,
+        private ?\App\Http\ContactController $contactController = null,
     ) {
         $this->registerRoutes();
     }
@@ -191,6 +192,7 @@ final readonly class Application
         $this->mobileController?->register($this->router);
         $this->systemPurgeController?->register($this->router);
         $this->numberRangeController?->register($this->router);
+        $this->contactController?->register($this->router);
 
         // Einstieg je Konto: Monteure mobil, Büro/Administratoren nach gespeicherter Auswahl
         // (Standard Büro); auf dem optionalen mobilen Hostnamen immer mobil. Keine Geräteerkennung.

@@ -72,6 +72,12 @@ final class AuthorizationPolicy
         if (str_starts_with($path, '/purchase-orders') || str_starts_with($path, '/api/purchase-orders')) return [$write ? 'purchases.write' : 'purchases.read'];
         if (preg_match('#^/api/offers/[^/]+/order$#', $path) === 1) return ['offers.read', 'orders.write'];
         if (preg_match('#^/api/change-orders/[^/]+/accept$#', $path) === 1) return ['offers.write', 'orders.write'];
+        // Kontaktbücher (Einstellungen → Kontakte → Kontaktbücher): nur Administratoren.
+        if ($path === '/settings/contact-books' || str_starts_with($path, '/api/contact-books')) return ['contact_books.manage'];
+        // Kontaktverwaltung (Phase 4.2): Rollenrecht hier, Buchrechte prüft ContactManagementService je Kontakt.
+        if (preg_match('#^/api/contacts/[^/]+/(customer-role|supplier-role|relations)(/.*)?$#', $path) === 1) return ['contacts.read', 'contacts.roles'];
+        if ($path === '/contacts/new' || preg_match('#^/contacts/[^/]+/edit$#', $path) === 1) return ['contacts.read', 'contacts.write'];
+        if ($path === '/contacts' || str_starts_with($path, '/contacts/') || str_starts_with($path, '/api/contacts')) return $write ? ['contacts.read', 'contacts.write'] : ['contacts.read'];
         if (str_starts_with($path, '/settings') || str_starts_with($path, '/api/settings')) return ['settings.manage'];
         // Kostenstellen: Übersicht mit master_data.read (Beträge nur mit costs.read, Prüfung im Service), Verwaltung nur Administratoren.
         if (str_starts_with($path, '/api/cost-centers')) return [$write ? 'cost_centers.manage' : 'master_data.read'];

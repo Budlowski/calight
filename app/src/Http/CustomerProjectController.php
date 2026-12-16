@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http;
 
+use App\Application\ContactManagementService;
 use App\Application\CustomerProjectService;
 use App\Application\OfferService;
 use App\Application\OrderService;
@@ -23,15 +24,24 @@ final readonly class CustomerProjectController
         private CustomerProjectService $service,
         private ?OfferService $offers = null,
         private ?OrderService $orders = null,
+        private ?ContactManagementService $contacts = null,
     ) {
     }
 
     public function register(Router $router): void
     {
-        $router->add('GET', '/customers', fn (): Response => $this->page(fn () => $this->view->render('customers/index')));
+        // Kunden werden seit Phase 4.2 unter „Kontakte“ geführt. Bisherige Links leiten für Benutzer
+        // mit Kontaktzugriff weiter; ohne Kontaktzugriff (bzw. ohne Buchrecht) bleiben die bisherigen Seiten.
+        $router->add('GET', '/customers', fn (): Response => $this->page(fn () => Session::can('contacts.read') && $this->contacts !== null
+            ? Response::redirect('/contacts?role=customer')
+            : $this->view->render('customers/index')));
         $router->add('GET', '/projects', fn (): Response => $this->page(fn () => $this->view->render('projects/index')));
         // Kunden: schreibgeschützte Detailansicht, Bearbeitung auf eigener Seite (wie bei Objekten).
         $router->add('GET', '/customers/{id}', fn (Request $r, array $p): Response => $this->page(function () use ($p): Response {
+            $contactId = $this->contacts?->contactForRole('customer', $p['id'], Session::user() ?? []);
+            if ($contactId !== null) {
+                return Response::redirect('/contacts/' . rawurlencode($contactId));
+            }
             try {
                 $data = $this->customerOverview($p['id']);
             } catch (CustomerProjectValidationException) {

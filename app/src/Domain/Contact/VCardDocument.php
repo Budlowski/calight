@@ -464,6 +464,391 @@ final class VCardDocument
         return false;
     }
 
+    // ---------------------------------------------------------------------
+    // Bearbeitungsmodell der Kontaktverwaltung (Phase 4.2)
+    // ---------------------------------------------------------------------
+
+    /** Von Calight bearbeitete Eigenschaften; alle übrigen bleiben im Editor unsichtbar erhalten. */
+    private const EDITABLE_PROPERTIES = ['VERSION', 'PRODID', 'UID', 'KIND', 'X-ADDRESSBOOKSERVER-KIND', 'FN', 'N', 'ORG', 'TITLE', 'NOTE',
+        'EMAIL', 'TEL', 'ADR', 'URL', 'CATEGORIES', 'PHOTO', 'REV'];
+    public const PHONE_TYPES = ['work', 'home', 'cell', 'fax', 'other'];
+    public const EMAIL_TYPES = ['work', 'home', 'other'];
+
+    /**
+     * Editorsicht: Mehrfachwerte tragen eine Referenz „NAME:Index“ auf die Eigenschaft der aktuellen
+     * Fassung. Die Referenzen gelten nur zusammen mit der Kontaktversion (optimistische Sperre).
+     *
+     * @return array<string,mixed>
+     */
+    public function editable(): array
+    {
+        [$prefix, $given, $family] = $this->personName();
+        $emails = [];
+        foreach (array_values($this->card->select('EMAIL')) as $index => $property) {
+            $emails[] = ['ref' => 'EMAIL:' . $index, 'value' => $this->clean((string) $property->getValue()),
+                'type' => $this->knownType($property, self::EMAIL_TYPES), 'pref' => $this->isPreferred($property)];
+        }
+        $phones = [];
+        foreach (array_values($this->card->select('TEL')) as $index => $property) {
+            $phones[] = ['ref' => 'TEL:' . $index, 'value' => $this->telephoneValue($property),
+                'type' => $this->knownType($property, self::PHONE_TYPES), 'pref' => $this->isPreferred($property)];
+        }
+        $addresses = [];
+        foreach (array_values($this->card->select('ADR')) as $index => $property) {
+            $purpose = strtolower($this->parameter($property, 'X-CALIGHT-PURPOSE'));
+            $main = $this->isPreferred($property);
+            $addresses[] = ['ref' => 'ADR:' . $index, 'purpose' => in_array($purpose, self::ADDRESS_PURPOSES, true) ? $purpose : ($main ? 'invoice' : 'other'),
+                'label' => $this->parameter($property, 'X-CALIGHT-LABEL'), 'main' => $main] + $this->addressValues($property);
+        }
+        $websites = [];
+        foreach (array_values($this->card->select('URL')) as $index => $property) {
+            $websites[] = ['ref' => 'URL:' . $index, 'value' => $this->clean((string) $property->getValue())];
+        }
+        return [
+            'kind' => $this->kind(), 'formatted_name' => $this->formattedName(), 'prefix' => $prefix, 'given_name' => $given,
+            'family_name' => $family, 'organization' => $this->organization(), 'title' => $this->title(), 'note' => $this->note(),
+            'categories' => $this->categories(), 'emails' => $emails, 'phones' => $phones, 'addresses' => $addresses,
+            'websites' => $websites, 'has_photo' => $this->card->select('PHOTO') !== [], 'other_properties' => $this->otherProperties(),
+        ];
+    }
+
+    /**
+     * Übernimmt die Editorangaben gezielt: bekannte Werte werden in place geändert (Parameter,
+     * Gruppen und unbekannte TYPE-Werte bleiben), entfernte Referenzen gelöscht, neue ergänzt.
+     *
+     * @param array<string,mixed> $data
+     */
+    public function applyEditable(array $data): void
+    {
+        $kind = (string) ($data['kind'] ?? $this->kind());
+        $this->setKind($kind);
+        $this->setPersonName((string) ($data['prefix'] ?? ''), (string) ($data['given_name'] ?? ''), (string) ($data['family_name'] ?? ''));
+        $this->setOrganization((string) ($data['organization'] ?? ''));
+        $this->setTitle((string) ($data['title'] ?? ''));
+        $this->setNote((string) ($data['note'] ?? ''));
+        $formatted = $this->clean((string) ($data['formatted_name'] ?? ''));
+        if ($formatted === '') {
+            $name = trim($this->clean((string) ($data['given_name'] ?? '')) . ' ' . $this->clean((string) ($data['family_name'] ?? '')));
+            $organization = $this->clean((string) ($data['organization'] ?? ''));
+            $formatted = $kind === self::KIND_ORG ? ($organization !== '' ? $organization : $name) : ($name !== '' ? $name : $organization);
+        }
+        if ($formatted === '') {
+            throw new ContactValidationException([$kind === self::KIND_ORG ? 'Der Name der Organisation ist erforderlich.' : 'Vor- oder Nachname ist erforderlich.']);
+        }
+        $this->setFormattedName($formatted);
+
+        $this->applyList('EMAIL', $this->listInput($data['emails'] ?? []), function (Property $property, array $row): void {
+            $property->setValue($this->clean((string) $row['value']));
+            $this->setKnownType($property, self::EMAIL_TYPES, (string) ($row['type'] ?? 'other'));
+        }, function (array $row): array {
+            $value = $this->clean((string) $row['value']);
+            if ($value !== '' && filter_var($value, FILTER_VALIDATE_EMAIL) === false) {
+                throw new ContactValidationException(['Ungültige E-Mail-Adresse: ' . $value]);
+            }
+            return [$value, []];
+        }, true);
+        $this->applyList('TEL', $this->listInput($data['phones'] ?? []), function (Property $property, array $row): void {
+            $value = $this->clean((string) $row['value']);
+            $uri = isset($property['VALUE']) && strtolower((string) $property['VALUE']) === 'uri';
+            $property->setValue($uri ? 'tel:' . $value : $value);
+            $this->setKnownType($property, self::PHONE_TYPES, (string) ($row['type'] ?? 'other'));
+        }, fn (array $row): array => [$this->clean((string) $row['value']), []], true);
+        $this->applyList('URL', $this->listInput($data['websites'] ?? []), function (Property $property, array $row): void {
+            $property->setValue($this->clean((string) $row['value']));
+        }, fn (array $row): array => [$this->clean((string) $row['value']), []], false);
+        $this->applyAddresses($this->listInput($data['addresses'] ?? [], true));
+        $this->setCategories(is_array($data['categories'] ?? null) ? array_map('strval', $data['categories']) : []);
+    }
+
+    /** @param list<string> $categories */
+    public function setCategories(array $categories): void
+    {
+        $clean = [];
+        foreach ($categories as $category) {
+            $category = $this->clean(str_replace(',', ' ', $category));
+            if ($category !== '' && !in_array(mb_strtolower($category), array_map('mb_strtolower', $clean), true)) {
+                $clean[] = $category;
+            }
+        }
+        if ($clean === $this->categories()) {
+            return;
+        }
+        $this->card->remove('CATEGORIES');
+        if ($clean !== []) {
+            $this->card->add('CATEGORIES', $clean);
+        }
+    }
+
+    /**
+     * Namen unbekannter, erhaltener Eigenschaften (Hinweis „Weitere Angaben“ im Editor).
+     *
+     * @return list<string>
+     */
+    public function otherProperties(): array
+    {
+        $names = [];
+        foreach ($this->card->children() as $child) {
+            if ($child instanceof Property && !in_array(strtoupper($child->name), self::EDITABLE_PROPERTIES, true)) {
+                $names[strtoupper($child->name)] = true;
+            }
+        }
+        return array_keys($names);
+    }
+
+    /**
+     * Eingebettetes Foto als Rohdaten (vCard 4.0 data:-URI, vCard 3.0 ENCODING=b). Fotos als
+     * externe URL liefern null; sie werden nie abgerufen.
+     */
+    public function photoData(): ?string
+    {
+        $photo = $this->card->select('PHOTO')[0] ?? null;
+        if (!$photo instanceof Property) {
+            return null;
+        }
+        $value = (string) $photo->getValue();
+        if (str_starts_with(strtolower($value), 'data:')) {
+            $comma = strpos($value, ',');
+            if ($comma === false) {
+                return null;
+            }
+            $meta = strtolower(substr($value, 5, $comma - 5));
+            $payload = substr($value, $comma + 1);
+            $decoded = str_contains($meta, ';base64') ? base64_decode($payload, true) : rawurldecode($payload);
+            return is_string($decoded) && $decoded !== '' ? $decoded : null;
+        }
+        if ($photo instanceof Property\Binary) {
+            return $value !== '' ? $value : null;
+        }
+        return null;
+    }
+
+    /** Ersetzt das Foto durch ein JPEG (bereits verkleinert und geprüft). */
+    public function setPhoto(string $jpeg): void
+    {
+        $this->card->remove('PHOTO');
+        if ($this->version() === '4.0') {
+            $this->card->add('PHOTO', 'data:image/jpeg;base64,' . base64_encode($jpeg));
+            return;
+        }
+        $this->card->add('PHOTO', $jpeg, ['ENCODING' => 'b', 'TYPE' => 'JPEG']);
+    }
+
+    public function removePhoto(): void
+    {
+        $this->card->remove('PHOTO');
+    }
+
+    /**
+     * @return list<array<string,mixed>>
+     */
+    private function listInput(mixed $rows, bool $addresses = false): array
+    {
+        if (!is_array($rows)) {
+            throw new ContactValidationException(['Ungültige Listenangabe.']);
+        }
+        $result = [];
+        foreach (array_values($rows) as $row) {
+            if (!is_array($row)) {
+                throw new ContactValidationException(['Ungültige Listenangabe.']);
+            }
+            if (!$addresses && $this->clean((string) ($row['value'] ?? '')) === '') {
+                continue;
+            }
+            if ($addresses && !self::hasAddress(array_map(static fn (mixed $v): string => is_scalar($v) ? (string) $v : '', $row))) {
+                continue;
+            }
+            $result[] = $row;
+        }
+        return $result;
+    }
+
+    /**
+     * @param list<array<string,mixed>> $rows
+     * @param callable(Property,array<string,mixed>):void $update
+     * @param callable(array<string,mixed>):array{0:string,1:array<string,mixed>} $create
+     */
+    private function applyList(string $name, array $rows, callable $update, callable $create, bool $preferable): void
+    {
+        $existing = array_values($this->card->select($name));
+        $kept = [];
+        $targets = [];
+        foreach ($rows as $row) {
+            $ref = (string) ($row['ref'] ?? '');
+            $property = null;
+            if ($ref !== '') {
+                [$refName, $index] = array_pad(explode(':', $ref, 2), 2, '');
+                $property = strtoupper($refName) === $name && ctype_digit($index) ? ($existing[(int) $index] ?? null) : null;
+                if ($property === null || isset($kept[(int) $index])) {
+                    throw new ContactConflictException('Der Kontakt wurde zwischenzeitlich geändert. Bitte neu laden.');
+                }
+                $kept[(int) $index] = true;
+                $create($row); // gleiche Prüfung wie bei neuen Werten
+                $update($property, $row);
+            } else {
+                [$value, $parameters] = $create($row);
+                $property = $this->card->add($name, $value, $parameters);
+                if ($name === 'EMAIL' || $name === 'TEL') {
+                    $update($property, $row);
+                }
+            }
+            $targets[] = [$property, (bool) ($row['pref'] ?? false)];
+        }
+        foreach ($existing as $index => $property) {
+            if (!isset($kept[$index])) {
+                $this->card->remove($property);
+            }
+        }
+        if ($preferable) {
+            $this->setPreferred($targets);
+        }
+    }
+
+    /** @param list<array<string,mixed>> $rows */
+    private function applyAddresses(array $rows): void
+    {
+        $existing = array_values($this->card->select('ADR'));
+        $kept = [];
+        $targets = [];
+        $mainSeen = false;
+        foreach ($rows as $row) {
+            $values = [];
+            foreach (['street', 'house_number', 'postal_code', 'city', 'country'] as $key) {
+                $values[$key] = $this->clean((string) ($row[$key] ?? ''));
+            }
+            $ref = (string) ($row['ref'] ?? '');
+            if ($ref !== '') {
+                [$refName, $index] = array_pad(explode(':', $ref, 2), 2, '');
+                $property = strtoupper($refName) === 'ADR' && ctype_digit($index) ? ($existing[(int) $index] ?? null) : null;
+                if ($property === null || isset($kept[(int) $index])) {
+                    throw new ContactConflictException('Der Kontakt wurde zwischenzeitlich geändert. Bitte neu laden.');
+                }
+                $kept[(int) $index] = true;
+                $parts = $this->parts($property, 7);
+                $street = trim($values['street'] . ($values['house_number'] !== '' ? ' ' . $values['house_number'] : ''));
+                if ($this->addressValues($property) !== $values) {
+                    $parts[2] = $street;
+                    $parts[3] = $values['city'];
+                    $parts[5] = $values['postal_code'];
+                    $parts[6] = $values['country'];
+                    $property->setParts($parts);
+                    unset($property['X-CALIGHT-HOUSE-NUMBER']);
+                    if ($values['house_number'] !== '') {
+                        $property['X-CALIGHT-HOUSE-NUMBER'] = $values['house_number'];
+                    }
+                }
+            } else {
+                $property = $this->addAddress($values, 'work');
+                $property['X-CALIGHT-ID'] = \App\Support\Uuid::v4();
+            }
+            $purpose = in_array((string) ($row['purpose'] ?? ''), self::ADDRESS_PURPOSES, true) ? (string) $row['purpose'] : 'other';
+            $property['X-CALIGHT-PURPOSE'] = $purpose;
+            unset($property['X-CALIGHT-LABEL']);
+            $label = $this->clean((string) ($row['label'] ?? ''));
+            if ($label !== '') {
+                $property['X-CALIGHT-LABEL'] = $label;
+            }
+            $main = !$mainSeen && (bool) ($row['main'] ?? false);
+            $mainSeen = $mainSeen || $main;
+            $targets[] = [$property, $main];
+        }
+        foreach ($existing as $index => $property) {
+            if (!isset($kept[$index])) {
+                $this->card->remove($property);
+            }
+        }
+        if (!$mainSeen && $targets !== []) {
+            $targets[0][1] = true;
+        }
+        $this->setPreferred($targets);
+    }
+
+    /**
+     * Genau ein Wert einer Liste ist bevorzugt (PREF=1 bzw. TYPE=PREF), sofern einer gewählt wurde.
+     *
+     * @param list<array{0:Property,1:bool}> $targets
+     */
+    private function setPreferred(array $targets): void
+    {
+        $chosen = false;
+        foreach ($targets as [$property, $preferred]) {
+            $preferred = $preferred && !$chosen;
+            $chosen = $chosen || $preferred;
+            if ($preferred === $this->isPreferred($property)) {
+                continue;
+            }
+            unset($property['PREF']);
+            $types = array_values(array_filter($this->rawTypes($property), static fn (string $t): bool => strtolower($t) !== 'pref'));
+            if ($preferred) {
+                if ($this->version() === '4.0') {
+                    $property['PREF'] = '1';
+                } else {
+                    $types[] = 'PREF';
+                }
+            }
+            $this->writeTypes($property, $types);
+        }
+    }
+
+    /** @param list<string> $known */
+    private function knownType(Property $property, array $known): string
+    {
+        $types = $this->types($property);
+        foreach ($known as $type) {
+            if ($type !== 'other' && in_array($type, $types, true)) {
+                return $type;
+            }
+        }
+        if (in_array('mobile', $types, true) && in_array('cell', $known, true)) {
+            return 'cell';
+        }
+        return 'other';
+    }
+
+    /**
+     * Ersetzt den Calight-Typ, unbekannte TYPE-Werte (z. B. voice, internet) bleiben.
+     *
+     * @param list<string> $known
+     */
+    private function setKnownType(Property $property, array $known, string $type): void
+    {
+        $type = in_array($type, $known, true) ? $type : 'other';
+        if ($this->knownType($property, $known) === $type) {
+            return;
+        }
+        $types = array_values(array_filter($this->rawTypes($property), static fn (string $t): bool => !in_array(strtolower($t), [...$known, 'mobile'], true)));
+        if ($type !== 'other') {
+            $types[] = $this->version() === '4.0' ? $type : strtoupper($type);
+        }
+        $this->writeTypes($property, $types);
+    }
+
+    /** @return list<string> TYPE-Werte in Originalschreibweise */
+    private function rawTypes(Property $property): array
+    {
+        $type = $property['TYPE'] ?? null;
+        if ($type === null) {
+            return [];
+        }
+        $values = [];
+        foreach ($type->getParts() as $part) {
+            foreach (explode(',', (string) $part) as $value) {
+                if (trim($value) !== '') {
+                    $values[] = trim($value);
+                }
+            }
+        }
+        return $values;
+    }
+
+    /** @param list<string> $types */
+    private function writeTypes(Property $property, array $types): void
+    {
+        unset($property['TYPE']);
+        if ($types !== []) {
+            $property['TYPE'] = count($types) === 1 ? $types[0] : $types;
+        }
+    }
+
     /** Prüfsumme der serialisierten vCard. */
     public static function sha256(string $vcard): string
     {

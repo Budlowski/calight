@@ -96,6 +96,17 @@ final readonly class ContactService
         });
     }
 
+    /**
+     * Protokolleintrag zu einem Kontakt (Rollen, Verschiebungen) ohne vollständige vCard.
+     *
+     * @param array<string,mixed> $details
+     */
+    public function event(string $contactId, string $type, array $details, ?string $userId): void
+    {
+        $contact = $this->require($contactId);
+        $this->contacts->insertEvent(Uuid::v4(), $contactId, (string) $contact['book_id'], $type, $details, $userId, Clock::now());
+    }
+
     /** @return array<string,mixed> */
     public function require(string $id): array
     {

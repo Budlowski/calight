@@ -362,7 +362,8 @@ final class MasterDataService
         if ($archived && $this->repository->supplierHasActiveItems($id)) {
             throw new MasterDataValidationException(['Lieferant kann erst archiviert werden, wenn zugeordnete aktive Stammartikel geändert oder archiviert wurden.']);
         }
-        $this->repository->setActive('suppliers', $id, !$archived, Clock::now());
+        // Archivieren der Stammdaten = Lieferantenrolle beenden (Kontakt bleibt unverändert).
+        $this->transaction(fn () => $archived ? $this->roles->endSupplier($id, null) : $this->roles->reactivateSupplier($id, null));
         return $this->mapSupplier($this->requireSupplier($id));
     }
 
