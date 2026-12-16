@@ -1,0 +1,263 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration;
+
+use App\Application\BusinessPartnerInfo;
+use App\Application\BusinessRoleService;
+use App\Application\ContactBookService;
+use App\Application\ContactManagementService;
+use App\Application\ContactPhotoService;
+use App\Application\ContactService;
+use App\Application\CustomerProjectService;
+use App\Domain\Contact\ContactConflictException;
+use App\Domain\Contact\ContactValidationException;
+use App\Domain\Contact\VCardDocument;
+use App\Http\AccessDeniedException;
+use App\Http\Request;
+use App\Infrastructure\Database\ConnectionFactory;
+use App\Infrastructure\Database\Migrator;
+use App\Infrastructure\Persistence\AttachmentStore;
+use App\Infrastructure\Persistence\BusinessRoleRepository;
+use App\Infrastructure\Persistence\ContactRepository;
+use App\Infrastructure\Persistence\CustomerProjectRepository;
+use App\Infrastructure\Persistence\NumberRangeRepository;
+use App\Security\AuthorizationPolicy;
+use App\Security\ContactBookAccess;
+use App\Tests\TestCase;
+use PDO;
+use PDOException;
+
+/**
+ * Phase 4.2: Kontaktverwaltung mit Buchrechten, Editor, Rollen, Beziehungen, Archiv, Löschen,
+ * Verschieben, Kontaktbüchern und Fotos. Ausschließlich temporäre SQLite-Datenbanken.
+ */
+final class ContactManagementTest extends TestCase
+{
+    private const ADMIN = ['id' => '', 'role' => 'admin'];
+    private const OFFICE = ['id' => '', 'role' => 'office'];
+    private const TECHNICIAN = ['id' => '', 'role' => 'technician'];
+
+    public function testCreateEditAndPreserveUnknownVCardProperties(): void
+    {
+        $this->with(function (PDO $pdo, ContactManagementService $contacts): void {
+            $id = $contacts->create(['card' => [
+                'kind' => 'org', 'organization' => 'Muster Bau GmbH', 'categories' => ['Stammkunde'],
+                'phones' => [['value' => '0711 1', 'type' => 'work', 'pref' => true], ['value' => '0170 2', 'type' => 'cell']],
+                'emails' => [['value' => 'info@muster.test', 'type' => 'work', 'pref' => true]],
+                'addresses' => [['purpose' => 'invoice', 'street' => 'Werkstraße', 'house_number' => '12', 'postal_code' => '71139', 'city' => 'Ehningen', 'main' => true],
+                    ['purpose' => 'site', 'label' => 'Halle 2', 'street' => 'Bauweg', 'postal_code' => '70000', 'city' => 'Stuttgart']],
+                'websites' => [['value' => 'https://muster.test']],
+            ], 'customer_role' => true], self::OFFICE);
+            $detail = $contacts->detail($id, self::OFFICE);
+            $this->assertSame(['org', 'Muster Bau GmbH', 'active'], [$detail['kind'], $detail['displayName'], $detail['customer']['state']]);
+            $this->assertTrue((string) $detail['customer']['number'] !== '', 'Kundennummer aus dem Nummernkreis.');
+            $this->assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM assigned_numbers WHERE entity_type = 'customer'")->fetchColumn(), 'Nummer nur bei Rollenvergabe.');
+            $this->assertSame(['0711 1', '0170 2'], array_column($detail['card']['phones'], 'value'));
+            $this->assertSame(['work', 'cell'], array_column($detail['card']['phones'], 'type'));
+            $this->assertSame([true, false], array_column($detail['card']['addresses'], 'main'));
+            $row = $pdo->query('SELECT primary_city, primary_phone, search_text FROM contacts WHERE id = ' . $pdo->quote($id))->fetch(PDO::FETCH_ASSOC);
+            $this->assertSame(['Ehningen', '0711 1'], [$row['primary_city'], $row['primary_phone']]);
+            $this->assertTrue(str_contains((string) $row['search_text'], 'stammkunde'), 'Kategorien sind durchsuchbar.');
+
+            // Fremde Eigenschaften (z. B. aus CardDAV) bleiben beim Bearbeiten erhalten.
+            $vcard = (string) $pdo->query('SELECT vcard FROM contacts WHERE id = ' . $pdo->quote($id))->fetchColumn();
+            $vcard = str_replace("END:VCARD", "NICKNAME:Musti\r\nX-FREMD;X-PARAM=1:bleibt\r\nEND:VCARD", $vcard);
+            $card = VCardDocument::parse($vcard);
+            (new ContactService(new ContactRepository($pdo), new ContactBookAccess($pdo)))->update($id, $card, null, null);
+            $detail = $contacts->detail($id, self::OFFICE);
+            $this->assertSame(['NICKNAME', 'X-FREMD'], $detail['card']['other_properties']);
+            $input = $detail['card'];
+            $input['phones'] = [['ref' => $input['phones'][1]['ref'], 'value' => '0170 9', 'type' => 'cell', 'pref' => true]];
+            $input['emails'][] = ['value' => 'buchhaltung@muster.test', 'type' => 'work'];
+            $input['addresses'][1]['label'] = 'Halle 3';
+            $contacts->update($id, ['card' => $input, 'version' => $detail['version']], self::OFFICE);
+            $saved = (string) $pdo->query('SELECT vcard FROM contacts WHERE id = ' . $pdo->quote($id))->fetchColumn();
+            $this->assertTrue(str_contains($saved, 'NICKNAME:Musti') && str_contains($saved, 'X-FREMD;X-PARAM=1:bleibt'), 'Unbekannte Eigenschaften bleiben.');
+            $this->assertTrue(!str_contains($saved, '0711 1') && str_contains($saved, '0170 9'), 'Entfernte und geänderte Werte.');
+            $after = $contacts->detail($id, self::OFFICE);
+            $this->assertSame(['buchhaltung@muster.test', 'Halle 3'], [$after['card']['emails'][1]['value'], $after['card']['addresses'][1]['label']]);
+
+            // Optimistische Sperre: veraltete Version und ungültige Referenzen werden abgelehnt.
+            $this->assertThrows(ContactConflictException::class, fn () => $contacts->update($id, ['card' => $input, 'version' => $detail['version']], self::OFFICE));
+            $stale = $after['card'];
+            $stale['phones'] = [['ref' => 'TEL:7', 'value' => '1']];
+            $this->assertThrows(ContactConflictException::class, fn () => $contacts->update($id, ['card' => $stale, 'version' => $after['version']], self::OFFICE));
+            $this->assertThrows(ContactValidationException::class, fn () => $contacts->update($id, ['card' => ['kind' => 'org'] + $after['card'], 'version' => 0], self::OFFICE));
+            $invalid = $after['card'];
+            $invalid['emails'] = [['value' => 'keine-mail']];
+            $this->assertThrows(ContactValidationException::class, fn () => $contacts->update($id, ['card' => $invalid, 'version' => $after['version']], self::OFFICE));
+        });
+    }
+
+    public function testRoleLifecycleKeepsNumberAndPreventsContradictoryStates(): void
+    {
+        $this->with(function (PDO $pdo, ContactManagementService $contacts, CustomerProjectService $customers): void {
+            $id = $contacts->create(['card' => ['kind' => 'individual', 'given_name' => 'Erika', 'family_name' => 'Muster']], self::OFFICE);
+            $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM assigned_numbers')->fetchColumn(), 'Ohne Rolle keine Nummer.');
+            $contacts->role($id, 'customer', 'assign', ['customer_number' => 'K-500', 'vat_id' => 'DE1', 'notes' => 'Notiz'], self::OFFICE);
+            $contacts->role($id, 'supplier', 'assign', [], self::OFFICE);
+            $detail = $contacts->detail($id, self::OFFICE);
+            $this->assertSame(['K-500', 'active', 'active'], [$detail['customer']['number'], $detail['customer']['state'], $detail['supplier']['state']]);
+            $this->assertTrue((string) $detail['supplier']['number'] !== '', 'Lieferantennummer aus dem Nummernkreis.');
+            $this->assertThrows(ContactConflictException::class, fn () => $contacts->role($id, 'customer', 'assign', [], self::OFFICE));
+
+            $roleId = $detail['customer']['id'];
+            $contacts->role($id, 'customer', 'end', [], self::OFFICE);
+            $ended = $pdo->query('SELECT active, role_ended_at FROM customers WHERE id = ' . $pdo->quote($roleId))->fetch(PDO::FETCH_ASSOC);
+            $this->assertTrue((int) $ended['active'] === 0 && $ended['role_ended_at'] !== null, 'Rollenende setzt active = 0 und Enddatum.');
+            $this->assertThrows(PDOException::class, fn () => $pdo->exec('UPDATE customers SET active = 1 WHERE id = ' . $pdo->quote($roleId)));
+            // „Als Kunde führen“ auf eine beendete Rolle reaktiviert dieselbe Rolle.
+            $contacts->role($id, 'customer', 'assign', [], self::OFFICE);
+            $again = $contacts->detail($id, self::OFFICE)['customer'];
+            $this->assertSame([$roleId, 'K-500', 'active'], [$again['id'], $again['number'], $again['state']]);
+
+            // Archivieren beendet aktive Rollen; neue Rollen erst nach Reaktivierung.
+            $contacts->setArchived($id, true, self::OFFICE);
+            $archived = $contacts->detail($id, self::OFFICE);
+            $this->assertSame(['archived', 'ended', 'ended'], [$archived['status'], $archived['customer']['state'], $archived['supplier']['state']]);
+            $types = array_column($contacts->events($id, self::OFFICE), 'type');
+            $this->assertTrue(in_array('role_ended', $types, true) && in_array('archived', $types, true) && in_array('role_assigned', $types, true), 'Kontaktprotokoll.');
+            $this->assertThrows(ContactConflictException::class, fn () => $contacts->update($id, ['card' => $archived['card'], 'version' => $archived['version']], self::OFFICE));
+            // Reaktivieren der Rolle reaktiviert den Kontakt (keine aktive Rolle an archiviertem Kontakt).
+            $contacts->role($id, 'supplier', 'reactivate', [], self::OFFICE);
+            $restored = $contacts->detail($id, self::OFFICE);
+            $this->assertSame(['active', 'ended', 'active'], [$restored['status'], $restored['customer']['state'], $restored['supplier']['state']]);
+
+            // Bisherige Oberfläche: Archivieren/Reaktivieren eines Kunden = Rolle beenden/reaktivieren.
+            $customerId = self::insertCustomer($pdo, ['customer_number' => 'K-1', 'company_name' => 'Alt GmbH']);
+            $customers->setCustomerArchived($customerId, true);
+            $this->assertTrue($pdo->query('SELECT role_ended_at FROM customers WHERE id = ' . $pdo->quote($customerId))->fetchColumn() !== null, 'Alte Archivierung beendet die Rolle.');
+            $this->assertSame(true, $customers->setCustomerArchived($customerId, false)['active']);
+            $this->assertSame(null, $pdo->query('SELECT role_ended_at FROM customers WHERE id = ' . $pdo->quote($customerId))->fetchColumn() ?: null);
+        });
+    }
+
+    public function testRelationsInBothDirectionsAndDeletionProtection(): void
+    {
+        $this->with(function (PDO $pdo, ContactManagementService $contacts): void {
+            $org = $contacts->create(['card' => ['kind' => 'org', 'organization' => 'Planungsbüro']], self::OFFICE);
+            $person = $contacts->create(['card' => ['kind' => 'individual', 'given_name' => 'Max', 'family_name' => 'Plan'],
+                'relate_to' => $org, 'relation_function' => 'Bauleitung', 'relation_primary' => true], self::OFFICE);
+            $other = $contacts->create(['card' => ['kind' => 'individual', 'family_name' => 'Zweit']], self::OFFICE);
+            $contacts->relate($org, ['person_id' => $other, 'function' => 'Buchhaltung'], self::OFFICE);
+            $orgDetail = $contacts->detail($org, self::OFFICE);
+            $this->assertSame([['Bauleitung', true, 'contact_person'], ['Buchhaltung', false, 'contact_person']],
+                array_map(static fn (array $r): array => [$r['function'], $r['primary'], $r['direction']], $orgDetail['relations']));
+            $personDetail = $contacts->detail($person, self::OFFICE);
+            $this->assertSame([[$org, 'contact_person_for']], array_map(static fn (array $r): array => [$r['other']['id'], $r['direction']], $personDetail['relations']));
+            // Organisationen sind keine Ansprechpartner; Personen mit Beziehung bleiben Personen.
+            $this->assertThrows(ContactValidationException::class, fn () => $contacts->relate($person, ['person_id' => $org], self::OFFICE));
+            $this->assertThrows(ContactValidationException::class, fn () => $contacts->update($person, ['card' => ['kind' => 'org', 'organization' => 'X'], 'version' => $personDetail['version']], self::OFFICE));
+            // Hauptansprechpartner wechseln, Beziehung beenden ohne Kontaktverlust.
+            $second = $orgDetail['relations'][1]['id'];
+            $contacts->updateRelation($org, $second, ['function' => 'Buchhaltung', 'primary' => true], self::OFFICE);
+            $this->assertSame([false, true], array_column($contacts->detail($org, self::OFFICE)['relations'], 'primary'));
+            $contacts->updateRelation($org, $second, ['ended' => true], self::OFFICE);
+            $this->assertTrue($contacts->detail($org, self::OFFICE)['relations'][1]['endedAt'] !== null, 'Beendete Beziehung bleibt sichtbar.');
+            $this->assertSame('active', $contacts->detail($other, self::OFFICE)['status']);
+
+            // Löschen nur ohne Rollen, Beziehungen, Dokumente und Übernahmenachweis.
+            $this->assertSame(false, $contacts->detail($other, self::OFFICE)['permissions']['delete']);
+            $this->assertThrows(ContactConflictException::class, fn () => $contacts->delete($other, $contacts->detail($other, self::OFFICE)['version'], self::OFFICE));
+            $loose = $contacts->create(['card' => ['kind' => 'individual', 'family_name' => 'Einzeln']], self::OFFICE);
+            $this->assertSame(true, $contacts->detail($loose, self::OFFICE)['permissions']['delete']);
+            $contacts->delete($loose, $contacts->detail($loose, self::OFFICE)['version'], self::OFFICE);
+            $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM contacts WHERE id = ' . $pdo->quote($loose))->fetchColumn());
+            $customer = self::insertCustomer($pdo, ['company_name' => 'Mit Rolle']);
+            $withRole = (string) $pdo->query('SELECT contact_id FROM customers WHERE id = ' . $pdo->quote($customer))->fetchColumn();
+            $this->assertThrows(ContactConflictException::class, fn () => $contacts->delete($withRole, $contacts->detail($withRole, self::OFFICE)['version'], self::OFFICE));
+        });
+    }
+
+    public function testBookPermissionsMoveAndBookManagement(): void
+    {
+        $this->with(function (PDO $pdo, ContactManagementService $contacts, CustomerProjectService $customers, ContactBookService $books): void {
+            $default = (string) $pdo->query('SELECT id FROM contact_books WHERE is_default = 1')->fetchColumn();
+            $readOnly = $books->create(['name' => 'Partner', 'office_access' => 'read'], self::ADMIN);
+            $hidden = $books->create(['name' => 'Geschäftsführung', 'office_access' => 'none'], self::ADMIN);
+            $this->assertThrows(AccessDeniedException::class, fn () => $books->create(['name' => 'X', 'office_access' => 'write'], self::OFFICE));
+            $this->assertThrows(ContactValidationException::class, fn () => $books->create(['name' => 'partner', 'office_access' => 'read'], self::ADMIN));
+
+            $id = $contacts->create(['card' => ['kind' => 'org', 'organization' => 'Vertraulich GmbH']], self::OFFICE);
+            $this->assertThrows(AccessDeniedException::class, fn () => $contacts->create(['card' => ['kind' => 'org', 'organization' => 'Y'], 'book_id' => $readOnly], self::OFFICE));
+            // Verschieben nur mit Schreibrecht im Zielbuch; Admin darf alles. Identität bleibt.
+            $version = $contacts->detail($id, self::OFFICE)['version'];
+            $this->assertThrows(AccessDeniedException::class, fn () => $contacts->move($id, $readOnly, $version, self::OFFICE));
+            $contacts->move($id, $readOnly, $version, self::ADMIN);
+            $moved = $contacts->detail($id, self::OFFICE);
+            $this->assertSame([$id, $readOnly, false], [$moved['id'], $moved['book']['id'], $moved['permissions']['write']]);
+            $this->assertThrows(AccessDeniedException::class, fn () => $contacts->update($id, ['card' => $moved['card'], 'version' => $moved['version']], self::OFFICE));
+            $contacts->move($id, $hidden, $moved['version'], self::ADMIN);
+            $this->assertThrows(ContactValidationException::class, fn () => $contacts->detail($id, self::OFFICE));
+            $this->assertSame(0, $contacts->page(['q' => 'Vertraulich'], self::OFFICE)['total'], 'Ohne Buchrecht nicht in der Übersicht.');
+            $this->assertSame(1, $contacts->page(['q' => 'Vertraulich'], self::ADMIN)['total']);
+            $this->assertSame(['moved_book', 'moved_book'], array_values(array_filter(array_column($contacts->events($id, self::ADMIN), 'type'), static fn (string $t): bool => $t === 'moved_book')));
+
+            // Monteure: keine Kontaktverwaltung, Pfadregeln verlangen contacts.*.
+            $this->assertThrows(AccessDeniedException::class, fn () => $contacts->page([], self::TECHNICIAN));
+            $this->assertSame(['contacts.read'], AuthorizationPolicy::required(new Request('GET', '/contacts', [], [], [], '')));
+            $this->assertSame(['contacts.read', 'contacts.roles'], AuthorizationPolicy::required(new Request('POST', '/api/contacts/x/customer-role/end', [], [], [], '')));
+            $this->assertSame(['contact_books.manage'], AuthorizationPolicy::required(new Request('GET', '/settings/contact-books', [], [], [], '')));
+
+            // Bücher: belegte und Standardbücher bleiben; leere werden archiviert (nicht gelöscht).
+            $this->assertThrows(ContactConflictException::class, fn () => $books->remove($hidden, self::ADMIN));
+            $this->assertThrows(ContactConflictException::class, fn () => $books->remove($default, self::ADMIN));
+            $empty = $books->create(['name' => 'Leer', 'office_access' => 'write'], self::ADMIN);
+            $books->remove($empty, self::ADMIN);
+            $this->assertTrue($pdo->query('SELECT archived_at FROM contact_books WHERE id = ' . $pdo->quote($empty))->fetchColumn() !== null, 'Entfernt = archiviert.');
+            $books->makeDefault($readOnly, self::ADMIN);
+            $this->assertSame($readOnly, (string) $pdo->query('SELECT id FROM contact_books WHERE is_default = 1')->fetchColumn());
+            // Filter und Reiter der Übersicht.
+            self::insertSupplier($pdo, ['name' => 'Großhandel AG']);
+            $this->assertSame(1, $contacts->page(['role' => 'supplier'], self::OFFICE)['total']);
+            $this->assertSame(0, $contacts->page(['role' => 'customer'], self::OFFICE)['total']);
+        });
+    }
+
+    public function testPhotosWhenGdIsAvailable(): void
+    {
+        if (!ContactPhotoService::available()) {
+            return; // GD fehlt (lokale Umgebung ohne Docker-Image): Platzhalter, kein Fehler.
+        }
+        $this->with(function (PDO $pdo, ContactManagementService $contacts): void {
+            $id = $contacts->create(['card' => ['kind' => 'individual', 'family_name' => 'Foto']], self::OFFICE);
+            $image = imagecreatetruecolor(1600, 900);
+            imagefill($image, 0, 0, (int) imagecolorallocate($image, 20, 120, 200));
+            ob_start();
+            imagepng($image);
+            $png = (string) ob_get_clean();
+            $contacts->setPhoto($id, $png, $contacts->detail($id, self::OFFICE)['version'], self::OFFICE);
+            $thumbnail = $contacts->thumbnail($id, self::OFFICE);
+            $this->assertTrue($thumbnail !== null && getimagesizefromstring($thumbnail)[0] === 256, 'Vorschau 256 px.');
+            $card = VCardDocument::parse((string) $pdo->query('SELECT vcard FROM contacts WHERE id = ' . $pdo->quote($id))->fetchColumn());
+            $this->assertTrue(getimagesizefromstring((string) $card->photoData())[0] === 1024, 'Foto in der vCard auf 1024 px verkleinert.');
+            $this->assertThrows(ContactValidationException::class, fn () => $contacts->setPhoto($id, 'kein Bild', $contacts->detail($id, self::OFFICE)['version'], self::OFFICE));
+            $contacts->removePhoto($id, $contacts->detail($id, self::OFFICE)['version'], self::OFFICE);
+            $this->assertSame([null, 0], [$contacts->thumbnail($id, self::OFFICE), (int) $pdo->query('SELECT COUNT(*) FROM contact_photos')->fetchColumn()]);
+        });
+    }
+
+    private function with(callable $test): void
+    {
+        $tmp = sys_get_temp_dir() . '/calight-contact-management-' . bin2hex(random_bytes(6));
+        mkdir($tmp . '/documents', 0770, true);
+        try {
+            $pdo = ConnectionFactory::create($tmp . '/db.sqlite');
+            (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate();
+            $repository = new ContactRepository($pdo);
+            $access = new ContactBookAccess($pdo);
+            $service = new ContactService($repository, $access);
+            $roles = new BusinessRoleService(new BusinessRoleRepository($pdo), $service, new BusinessPartnerInfo($pdo), new NumberRangeRepository($pdo));
+            $contacts = new ContactManagementService($repository, $service, $roles, $access, new ContactPhotoService($repository, new AttachmentStore($tmp . '/documents')));
+            $test($pdo, $contacts, new CustomerProjectService(new CustomerProjectRepository($pdo), new NumberRangeRepository($pdo)), new ContactBookService($repository));
+        } finally {
+            $pdo = null;
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($tmp, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $item) {
+                $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+            }
+            rmdir($tmp);
+        }
+    }
+}
