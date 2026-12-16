@@ -57,7 +57,7 @@ final readonly class BusinessRoleRepository
     {
         $this->execute('UPDATE suppliers SET supplier_number = :supplier_number, customer_number = :customer_number,
             order_recipient = :order_recipient, active = COALESCE(:active, active),
-            role_ended_at = CASE WHEN COALESCE(:active, active) = 1 THEN NULL ELSE COALESCE(role_ended_at, :updated_at) END,
+            role_ended_at = CASE WHEN CAST(COALESCE(:active, active) AS INTEGER) = 1 THEN NULL ELSE COALESCE(role_ended_at, :updated_at) END,
             updated_at = :updated_at WHERE id = :id', [
             'supplier_number' => $supplierNumber, 'customer_number' => $customerNumber, 'order_recipient' => $orderRecipient,
             'active' => $active, 'updated_at' => $updatedAt, 'id' => $id,
