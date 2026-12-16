@@ -1,6 +1,6 @@
 # Calight – Konzept: Einheitliche Kontaktverwaltung mit lokalen und CardDAV-Kontaktbüchern
 
-**Stand:** 16.12.2026 (Überarbeitung 1) · **Status:** Fachliche und technische Konzeption, **nicht implementiert**. Freigegebene Entscheidungen: E1, E2, E3, E4, E9, E10 (siehe Abschnitt 17).
+**Stand:** 16.12.2026 (Überarbeitung 2: Modularität) · **Status:** Fachliche und technische Konzeption, **nicht implementiert**. Freigegebene Entscheidungen siehe Abschnitt 17.
 Grundlage: Code und Migrationen bis `0055` (kundenunabhängige Objekte), `AGENTS.md`, `docs/ROADMAP.md`, `docs/ui-guidelines.md`, `docs/system-purge.md`, `docs/master-data-json.md`.
 
 > Dieses Dokument ersetzt die frühere Planung in `ROADMAP.md`, Phase 4 („CardDAV lesend, manuelle Kontaktübernahme, keine allgemeine lokale Kontaktverwaltung“). Die Roadmap ist entsprechend angepasst (E10).
@@ -96,8 +96,8 @@ Grundlage: Code und Migrationen bis `0055` (kundenunabhängige Objekte), `AGENTS
 9. **Historische Geschäftsbeziehungen bleiben erhalten.** Externes Löschen, Entfernen eines Kontaktbuchs oder Beenden einer Rolle löscht keine Geschäftsvorgänge, Nummern oder Archive. Keine stillen Kaskaden.
 10. **Keine automatische Zusammenführung** anhand von Namen, Anschriften oder E-Mail-Adressen. Zusammenführen nur ausdrücklich durch einen Administrator.
 11. **Nummernkreise unverändert:** `customer`/`supplier` werden bei Vergabe der Rolle verbraucht, nicht beim Anlegen eines Kontakts.
-12. **Geschäftsvorgänge sind unabhängig von CardDAV-Erreichbarkeit.** Bekannte Geschäftspartner bleiben nutzbar, wenn der Server ausfällt.
-13. **Basissystem:** Kontakte und lokale Kontaktbücher gehören zum Basissystem; CardDAV ist optional konfigurierbar.
+12. **Geschäftsvorgänge sind unabhängig von CardDAV.** Bestehende Kunden und Lieferanten bleiben für neue Vorgänge nutzbar – bei Serverausfall, pausierter Verbindung oder deaktiviertem Modul. Lokale Kontaktverwaltung und Geschäftsvorgänge funktionieren vollständig ohne CardDAV-Verbindung, ohne Schlüsseldatei und ohne erreichbaren Server.
+13. **Basissystem und Module:** Kontaktverwaltung, lokale Kontaktbücher, Kunden- und Lieferantenrollen, Beziehungen und Kontaktbuchrechte gehören **dauerhaft zum Basissystem** und haben keine Laufzeitabhängigkeit von CardDAV. Die CardDAV-Anbindung ist das optionale Modul `carddav` (standardmäßig deaktiviert, siehe 6.6). Der Kalender ist ein davon unabhängiges optionales Modul.
 14. **Neue Identität:** Jeder Kontakt erhält eine neue, eigenständige UUID. Rollen-IDs (`customers.id`, `suppliers.id`) bleiben unverändert und sind weiterhin das Ziel aller Geschäftsreferenzen.
 15. **Die Original-vCard ist vollständig führend**, einschließlich eingebetteter Fotos und unbekannter Eigenschaften. Abgeleitete Daten (Suchindex, Anzeigebild) sind jederzeit aus ihr neu erzeugbar.
 16. **Keine teilweise umgestellte Anwendung:** Die Geschäftslogik arbeitet entweder vollständig auf dem bisherigen oder vollständig auf dem neuen Modell. Umgeschaltet wird erst nach vollständiger, geprüfter Datenübernahme.
@@ -123,17 +123,23 @@ Grundlage: Code und Migrationen bis `0055` (kundenunabhängige Objekte), `AGENTS
                       CardDAV-Server (z. B. Radicale)
 ```
 
-### 3.1 Schichten (bestehende Calight-Architektur)
+### 3.1 Komponenten und Modulgrenzen
 
-| Schicht | Neue Bausteine | Aufgabe |
+| Bereich | Komponenten | Modul |
 |---|---|---|
-| Domain | `Domain\Contact\VCardDocument` (Adapter um die vCard-Bibliothek), `ContactValidator` | vCard lesen, gezielt ändern, serialisieren; Validierung der strukturierten Eingaben |
-| Application | `ContactService`, `ContactBookService`, `ContactRelationService`, `BusinessRoleService`, `CardDavSyncService`, `ContactMergeService` (später) | Fachabläufe, Transaktionen, Rollenvergabe, Abgleich |
-| Infrastructure | `ContactRepository`, `ContactBookRepository`, `Infrastructure\CardDav\CardDavClient`, `SecretBox` | SQL, HTTP-Zugriff, Verschlüsselung der Zugangsdaten |
-| Security | `ContactBookAccess` (zentral wie `OrderVisibility`) | Welche Kontaktbücher eine Rolle lesen/schreiben darf, als SQL-Bedingung |
-| Http | `ContactController`, `ContactBookController` | Routen, CSRF, JSON |
+| Domain | `Domain\Contact\VCardDocument` (Adapter um `sabre/vobject`), `ContactValidator` | Basissystem |
+| Application | `ContactService`, `ContactBookService` (lokale Bücher, Rechte, Umwandlung 11.1), `ContactRelationService`, `BusinessRoleService`, `BusinessPartnerInfo`, später `ContactMergeService` | Basissystem |
+| Infrastructure | `ContactRepository`, `ContactBookRepository` | Basissystem |
+| Security | `ContactBookAccess` (zentral wie `OrderVisibility`) | Basissystem |
+| Http | `ContactController`, `ContactBookController` | Basissystem |
+| CardDAV-Integration | `CardDavClient` (CardDAV-spezifische `REPORT`s), `CardDavConnectionService`, `CardDavSyncService`, `CardDavContactGateway` (entfernt anlegen/ändern/löschen/verschieben), `CardDavController` | Modul `carddav` |
+| Gemeinsame Technik | `Infrastructure\WebDav\WebDavClient` (HTTP, SSRF-Schutz, Multistatus, Zeitlimits), `Infrastructure\Security\SecretBox` (Schlüsseldatei, Fingerabdruck, Rotation, 15.1) | Basisinfrastruktur ohne Fachbezug; später auch von CalDAV genutzt |
 
-`CustomerProjectService` und `MasterDataService` behalten ihre Rolle für Objekte beziehungsweise Artikel. Ihre Kunden- und Lieferantenteile wandern schrittweise in `BusinessRoleService` (siehe Phasen).
+**Abhängigkeitsrichtung:** CardDAV → Basissystem, nie umgekehrt. Die Basisdienste lesen CardDAV-Kontakte wie jeden Kontakt aus `contacts`; der Cache ist für sie gewöhnlicher Kontaktbestand mit Status.
+
+**Anbindung ohne Plugin-System:** `ContactService` erhält wie bestehende Dienste einen optionalen Parameter `?CardDavContactGateway $remote = null` und `?ModuleService $modules = null`. Schreiben in ein CardDAV-Buch ist nur möglich, wenn das Gateway vorhanden ist **und** das Buch aktiv beschreibbar ist (6.6); sonst Ablehnung mit 409. `Bootstrap` verdrahtet wie bisher alle Dienste ohne DI-Framework.
+
+`CustomerProjectService` und `MasterDataService` behalten ihre Rolle für Objekte beziehungsweise Artikel. Ihre Kunden- und Lieferantenteile gehen in Phase 1 in `BusinessRoleService` über.
 
 ### 3.2 Keine allgemeine Quellenabstraktion
 
@@ -143,7 +149,9 @@ Es gibt genau zwei Kontaktbucharten (`local`, `carddav`). Eine generische „Dat
 
 ## 4. Datenbankschema
 
-Alle Tabellen entstehen in **neuen additiven Migrationen** (voraussichtlich `0056` ff.). Bestehende Migrationen werden nicht verändert. **Keine Neubauten von `customers` oder `suppliers`.**
+Alle Tabellen entstehen in **neuen additiven Migrationen**. Bestehende Migrationen werden nicht verändert. **Keine Neubauten von `customers` oder `suppliers`.** Migrationen laufen unabhängig vom Modulstatus.
+
+Zuschnitt: `0056` legt alle Tabellen und Prüfbedingungen an, die **später nur per Tabellenneubau** änderbar wären – auch wenn sie erst mit CardDAV genutzt werden: `carddav_connections` (Ziel des Fremdschlüssels aus `contact_books`), `contact_books` mit `kind IN ('local','carddav')`, `contacts` mit `status` einschließlich `source_missing`. Rein additive, unabhängige Tabellen entstehen erst mit ihrer Phase: `contact_remote` (Phase 4, CardDAV) und `contact_photos` (Phase 2, Oberfläche).
 
 ### 4.1 `carddav_connections`
 
@@ -158,7 +166,9 @@ Alle Tabellen entstehen in **neuen additiven Migrationen** (voraussichtlich `005
 | `tls_verify` | INTEGER NOT NULL DEFAULT 1 | 0 nur mit ausdrücklicher Warnung |
 | `ca_bundle_path` | TEXT | optional eigenes CA-Zertifikat (Radicale mit eigener CA) |
 | `network_scope` | TEXT NOT NULL DEFAULT 'public' | `public` oder `private` (erlaubt RFC-1918-Ziele, siehe 15) |
-| `status` | TEXT NOT NULL | `active`, `disabled`, `error`, `credentials_missing` (Schlüssel fehlt oder passt nicht, 15.1) |
+| `paused_at` | TEXT | gesetzt = Verbindung vom Administrator pausiert (6.6) |
+| `resumed_at` | TEXT | letzte Wiederaufnahme; erzwingt einen manuellen Abgleich (6.6) |
+| `health` | TEXT NOT NULL DEFAULT 'unknown' | technischer Zustand: `unknown`, `ok`, `error`, `unreachable`, `credentials_missing` (Schlüssel fehlt oder passt nicht, 15.1) |
 | `last_error` | TEXT NOT NULL DEFAULT '' | ohne Zugangsdaten |
 | `created_by_user_id` | TEXT NOT NULL → `users` RESTRICT | |
 | `created_at`, `updated_at` | TEXT NOT NULL | |
@@ -176,12 +186,15 @@ Alle Tabellen entstehen in **neuen additiven Migrationen** (voraussichtlich `005
 | `vcard_version` | TEXT | vom Server unterstützte Version (`3.0`/`4.0`) für Neuanlagen |
 | `sync_token` | TEXT | RFC 6578 |
 | `ctag` | TEXT | `getctag` als Fallback-Änderungsmerkmal |
-| `sync_status` | TEXT NOT NULL DEFAULT 'idle' | `idle`, `running`, `ok`, `error`, `unreachable` |
-| `sync_locked_until` | TEXT | Sperre gegen parallelen Abgleich |
+| `sync_health` | TEXT NOT NULL DEFAULT 'unknown' | technischer Zustand des letzten Abgleichs: `unknown`, `ok`, `error`, `unreachable` |
+| `paused_at` | TEXT | gesetzt = Kontaktbuch vom Administrator pausiert (6.6) |
+| `resumed_at` | TEXT | letzte Wiederaufnahme des Buchs (6.6) |
+| `converted_at` | TEXT | Zeitpunkt der Umwandlung eines CardDAV-Buchs in ein lokales Buch (11.1); Herkunft steht in `contact_events` |
+| `sync_locked_until` | TEXT | Sperre gegen parallelen Abgleich (zugleich Anzeige „läuft“) |
 | `last_sync_attempt_at`, `last_sync_success_at` | TEXT | |
 | `last_error` | TEXT NOT NULL DEFAULT '' | verständliche Meldung |
 | `is_default` | INTEGER NOT NULL DEFAULT 0 | genau ein lokales Standardbuch (partieller UNIQUE-Index `WHERE is_default = 1`) |
-| `archived_at` | TEXT | entferntes Kontaktbuch (siehe 11) |
+| `archived_at` | TEXT | ausgeblendetes Kontaktbuch ohne Kontakte (11.1) |
 | `created_at`, `updated_at` | TEXT NOT NULL | |
 
 ### 4.3 `contact_book_permissions`
@@ -225,7 +238,7 @@ UNIQUE: (`book_id`, `uid`) – innerhalb eines Kontaktbuchs ist eine UID eindeut
 
 **Größe:** vCards über 10 MiB (praktisch nur durch sehr große eingebettete Fotos) werden beim Abgleich nicht übernommen und im Abgleichsbericht genannt; sie werden **nie gekürzt**. Ist ein solcher Kontakt bereits referenziert, bleibt die letzte vollständige Fassung erhalten und der Kontakt wird als „Serverfassung zu groß“ gekennzeichnet.
 
-### 4.5 `contact_remote` (CardDAV-Ressourcen)
+### 4.5 `contact_remote` (CardDAV-Ressourcen, Migration mit Phase 4)
 
 | Spalte | Typ | Regel |
 |---|---|---|
@@ -238,7 +251,7 @@ UNIQUE: (`book_id`, `uid`) – innerhalb eines Kontaktbuchs ist eine UID eindeut
 
 Lokale Kontakte haben keinen Eintrag. Ein Trigger verhindert `contact_remote` für Kontakte in lokalen Büchern.
 
-### 4.6 `contact_photos` (abgeleiteter Anzeigecache)
+### 4.6 `contact_photos` (abgeleiteter Anzeigecache, Migration mit Phase 2)
 
 Das Foto bleibt **immer** in `contacts.vcard`. `contact_photos` enthält nur eine für die Anzeige aufbereitete, verkleinerte Kopie und ist jederzeit aus der vCard neu erzeugbar.
 
@@ -418,9 +431,9 @@ Der Editor zeigt Telefon, E-Mail, Anschrift und Website als wiederholbare Zeilen
 | Gelöschte Ressource | Kontakt → `status = source_missing` (siehe 8), nie physisch löschen, wenn referenziert; unreferenzierte Kontakte ohne Rolle/Beziehung/Dokument werden aus dem Cache entfernt |
 | Ungültige vCard | Kontakt wird übersprungen, gezählt und im Abgleichsbericht genannt; bisheriger Cache bleibt |
 
-**Auslöser** (kein Cron im Container):
-- Manuelle Aktion „Jetzt aktualisieren“.
-- **Bedarfsabgleich:** Beim Öffnen von Kontaktliste oder Kontaktauswahl, wenn der letzte erfolgreiche Abgleich älter als 15 Minuten ist (Wert in `operational_settings`). Der Abgleich läuft mit kurzem Zeitlimit (z. B. 10 s) **nach** Auslieferung der Antwort aus dem Cache (`fastcgi_finish_request` ist unter Apache/mod_php nicht verfügbar; daher getrennte asynchrone API-Anfrage aus dem Browser, die Oberfläche zeigt bis dahin den Cache mit Stand).
+**Auslöser** (kein Cron im Container; jeder Auslöser nur, wenn das Buch nach 6.6 aktiv abgleichbar ist – die Prüfung liegt in `CardDavSyncService`, gilt also auch für Konsolenbefehle):
+- Manuelle Aktion „Jetzt aktualisieren“ (auch nötig für den ersten Abgleich nach einer Wiederaufnahme).
+- **Bedarfsabgleich** (nicht im Zustand „Abgleich ausstehend“): Beim Öffnen von Kontaktliste oder Kontaktauswahl, wenn der letzte erfolgreiche Abgleich älter als 15 Minuten ist (Wert in `operational_settings`). Der Abgleich läuft mit kurzem Zeitlimit (z. B. 10 s) **nach** Auslieferung der Antwort aus dem Cache (`fastcgi_finish_request` ist unter Apache/mod_php nicht verfügbar; daher getrennte asynchrone API-Anfrage aus dem Browser, die Oberfläche zeigt bis dahin den Cache mit Stand).
 - Optional: `php bin/console contacts:sync` für Host-Cron/systemd-Timer (dokumentiert, nicht vorausgesetzt).
 - Parallele Abgleiche verhindert `contact_books.sync_locked_until` (atomar gesetzt).
 
@@ -455,6 +468,46 @@ Fehler (`412`, Netzwerk, `5xx`, Zeitüberschreitung): **nichts lokal ändern**, 
 - Anlegen, Ändern, Löschen externer Kontakte gesperrt (Schaltflächen deaktiviert mit Begründung; Server lehnt ebenfalls ab).
 - Rollenvergabe und Geschäftsvorgänge mit bereits bekannten Kontakten bleiben möglich, da Rollen und Beziehungen lokal in Calight liegen.
 
+### 6.6 Modul, Pausen und Wiederaufnahme
+
+**Zustände (bewusst einfach):** Es gibt nur drei Schalter, alle ohne Datenänderung umkehrbar:
+
+| Ebene | Schalter | Wer |
+|---|---|---|
+| Modul `carddav` | `operational_settings` `modules.carddav` (Standard **aus**) | `operations.manage` (Einstellungen → Module) |
+| Verbindung | `carddav_connections.paused_at` | `contact_books.manage` |
+| Kontaktbuch | `contact_books.paused_at` | `contact_books.manage` |
+
+Daneben gibt es nur technische Gesundheitswerte (`health`, `sync_health`), die Calight selbst setzt. Der **wirksame Zustand** eines CardDAV-Buchs wird berechnet (`CardDavBookState`, eine Funktion, keine gespeicherte Statusmaschine); es gilt die erste zutreffende Zeile:
+
+| Wirksamer Zustand | Bedingung | Anzeige |
+|---|---|---|
+| Anbindung deaktiviert | Modul aus | „CardDAV-Anbindung deaktiviert · Stand: …“ |
+| Verbindung pausiert | Verbindung `paused_at` gesetzt | „Verbindung pausiert · Stand: …“ |
+| Kontaktbuch pausiert | Buch `paused_at` gesetzt | „Kontaktbuch pausiert · Stand: …“ |
+| Zugangsdaten fehlen | `health = credentials_missing` | „Zugangsdaten neu eingeben“ |
+| Abgleich ausstehend | letzter Abgleichsversuch liegt vor der letzten Modulaktivierung (`operational_settings.updated_at` von `modules.carddav`) oder vor `resumed_at` der Verbindung oder des Buchs | „Bitte Abgleich starten“ |
+| Aktiv | sonst; zusätzlich `sync_health` (`ok`, `error`, `unreachable`) | „Stand: …“ bzw. Fehlermeldung |
+
+**Regeln:**
+- **Externe Kommunikation nur im Zustand „Aktiv“** (Abgleich bei Bedarf, Schreiben) bzw. „Abgleich ausstehend“ (nur manueller Abgleich). In allen anderen Zuständen sendet Calight keinerlei Anfrage an den Server – weder aus der Oberfläche noch aus Hintergrund- oder Konsolenaufrufen. Verbindungstest und Adressbuchermittlung erfordern ein aktives Modul und eine nicht pausierte Verbindung.
+- **Wiederaktivierung des Moduls** aktiviert nichts, was bewusst pausiert wurde: `paused_at` von Verbindungen und Büchern bleibt unverändert. Nicht pausierte Bücher stehen auf „Abgleich ausstehend“ und werden erst nach einem manuellen Abgleich wieder automatisch aktualisiert (kontrollierte Wiederaufnahme).
+- **Wiederaufnahme** einer Verbindung oder eines Buchs setzt `paused_at = NULL`, `resumed_at = jetzt` → „Abgleich ausstehend“.
+- **Pausierte oder deaktivierte Bücher** verhalten sich identisch: Cache lesbar, vCard-Daten schreibgeschützt, keine neuen Kontakte in diesem Buch, kein Verschieben hinein oder hinaus über den Server.
+- **Immer erlaubt** (Calight-Daten, keine Serverkommunikation), jeweils nach Berechtigung: Kunden-/Lieferantenrollen vergeben, ändern, beenden; Beziehungen pflegen; Dokumente verknüpfen; bestehende Kunden und Lieferanten in **neuen** Angeboten, Aufträgen, Berichten, Rapporten, Bestellungen und Artikeln verwenden (Entscheidung A); Kontakte mit `source_missing` in ein lokales Buch übernehmen oder archivieren; Buch in ein lokales Kontaktbuch umwandeln (Entscheidung B, 11.1).
+- **`source_missing`** entsteht nur durch einen Abgleich. Während Deaktivierung oder Pause bleiben alle Status unverändert; der erste Abgleich danach kann gesammelt externe Löschungen feststellen (Hinweis im Bestätigungsdialog der Deaktivierung).
+- **Server nicht erreichbar** (Modul aktiv, nichts pausiert): wie 6.5; Anzeige „Server nicht erreichbar“, ausdrücklich unterschieden von „deaktiviert“/„pausiert“.
+- **Schlüssel fehlt:** nur CardDAV betroffen (`credentials_missing`); lokale Kontakte und Geschäftsvorgänge unberührt.
+- **Laufender Abgleich beim Deaktivieren/Pausieren:** Der laufende Block wird regulär beendet; jeder Block prüft vor dem nächsten HTTP-Aufruf erneut den wirksamen Zustand und bricht dann ab (`sync_token` bleibt unverändert, siehe 6.2).
+- **Deaktivieren löscht keine Daten:** Verbindungen, verschlüsselte Zugangsdaten, Bücher, Cache, Zuordnungen und Ereignisse bleiben erhalten.
+- **Bestätigungsdialog beim Deaktivieren** (`ModuleService::openItems('carddav')`): Anzahl Verbindungen und Bücher, Anzahl Kontakte mit Geschäftsrolle in CardDAV-Büchern, laufende Abgleiche, Hinweis auf den manuellen Abgleich nach Wiederaktivierung.
+
+**Änderungen an `ModuleService`** (Phase 1 bzw. 4):
+1. Phase 1: Eintrag `contacts` in **`carddav`** umbenennen (Bezeichnung „CardDAV-Anbindung“, Beschreibung „Externe Kontaktbücher über CardDAV synchronisieren und verwalten.“, weiterhin `implemented => false`). Gefahrlos, da `setEnabled` nicht implementierte Module ablehnt und kein Wert `modules.contacts` gespeichert sein kann. Beschreibung von `core`: „Kontakte mit lokalen Kontaktbüchern, Kunden- und Lieferantenrollen, Objekte, Angebote, Aufträge, Aufmaße, Dokumente und Stammdaten.“
+2. Phase 4: **Standardwert je Modul** (`'default' => false` für `carddav`); `isEnabled` nutzt ihn, wenn kein Eintrag existiert. Bestehende Module bleiben standardmäßig aktiv.
+3. Phase 4: `ROUTES['carddav'] = ['/api/carddav', '/settings/carddav']` (zentrale 409-Sperre schreibender Aufrufe), `openItems('carddav')`.
+4. Kein allgemeiner Abhängigkeitsmechanismus. Modulsperren für Datensätze, die über Routen des Basissystems erreichbar sind (`/api/contacts…`), prüft der Fachdienst (`ContactService` über `CardDavBookState`) – Muster `MaterialRequestService`.
+
 ---
 
 ## 7. Berechtigungskonzept
@@ -466,7 +519,7 @@ Fehler (`412`, Netzwerk, `5xx`, Zeitüberschreitung): **nichts lokal ändern**, 
 | `contacts.read` | Kontaktbereich öffnen; konkrete Bücher zusätzlich über `contact_book_permissions` | ✓ | ✓ | – (Standard) |
 | `contacts.write` | Kontakte bearbeiten, sofern das Buch `write` erlaubt | ✓ | ✓ | – |
 | `contacts.roles` | Kunden- und Lieferantenrollen vergeben/beenden, Beziehungen pflegen | ✓ | ✓ | – |
-| `contact_books.manage` | Kontaktbücher und CardDAV-Verbindungen verwalten, Rechte setzen | ✓ | – | – |
+| `contact_books.manage` | Kontaktbücher verwalten, Rechte setzen, Bücher umwandeln; CardDAV-Verbindungen zusätzlich nur bei aktivem Modul `carddav` | ✓ | – | – |
 
 `customers.read`/`customers.write` bleiben während der Übergangsphase als Aliase bestehen (Routen der Kundenansicht) und werden in Phase 5 auf `contacts.*` abgebildet. Bestehende Rechte werden nicht entzogen.
 
@@ -475,6 +528,7 @@ Fehler (`412`, Netzwerk, `5xx`, Zeitüberschreitung): **nichts lokal ändern**, 
 - **Zweistufig:** Rollenrecht (`contacts.read`) **und** Buchrecht (`contact_book_permissions`). Administratoren haben implizit Zugriff auf alle Bücher.
 - **Zentral:** `Security\ContactBookAccess::condition($actor)` liefert die SQL-Bedingung für alle Kontaktabfragen (Liste, Suche, Auswahl, Detail, Dokumente). Keine eigenen Prüfungen in Controllern oder JavaScript (Muster `OrderVisibility`).
 - **Eingeschränkte Bücher:** Ein Buch ohne Eintrag für eine Rolle ist für diese unsichtbar (z. B. „Geschäftsführung privat“ nur Administratoren).
+- **Schreibbarkeit:** `ContactBookAccess::canWrite` verlangt Buchrecht `write` und bei CardDAV-Büchern den wirksamen Zustand „Aktiv“ (6.6). Lesen hängt nie vom Modul- oder Pausenzustand ab.
 
 ### 7.3 Kontaktbuchrechte und Geschäftspartnerinformationen
 
@@ -490,12 +544,18 @@ Regeln:
 - Ein fehlendes Buchrecht führt nie dazu, dass ein bereits berechtigter Vorgang leer, unvollständig oder nicht mehr druckbar ist. Das gilt auch für Kontakte mit Status `source_missing` (Anzeige aus der letzten bekannten Fassung).
 - Ohne Buchrecht wird der Name **nicht** als Link zur Kontaktdetailseite dargestellt.
 - PDFs (Angebot, Auftrag, Bestellung, Rapport usw.) nutzen dieselben Geschäftspartnerinformationen; archivierte PDFs und Snapshots bleiben unverändert.
-- **Neue Zuordnungen** (Kunde für ein neues Angebot wählen, Lieferant für eine Bestellung) erfordern dagegen das Buchrecht (7.4), weil dabei der Kontaktbestand durchsucht wird.
+- **Neue Zuordnungen** bestehender Kunden und Lieferanten zu Vorgängen folgen ebenfalls dem Recht des Vorgangs (7.4); nur Kontakte ohne Rolle und die Rollenvergabe sind durch Buchrechte geschützt.
 - Monteure behalten damit ihre heutige Sicht in Aufträgen, Berichten und Rapporten, ohne Rechte an Kontaktbüchern. Ob Ansprechpartner Aufträgen künftig ausdrücklich zugeordnet werden, bleibt offen (E5).
 
 ### 7.4 Auswahllisten
 
-Kontakt-Auswahllisten (Angebot, Auftrag, Bestellung, Artikel) zeigen nur Rollen (`customers`/`suppliers`), deren Kontakt in einem für die Rolle lesbaren Buch liegt. Der Server prüft beim Speichern zusätzlich Rolle **und** Buchrecht.
+Die Auswahl eines Geschäftspartners in einem Vorgang ist **Geschäftspartnerinformation** (7.3), keine Kontaktverwaltung:
+- Die Auswahl (`/api/contact-picker`) liefert **aktive Rollen** (`customers`/`suppliers`) mit Name, Nummer und Ort – berechtigt durch das Schreibrecht des jeweiligen Vorgangs (z. B. `offers.write`, `purchases.write`, für Monteure bei Berichten ohne Auftrag wie bisher `reports.write`), **unabhängig vom Kontaktbuch** und vom CardDAV-Zustand (Entscheidung A).
+- Kontakte **ohne** Geschäftsrolle erscheinen dort nie; sie bleiben durch Buchrechte geschützt.
+- Eine neue Rolle für einen Kontakt zu vergeben, erfordert dagegen `contacts.roles` **und** Leserecht am Buch des Kontakts.
+- Der Server prüft beim Speichern die aktive Rolle (8.3).
+
+Damit bleibt die heutige Funktion erhalten, dass Monteure für Berichte ohne Auftrag aktive Kunden mit Nummer und Name auswählen können, ohne Kontaktbuchrechte zu besitzen. Eine frühere Fassung dieses Konzepts verlangte hier das Buchrecht; das hätte diese Funktion entfernt.
 
 ### 7.5 Zugangsdaten
 
@@ -527,7 +587,7 @@ USt-ID als Rollenangabe: Sie ist steuerlich-kaufmännisch und soll nicht durch e
 
 | Vorgang | Erlaubt | Prüfung |
 |---|---|---|
-| Angebot, Nachtrag, Auftrag, Rapport, Tagesbericht, Materialanforderung | aktive Kundenrolle | FK `customer_id → customers` + Dienstprüfung `active = 1 AND role_ended_at IS NULL` (nur bei Neuanlage/Wechsel; bestehende Vorgänge behalten beendete Rollen) + Buchrecht |
+| Angebot, Nachtrag, Auftrag, Rapport, Tagesbericht, Materialanforderung | aktive Kundenrolle | FK `customer_id → customers` + Dienstprüfung `active = 1 AND role_ended_at IS NULL` (nur bei Neuanlage/Wechsel; bestehende Vorgänge behalten beendete Rollen) + Recht des Vorgangs; unabhängig von Kontaktbuchrecht und CardDAV-Zustand (7.4) |
 | Bestellung | aktive Lieferantenrolle | FK `supplier_id → suppliers` + gleiche Prüfung |
 | Artikelstamm (Lieferant) | aktive Lieferantenrolle | dito |
 
@@ -616,7 +676,7 @@ Stand der lokalen Entwicklungsdatenbank (`database/app.sqlite`, Schema `0055`, 1
 4. `php bin/console migrate` wendet `0057` an (Umschaltung).
 5. Start; Startsperre gibt frei.
 
-Ob der Migrator den PHP-Schritt künftig selbst vor `0057` aufruft, ist offene Entscheidung E6; der Ablauf oben funktioniert auch ohne diese Erweiterung.
+Der Übernahmeschritt bleibt ein eigenständiger Konsolenbefehl (E6); der Migrator wird nicht erweitert.
 
 ### 10.4 Übernahme (Stufe 2)
 
@@ -720,15 +780,25 @@ Alle Live-Joins (1.3), Kunden- und Lieferantendienste, Dokumentverknüpfungen, D
 
 ## 11. Datenbereinigung und Historisierung
 
-### 11.1 Löschen und Entkoppeln
+### 11.1 Löschen, Pausieren und Entkoppeln
 
 | Aktion | Wirkung |
 |---|---|
 | Kontakt in Calight löschen (lokal) | nur ohne Rollen, Beziehungen, Dokumentverknüpfungen; sonst „Archivieren“ |
-| Kontakt auf dem CardDAV-Server löschen | eigene Aktion mit Warnung; bei Rollen/Beziehungen/Dokumenten: Hinweis, dass Calight den Kontakt als „Externe Kontaktquelle nicht mehr verfügbar“ behält. `DELETE` mit `If-Match`. |
-| Kontakt wird extern gelöscht | `status = source_missing`, letzte bekannte vCard bleibt lesbar (schreibgeschützt). Aktionen: „In lokales Kontaktbuch übernehmen“ (macht ihn wieder bearbeitbar) oder „Archivieren“. Ohne Rollen/Beziehungen/Dokumente wird er aus dem Cache entfernt. |
-| CardDAV-Kontaktbuch entfernen | Vorschau: Anzahl Kontakte mit Rollen/Beziehungen/Dokumenten. Diese werden in ein gewähltes lokales Buch übernommen (bleiben `contacts.id`), alle übrigen Cache-Einträge werden gelöscht. Buch → `archived_at`. Der Server wird nicht verändert. |
+| Kontakt auf dem CardDAV-Server löschen | nur im wirksamen Zustand „Aktiv“; eigene Aktion mit Warnung; bei Rollen/Beziehungen/Dokumenten Hinweis, dass Calight den Kontakt als „Externe Kontaktquelle nicht mehr verfügbar“ behält. `DELETE` mit `If-Match`. |
+| Kontakt wird extern gelöscht | beim nächsten Abgleich `status = source_missing`, letzte bekannte vCard bleibt lesbar (schreibgeschützt). Aktionen: „In lokales Kontaktbuch übernehmen“ (gleiche `contacts.id`, wieder bearbeitbar) oder „Archivieren“. Ohne Rollen/Beziehungen/Dokumente wird er aus dem Cache entfernt. |
+| Modul deaktivieren / Verbindung oder Buch pausieren | **vorübergehend**: keine Serverkommunikation, Cache lesbar und schreibgeschützt, alles bleibt verbunden und ist wieder aufnehmbar (6.6) |
+| **CardDAV-Buch in lokales Kontaktbuch umwandeln** (Entscheidung B) | **dauerhaft**, nur Administratoren (`contact_books.manage`), **in jedem Modul- und Pausenzustand**, ohne Serverzugriff. Siehe unten. |
+| Kontaktbuch entfernen | nur wenn **kein** Kontakt des Buchs eine Rolle, Beziehung oder Dokumentverknüpfung hat; löscht dann Cache bzw. lokale Kontakte und blendet das Buch aus (`archived_at`). Mit Bezügen ist nur die Umwandlung möglich. Bei CardDAV-Büchern ohne Serverzugriff. |
 | Rolle entfernen | „Rolle beenden“ (8.2); Löschen nur unbenutzter Rollen |
+
+**Umwandlung CardDAV → lokal** (eine Transaktion, kein Netzwerkzugriff):
+1. Vorschau mit verständlicher Erklärung: Anzahl Kontakte, davon mit Rollen/Beziehungen/Dokumenten, davon `source_missing`; Hinweis: „Die Kontakte werden ab sofort nur noch in Calight gepflegt. Änderungen auf dem CardDAV-Server werden nicht mehr übernommen, Änderungen in Calight nicht mehr übertragen. Auf dem Server wird nichts geändert oder gelöscht. Dies ist keine vorübergehende Pause.“ Bestätigung durch Eingabe des Buchnamens.
+2. `contact_books`: `kind = 'local'`, `connection_id`, `remote_url`, `sync_token`, `ctag`, `paused_at`, `resumed_at` = NULL, `converted_at = jetzt`; **ID, Name, Beschreibung und `contact_book_permissions` bleiben**.
+3. `contacts`: **IDs, vCards (inkl. UID und Fotos), Rollen, Beziehungen, Dokumentverknüpfungen bleiben unverändert**; `source_missing` wird zu `active` (lokal gibt es keine externe Quelle mehr).
+4. `contact_remote` der Kontakte wird gelöscht; Herkunft (Verbindung, Adressbuch-URL, Anzahl, Zeitpunkt, Benutzer) steht in `contact_events` (Ereignis `book_converted` am Buch).
+5. Die Verbindung bleibt bestehen (kann weitere Bücher haben) und kann separat entfernt werden, sobald ihr kein Buch mehr zugeordnet ist.
+Eine Rückumwandlung gibt es nicht; ein lokaler Kontakt kann später einzeln in ein CardDAV-Buch verschoben werden (10.9).
 
 ### 11.2 Datenbereinigung (`SystemPurgePlanner`)
 
@@ -782,9 +852,12 @@ Alle Elemente nach `docs/ui-guidelines.md`: Übersichtsseiten mit serverseitiger
 
 Bestehendes Suchfeld für Stammdaten (UI-Richtlinie „Suchfelder für Stammdaten“): Treffer zeigen Name, Nummer, Ort und Kontaktbuch; nur passende aktive Rollen. Anlegen eines neuen Kunden aus dem Vorgang heraus: Dialog „Kontakt suchen oder neu anlegen → als Kunde führen“ (bewusste Rollenvergabe in einem Schritt, kein automatischer Nebeneffekt).
 
-### 12.6 Kontaktbuchverwaltung
+### 12.6 Kontaktbuchverwaltung (Einstellungen → Kontakte → Kontaktbücher)
 
-Liste der Bücher (Art, Kontakte, Status, letzter Abgleich, Rechte je Rolle). Aktionen: lokales Buch anlegen, CardDAV-Verbindung hinzufügen (Assistent: Server → Prüfung → Adressbücher auswählen → Rechte), Buch umbenennen, Rechte ändern, Buch entfernen (mit Vorschau 11.1), Verbindung prüfen, Zugangsdaten erneuern.
+- **Immer verfügbar:** Liste aller Bücher (Art, Kontakte, Rechte je Rolle, wirksamer Zustand und Stand bei CardDAV-Büchern), lokale Bücher anlegen, umbenennen, Rechte ändern, entfernen (11.1), CardDAV-Buch in lokales Buch umwandeln (11.1).
+- **Nur bei aktivem Modul `carddav`:** CardDAV-Verbindung hinzufügen (Assistent: Server → Prüfung → Adressbücher auswählen → Rechte), Verbindung prüfen, Zugangsdaten erneuern, Verbindung oder Buch pausieren und wieder aufnehmen, „Jetzt aktualisieren“.
+- **Bei deaktiviertem Modul:** bestehende Verbindungen und Bücher bleiben sichtbar mit Hinweis „CardDAV-Anbindung deaktiviert“ (bestehendes Muster `data-module-readonly`); verfügbar bleiben nur Umwandeln und Entfernen.
+- Pausieren und Umwandeln sind optisch und sprachlich klar getrennt („Vorübergehend pausieren“ vs. „Dauerhaft in lokales Kontaktbuch umwandeln“).
 
 ### 12.7 Mobil
 
@@ -810,10 +883,14 @@ Einheitliche Antwortform `{data}` bzw. `{error, details}` (Systemaudit F-09). Al
 | POST/PATCH/DELETE | `/api/contacts/{id}/relations[/{relationId}]` | `contacts.roles` | Beziehungen |
 | GET | `/api/contact-picker?role=customer\|supplier&q=` | Leserecht des Vorgangs | Auswahl (liefert Rollen-IDs) |
 | POST | `/api/contacts/merge` | Administrator | Zusammenführen (später) |
-| GET/POST/PATCH/DELETE | `/api/contact-books[/{id}]` | `contact_books.manage` | Bücher, Rechte |
-| POST | `/api/contact-books/{id}/sync` | `contacts.read` + Buch | Abgleich anstoßen (gedrosselt) |
-| POST | `/api/carddav-connections/test` | `contact_books.manage` | Verbindung prüfen, Adressbücher ermitteln |
-| GET/POST/PATCH/DELETE | `/api/carddav-connections[/{id}]` | `contact_books.manage` | Verbindungen (Geheimnisse nur schreibend) |
+| GET/POST/PATCH/DELETE | `/api/contact-books[/{id}]` | `contact_books.manage` | lokale Bücher, Rechte, Entfernen (Basissystem) |
+| POST | `/api/contact-books/{id}/convert-to-local` | `contact_books.manage` | Umwandlung CardDAV → lokal (Basissystem, ohne Serverzugriff, in jedem Modulzustand) |
+| POST | `/api/carddav/books/{id}/sync` | `contacts.read` + Buch | Abgleich anstoßen (gedrosselt) – Modul `carddav` |
+| POST | `/api/carddav/books/{id}/pause` / `resume` | `contact_books.manage` | Buch pausieren/aufnehmen – Modul `carddav` |
+| POST | `/api/carddav/connections/test` | `contact_books.manage` | Verbindung prüfen, Adressbücher ermitteln – Modul `carddav` |
+| GET/POST/PATCH/DELETE | `/api/carddav/connections[/{id}]` | `contact_books.manage` | Verbindungen (Geheimnisse nur schreibend), `pause`/`resume` – Modul `carddav` |
+
+Alle CardDAV-Routen liegen unter dem Präfix `/api/carddav` bzw. `/settings/carddav` und werden über `ModuleService::ROUTES` zentral gesperrt (schreibend, 409); lesende CardDAV-Routen bleiben wie bei allen Modulen erlaubt. Schreibende Aufrufe auf CardDAV-Kontakte über `/api/contacts…` sperrt der Fachdienst (6.6).
 
 Bestehende Routen `/api/customers…` bleiben in der Übergangszeit als Kompatibilitätsschicht (lesen über Kontakt + Rolle) und werden in Phase 5 entfernt.
 
@@ -862,7 +939,7 @@ Bestehende Routen `/api/customers…` bleiben in der Übergangszeit als Kompatib
 
 ---
 
-### 15.1 Schlüssel für CardDAV-Zugangsdaten (E4)
+### 15.1 Schlüssel für Zugangsdaten externer Anbindungen (E4)
 
 **Festlegung:** Die Zugangsdaten werden mit einem dauerhaft verfügbaren 256-Bit-Schlüssel (`sodium_crypto_secretbox`) verschlüsselt, der **außerhalb der Datenbank** liegt.
 
@@ -876,7 +953,8 @@ Bestehende Routen `/api/customers…` bleiben in der Übergangszeit als Kompatib
 | Wiederherstellung | Datenbank zurückspielen **und** dieselbe Schlüsseldatei bereitstellen. Fingerabdruck stimmt → CardDAV arbeitet sofort weiter. |
 | Schlüsselverlust | Keine Wiederherstellung der Geheimnisse möglich (beabsichtigt). Folgen: Verbindungen erhalten Status `credentials_missing`, kein Abgleich und kein Schreiben in CardDAV-Bücher; **Kontaktcache, Rollen, Beziehungen und alle Geschäftsvorgänge bleiben vollständig nutzbar**. Abhilfe: neuen Schlüssel erzeugen (`secrets:generate-key --replace` nach Bestätigung), Zugangsdaten je Verbindung neu eingeben; Server-Zugangsdaten bleiben unverändert. |
 | Rotation | `php bin/console secrets:rotate-key` entschlüsselt alle Geheimnisse mit dem alten und verschlüsselt sie in **einer** Transaktion mit dem neuen Schlüssel; erst danach wird die neue Datei aktiviert und der Fingerabdruck ersetzt. |
-| Ohne Schlüssel | CardDAV-Verbindungen können nicht angelegt werden (verständliche Meldung im Assistenten); lokale Kontaktbücher funktionieren uneingeschränkt. |
+| Ohne Schlüssel | Der Schlüssel ist **optional**: Ohne `APP_SECRET_KEY_FILE`/`APP_SECRET_KEY` startet Calight normal; nur CardDAV-Verbindungen können nicht angelegt bzw. genutzt werden (verständliche Meldung). Die Startprüfung der Pfadlage greift nur, wenn ein Pfad konfiguriert ist. |
+| Zuordnung | `SecretBox` ist Basisinfrastruktur ohne Fachbezug und wird später auch von CalDAV genutzt; ein Schlüsselverlust betrifft dann beide Anbindungen gleich. |
 
 ## 16. Teststrategie
 
@@ -892,6 +970,10 @@ Bestehende Struktur: `app/tests/run.php` (Unit/Integration, isolierte SQLite-Dat
 | Integration CardDAV | Integration Migration (Wiederaufnahme) | Abbruch nach jedem Block simulieren und erneut starten; geänderte Altzeile zwischen zwei Läufen (Prüfsumme) wird neu übernommen; Prüfung schlägt bei manipulierter Zuordnung fehl und verhindert die Umschaltung; Umschaltung ist atomar (Fehler in letzter Anweisung → alles zurück); Startsperre bei nicht umgeschaltetem Stand |
 | Integration Privatkunden | Privatkunde mit Ansprechpartnern → Personenkontakte mit Beziehung „Ansprechpartner für“ zur Privatperson, keine Organisation, alle Felder erhalten |
 | Integration Geschäftspartnerinformation | Vorgang ohne Buchrecht vollständig lesbar und druckbar, keine vollständige vCard in der Antwort, kein Link zur Kontaktseite |
+| Integration Modul/Pausen | Modul standardmäßig aus; bei Modul aus, pausierter Verbindung oder pausiertem Buch: Lesen erlaubt, Schreiben über `/api/carddav…` (409, Route) und über `/api/contacts…` (Fachdienst) abgelehnt, `contacts:sync` sendet **keine** Anfrage (Fake-Server zählt Aufrufe); Rollen, Beziehungen, Dokumente bearbeitbar; bestehender Kunde aus deaktiviertem Buch in neuem Angebot wählbar; Wiederaktivierung → „Abgleich ausstehend“, pausierte Bücher bleiben pausiert; `RouteAuthorizationTest` mit CardDAV-Präfixen |
+| Integration Umwandlung | CardDAV-Buch → lokal in jedem Modulzustand: gleiche Buch- und Kontakt-IDs, Rechte, Rollen, Beziehungen, Dokumentlinks, vCards byte-gleich; kein HTTP-Aufruf; `source_missing` → `active`; danach lokal bearbeitbar |
+| Integration ohne CardDAV | gesamter Kontakt- und Geschäftsablauf ohne Schlüssel, ohne Verbindung, ohne `contact_remote`-Tabelle (Phase 1–3) |
+| Integration Auswahl | Monteur ohne Buchrecht wählt aktiven Kunden für Bericht ohne Auftrag; Kontakt ohne Rolle nie in der Auswahl |
 | Unit Schlüssel | falscher Schlüssel (Fingerabdruck) → Verbindungen `credentials_missing`, keine Ausnahme im Geschäftsbetrieb; Rotation verschlüsselt alle Geheimnisse neu |
 | **Fake-CardDAV-Server** im Test (PHP-eingebauter Webserver `php -S` mit Skript oder injizierbarer HTTP-Transport im `CardDavClient`): sync-token, Fallback, 412, fehlendes ETag, Löschung → `source_missing`, Verschiebung, UID-Wechsel, Abbruch mitten im Abgleich, Timeout |
 | Integration Bereinigung | neue Bereiche, Blocker, Cache-only für CardDAV |
@@ -909,18 +991,22 @@ Bestehende Struktur: `app/tests/run.php` (Unit/Integration, isolierte SQLite-Dat
 | E1 | `sabre/vobject` wird als Composer-Abhängigkeit aufgenommen (genaue Version mit PHP-8.4-Freigabe bei Umsetzung festlegen). |
 | E2 | `customers` und `suppliers` bleiben als Rollentabellen; Kontakte kommen hinzu. |
 | E3 | CardDAV folgt erst nach der lokalen Kontaktgrundlage und Integration. |
-| E4 | Zugangsdaten mit dauerhaftem Schlüssel außerhalb der Datenbank (15.1). |
+| E4 | Zugangsdaten mit dauerhaftem Schlüssel außerhalb der Datenbank (15.1); Schlüssel optional für den Betrieb ohne CardDAV. |
+| E6 | `contacts:migrate` bleibt ein eigenständiger Konsolenbefehl mit Prüfungen und abgesicherter Umschaltung (`0057` mit Vorbedingung). |
 | E9 | Lieferanten-Freitext `contact` wird als `suppliers.order_recipient` (Bestell-Empfängerzusatz) weitergeführt. |
 | E10 | `ROADMAP.md` Phase 4 ist durch dieses Konzept ersetzt. |
+| M1 | Lokale Kontaktverwaltung (Bücher, Rollen, Beziehungen, Rechte) dauerhaft im Basissystem; CardDAV eigenes optionales Modul `carddav`, standardmäßig aus; Kalender unabhängiges Modul mit optionaler CalDAV-Anbindung; gemeinsame Technik (`WebDavClient`, `SecretBox`) erlaubt; keine Plugin-Plattform, keine Abhängigkeitsverwaltung. |
+| A | Bestehende Kunden und Lieferanten bleiben bei deaktiviertem Modul (und pausierten Büchern) für neue Vorgänge nutzbar; Rollen, Beziehungen, Dokumente bleiben bearbeitbar; externe Kontaktdaten lesbar und schreibgeschützt mit erkennbarem Stand. |
+| B | CardDAV-Buch kann jederzeit ohne Serverzugriff in ein lokales Buch umgewandelt werden; alle IDs, Rollen, Beziehungen, Dokumentverknüpfungen und Rechte bleiben; ausdrückliche Bestätigung, klar getrennt von Pausen. |
+| P | Verbindungen und Bücher einzeln pausierbar; globale Wiederaktivierung hebt bewusste Pausen nicht auf; Wiederaufnahme nur mit manuellem erstem Abgleich (6.6). |
 
-Zusätzlich festgelegt mit Überarbeitung 1: neue Kontakt-UUIDs mit Zuordnungstabelle (10.4), vollständige Original-vCard inkl. Fotos (4.4, 5.5), wiederaufnehmbare Migration mit atomarer Umschaltung und Startsperre (10.3–10.7), Trennung von Kontaktbuchrechten und Geschäftspartnerinformationen (7.3), Privatkunden-Ansprechpartner als Beziehung „Ansprechpartner für“ ohne künstliche Organisation (4.7).
+Ebenfalls festgelegt: neue Kontakt-UUIDs mit Zuordnungstabelle (10.4), vollständige Original-vCard inkl. Fotos (4.4, 5.5), wiederaufnehmbare Migration mit atomarer Umschaltung und Startsperre (10.3–10.7), Trennung von Kontaktbuchrechten und Geschäftspartnerinformationen inkl. Auswahl nach Vorgangsrecht (7.3, 7.4), Privatkunden-Ansprechpartner ohne künstliche Organisation (4.7).
 
-### 17.2 Offen, vor Phase 1 zu klären
+### 17.2 Vor Phase 1 zu erledigen
 
-| Nr. | Frage | Empfehlung |
-|---|---|---|
-| E6 | Soll der Migrator den PHP-Übernahmeschritt selbst vor `0057` ausführen (PHP-Migrationstyp) oder bleibt `contacts:migrate` ein eigener Konsolenbefehl im Betriebsablauf (10.3)? | eigener Konsolenbefehl; die Vorbedingung in `0057` schützt in beiden Fällen |
-| B1 | Ergebnisse der Bestandsabfragen (10.2) auf einer Kopie des Produktivbestands | vor Beginn der Implementierung ausführen |
+| Nr. | Punkt |
+|---|---|
+| B1 | Bestandsabfragen (10.2) auf einer Kopie des Produktivbestands ausführen; Ergebnisse bestimmen Fixtures und Sonderfälle |
 
 ### 17.3 Offen für spätere Phasen
 
@@ -931,7 +1017,7 @@ Zusätzlich festgelegt mit Überarbeitung 1: neue Kontakt-UUIDs mit Zuordnungsta
 
 ### 17.4 Technisch zu verifizieren (keine fachliche Entscheidung)
 
-- Erweiterungen `curl`, `openssl`, `dom`, `sodium` im gebauten Image; `gd` ergänzen.
+- Erweiterungen `curl`, `openssl`, `dom`, `sodium` im gebauten Image (Phase 4); `gd` ergänzen (Phase 2, Anzeigebilder).
 - Radicale-Verhalten: `sync-collection`, ETag-Rückgabe nach `PUT`, unterstützte vCard-Versionen.
 - Leistungsfähigkeit der Live-Joins über `contacts` bei realen Datenmengen (Index auf `customers.contact_id`, `suppliers.contact_id`).
 - Dauer der Übernahme beim Produktivbestand (Blockgröße).
@@ -943,14 +1029,16 @@ Die Phasen 1–5 entsprechen den Roadmap-Schritten 4.1–4.5 in `ROADMAP.md`.
 Die vorgeschlagene Reihenfolge weicht bewusst von der Ausgangsskizze ab: **CardDAV kommt nach der Integration.** Grund: Die Umstellung der Kunden- und Lieferantenverwaltung berührt nahezu alle Module (Live-Joins, Auswahllisten, PDFs, Bereinigung). Sie muss vollständig und konsistent laufen, bevor eine externe Datenquelle hinzukommt. Jede Phase hinterlässt eine vollständig nutzbare Anwendung.
 
 ### Phase 1 – Kontaktgrundlage und Migration
-- E6 und B1 geklärt; `sabre/vobject` aufgenommen, `gd` im Image.
+- B1 erledigt; `sabre/vobject` aufgenommen.
 - Migration `0056` (additive Tabellen, Standardbuch, Zuordnungs- und Laufprotokoll), Konsolenbefehl `contacts:migrate` (Übernahme, Prüfung, `--discard`), Migration `0057` (geprüfte, atomare Umschaltung), Startsperre, Pflichtsicherung.
-- `VCardDocument`, `ContactRepository`, `ContactService` (nur lokal), `BusinessRoleService`, `BusinessPartnerInfo`.
+- `VCardDocument`, `ContactRepository`, `ContactService` (nur lokal; CardDAV-Bücher existieren noch nicht), `BusinessRoleService`, `BusinessPartnerInfo`, `ContactBookAccess`.
+- `ModuleService`: `contacts` → `carddav` (weiterhin nicht implementiert), neue Beschreibung des Basissystems (6.6).
 - **In derselben Programmversion** alle Live-Joins, Kunden- und Lieferantendienste, Dokumentverknüpfungen, PDFs und die Datenbereinigung auf das neue Modell umstellen. Die bisherigen Kunden- und Lieferantenoberflächen bleiben in Aufbau und Bedienung erhalten, lesen und schreiben aber über Kontakt + Rolle. Keine Mischform aus altem und neuem Datenzugriff.
 - Stammdaten-JSON für Lieferanten kompatibel halten.
 - Tests: Migration (inkl. Abbruch/Wiederaufnahme, Prüfungen P1–P11, Umschaltung), vCard-Roundtrip mit Fotos, Rollen, Geschäftspartnerinformation, Bereinigung.
 
 ### Phase 2 – Kontaktoberfläche, Rollen und Beziehungen
+- Migration für `contact_photos`, `gd` im Image, Anzeigebilder.
 - Menü „Kontakte“, Übersicht, Detail, Editor mit Mehrfachwerten, Rollenvergabe, Beziehungen (Ansprechpartner als eigenständige Kontakte).
 - Kontaktbuchverwaltung für **lokale** Bücher, Buchrechte je Rolle (`ContactBookAccess`).
 - `/customers` leitet um; Lieferantenpflege unter Stammdaten wird zum Verweis.
@@ -960,11 +1048,11 @@ Die vorgeschlagene Reihenfolge weicht bewusst von der Ausgangsskizze ab: **CardD
 - Anschriftenwahl für Dokumente (Rechnungs-/Baustellenzweck), Klärung E5.
 - Monteurssicht (Mindestsicht) absichern.
 
-### Phase 4 – CardDAV
-- 4a: Verbindungen, SSRF-Schutz, Schlüsselverwaltung und Zugangsdatenverschlüsselung (15.1), Ermittlung der Adressbücher, Abgleich (inkrementell + Fallback), Lesecache, Status, `source_missing`.
-- 4b: Direktes Schreiben (`PUT`/`DELETE` mit ETags), Konfliktdialog, Verschieben lokal ↔ CardDAV, Neuverbindung.
-- Test-Fake-Server, manuelle Tests gegen Radicale.
-- `ModuleService`: Eintrag `contacts` wird zu „CardDAV-Anbindung“ (optional aktivierbar); lokale Kontakte bleiben Basissystem.
+### Phase 4 – Modul CardDAV-Anbindung
+- 4a: Moduldefinition (`implemented`, Standard aus, `ROUTES`, `openItems`), Migration für `contact_remote`, `WebDavClient` mit SSRF-Schutz, `SecretBox` (15.1), Verbindungen, Ermittlung der Adressbücher, Abgleich (inkrementell + Fallback), Lesecache, `source_missing`, Pausen und wirksamer Zustand (6.6), Umwandlung in lokale Bücher (11.1).
+- 4b: Direktes Schreiben (`PUT`/`DELETE` mit ETags) über `CardDavContactGateway`, Konfliktdialog, Verschieben lokal ↔ CardDAV, Neuverbindung.
+- Test-Fake-Server (zählt Anfragen), manuelle Tests gegen Radicale.
+- Der Kalender (eigenes Modul) nutzt später nur `WebDavClient` und `SecretBox`.
 
 ### Phase 5 – Konsolidierung
 - Alte Kunden-/Lieferanten-Oberflächen und `/api/customers…` entfernen; Rechte `customers.*` auf `contacts.*` abbilden.

@@ -35,7 +35,7 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 4.1 | Kontaktgrundlage: vCard-basierte Kontakte, lokale Kontaktbücher, Kunden-/Lieferantenrollen, wiederaufnehmbare Migration mit atomarer Umschaltung | Geplant (Konzept `docs/CONTACTS_CONCEPT.md`) |
 | 4.2 | Kontaktoberfläche „Kontakte“, Rollen, Ansprechpartner als eigenständige Kontakte, Kontaktbuchrechte | Geplant |
 | 4.3 | Einheitliche Kontakt-/Rollenauswahl in Angeboten, Aufträgen, Berichten, Bestellungen und Artikeln | Geplant |
-| 4.4 | CardDAV: Lesecache mit Abgleich, danach direktes Schreiben mit ETags | Geplant (nach 4.1–4.3) |
+| 4.4 | Optionales Modul „CardDAV-Anbindung“ (standardmäßig aus): Lesecache mit Abgleich, Pausen je Verbindung/Buch, Umwandlung in lokale Bücher, danach direktes Schreiben mit ETags | Geplant (nach 4.1–4.3) |
 | 4.5 | Konsolidierung: Altoberflächen entfernen, Zusammenführen, Anonymisierung | Geplant |
 | 5.1–5.2 | Einsatzplanung und optionale CalDAV-Anbindung | Geplant |
 | 6.1–6.2 | Erweiterte Dokumentablage und optionales Kundenportal | Geplant |
@@ -569,13 +569,16 @@ Verbindliche Planung: [`CONTACTS_CONCEPT.md`](CONTACTS_CONCEPT.md). Die frühere
 - Ansprechpartner sind eigenständige Kontakte mit Beziehung „Ansprechpartner bei/für“ (auch für Privatkunden, ohne künstliche Organisation).
 - Kontaktbuchrechte schützen Kontaktdetails; Geschäftspartnerinformationen in bereits berechtigten Vorgängen bleiben immer sichtbar und druckbar.
 - Migration wiederaufnehmbar mit Integritätsprüfung, atomarer Umschaltung und Startsperre; keine teilweise umgestellte Anwendung. Keine automatische Zusammenführung von Datensätzen.
-- CardDAV-Zugangsdaten verschlüsselt mit dauerhaftem Schlüssel außerhalb der Datenbank (Sicherung, Wiederherstellung und Schlüsselverlust dokumentiert).
+- CardDAV-Zugangsdaten verschlüsselt mit dauerhaftem Schlüssel außerhalb der Datenbank (Sicherung, Wiederherstellung und Schlüsselverlust dokumentiert); der Schlüssel ist für den Betrieb ohne CardDAV nicht nötig.
+- **Modularität:** Lokale Kontaktverwaltung (Kontaktbücher, Rollen, Beziehungen, Rechte) gehört dauerhaft zum Basissystem und hat keine Laufzeitabhängigkeit von CardDAV. CardDAV ist das optionale Modul `carddav` (standardmäßig aus). Deaktivieren oder Pausieren einzelner Verbindungen und Bücher beendet jede externe Kommunikation, löscht nichts und lässt bestehende Kunden und Lieferanten für neue Vorgänge nutzbar; externe Kontakte bleiben aus dem Cache lesbar und schreibgeschützt. Ein CardDAV-Buch kann jederzeit ohne Serverzugriff dauerhaft in ein lokales Buch umgewandelt werden.
 
 **Reihenfolge:** 4.1 Kontaktgrundlage und Migration → 4.2 Kontaktoberfläche → 4.3 Auswahl in Geschäftsvorgängen → 4.4 CardDAV (lesen, dann schreiben) → 4.5 Konsolidierung. Jeder Schritt hinterlässt eine vollständig konsistente Anwendung.
 
-**Vor 4.1 offen:** Ausführung des Übernahmeschritts durch Migrator oder Konsolenbefehl (E6), Bestandsabfragen auf einer Kopie des Produktivbestands.
+**Vor 4.1:** Bestandsabfragen auf einer Kopie des Produktivbestands (Konzept 10.2). Der Übernahmeschritt ist ein eigenständiger Konsolenbefehl `contacts:migrate` (entschieden).
 
-## Phase 5 – Einsatzplanung und CalDAV (geplant)
+## Phase 5 – Einsatzplanung und CalDAV (geplant, Modul „Kalender“)
+
+Eigenständiges optionales Modul `calendar`, unabhängig von Kontakten und CardDAV. Die CalDAV-Anbindung ist innerhalb dieses Moduls je Verbindung konfigurierbar; eine Aufteilung in ein separates CalDAV-Modul wird erst bei konkretem Bedarf geprüft. Gemeinsam mit CardDAV genutzt wird nur technische Infrastruktur (WebDAV-Client mit SSRF-Schutz, Schlüsselverwaltung für Zugangsdaten), keine Fachlogik.
 
 ### 5.1 Einfache interne Einsatzplanung
 
@@ -661,7 +664,7 @@ Funktionsbereiche lassen sich global unter **Einstellungen → Module** schalten
 | Basissystem | `core` | immer aktiv |
 | Arbeitserfassung | `work_tracking` | implementiert, schaltbar |
 | Beschaffung | `procurement` | implementiert, schaltbar (inkl. Materialbedarf) |
-| Abrechnung, Nachkalkulation, Kontakte, Kalender, Lexware | `billing`, `job_costing`, `contacts`, `calendar`, `lexware` | vorgesehen, noch nicht aktivierbar |
+| Abrechnung, Nachkalkulation, Kontakte, Kalender, Lexware | `billing`, `job_costing`, `contacts`, `calendar`, `lexware` | vorgesehen, noch nicht aktivierbar (geplant: `contacts` wird mit Phase 4.1 zu `carddav` „CardDAV-Anbindung“, standardmäßig aus; lokale Kontakte gehören zum Basissystem) |
 
 - Deaktiviert: lesende Aufrufe und Direktlinks bleiben möglich (Hinweis im Seitenkopf), schreibende Aufrufe der Modulrouten lehnt `Application::handle` mit 409 ab – zusätzlich zur Berechtigung. Keine Daten werden gelöscht; Einstellungen bleiben gespeichert und sind nach Reaktivierung wieder sichtbar.
 - Deaktivierung ist nach ausdrücklicher Bestätigung auch bei offenen Vorgängen möglich; der Dialog führt Entwürfe, offene Berichte, Freigaben, nicht eingereichte Arbeitszeiten, Bestellungen und Materialanforderungen auf. Nichts wird geändert, abgeschlossen oder storniert; nach Wiederaktivierung geht es regulär weiter. Dynamisch aufgebaute Seiten deaktivierter Module blenden alle Bearbeitungs-, Lösch- und Statusaktionen aus.
@@ -700,7 +703,7 @@ Beide Verwaltungsbereiche verwenden eine gemeinsame vertikale Unternavigation (`
 - **Mitarbeiter** (Stammdaten → Organisation): kein Konto, vorhandenes Konto verknüpfen oder – mit `users.manage` – neues Konto in derselben Transaktion anlegen. Ein Konto gehört höchstens zu einem Mitarbeiter und umgekehrt (`UNIQUE employees.user_id`); keine Zuordnung über Namen. Mitarbeiter- und Benutzerdeaktivierung bleiben getrennt, mit Hinweis auf die jeweils andere Seite. Kostensätze wirken nur auf künftige Buchungen.
 - Die CLI `php bin/console user:create` bleibt für die Ersteinrichtung verfügbar.
 
-Kontakte und Kalender (Allgemein) sowie **Kaufmännisch** (Abrechnung, Nachkalkulation) erscheinen erst mit ihrer Implementierung. Lexware und weitere Integrationen gehören später unter Einstellungen.
+Kontakte (mit Phase 4.2, Basissystem) und Kalender (Modul) unter Allgemein sowie **Kaufmännisch** (Abrechnung, Nachkalkulation) erscheinen erst mit ihrer Implementierung. Lexware und weitere Integrationen gehören später unter Einstellungen.
 
 Die Auftragsdetailseite ist in Reiter gegliedert: Übersicht (Summen, Kennzahlen, Statusverlauf), Leistungen (Auftragsgrundlage, Nachträge), Ausführung (Tagesberichte, Rapporte), Material (Materialbedarf, Bestellungen), Aufmaße, Dokumente. Reiter abgeschalteter Module erscheinen nur bei vorhandenen Daten und ohne Anlegeaktionen. Stunden kommen in Übersicht und Ausführung aus derselben Aggregation der zentralen Basis (`DailyReportService::orderHours`): gesamt, festgeschrieben, vorläufig sowie davon aus Rapporten, Tagesberichten und manuell; Bestell-Ist-Kosten nur mit `costs.read`, Bestellungen ohne bekannte Ist-Kosten werden gesondert genannt und nicht als 0 gewertet.
 

@@ -113,10 +113,11 @@ Die folgenden Funktionen sind geplant und teilweise noch nicht implementiert.
 | 3.4.1.1 | Bestellungen als Vorgang: Auftragsbestätigungen, Lieferungen/Rücksendungen, Rechnungen/Gutschriften/Stornos, Zahlungen, Lieferantenanschrift | Implementiert |
 | 3.5 | Nachkalkulation und Soll-Ist-Vergleich | Geplant |
 | 3.6 | Abrechnungstracking | Geplant |
-| 4.1 | Ansprechpartnerverwaltung | Geplant |
-| 4.2 | CardDAV-Adressbücher lesend integrieren | Geplant |
-| 4.3 | Kontakte übernehmen und Kundendaten manuell aktualisieren | Geplant |
-| 4.4 | Kontakte direkt über CardDAV bearbeiten | Optional |
+| 4.1 | Einheitliche Kontaktverwaltung: vCard-basierte Kontakte, lokale Kontaktbücher, Kunden- und Lieferantenrollen (Basissystem) | Geplant |
+| 4.2 | Kontaktoberfläche mit Ansprechpartnern als eigenständigen Kontakten | Geplant |
+| 4.3 | Einheitliche Kontaktauswahl in Geschäftsvorgängen | Geplant |
+| 4.4 | Optionales Modul „CardDAV-Anbindung“: externe Kontaktbücher synchronisieren und bearbeiten | Geplant |
+| 4.5 | Konsolidierung der bisherigen Kunden- und Lieferantenverwaltung | Geplant |
 
 Die Reihenfolge und der Funktionsumfang können sich während der Entwicklung ändern.
 
