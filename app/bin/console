@@ -4,6 +4,8 @@
 declare(strict_types=1);
 
 use App\Application\Bootstrap;
+use App\Application\ContactMigrationService;
+use App\Application\DatabaseBackup;
 use App\Application\StoragePaths;
 use App\Infrastructure\Database\Migrator;
 use App\Infrastructure\Persistence\UserRepository;
@@ -16,13 +18,27 @@ if (!is_file($root . '/vendor/autoload.php')) {
     exit(1);
 }
 require $root . '/vendor/autoload.php';
+if (!class_exists(\Sabre\VObject\Reader::class)) {
+    fwrite(STDERR, "Abhaengigkeiten unvollstaendig (sabre/vobject). Bitte zuerst 'composer install' ausfuehren.\n");
+    exit(1);
+}
 
 $bootstrap = Bootstrap::create($root);
 $command = $argv[1] ?? 'help';
 
 try {
     if ($command === 'migrate') {
-        $applied = (new Migrator($bootstrap->pdo, $root . '/migrations'))->migrate();
+        $migrator = new Migrator($bootstrap->pdo, $root . '/migrations');
+        try {
+            $applied = $migrator->migrate();
+        } catch (Throwable $exception) {
+            // Geführte Unterbrechung: Migration 0057 wartet auf die geprüfte Kontaktübernahme.
+            if (str_contains($exception->getMessage(), 'calight_contacts_not_verified')) {
+                printContactMigrationGuide();
+                exit(2);
+            }
+            throw $exception;
+        }
         if ($applied === []) {
             echo "Keine offenen Migrationen.\n";
         } else {
@@ -32,6 +48,79 @@ try {
         }
         exit(0);
     }
+
+    if ($command === 'contacts:backup') {
+        $backupRoot = $bootstrap->config->backupsPath !== '' ? $bootstrap->config->backupsPath : dirname($bootstrap->config->databasePath, 2) . '/backups';
+        $backup = (new DatabaseBackup($bootstrap->pdo, $backupRoot, $bootstrap->config->databasePath))->create('vor-kontaktmigration');
+        echo "Sicherung erstellt und geprueft:\n";
+        echo "  Datei:   {$backup['path']}\n";
+        echo "  SHA-256: {$backup['sha256']}\n";
+        echo "  Groesse: {$backup['size']} Bytes\n\n";
+        echo "Diese Datei zusaetzlich ausserhalb des Containers sichern (siehe docs/storage.md).\n";
+        echo "Naechster Schritt:\n  php bin/console contacts:migrate --backup={$backup['path']}\n";
+        exit(0);
+    }
+
+    if ($command === 'contacts:status') {
+        $status = (new ContactMigrationService($bootstrap->pdo))->status();
+        echo 'Umschaltung erfolgt: ' . ($status['switched'] ? 'ja' : 'nein') . "\n";
+        foreach ($status['counts'] as $name => $count) {
+            echo "  {$name}: {$count}\n";
+        }
+        if ($status['lastRun'] !== null) {
+            echo "Letzter Lauf: {$status['lastRun']['stage']} / {$status['lastRun']['status']} ({$status['lastRun']['started_at']})\n";
+        }
+        if (!$status['switched']) {
+            echo $status['verifiedAndCurrent']
+                ? "Pruefung bestanden und aktuell. Naechster Schritt: php bin/console migrate\n"
+                : "Pruefung fehlt oder ist veraltet. Naechster Schritt: php bin/console contacts:migrate --backup=<Sicherungsdatei>\n";
+        }
+        exit(0);
+    }
+
+    if ($command === 'contacts:migrate') {
+        $options = consoleOptions(array_slice($argv, 2));
+        $service = new ContactMigrationService($bootstrap->pdo);
+        $service->setOutput(static function (string $line): void {
+            echo $line . "\n";
+        });
+        $lock = acquireContactMigrationLock($bootstrap->config->databasePath);
+        if (isset($options['discard'])) {
+            if (!isset($options['confirm'])) {
+                throw new RuntimeException('Verwerfen loescht alle uebernommenen Kontakte (Altdaten bleiben unveraendert). Zur Bestaetigung: contacts:migrate --discard --confirm');
+            }
+            $counts = $service->discard();
+            echo "Uebernommene Kontaktdaten verworfen:\n";
+            foreach ($counts as $name => $count) {
+                echo "  {$name}: {$count}\n";
+            }
+            echo "Neu starten mit: php bin/console contacts:migrate --backup=<Sicherungsdatei>\n";
+            exit(0);
+        }
+        if (isset($options['verify-only'])) {
+            $result = $service->verify();
+        } else {
+            if (isset($options['backup'])) {
+                $evidence = DatabaseBackup::evidence((string) $options['backup']);
+            } elseif (isset($options['backup-sha256'])) {
+                $evidence = ['path' => '', 'sha256' => strtolower(trim((string) $options['backup-sha256']))];
+            } else {
+                throw new RuntimeException("Ohne Sicherungsnachweis findet keine Uebernahme statt.\n"
+                    . "  1. php bin/console contacts:backup\n"
+                    . "  2. php bin/console contacts:migrate --backup=<Datei aus Schritt 1>\n"
+                    . "  (alternativ --backup-sha256=<Pruefsumme einer ausserhalb erstellten Sicherung>)");
+            }
+            echo "Sicherungsnachweis: {$evidence['sha256']}\n";
+            $summary = $service->migrate($evidence['path'], $evidence['sha256']);
+            echo sprintf("Uebernahme: %d neu, %d aktualisiert, %d unveraendert, %d zur Nacharbeit markiert\n",
+                $summary['copy']['created'], $summary['copy']['updated'], $summary['copy']['unchanged'], $summary['copy']['needsReview']);
+            $result = $summary['verify'];
+        }
+        printVerification($result);
+        flock($lock, LOCK_UN);
+        exit($result['passed'] ? 0 : 3);
+    }
+
 
     if ($command === 'user:create') {
         $username = trim((string) ($argv[2] ?? ''));
@@ -74,6 +163,11 @@ try {
 
     echo "Verfuegbare Befehle:\n";
     echo "  migrate\n";
+    echo "  contacts:backup                       Sicherung vor der Kontaktmigration\n";
+    echo "  contacts:migrate --backup=<Datei>     Kontakte uebernehmen und pruefen (wiederholbar)\n";
+    echo "  contacts:migrate --verify-only        nur pruefen\n";
+    echo "  contacts:migrate --discard --confirm  uebernommene Kontakte verwerfen (nur vor der Umschaltung)\n";
+    echo "  contacts:status\n";
     echo "  storage:check\n";
     echo "  user:create <benutzername> \"<Anzeigename>\" [admin|office|technician]\n";
     exit($command === 'help' ? 0 : 1);
@@ -95,4 +189,76 @@ function readPassword(string $prompt): string
         fwrite(STDOUT, "\n");
     }
     return $value;
+}
+
+/** @param list<string> $arguments @return array<string,string|true> */
+function consoleOptions(array $arguments): array
+{
+    $options = [];
+    foreach ($arguments as $argument) {
+        if (!str_starts_with($argument, '--')) {
+            throw new RuntimeException('Unbekanntes Argument: ' . $argument);
+        }
+        $parts = explode('=', substr($argument, 2), 2);
+        if (!in_array($parts[0], ['backup', 'backup-sha256', 'verify-only', 'discard', 'confirm'], true)) {
+            throw new RuntimeException('Unbekannte Option: --' . $parts[0]);
+        }
+        $options[$parts[0]] = $parts[1] ?? true;
+    }
+    return $options;
+}
+
+/** Verhindert parallele Läufe von contacts:migrate auf derselben Datenbank. @return resource */
+function acquireContactMigrationLock(string $databasePath)
+{
+    $handle = fopen($databasePath . '.contacts-migrate.lock', 'c');
+    if ($handle === false || !flock($handle, LOCK_EX | LOCK_NB)) {
+        throw new RuntimeException('contacts:migrate laeuft bereits.');
+    }
+    return $handle;
+}
+
+/** @param array{passed:bool,failures:array<string,list<string>>,warnings:array<string,list<string>>,counts:array<string,int>} $result */
+function printVerification(array $result): void
+{
+    echo "\nIntegritaetspruefung (P1-P11):\n";
+    foreach ($result['counts'] as $name => $count) {
+        echo "  {$name}: {$count}\n";
+    }
+    foreach ($result['warnings'] as $check => $messages) {
+        foreach ($messages as $message) {
+            echo "  Hinweis {$check}: {$message}\n";
+        }
+    }
+    if ($result['passed']) {
+        echo "\nPruefung BESTANDEN.\nNaechster Schritt (Umschaltung, Migration 0057):\n  php bin/console migrate\n";
+        return;
+    }
+    foreach ($result['failures'] as $check => $messages) {
+        foreach (array_slice($messages, 0, 50) as $message) {
+            echo "  FEHLER {$check}: {$message}\n";
+        }
+        if (count($messages) > 50) {
+            echo '  … ' . (count($messages) - 50) . " weitere Meldungen zu {$check}\n";
+        }
+    }
+    echo "\nPruefung NICHT bestanden. Die Umschaltung bleibt gesperrt; Calight bleibt im Wartungszustand.\n";
+    echo "Moeglichkeiten (docs/README.md, Abschnitt Kontaktmigration):\n";
+    echo "  - erneut uebernehmen:  php bin/console contacts:migrate --backup=<Sicherungsdatei>\n";
+    echo "  - neu beginnen:        php bin/console contacts:migrate --discard --confirm\n";
+    echo "  - zurueck zur Vorversion: vorherige Programmversion starten (0056 ist rein additiv)\n";
+}
+
+function printContactMigrationGuide(): void
+{
+    echo "Kontaktmigration erforderlich.\n\n";
+    echo "Alle Migrationen bis 0056 wurden angewendet. Die Umschaltung auf das Kontaktmodell\n";
+    echo "(Migration 0057) wartet auf die geprueft uebernommenen Kontakte. Bis dahin zeigt\n";
+    echo "Calight eine Wartungsseite (HTTP 503); es gehen keine Daten verloren.\n\n";
+    echo "Naechste Schritte:\n";
+    echo "  1. Sicherung erstellen:\n       php bin/console contacts:backup\n";
+    echo "  2. Kontakte uebernehmen und pruefen (wiederholbar, setzt nach Abbruch fort):\n";
+    echo "       php bin/console contacts:migrate --backup=<Datei aus Schritt 1>\n";
+    echo "  3. Umschaltung ausfuehren:\n       php bin/console migrate\n\n";
+    echo "Stand jederzeit anzeigen: php bin/console contacts:status\n";
 }

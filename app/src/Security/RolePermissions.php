@@ -14,6 +14,9 @@ final class RolePermissions
         'employee' => ['*'],
         'office' => [
             'dashboard.read', 'customers.read', 'customers.write', 'projects.read', 'projects.write',
+            // Kontaktverwaltung (Phase 4.1): zusätzlich Buchrechte je Kontaktbuch (ContactBookAccess);
+            // Kontaktbücher verwalten (contact_books.manage) nur Administratoren.
+            'contacts.read', 'contacts.write', 'contacts.roles',
             'offers.read', 'offers.write', 'orders.read', 'orders.write', 'master_data.read',
             'master_data.write', 'costs.read', 'settings.manage', 'employees.manage',
             'reports.read', 'reports.write', 'materials.manage',
@@ -50,6 +53,9 @@ final class RolePermissions
         ],
         'Kunden, Objekte und Aufträge' => [
             'customers.read' => 'Kunden ansehen', 'customers.write' => 'Kunden bearbeiten',
+            'contacts.read' => 'Kontakte ansehen (je Kontaktbuch freigegeben)', 'contacts.write' => 'Kontakte bearbeiten (je Kontaktbuch freigegeben)',
+            'contacts.roles' => 'Kunden- und Lieferantenrollen vergeben, Ansprechpartner zuordnen',
+            'contact_books.manage' => 'Kontaktbücher und ihre Rechte verwalten (nur Administratoren)',
             'projects.read' => 'Objekte ansehen', 'projects.write' => 'Objekte bearbeiten',
             'offers.read' => 'Angebote ansehen', 'offers.write' => 'Angebote bearbeiten',
             'orders.read' => 'Aufträge ansehen (Monteure: nur freigegebene)', 'orders.write' => 'Aufträge bearbeiten, Berichte zuordnen',

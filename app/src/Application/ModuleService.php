@@ -30,7 +30,7 @@ final class ModuleService
     public const DEFINITIONS = [
         'core' => [
             'icon' => 'layout-dashboard', 'label' => 'Basissystem', 'implemented' => true,
-            'description' => 'Kunden, Objekte, Angebote, Aufträge, Aufmaße, Dokumente und Stammdaten.',
+            'description' => 'Kontakte mit lokalen Kontaktbüchern, Kunden- und Lieferantenrollen, Objekte, Angebote, Aufträge, Aufmaße, Dokumente und Stammdaten.',
         ],
         'work_tracking' => [
             'icon' => 'clock-3', 'label' => 'Arbeitserfassung', 'implemented' => true,
@@ -50,9 +50,11 @@ final class ModuleService
             'description' => 'Soll-/Ist-Vergleich von Aufträgen.',
             'note' => 'Nutzt vorhandene Daten aus Arbeitserfassung und Beschaffung; fehlende Quellen gelten nicht als null Kosten.',
         ],
-        'contacts' => [
-            'icon' => 'users', 'label' => 'Kontakte', 'implemented' => false,
-            'description' => 'Erweitertes Adressbuch mit CardDAV.',
+        // Lokale Kontakte gehören zum Basissystem (docs/CONTACTS_CONCEPT.md, 6.6). Die CardDAV-Anbindung
+        // ist optional, noch nicht umgesetzt und später standardmäßig deaktiviert (Phase 4.4).
+        'carddav' => [
+            'icon' => 'users', 'label' => 'CardDAV-Anbindung', 'implemented' => false,
+            'description' => 'Externe Kontaktbücher über CardDAV synchronisieren und verwalten.',
         ],
         'calendar' => [
             'icon' => 'calendar-days', 'label' => 'Kalender', 'implemented' => false,
