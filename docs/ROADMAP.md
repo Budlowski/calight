@@ -32,10 +32,11 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 3.5 | Nachkalkulation und Soll-Ist-Vergleich | Geplant |
 | 3.6 | Abrechnungstracking, ohne Rechnungsstellung | Geplant |
 | 3.7 | Lieferscheine mit PDF-Ausgabe (Liefernachweise) | Geplant |
-| 4.1 | Ansprechpartnerverwaltung | Geplant |
-| 4.2 | CardDAV-Adressbücher lesend anbinden | Geplant |
-| 4.3 | Kontaktübernahme und manuelle Aktualisierung | Geplant |
-| 4.4 | Direktes Schreiben auf CardDAV-Server | Optional |
+| 4.1 | Kontaktgrundlage: vCard-basierte Kontakte, lokale Kontaktbücher, Kunden-/Lieferantenrollen, wiederaufnehmbare Migration mit atomarer Umschaltung | Geplant (Konzept `docs/CONTACTS_CONCEPT.md`) |
+| 4.2 | Kontaktoberfläche „Kontakte“, Rollen, Ansprechpartner als eigenständige Kontakte, Kontaktbuchrechte | Geplant |
+| 4.3 | Einheitliche Kontakt-/Rollenauswahl in Angeboten, Aufträgen, Berichten, Bestellungen und Artikeln | Geplant |
+| 4.4 | CardDAV: Lesecache mit Abgleich, danach direktes Schreiben mit ETags | Geplant (nach 4.1–4.3) |
+| 4.5 | Konsolidierung: Altoberflächen entfernen, Zusammenführen, Anonymisierung | Geplant |
 | 5.1–5.2 | Einsatzplanung und optionale CalDAV-Anbindung | Geplant |
 | 6.1–6.2 | Erweiterte Dokumentablage und optionales Kundenportal | Geplant |
 | 7.1–7.2 | Optionale Lexware-API und E-Mail-Versand | Geplant |
@@ -556,53 +557,23 @@ Lieferscheine dokumentieren **an Kunden oder Baustellen tatsächlich übergebene
 
 - Kein automatischer Materialverbrauch, keine Lagerbuchung und keine Gleichsetzung gelieferter Mengen mit aufgemessenen oder abrechenbaren Mengen.
 
-## Phase 4 – Ansprechpartner und CardDAV
+## Phase 4 – Einheitliche Kontaktverwaltung mit CardDAV
 
-### 4.1 Ansprechpartner
+Verbindliche Planung: [`CONTACTS_CONCEPT.md`](CONTACTS_CONCEPT.md). Die frühere Planung (CardDAV nur lesend, manuelle Kopie in Kundendatensätze, keine allgemeine lokale Kontaktverwaltung) ist damit ersetzt.
 
-- Mehrere Ansprechpartner je Kunde mit Name, Funktion, E-Mail und Telefon.
+**Grundsätze**
 
-- Als eigene kundenzugeordnete Datensätze in SQLite, auch vollständig ohne CardDAV.
+- Kontakte (Personen und Organisationen) mit eigener UUID; führend ist die vollständige Original-vCard (4.0, Unterstützung 3.0) einschließlich Fotos und unbekannter Eigenschaften, verarbeitet mit `sabre/vobject`.
+- Kontaktbücher: lokal (SQLite, Basissystem) oder CardDAV (externer Server führend, lokaler Lesecache, Schreiben direkt ohne Warteschlange). Rechte global je Rolle und Kontaktbuch; Verwaltung nur Administratoren.
+- Geschäftsrollen Kunde und Lieferant werden ausdrücklich vergeben und nur in Calight gespeichert. `customers` und `suppliers` bleiben als Rollentabellen; alle Geschäftsreferenzen und Nummern bleiben unverändert.
+- Ansprechpartner sind eigenständige Kontakte mit Beziehung „Ansprechpartner bei/für“ (auch für Privatkunden, ohne künstliche Organisation).
+- Kontaktbuchrechte schützen Kontaktdetails; Geschäftspartnerinformationen in bereits berechtigten Vorgängen bleiben immer sichtbar und druckbar.
+- Migration wiederaufnehmbar mit Integritätsprüfung, atomarer Umschaltung und Startsperre; keine teilweise umgestellte Anwendung. Keine automatische Zusammenführung von Datensätzen.
+- CardDAV-Zugangsdaten verschlüsselt mit dauerhaftem Schlüssel außerhalb der Datenbank (Sicherung, Wiederherstellung und Schlüsselverlust dokumentiert).
 
-- In Projekten, Angeboten und Aufträgen auswählbar.
+**Reihenfolge:** 4.1 Kontaktgrundlage und Migration → 4.2 Kontaktoberfläche → 4.3 Auswahl in Geschäftsvorgängen → 4.4 CardDAV (lesen, dann schreiben) → 4.5 Konsolidierung. Jeder Schritt hinterlässt eine vollständig konsistente Anwendung.
 
-- Diese Struktur bei früheren Anpassungen der Kundenverwaltung nach Möglichkeit mit berücksichtigen.
-
-### 4.2 CardDAV lesend
-
-- Menüpunkt **Kontakte** als Ansicht externer CardDAV-Adressbücher.
-
-- Beliebig viele konfigurierte Adressbücher/Server, beispielsweise Radicale.
-
-- Personen und Organisationen suchen und anzeigen.
-
-- Optionaler lokaler Lesecache; **keine zusätzliche allgemeine lokale Kontaktverwaltung**.
-
-- Sichere Speicherung der Zugangsdaten, Fehlerbehandlung bei Nichterreichbarkeit.
-
-### 4.3 Manuelle Kontaktübernahme
-
-- Kunden und Ansprechpartner können jederzeit vollständig ohne CardDAV-Verknüpfung bestehen.
-
-- Bei Bedarf Daten aus CardDAV-Kontakten in eigenständige SQLite-Datensätze kopieren.
-
-- Optionale Quellenreferenz (Adressbuch, Ressourcenadresse, Kontakt-UID) speichern.
-
-- Button **„Aus Kontakt aktualisieren“**: neue Daten abrufen, Änderungen feldweise anzeigen und erst nach manueller Bestätigung übernehmen.
-
-- Keine automatische Kundendaten-Synchronisation, keine Rückübertragung von Kundenänderungen an CardDAV.
-
-- Beim Löschen/Verschieben eines CardDAV-Kontakts bleiben Kunden, Ansprechpartner und Dokumente bestehen.
-
-### 4.4 Optional: CardDAV schreibend
-
-- Kontakt direkt auf dem CardDAV-Server erstellen, bearbeiten oder löschen.
-
-- Keine Offline-Schreibwarteschlange und kein Konflikt-Merge.
-
-- ETag-Prüfung mit `If-Match` für Änderungen/Löschen und `If-None-Match: *` für Neuanlagen; bei konkurrierender Änderung neu laden.
-
-- Schreibzugriff ist nicht Voraussetzung für Phase 4.2 und 4.3.
+**Vor 4.1 offen:** Ausführung des Übernahmeschritts durch Migrator oder Konsolenbefehl (E6), Bestandsabfragen auf einer Kopie des Produktivbestands.
 
 ## Phase 5 – Einsatzplanung und CalDAV (geplant)
 
@@ -788,9 +759,9 @@ Einstellungen → System → Datenbereinigung (nur Administratoren, `system.purg
 
 6\. Behandlung von Abschlags-/Schlussrechnungen ohne Doppelzählung.
 
-7\. Datenmigration für optionale Projekte und Ansprechpartner.
+7\. Datenmigration für Ansprechpartner: siehe `CONTACTS_CONCEPT.md`, Abschnitt 10.
 
-8\. CardDAV-Feldzuordnung und Umgang mit verschobenen Kontakten.
+8\. CardDAV-Feldzuordnung und Umgang mit verschobenen Kontakten: siehe `CONTACTS_CONCEPT.md`, Abschnitte 5 und 14.
 
 Diese Fragen jeweils vor der betroffenen Phase klären, nicht alles vorab implementieren.
 
