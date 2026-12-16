@@ -143,8 +143,7 @@ final class MobileReportsTest extends TestCase
             (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate(); self::useReleasedOrderVisibility($pdo);
             $now = '2026-11-01T08:00:00Z';
             $customer = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K1','company','Kunde',:now,:now)")
-                ->execute(['id' => $customer, 'now' => $now]);
+            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Kunde']);
             $offers = new OfferRepository($pdo);
             $validator = new OfferValidator();
             $calculator = new OfferCalculator(new PriceCalculator());

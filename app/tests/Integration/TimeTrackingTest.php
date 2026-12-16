@@ -463,7 +463,7 @@ final class TimeTrackingTest extends TestCase
             $office = $this->user($pdo, 'office', $now);
             $employee = $this->employee($pdo, $office['id'], 'Max', $now);
             $customer = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K1','company','Kunde',:now,:now)")->execute(['id' => $customer, 'now' => $now]);
+            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Kunde']);
             $order = Uuid::v4();
             $pdo->prepare("INSERT INTO orders(id,order_number,customer_id,order_type,title,order_date,status,created_at,updated_at) VALUES(:id,'A1',:customer,'regie','A','2026-01-01','in_progress',:now,:now)")->execute(['id' => $order, 'customer' => $customer, 'now' => $now]);
             $manual = $pdo->prepare("INSERT INTO time_entries (id, employee_id, work_date, start_time, end_time, net_minutes, activity, order_id, created_by_user_id, created_at, updated_by_user_id, updated_at)
@@ -574,7 +574,7 @@ final class TimeTrackingTest extends TestCase
             (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate(); self::useReleasedOrderVisibility($pdo);
             $now = '2026-11-12T08:00:00Z';
             $customer = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K1','company','Matzko-Mack',:now,:now)")->execute(['id' => $customer, 'now' => $now]);
+            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Matzko-Mack']);
             $offers = new OfferRepository($pdo);
             $validator = new OfferValidator();
             $calculator = new OfferCalculator(new PriceCalculator());

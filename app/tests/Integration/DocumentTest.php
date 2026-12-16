@@ -217,13 +217,14 @@ final class DocumentTest extends TestCase
             (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate(); self::useReleasedOrderVisibility($pdo);
             $now = '2026-11-12T08:00:00Z';
             $customer = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K1','company','Matzko-Mack',:now,:now)")->execute(['id' => $customer, 'now' => $now]);
-            $contact = Uuid::v4();
-            $pdo->prepare("INSERT INTO customer_contacts(id,customer_id,first_name,last_name,sort_order,created_at,updated_at) VALUES(:id,:customer,'Eva','Klein',0,:now,:now)")->execute(['id' => $contact, 'customer' => $customer, 'now' => $now]);
+            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Matzko-Mack'],
+                [['first_name' => 'Eva', 'last_name' => 'Klein']]);
+            // Ansprechpartner sind eigene Personenkontakte; Dokumentziel „contact“ ist die Kontakt-ID.
+            $contact = self::firstContactPerson($pdo, $customer);
             $project = Uuid::v4();
             $pdo->prepare("INSERT INTO projects(id,project_number,name,status,created_at,updated_at) VALUES(:id,'P1','Neubau','active',:now,:now)")->execute(['id' => $project, 'now' => $now]);
             $supplier = Uuid::v4();
-            $pdo->prepare("INSERT INTO suppliers(id,name,contact,active,created_at,updated_at) VALUES(:id,'Großhandel','',1,:now,:now)")->execute(['id' => $supplier, 'now' => $now]);
+            self::insertSupplier($pdo, ['id' => $supplier, 'name' => 'Großhandel', 'contact' => '', 'active' => 1]);
             $offers = new OfferRepository($pdo);
             $validator = new OfferValidator();
             $calculator = new OfferCalculator(new PriceCalculator());

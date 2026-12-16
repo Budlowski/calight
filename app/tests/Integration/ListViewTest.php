@@ -270,11 +270,9 @@ final class ListViewTest extends TestCase
 
     private function customer(PDO $pdo, string $number, string $company, string $updatedAt, bool $active = true, string $type = 'company'): string
     {
-        $id = Uuid::v4();
-        $pdo->prepare('INSERT INTO customers(id,customer_number,customer_type,company_name,first_name,last_name,active,created_at,updated_at)
-            VALUES(:id,:number,:type,:company,:first,:last,:active,:at,:at)')
-            ->execute(['id' => $id, 'number' => $number, 'type' => $type, 'company' => $company, 'first' => $type === 'private' ? 'Paula' : '',
-                'last' => $type === 'private' ? 'Privat' : '', 'active' => $active ? 1 : 0, 'at' => $updatedAt]);
+        $id = self::insertCustomer($pdo, ['customer_number' => $number, 'customer_type' => $type, 'company_name' => $company,
+            'first_name' => $type === 'private' ? 'Paula' : '', 'last_name' => $type === 'private' ? 'Privat' : '', 'active' => $active ? 1 : 0]);
+        $pdo->prepare('UPDATE customers SET created_at = :at, updated_at = :at WHERE id = :id')->execute(['id' => $id, 'at' => $updatedAt]);
         return $id;
     }
 

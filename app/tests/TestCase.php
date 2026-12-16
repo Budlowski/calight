@@ -47,13 +47,60 @@ abstract class TestCase
     protected static function objectAndCustomer(\PDO $pdo, string $objectName, string $customerName, string $siteAddress = ''): array
     {
         $now = '2026-01-01T00:00:00Z';
-        $customer = \App\Support\Uuid::v4();
-        $pdo->prepare("INSERT INTO customers(id,customer_type,company_name,first_name,last_name,country,created_at,updated_at)
-            VALUES(:id,'company',:name,'','','Deutschland',:now,:now)")->execute(['id' => $customer, 'name' => $customerName, 'now' => $now]);
+        $customer = self::insertCustomer($pdo, ['company_name' => $customerName]);
         $object = \App\Support\Uuid::v4();
         $pdo->prepare("INSERT INTO projects(id,name,site_address,status,created_at,updated_at) VALUES(:id,:name,:site,'active',:now,:now)")
             ->execute(['id' => $object, 'name' => $objectName, 'site' => $siteAddress, 'now' => $now]);
         return [$object, $customer];
+    }
+
+    /**
+     * Testkunde über das Kontaktmodell (Kontakt im Standardbuch + Kundenrolle), seit Migration 0057
+     * der einzige zulässige Weg. Nicht angegebene Felder sind leer; ohne customer_type Firmenkunde.
+     *
+     * @param array<string,mixed> $row Spalten der früheren customers-Tabelle (id, customer_number,
+     *   customer_type, company_name, first_name, last_name, street, house_number, postal_code, city,
+     *   country, email, phone, website, vat_id, notes, active)
+     * @param list<array<string,mixed>> $persons Ansprechpartner (first_name, last_name, function, email, phone, mobile, salutation)
+     */
+    protected static function insertCustomer(\PDO $pdo, array $row, array $persons = []): string
+    {
+        $id = (string) ($row['id'] ?? \App\Support\Uuid::v4());
+        $data = $row + [
+            'customer_type' => 'company', 'company_name' => '', 'first_name' => '', 'last_name' => '', 'street' => '',
+            'house_number' => '', 'postal_code' => '', 'city' => '', 'country' => 'Deutschland', 'email' => '', 'phone' => '',
+            'website' => '', 'vat_id' => '', 'notes' => '', 'customer_number' => null,
+        ];
+        $persons = array_map(static fn (array $person): array => $person + [
+            'salutation' => '', 'first_name' => '', 'last_name' => '', 'function' => '', 'email' => '', 'phone' => '', 'mobile' => '',
+        ], $persons);
+        \App\Application\BusinessRoleService::forPdo($pdo)->createCustomer($id, $data, $persons, []);
+        if (array_key_exists('active', $row) && !(bool) $row['active']) {
+            $pdo->prepare('UPDATE customers SET active = 0 WHERE id = :id')->execute(['id' => $id]);
+        }
+        return $id;
+    }
+
+    /**
+     * Testlieferant über das Kontaktmodell (Organisationskontakt + Lieferantenrolle).
+     *
+     * @param array<string,mixed> $row id, supplier_number, name, contact (Bestell-Empfängerzusatz), Anschrift, customer_number, active
+     */
+    protected static function insertSupplier(\PDO $pdo, array $row): string
+    {
+        $id = (string) ($row['id'] ?? \App\Support\Uuid::v4());
+        $data = $row + [
+            'supplier_number' => null, 'name' => '', 'contact' => '', 'street' => '', 'house_number' => '', 'postal_code' => '',
+            'city' => '', 'country' => '', 'customer_number' => '',
+        ];
+        \App\Application\BusinessRoleService::forPdo($pdo)->createSupplier($id, $data, !array_key_exists('active', $row) || (bool) $row['active']);
+        return $id;
+    }
+
+    /** ID des ersten aktiven Ansprechpartners (Personenkontakt) eines Kunden. */
+    protected static function firstContactPerson(\PDO $pdo, string $customerId): string
+    {
+        return (string) ((new \App\Application\BusinessPartnerInfo($pdo))->contactPersons($customerId)[0]['id'] ?? '');
     }
 
     /** @param class-string<Throwable> $class */

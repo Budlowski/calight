@@ -78,7 +78,7 @@ final class PurchaseOrderTest extends TestCase
             $masterData->importScope('suppliers', ['format' => 'calight-master-data', 'schemaVersion' => 1, 'scope' => 'suppliers', 'items' => [
                 ['id' => $supplier['id'], 'name' => 'Kabelwerk Ost GmbH', 'contact' => 'Herr Krause', 'active' => true],
             ]]);
-            $this->assertSame('Leipzig', (string) $pdo->query('SELECT city FROM suppliers WHERE id = ' . $pdo->quote($supplier['id']))->fetchColumn());
+            $this->assertSame('Leipzig', (string) (new \App\Application\BusinessPartnerInfo($pdo))->supplier($supplier['id'])['city']);
 
             // Bestellung mit dem neuen Lieferanten: Anschrift und Kundennummer im Snapshot und im PDF.
             $draft = $service->createInternal(['supplierId' => $supplier['id']], $office);
@@ -134,7 +134,9 @@ final class PurchaseOrderTest extends TestCase
             $first = $service->pdf($issued['id'], $office);
             $this->assertTrue(str_starts_with($first['pdf'], '%PDF') && str_contains($first['pdf'], 'Kabelkanal 40x60') && !str_contains($first['pdf'], 'ENTWURF'));
 
-            $pdo->prepare("UPDATE suppliers SET name = 'Umbenannt GmbH' WHERE id = :id")->execute(['id' => $supplier]);
+            // Umbenennung über das Kontaktmodell (Name steht in der vCard des Lieferantenkontakts).
+            $current = (new \App\Application\BusinessPartnerInfo($pdo))->supplier($supplier);
+            \App\Application\BusinessRoleService::forPdo($pdo)->updateSupplier($supplier, ['name' => 'Umbenannt GmbH'] + $current);
             $this->assertSame($first['pdf'], $service->pdf($issued['id'], $office)['pdf'], 'Ausgegebenes PDF bleibt unverändert archiviert.');
 
             $locked = $service->update($issued['id'], ['version' => $issued['version'], 'items' => [['description' => 'Anders', 'quantity' => '1']]], $office);
@@ -485,7 +487,7 @@ final class PurchaseOrderTest extends TestCase
             $now = '2026-11-12T08:00:00Z';
             $user = $this->user($pdo, 'office', $now);
             $supplier = Uuid::v4();
-            $pdo->prepare("INSERT INTO suppliers(id,name,contact,active,created_at,updated_at) VALUES(:id,'Altlieferant','Weg 1',1,:now,:now)")->execute(['id' => $supplier, 'now' => $now]);
+            self::insertSupplier($pdo, ['id' => $supplier, 'name' => 'Altlieferant', 'contact' => 'Weg 1', 'active' => 1]);
             $order = Uuid::v4();
             $pdo->prepare("INSERT INTO purchase_orders(id,order_number,origin,status,delivery_status,payment_status,supplier_id,supplier_snapshot,expected_net_total,created_by_user_id,created_at,updated_at)
                 VALUES(:id,'BE2026110001','external','ordered','partial','paid',:supplier,:snapshot,'500.00',:user,:now,:now)")
@@ -567,11 +569,9 @@ final class PurchaseOrderTest extends TestCase
             (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate(); self::useReleasedOrderVisibility($pdo);
             $now = '2026-11-12T08:00:00Z';
             $customer = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K1','company','Matzko-Mack',:now,:now)")
-                ->execute(['id' => $customer, 'now' => $now]);
+            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Matzko-Mack']);
             $supplier = Uuid::v4();
-            $pdo->prepare("INSERT INTO suppliers(id,supplier_number,name,contact,active,created_at,updated_at) VALUES(:id,'70001','Elektrogroßhandel Süd','Industriestraße 5\n72108 Rottenburg',1,:now,:now)")
-                ->execute(['id' => $supplier, 'now' => $now]);
+            self::insertSupplier($pdo, ['id' => $supplier, 'supplier_number' => '70001', 'name' => 'Elektrogroßhandel Süd', 'contact' => "Industriestraße 5\n72108 Rottenburg", 'active' => 1]);
             $category = (string) $pdo->query('SELECT id FROM master_categories LIMIT 1')->fetchColumn();
             if ($category === '') {
                 $category = Uuid::v4();

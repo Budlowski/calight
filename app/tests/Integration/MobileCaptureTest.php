@@ -148,8 +148,7 @@ final class MobileCaptureTest extends TestCase
             $pdo = ConnectionFactory::create($tmp . '/db.sqlite');
             (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate();
             $customer = Uuid::v4();
-            $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'K1','company','Kunde','2026-11-01T08:00:00Z','2026-11-01T08:00:00Z')")
-                ->execute(['id' => $customer]);
+            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Kunde']);
             $tech = $this->user($pdo, 'technician');
             $other = $this->user($pdo, 'technician');
             $office = $this->user($pdo, 'office');

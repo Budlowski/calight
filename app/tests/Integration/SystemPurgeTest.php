@@ -199,7 +199,7 @@ final class SystemPurgeTest extends TestCase
         $this->withEnvironment(function (array $env): void {
             ['service' => $service, 'pdo' => $pdo] = $env;
             $preview = $service->preview(['areas' => self::BUSINESS], self::ADMIN);
-            $pdo->exec("INSERT INTO customers (id, customer_number, customer_type, company_name, created_at, updated_at) VALUES ('c3', 'K-3', 'company', 'Neu', '2026-05-01T00:00:00Z', '2026-05-01T00:00:00Z')");
+            self::insertCustomer($pdo, ['id' => 'c3', 'customer_number' => 'K-3', 'customer_type' => 'company', 'company_name' => 'Neu']);
             $this->assertThrows(SystemPurgeConflictException::class, fn () => $service->createBackup($preview['previewId'], self::ADMIN), 'Vorschau nach Datenänderung veraltet.');
 
             $preview = $service->preview(['areas' => self::BUSINESS], self::ADMIN);
@@ -291,6 +291,20 @@ final class SystemPurgeTest extends TestCase
             $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE system_production_status SET activated_at = 'x'"));
             $this->assertThrows(PDOException::class, fn () => $pdo->exec("INSERT INTO system_purge_guard (run_id) VALUES ('x')"), 'Auch direkt gesperrt.');
             $this->assertSame(2, (int) $pdo->query('SELECT COUNT(*) FROM customers')->fetchColumn());
+        });
+    }
+
+    public function testContactsArePurgedOnlyTogetherWithTheirRoles(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['service' => $service, 'pdo' => $pdo] = $env;
+            $blockers = implode("\n", $service->preview(['areas' => ['contacts']], self::ADMIN)['blockers']);
+            $this->assertTrue(str_contains($blockers, 'Kunden'), 'Kundenrollen verweisen auf die Kontakte: ' . $blockers);
+            $this->purge($service, ['areas' => [...self::BUSINESS, 'suppliers', 'contacts']]);
+            $this->assertSame([0, 0, 1, 1], [(int) $pdo->query('SELECT COUNT(*) FROM contacts')->fetchColumn(), (int) $pdo->query('SELECT COUNT(*) FROM customers')->fetchColumn(),
+                (int) $pdo->query('SELECT COUNT(*) FROM contact_books')->fetchColumn(), (int) $pdo->query("SELECT COUNT(*) FROM contact_migration_runs WHERE stage = 'switch'")->fetchColumn()],
+                'Kontaktbücher und Migrationsnachweis bleiben erhalten.');
+            $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
         });
     }
 

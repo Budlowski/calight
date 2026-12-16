@@ -106,8 +106,7 @@ final class ChangeOrderManagementTest extends TestCase
         $pdo = ConnectionFactory::create($tmp . '/db.sqlite');
         (new Migrator($pdo, $root . '/migrations'))->migrate();
         $customerId = Uuid::v4();
-        $pdo->prepare("INSERT INTO customers(id,customer_number,customer_type,company_name,created_at,updated_at) VALUES(:id,'10003','company','Kunde',:now,:now)")
-            ->execute(['id' => $customerId, 'now' => Clock::now()]);
+        self::insertCustomer($pdo, ['id' => $customerId, 'customer_number' => '10003', 'company_name' => 'Kunde']);
         $offerRepository = new OfferRepository($pdo);
         $validator = new OfferValidator();
         $calculator = new OfferCalculator(new PriceCalculator());
