@@ -10,7 +10,7 @@ use PDO;
 final readonly class AttachmentRepository
 {
     /** Zulässige Zuordnungsziele => Tabelle (feste Werte, nie aus Eingaben). */
-    public const TARGET_TABLES = ['customer' => 'customers', 'contact' => 'customer_contacts', 'project' => 'projects', 'offer' => 'offers', 'order' => 'orders'];
+    public const TARGET_TABLES = ['customer' => 'customers', 'contact' => 'contacts', 'project' => 'projects', 'offer' => 'offers', 'order' => 'orders'];
 
     public function __construct(private PDO $pdo)
     {
@@ -75,8 +75,12 @@ final readonly class AttachmentRepository
     public function target(string $type, string $id): ?array
     {
         $sql = match ($type) {
-            'customer' => "SELECT COALESCE(NULLIF(company_name, ''), trim(first_name || ' ' || last_name)) AS name, customer_number AS number, id AS customer_id, NULL AS project_id, NULL AS order_id, NULL AS status FROM customers WHERE id = :id",
-            'contact' => "SELECT trim(first_name || ' ' || last_name) AS name, NULL AS number, customer_id, NULL AS project_id, NULL AS order_id, NULL AS status FROM customer_contacts WHERE id = :id",
+            'customer' => "SELECT (SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = customers.contact_id) AS name, customer_number AS number, id AS customer_id, NULL AS project_id, NULL AS order_id, NULL AS status FROM customers WHERE id = :id",
+            // Kontakt (z. B. Ansprechpartner): Kundenbezug über die aktive, bevorzugt primäre Beziehung.
+            'contact' => "SELECT k.display_name AS name, NULL AS number,
+                (SELECT c.id FROM contact_relations r JOIN customers c ON c.contact_id = r.target_contact_id
+                 WHERE r.person_contact_id = k.id ORDER BY r.ended_at IS NOT NULL, r.is_primary DESC, r.sort_order, c.id LIMIT 1) AS customer_id,
+                NULL AS project_id, NULL AS order_id, NULL AS status FROM contacts k WHERE k.id = :id",
             'project' => 'SELECT name, project_number AS number, NULL AS customer_id, id AS project_id, NULL AS order_id, NULL AS status FROM projects WHERE id = :id',
             'offer' => "SELECT COALESCE(NULLIF(list_title, ''), 'Angebot') AS name, offer_number AS number, customer_id, project_id, order_id, status FROM offers WHERE id = :id",
             'order' => 'SELECT title AS name, order_number AS number, customer_id, project_id, id AS order_id, status FROM orders WHERE id = :id',
@@ -94,7 +98,7 @@ final readonly class AttachmentRepository
         $href = match ($type) {
             'customer' => '/customers/' . rawurlencode($id),
             // Ansprechpartner haben keine eigene Seite; sie stehen beim Kunden.
-            'contact' => '/customers/' . rawurlencode((string) $row['customer_id']),
+            'contact' => $row['customer_id'] !== null ? '/customers/' . rawurlencode((string) $row['customer_id']) : '/documents',
             'project' => '/projects/' . rawurlencode($id),
             'offer' => '/offers/' . rawurlencode($id),
             'order' => '/orders/' . rawurlencode($id),

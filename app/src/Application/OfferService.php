@@ -513,7 +513,7 @@ final readonly class OfferService
 
     private function customerExists(string $id):bool{return $this->customer($id)!==null;}
     /** @return array<string,mixed>|null */
-    private function customer(string $id):?array{$statement=$this->pdo->prepare('SELECT * FROM customers WHERE id=:id');$statement->execute(['id'=>$id]);$row=$statement->fetch();return is_array($row)?$row:null;}
+    private function customer(string $id):?array{return (new BusinessPartnerInfo($this->pdo))->customer($id);}
 
     /** @param list<array<string,mixed>> $nodes */
     private function countNodes(array $nodes): int

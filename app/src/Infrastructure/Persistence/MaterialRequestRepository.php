@@ -13,7 +13,7 @@ final readonly class MaterialRequestRepository
     public const LIST_SORTS = ['created' => 'desc', 'needed' => 'asc', 'order' => 'asc', 'customer' => 'asc', 'status' => 'asc', 'updated' => 'desc'];
     public const LIST_FILTERS = ['status', 'order', 'customer'];
 
-    private const CUSTOMER_NAME = "CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name || ' ' || c.last_name) END";
+    private const CUSTOMER_NAME = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
     private const SELECT = "m.*, o.order_number, o.title AS order_title, o.status AS order_status, r.report_date, cc.number AS cost_center_number,
         u.display_name AS creator_name, cu.display_name AS completed_by_name, c.customer_number, %s AS customer_name";
     private const FROM = 'material_requests m LEFT JOIN orders o ON o.id = m.order_id LEFT JOIN customers c ON c.id = m.customer_id LEFT JOIN cost_centers cc ON cc.id = m.cost_center_id

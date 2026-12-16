@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence;
 
+use App\Application\BusinessPartnerInfo;
+
 use PDO;
 
 final readonly class MasterDataRepository
@@ -143,63 +145,31 @@ final readonly class MasterDataRepository
         return (bool) $statement->fetchColumn();
     }
 
+    public function pdo(): PDO
+    {
+        return $this->pdo;
+    }
+
     /** @return list<array<string,mixed>> */
     public function suppliers(bool $includeArchived = true): array
     {
-        $sql = 'SELECT * FROM suppliers';
-        if (!$includeArchived) {
-            $sql .= ' WHERE active = 1';
-        }
-        return $this->pdo->query($sql . ' ORDER BY name COLLATE NOCASE')->fetchAll();
+        return (new BusinessPartnerInfo($this->pdo))->suppliers($includeArchived);
     }
 
     /** @return array<string,mixed>|null */
     public function supplier(string $id): ?array
     {
-        return $this->one('SELECT * FROM suppliers WHERE id = :id', ['id' => $id]);
-    }
-
-    /** @param array<string,mixed> $data */
-    public function createSupplier(array $data): void
-    {
-        $this->execute(
-            'INSERT INTO suppliers (id, supplier_number, name, contact, street, house_number, postal_code, city, country, customer_number, created_at, updated_at)
-             VALUES (:id, :supplier_number, :name, :contact, :street, :house_number, :postal_code, :city, :country, :customer_number, :created_at, :updated_at)',
-            $data,
-        );
-    }
-
-    /** @param array<string,mixed> $data */
-    public function updateSupplier(array $data): bool
-    {
-        return $this->execute(
-            'UPDATE suppliers SET supplier_number = :supplier_number, name = :name, contact = :contact,
-             street = :street, house_number = :house_number, postal_code = :postal_code, city = :city, country = :country,
-             customer_number = :customer_number, updated_at = :updated_at WHERE id = :id',
-            $data,
-        ) === 1;
-    }
-
-    /** @param array<string,mixed> $data */
-    public function upsertSupplier(array $data): void
-    {
-        $this->execute(
-            'INSERT INTO suppliers (id, supplier_number, name, contact, street, house_number, postal_code, city, country, customer_number, active, created_at, updated_at)
-             VALUES (:id, :supplier_number, :name, :contact, :street, :house_number, :postal_code, :city, :country, :customer_number, :active, :created_at, :updated_at)
-             ON CONFLICT(id) DO UPDATE SET supplier_number=excluded.supplier_number, name=excluded.name,
-             contact=excluded.contact, street=excluded.street, house_number=excluded.house_number, postal_code=excluded.postal_code,
-             city=excluded.city, country=excluded.country, customer_number=excluded.customer_number,
-             active=excluded.active, updated_at=excluded.updated_at',
-            $data,
-        );
+        return (new BusinessPartnerInfo($this->pdo))->supplier($id);
     }
 
     /** Aktiver Lieferant mit gleichem Namen (Groß-/Kleinschreibung egal), um Doppelanlagen zu vermeiden. */
     public function activeSupplierNamed(string $name): ?array
     {
-        $statement = $this->pdo->prepare('SELECT * FROM suppliers WHERE active = 1 AND calight_fold(name) = calight_fold(:name) LIMIT 1');
+        $statement = $this->pdo->prepare('SELECT s.id FROM suppliers s JOIN contacts k ON k.id = s.contact_id
+            WHERE s.active = 1 AND s.role_ended_at IS NULL AND calight_fold(k.display_name) = calight_fold(:name) LIMIT 1');
         $statement->execute(['name' => $name]);
-        return $statement->fetch() ?: null;
+        $id = $statement->fetchColumn();
+        return $id === false ? null : $this->supplier((string) $id);
     }
 
     public function supplierHasActiveItems(string $id): bool
@@ -212,7 +182,7 @@ final readonly class MasterDataRepository
     /** @return list<array<string,mixed>> */
     public function costItems(bool $includeArchived = true): array
     {
-        $sql = 'SELECT i.*, c.name AS category_name, s.name AS supplier_name
+        $sql = 'SELECT i.*, c.name AS category_name, ' . BusinessPartnerInfo::supplierName('s') . ' AS supplier_name
                 FROM cost_items i
                 LEFT JOIN master_categories c ON c.id = i.category_id
                 LEFT JOIN suppliers s ON s.id = i.supplier_id';
@@ -226,7 +196,7 @@ final readonly class MasterDataRepository
     public function costItem(string $id): ?array
     {
         return $this->one(
-            'SELECT i.*, c.name AS category_name, s.name AS supplier_name
+            'SELECT i.*, c.name AS category_name, ' . BusinessPartnerInfo::supplierName('s') . ' AS supplier_name
              FROM cost_items i
              LEFT JOIN master_categories c ON c.id = i.category_id
              LEFT JOIN suppliers s ON s.id = i.supplier_id

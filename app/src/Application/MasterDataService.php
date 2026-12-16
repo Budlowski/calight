@@ -15,7 +15,7 @@ use DateTimeImmutable;
 use PDOException;
 use Throwable;
 
-final readonly class MasterDataService
+final class MasterDataService
 {
     private const TYPES = ['material', 'labor', 'external', 'other'];
     /** Lieferantenanschrift und eigene Kundennummer: API-Schlüssel => [Spalte, Maximallänge]. */
@@ -25,11 +25,15 @@ final readonly class MasterDataService
     ];
     private const EXCHANGE_SCOPES = ['cost-items', 'services', 'categories', 'suppliers', 'trailing-texts'];
 
+    private readonly BusinessRoleService $roles;
+
     public function __construct(
-        private MasterDataRepository $repository,
-        private PriceCalculator $calculator,
-        private NumberRangeRepository $numberRanges,
+        private readonly MasterDataRepository $repository,
+        private readonly PriceCalculator $calculator,
+        private readonly NumberRangeRepository $numberRanges,
+        ?BusinessRoleService $roles = null,
     ) {
+        $this->roles = $roles ?? BusinessRoleService::forPdo($repository->pdo());
     }
 
     /** @return array<string,mixed> */
@@ -134,7 +138,7 @@ final readonly class MasterDataService
             $data=$this->trailingTextData($item)+['id'=>$id,'created_at'=>$now,'updated_at'=>$now];$this->repository->upsertTrailingText($data);return;
         }
         if($scope==='suppliers'){
-            $data=$this->supplierData($item,$this->repository->supplier($id))+['id'=>$id,'active'=>$active?1:0,'created_at'=>$now,'updated_at'=>$now];$this->repository->upsertSupplier($data);return;
+            $this->roles->upsertSupplier($id,$this->supplierData($item,$this->repository->supplier($id)),$active);return;
         }
         if($scope==='categories'){
             $parentId=$this->nullableUuid($item['parentId']??null,'Übergeordnete Kategorie');
@@ -338,10 +342,9 @@ final readonly class MasterDataService
         if ($rejectDuplicateName && $this->repository->activeSupplierNamed($data['name']) !== null) {
             throw new MasterDataValidationException(['Ein Lieferant mit diesem Namen ist bereits vorhanden. Bitte ihn in der Suche auswählen.']);
         }
-        $data['id'] = Uuid::v4();
-        $data['created_at'] = $data['updated_at'] = Clock::now();
-        $this->write(fn () => $this->repository->createSupplier($data));
-        return $this->mapSupplier($this->requireSupplier($data['id']));
+        $id = Uuid::v4();
+        $this->transaction(fn () => $this->roles->createSupplier($id, $data));
+        return $this->mapSupplier($this->requireSupplier($id));
     }
 
     /** @param array<string,mixed> $input */
@@ -349,9 +352,7 @@ final readonly class MasterDataService
     {
         $existing = $this->requireSupplier($id);
         $data = $this->supplierData($input, $existing);
-        $data['id'] = $id;
-        $data['updated_at'] = Clock::now();
-        $this->write(fn () => $this->repository->updateSupplier($data));
+        $this->transaction(fn () => $this->roles->updateSupplier($id, $data));
         return $this->mapSupplier($this->requireSupplier($id));
     }
 
@@ -852,6 +853,24 @@ final readonly class MasterDataService
             throw new MasterDataValidationException([$label . ' darf nicht negativ sein.']);
         }
         return (string) $value;
+    }
+
+    /** Schreibvorgang über Kontakt und Rolle atomar ausführen (oder in einer bereits offenen Transaktion). */
+    private function transaction(callable $operation): void
+    {
+        $pdo = $this->repository->pdo();
+        if ($pdo->inTransaction()) {
+            $this->write($operation);
+            return;
+        }
+        $this->repository->beginImmediate();
+        try {
+            $operation();
+            $this->repository->commit();
+        } catch (Throwable $exception) {
+            $this->repository->rollBack();
+            $this->translateWriteException($exception);
+        }
     }
 
     private function write(callable $operation): void

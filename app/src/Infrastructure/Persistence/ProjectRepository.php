@@ -29,7 +29,7 @@ final readonly class ProjectRepository
     /** @return list<array<string,mixed>> */
     public function customers(): array
     {
-        return $this->pdo->query("SELECT id,customer_number,CASE WHEN customer_type='company' THEN company_name ELSE trim(first_name||' '||last_name) END name FROM customers WHERE active=1 ORDER BY name")->fetchAll();
+        return $this->pdo->query("SELECT id,customer_number,(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = customers.contact_id) name FROM customers WHERE active=1 ORDER BY name")->fetchAll();
     }
 
     /** @return array<string,mixed>|null */

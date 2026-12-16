@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence;
 
+use App\Application\BusinessPartnerInfo;
+
 use App\Support\ListQuery;
 use PDO;
 
@@ -13,7 +15,7 @@ final readonly class WorkReportRepository
     public const LIST_SORTS = ['updated' => 'desc', 'date' => 'desc', 'number' => 'asc', 'order' => 'asc', 'customer' => 'asc', 'status' => 'asc', 'total' => 'desc'];
     public const LIST_FILTERS = ['status', 'confirmation', 'order', 'customer', 'assignment'];
 
-    private const CUSTOMER_NAME = "CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name || ' ' || c.last_name) END";
+    private const CUSTOMER_NAME = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
     private const SELECT = 'w.*, o.order_number, o.title AS order_title, o.status AS order_status, o.order_type, c.customer_number, %s AS customer_name,
         u.display_name AS creator_name, su.display_name AS submitted_by_name, pu.display_name AS processed_by_name, au.display_name AS order_assigned_by_name,
         corrected.report_number AS corrected_number, superseding.report_number AS superseded_by_number,
@@ -268,7 +270,7 @@ final readonly class WorkReportRepository
     /** Anschrift des Kunden sowie Auftrag und Objekt für die Dokumentausgabe. @return array<string,mixed> */
     public function documentContext(string $id): array
     {
-        $statement = $this->pdo->prepare('SELECT c.street, c.house_number, c.postal_code, c.city, c.country,
+        $statement = $this->pdo->prepare('SELECT w.customer_id,
             o.order_number, o.title AS order_title, p.project_number, p.name AS project_name,
             rec.display_name AS confirmation_recorded_by_name, req.display_name AS confirmation_requested_by_name
             FROM work_reports w JOIN customers c ON c.id = w.customer_id LEFT JOIN orders o ON o.id = w.order_id
@@ -276,7 +278,17 @@ final readonly class WorkReportRepository
             LEFT JOIN users req ON req.id = w.confirmation_requested_by_user_id WHERE w.id = :id');
         $statement->execute(['id' => $id]);
         $row = $statement->fetch();
-        return is_array($row) ? $row : [];
+        return is_array($row) ? self::withCustomerAddress($this->pdo, $row) : [];
+    }
+
+    /** Hauptanschrift des Kunden aus dem verknüpften Kontakt ergänzen. @param array<string,mixed> $row @return array<string,mixed> */
+    public static function withCustomerAddress(\PDO $pdo, array $row): array
+    {
+        $customer = (new BusinessPartnerInfo($pdo))->customer((string) $row['customer_id']) ?? [];
+        foreach (['street', 'house_number', 'postal_code', 'city', 'country'] as $field) {
+            $row[$field] = $customer[$field] ?? '';
+        }
+        return $row;
     }
 
     /**

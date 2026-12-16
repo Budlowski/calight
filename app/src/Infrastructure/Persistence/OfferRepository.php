@@ -47,7 +47,7 @@ final readonly class OfferRepository
     public function all(): array
     {
         return $this->pdo->query("SELECT o.*, p.name AS project_name, p.project_number,c.customer_number,
-            CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name||' '||c.last_name) END AS customer_name,
+            (SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id) AS customer_name,
             COALESCE(o.offer_number, root.offer_number) AS effective_offer_number, ord.order_number
             FROM offers o LEFT JOIN projects p ON p.id=o.project_id
             LEFT JOIN customers c ON c.id=o.customer_id
@@ -89,7 +89,7 @@ final readonly class OfferRepository
     /** @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string} */
     public function page(ListQuery $query, ?string $projectId = null, ?string $customerId = null): array
     {
-        $customer = "CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name || ' ' || c.last_name) END";
+        $customer = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
         $number = 'COALESCE(o.offer_number, root.offer_number)';
         $page = (new Paginator($this->pdo))
             ->where(self::LATEST_REVISION)

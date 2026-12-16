@@ -1,13 +1,15 @@
 <?php
 declare(strict_types=1);
 namespace App\Infrastructure\Persistence;
+
+use App\Application\BusinessPartnerInfo;
 use App\Support\ListQuery;
 use PDO;
 final readonly class OrderRepository
 {
  public function __construct(private PDO $pdo){}
- /** @return list<array<string,mixed>> */ public function all():array{return$this->pdo->query("SELECT o.*,p.name project_name,p.project_number,c.customer_number,CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name||' '||c.last_name) END customer_name,COALESCE(ofr.offer_number,root.offer_number) source_offer_number,ofr.revision_number source_revision FROM orders o JOIN customers c ON c.id=o.customer_id LEFT JOIN projects p ON p.id=o.project_id LEFT JOIN offers ofr ON ofr.id=o.source_offer_id LEFT JOIN offers root ON root.id=ofr.revision_root_id ORDER BY o.updated_at DESC")->fetchAll();}
- /** @return array<string,mixed>|null */ public function find(string $id):?array{$s=$this->pdo->prepare("SELECT o.*,p.name project_name,p.project_number,c.customer_number,CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name||' '||c.last_name) END customer_name,COALESCE(ofr.offer_number,root.offer_number) source_offer_number,ofr.revision_number source_revision FROM orders o JOIN customers c ON c.id=o.customer_id LEFT JOIN projects p ON p.id=o.project_id LEFT JOIN offers ofr ON ofr.id=o.source_offer_id LEFT JOIN offers root ON root.id=ofr.revision_root_id WHERE o.id=:id");$s->execute(['id'=>$id]);$r=$s->fetch();return is_array($r)?$r:null;}
+ /** @return list<array<string,mixed>> */ public function all():array{return$this->pdo->query("SELECT o.*,p.name project_name,p.project_number,c.customer_number,(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id) customer_name,COALESCE(ofr.offer_number,root.offer_number) source_offer_number,ofr.revision_number source_revision FROM orders o JOIN customers c ON c.id=o.customer_id LEFT JOIN projects p ON p.id=o.project_id LEFT JOIN offers ofr ON ofr.id=o.source_offer_id LEFT JOIN offers root ON root.id=ofr.revision_root_id ORDER BY o.updated_at DESC")->fetchAll();}
+ /** @return array<string,mixed>|null */ public function find(string $id):?array{$s=$this->pdo->prepare("SELECT o.*,p.name project_name,p.project_number,c.customer_number,(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id) customer_name,COALESCE(ofr.offer_number,root.offer_number) source_offer_number,ofr.revision_number source_revision FROM orders o JOIN customers c ON c.id=o.customer_id LEFT JOIN projects p ON p.id=o.project_id LEFT JOIN offers ofr ON ofr.id=o.source_offer_id LEFT JOIN offers root ON root.id=ofr.revision_root_id WHERE o.id=:id");$s->execute(['id'=>$id]);$r=$s->fetch();return is_array($r)?$r:null;}
     /** Sortierbare Spalten der Auftragsübersicht mit natürlicher Richtung. */
     public const LIST_SORTS = ['updated' => 'desc', 'number' => 'asc', 'title' => 'asc', 'customer' => 'asc', 'status' => 'asc', 'date' => 'desc', 'total' => 'desc'];
     public const LIST_FILTERS = ['status', 'type'];
@@ -19,7 +21,7 @@ final readonly class OrderRepository
      */
     public function page(ListQuery $query, ?string $technicianId, ?string $projectId = null, ?string $customerId = null): array
     {
-        $customer = "CASE WHEN c.customer_type='company' THEN c.company_name ELSE trim(c.first_name || ' ' || c.last_name) END";
+        $customer = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
         $sourceNumber = 'COALESCE(ofr.offer_number, root.offer_number)';
         $page = (new Paginator($this->pdo))
             ->search($query, ['o.order_number', 'o.title', $customer, 'c.customer_number', 'p.name', 'p.project_number', $sourceNumber]);
@@ -103,10 +105,8 @@ final readonly class OrderRepository
     {
         $statement = $this->pdo->prepare(
             "SELECT o.customer_id, o.project_id,
-                p.site_street, p.site_house_number, p.site_postal_code, p.site_city, p.site_country, p.site_address,
-                c.street, c.house_number, c.postal_code, c.city, c.country, c.phone, c.email
+                p.site_street, p.site_house_number, p.site_postal_code, p.site_city, p.site_country, p.site_address
              FROM orders o
-             JOIN customers c ON c.id = o.customer_id
              LEFT JOIN projects p ON p.id = o.project_id
              WHERE o.id = :id"
         );
@@ -115,15 +115,12 @@ final readonly class OrderRepository
         if (!is_array($row)) {
             return ['project' => null, 'customer' => null, 'contacts' => []];
         }
-        // Ansprechpartner: die Kontakte des Auftragskunden in ihrer Reihenfolge.
-        $contacts = $this->pdo->prepare(
-            'SELECT id, salutation, first_name, last_name, function, email, phone, mobile
-             FROM customer_contacts
-             WHERE customer_id = :customer
-             ORDER BY sort_order, last_name COLLATE NOCASE, id
-             LIMIT 5'
-        );
-        $contacts->execute(['customer' => $row['customer_id']]);
+        // Kundendaten und Ansprechpartner aus den verknüpften Kontakten (Reihenfolge der Beziehung).
+        $partners = new BusinessPartnerInfo($this->pdo);
+        $customer = $partners->customer((string) $row['customer_id']) ?? [];
+        foreach (['street', 'house_number', 'postal_code', 'city', 'country', 'phone', 'email'] as $field) {
+            $row[$field] = $customer[$field] ?? '';
+        }
         return [
             'project' => $row['project_id'] !== null ? [
                 'street' => $row['site_street'], 'houseNumber' => $row['site_house_number'], 'postalCode' => $row['site_postal_code'],
@@ -133,7 +130,7 @@ final readonly class OrderRepository
                 'street' => $row['street'], 'houseNumber' => $row['house_number'], 'postalCode' => $row['postal_code'],
                 'city' => $row['city'], 'country' => $row['country'], 'phone' => $row['phone'], 'email' => $row['email'],
             ],
-            'contacts' => $contacts->fetchAll(),
+            'contacts' => $partners->contactPersons((string) $row['customer_id'], 5),
         ];
     }
 
