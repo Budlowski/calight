@@ -58,9 +58,13 @@ final class CustomerDetailViewTest extends TestCase
             $this->assertTrue(!str_contains($html, 'customer-detail-form') && !str_contains($html, 'customer-project-detail.js') && !str_contains($html, 'name="companyName"'), 'Detailansicht ist schreibgeschützt.');
             // Ansprechpartner und weitere Adressen.
             $this->assertSame(2, substr_count($html, 'class="contact-relation-row"'));
-            $this->assertTrue(str_contains($html, 'Erika Muster') && str_contains($html, 'Bauleitung') && str_contains($html, 'mailto:erika@muster.test'));
+            foreach (['Erika Muster', 'Bauleitung', 'mailto:erika@muster.test'] as $needle) {
+                $this->assertTrue(str_contains($html, $needle), 'Ansprechpartner enthält: ' . $needle);
+            }
             $this->assertSame(2, substr_count($html, 'data-address>'), 'Hauptanschrift und Rechnungsadresse.');
-            $this->assertTrue(str_contains($html, 'Rechnungsadresse · Buchhaltung') && str_contains($html, 'Rechnungsweg 3'));
+            foreach (['Rechnungsadresse · Buchhaltung', 'Rechnungsweg 3'] as $needle) {
+                $this->assertTrue(str_contains($html, $needle), 'Adresse enthält: ' . $needle);
+            }
             // Eigene Vorgänge mit Objektbezeichnung, keine Vorgänge des Fremdkunden am selben Objekt.
             $this->assertTrue(str_contains($html, '/offers/' . $offers['own']) && str_contains($html, 'Angebot Muster'), 'Eigenes Angebot.');
             $this->assertTrue(str_contains($html, '/orders/' . $orders['own']) && str_contains($html, 'A-100'), 'Eigener Auftrag.');
@@ -72,8 +76,10 @@ final class CustomerDetailViewTest extends TestCase
 
             // Leerzustände beim Kunden ohne Ansprechpartner, Adressen und Vorgänge.
             $empty = $this->follow($application, '/customers/' . $foreign['id'])->body;
-            $this->assertTrue(str_contains($empty, 'Keine Ansprechpartner zugeordnet.') && str_contains($empty, 'Keine Anschrift hinterlegt.'));
-            $this->assertTrue(!str_contains($empty, '/offers/' . $offers['own']) && !str_contains($empty, '/orders/' . $orders['own']));
+            foreach (['Keine Ansprechpartner zugeordnet.', 'Keine Anschrift hinterlegt.'] as $needle) {
+                $this->assertTrue(str_contains($empty, $needle), 'Leerzustand enthält: ' . $needle);
+            }
+            $this->assertTrue(!str_contains($empty, '/offers/' . $offers['own']) && !str_contains($empty, '/orders/' . $orders['own']), 'Keine fremden Vorgänge im Leerzustand.');
             $this->assertSame(404, $application->handle($this->get('/customers/00000000-0000-4000-8000-000000000000'))->status);
 
             // Bearbeitung: bestehendes Formular mit Rückweg zur Detailansicht.

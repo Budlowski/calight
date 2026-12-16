@@ -5,6 +5,8 @@
 use App\Http\Session;
 
 $card = $contact['card'];
+// Anschriften nur mit Land (Standard „Deutschland“ der bisherigen Kundenanlage) gelten in der Anzeige als leer.
+$card['addresses'] = array_values(array_filter($card['addresses'], static fn (array $a): bool => trim($a['street'] . $a['house_number'] . $a['postal_code'] . $a['city']) !== ''));
 $title = $contact['displayName'];
 $contentClass = 'content-wide';
 $permissions = $contact['permissions'];
