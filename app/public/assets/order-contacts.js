@@ -24,7 +24,7 @@
         <span class="order-contact-links">${[contact.mobile, contact.phone].filter(Boolean).map((phone) => `<a href="${esc(tel(phone))}" data-icon="phone">${esc(phone)}</a>`).join("")}${contact.email ? `<a href="mailto:${esc(contact.email)}" data-icon="mail">${esc(contact.email)}</a>` : ""}</span>
         <span class="order-contact-actions">
           ${contact.primary ? "" : `<button class="button button-light button-small" type="button" data-primary="${esc(contact.id)}">Als Hauptansprechpartner</button>`}
-          <button class="icon-button icon-button-danger" type="button" data-remove="${esc(contact.id)}" data-icon="trash-2" title="Entfernen" aria-label="${esc(contact.name)} entfernen"></button>
+          <button class="icon-button icon-button-danger" type="button" data-remove="${esc(contact.id)}" data-icon="trash" title="Entfernen" aria-label="${esc(contact.name)} entfernen"></button>
         </span></li>`).join("") : '<li class="muted">Keine Ansprechpartner zugeordnet.</li>';
     const assigned = new Set(contacts.map((contact) => contact.id));
     const available = (partner?.persons || []).filter((person) => !assigned.has(person.id));

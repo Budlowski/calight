@@ -132,16 +132,25 @@
     return promise;
   }
 
+  // html: vom Aufrufer zusammengesetztes, bereits maskiertes Markup (Benutzerdaten mit esc());
+  // content bleibt reiner Text.
+  function markup(html) {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    return template.content;
+  }
+
   function confirm({
     title,
     content,
+    html,
     confirmLabel = "Bestätigen",
     cancelLabel = "Abbrechen",
     danger = false,
   }) {
     return open({
       title,
-      content,
+      content: html === undefined ? content : markup(html),
       actions: [
         { label: cancelLabel, value: false },
         { label: confirmLabel, value: true, primary: !danger, danger },
