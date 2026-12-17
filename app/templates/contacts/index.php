@@ -1,11 +1,12 @@
 <?php
-// Kontaktübersicht (Phase 4.2): Reiter nach Geschäftsrolle, zentrale Suche, Filter nach Buch, Art
+// Kontaktübersicht (Phase 4.2, Feinschliff 4.4.4): Reiter Alle/Kunden/Lieferanten; „Ohne Geschäftsrolle“
+// und Kontaktart liegen in den erweiterten Filtern. Reiter nach Geschäftsrolle, zentrale Suche, Filter nach Buch, Art
 // und Status. Die Liste lädt serverseitig seitenweise (list-view.js), nie die vCards.
 $title = 'Kontakte';
 $contentClass = 'content-wide';
 $canWrite = \App\Http\Session::can('contacts.write');
 $writableBooks = array_values(array_filter($books, static fn (array $book): bool => $book['canWrite']));
-$tabs = ['' => 'Alle Kontakte', 'customer' => 'Kunden', 'supplier' => 'Lieferanten', 'none' => 'Ohne Geschäftsrolle'];
+$tabs = ['' => 'Alle Kontakte', 'customer' => 'Kunden', 'supplier' => 'Lieferanten'];
 ?>
 <div id="contacts-app" class="overview-page contacts-page" data-can-write="<?= $canWrite && $writableBooks !== [] ? '1' : '0' ?>" data-external-books="<?= array_filter($books, static fn (array $book): bool => ($book['kind'] ?? 'local') === 'carddav') !== [] ? '1' : '0' ?>">
     <div class="page-heading">
@@ -22,11 +23,11 @@ $tabs = ['' => 'Alle Kontakte', 'customer' => 'Kunden', 'supplier' => 'Lieferant
     </nav>
     <div class="overview-toolbar">
         <input id="contact-search" type="search" placeholder="Name, Nummer, E-Mail, Telefon, Ort oder Kategorie durchsuchen" aria-label="Kontakte durchsuchen">
-        <select id="contact-role-filter" aria-label="Geschäftsrolle" hidden>
+        <select id="contact-role-filter" aria-label="Geschäftsrolle">
             <option value="">Alle</option><option value="customer">Kunden</option><option value="supplier">Lieferanten</option><option value="none">Ohne Geschäftsrolle</option>
         </select>
-        <select id="contact-kind-filter" aria-label="Art">
-            <option value="">Personen und Organisationen</option><option value="individual">Personen</option><option value="org">Organisationen</option>
+        <select id="contact-kind-filter" aria-label="Kontaktart">
+            <option value="">Alle</option><option value="individual">Personen</option><option value="org">Organisationen</option>
         </select>
         <select id="contact-book-filter" aria-label="Kontaktbuch"<?= count($books) < 2 ? ' hidden' : '' ?>>
             <option value="">Alle Kontaktbücher</option>

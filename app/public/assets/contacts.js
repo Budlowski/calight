@@ -78,6 +78,7 @@
       given_name: String(card.given_name ?? "").trim(),
       family_name: String(card.family_name ?? "").trim(),
       organization: String(card.organization ?? "").trim(),
+      department: String(card.department ?? "").trim(),
       title: String(card.title ?? "").trim(),
       note: String(card.note ?? "").trim(),
       categories: [...new Set(String(Array.isArray(card.categories) ? card.categories.join(",") : card.categories ?? "")
@@ -102,6 +103,11 @@
   // ---------------------------------------------------------------------------
   // Übersicht
   // ---------------------------------------------------------------------------
+  // Detailseite und Editor: „Kontakte“-Links führen zum zuletzt verwendeten Listenstatus zurück.
+  if (typeof document !== "undefined" && !document.querySelector("#contacts-app")) {
+    globalThis.CalightListView?.restoreListLinks(document, "/contacts");
+  }
+
   const root = typeof document === "undefined" ? null : document.querySelector("#contacts-app");
   if (!root) return;
 
@@ -117,8 +123,10 @@
   // Reiter markieren; der Anlegen-Button folgt dem Reiter und vergibt die Rolle direkt mit.
   const syncTabs = () => {
     const role = new URLSearchParams(location.search).get("role") || "";
+    // „Ohne Geschäftsrolle“ ist ein erweiterter Filter innerhalb von „Alle Kontakte“.
+    const tabRole = NEW_LABELS[role] ? role : "";
     tabs.forEach((tab) => {
-      const active = tab.dataset.roleTab === role;
+      const active = tab.dataset.roleTab === tabRole;
       tab.classList.toggle("active", active);
       tab.setAttribute("aria-current", active ? "true" : "false");
     });
@@ -196,7 +204,9 @@
       book: root.querySelector("#contact-book-filter"),
       status: root.querySelector("#contact-status-filter"),
     },
-    primaryFilters: ["role", "kind"],
+    primaryFilters: [],
+    // Kunden/Lieferanten sind Reiter: kein Chip, „Alle zurücksetzen“ behält den Reiter.
+    tabFilters: { role: ["customer", "supplier"] },
     sortSelect: root.querySelector("#contact-sort"),
     reset: root.querySelector("#contact-reset"),
     message,
@@ -221,6 +231,7 @@
     syncTabs();
   }));
   addEventListener("popstate", syncTabs);
+  roleFilter.addEventListener("change", syncTabs);
   syncTabs();
   list.start();
   // Externe Kontaktbücher bei Bedarf im Hintergrund abgleichen; bei Änderungen die Liste neu laden.

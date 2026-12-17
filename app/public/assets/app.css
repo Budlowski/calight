@@ -2091,3 +2091,15 @@ small > .contact-book-tag { margin-left: 8px; font-size: inherit; }
     .contact-master, .contact-editor-columns { grid-template-columns: 1fr; }
     .contact-photo-editor { order: 0; }
 }
+
+/* Kontakte 4.4.4: Stern für bevorzugte Werte, Logos, Speicherziel, Rollen, Schnellanlage */
+.contact-editor-form input, .contact-editor-form select, .contact-editor-form textarea { font-weight: 400; }
+.contact-pref-star { position: relative; display: inline-flex; width: var(--control-height); height: var(--control-height); align-items: center; justify-content: center; border-radius: var(--radius); color: #b9c2ca; font-size: 18px; line-height: 1; cursor: pointer; }
+.contact-pref-star input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.contact-pref-star:hover { color: #d9a43a; }
+.contact-pref-star:has(input:checked) { color: #b7791f; }
+.contact-pref-star:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.contact-photo.contact-photo-logo, .contact-photo-editor .contact-photo:has(img) { border-radius: 8px; background: #fff; border: 1px solid var(--border); object-fit: contain; }
+.contact-target-notice { margin: 0; }
+.contact-role-facts { margin-top: var(--space-3); }
+.contact-quick-create { flex-wrap: wrap; justify-content: flex-end; margin-bottom: 16px; }
