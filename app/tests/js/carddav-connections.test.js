@@ -1,0 +1,35 @@
+import "../../public/assets/carddav-connections.js";
+
+const assert = (condition, message) => {
+  if (!condition) throw new Error(message);
+};
+const same = (actual, expected, message) => assert(JSON.stringify(actual) === JSON.stringify(expected), `${message}: ${JSON.stringify(actual)}`);
+const { stateLabel, serverLabel, payload, connectionCard } = globalThis.CalightCardDav;
+const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+const dateTime = (value) => (value ? "17.12.2026, 10:00" : "–");
+
+// Verständliche Zustände, unbekannte fallen auf „Noch nicht geprüft“ zurück.
+same(stateLabel("credentials_missing"), "Zugangsdaten neu eingeben", "credentials missing");
+same(stateLabel("disabled"), "Anbindung deaktiviert", "module off");
+same(stateLabel("irgendwas"), "Noch nicht geprüft", "fallback");
+same(serverLabel("http://192.168.1.10:5232/"), "192.168.1.10:5232", "server label");
+same(serverLabel("https://cloud.example.de/remote.php/dav/"), "cloud.example.de/remote.php/dav/", "server path");
+
+// Formularwerte: leeres Passwort bleibt leer (= unverändert), lokales Netz nur mit Bestätigung.
+const data = payload({ name: " Radicale ", baseUrl: " http://radicale:5232/ ", username: "anna", password: "", privateNetwork: true, tlsDisabled: false }, { id: "c1" });
+same([data.name, data.baseUrl, data.password, data.networkScope, data.privateConfirmed, data.tlsVerify, data.id], ["Radicale", "http://radicale:5232/", "", "private", true, true, "c1"], "payload");
+same(payload({ name: "x", baseUrl: "y" }).networkScope, "public", "public by default");
+
+// Karte: Bücher mit Rechten, Fehlertext maskiert, kein Passwort, Aktionen je Zustand.
+const card = connectionCard({
+  id: "c1", name: "Radicale <Büro>", baseUrl: "http://radicale:5232/", username: "anna", state: "error", lastError: "Anmeldung <abgelehnt> (401)",
+  lastCheckedAt: "2026-12-17T10:00:00Z", networkScope: "private", tlsVerify: true, secretSet: true, authScheme: "basic", pausedAt: null,
+  books: [{ name: "Kontakte", access: "write", url: "http://radicale:5232/anna/kontakte/", vcardVersions: ["4.0"] }, { name: "Geteilt", access: "read", url: "u", vcardVersions: [] }],
+}, { esc, dateTime, moduleEnabled: true });
+assert(card.includes("Radicale &lt;Büro&gt;") && card.includes("Anmeldung &lt;abgelehnt&gt; (401)"), "escaped");
+assert(card.includes("Lesen und schreiben") && card.includes("Nur lesen") && card.includes("2 Adressbücher"), "books");
+assert(card.includes("Passwort gespeichert") && !card.includes("geheim"), "no password");
+assert(card.includes('data-pause="c1"') && !card.includes('data-test="c1" data-icon="refresh-cw" disabled'), "active actions");
+const off = connectionCard({ id: "c2", name: "Aus", baseUrl: "https://x/", state: "disabled", books: [], pausedAt: null, tlsVerify: true }, { esc, dateTime, moduleEnabled: false });
+assert(off.includes("disabled>Verbindung testen") && !off.includes("data-pause") && off.includes('data-remove="c2"'), "module off: only remove");
+console.log("carddav-connections ok");
