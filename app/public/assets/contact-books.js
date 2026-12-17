@@ -167,7 +167,7 @@
     if (edit) return editor(edit);
     const makeDefault = find("data-default-book");
     if (makeDefault) {
-      const ok = await CalightModal.confirm({ title: "Standardbuch ändern?", content: `<p>Neue Kontakte werden künftig in „${esc(makeDefault.name)}“ angelegt.</p>`, confirmLabel: "Als Standard festlegen" });
+      const ok = await CalightModal.confirm({ title: "Standardbuch ändern?", html: `<p>Neue Kontakte werden künftig in „${esc(makeDefault.name)}“ angelegt.</p>`, confirmLabel: "Als Standard festlegen" });
       if (!ok) return;
       return api(`/api/contact-books/${encodeURIComponent(makeDefault.id)}/default`, { method: "POST", body: {} }).then(load, (error) => notify(message, error.message, "error"));
     }
@@ -197,7 +197,7 @@
     if (remove && remove.kind === "carddav") {
       const ok = await CalightModal.confirm({
         title: "Externes Kontaktbuch entfernen?",
-        content: `<p>Die abgeglichenen Kontakte von „${esc(remove.name)}“ werden aus Calight gelöscht; das Buch wird archiviert. Auf dem Server bleibt alles unverändert.</p>
+        html: `<p>Die abgeglichenen Kontakte von „${esc(remove.name)}“ werden aus Calight gelöscht; das Buch wird archiviert. Auf dem Server bleibt alles unverändert.</p>
           <p>Nur möglich, wenn keiner dieser Kontakte als Kunde, Lieferant, Ansprechpartner, in Dokumenten oder Vorgängen verwendet wird – sonst bitte in ein lokales Buch umwandeln.</p>`,
         confirmLabel: "Entfernen",
         danger: true,
@@ -208,7 +208,7 @@
     if (remove) {
       const ok = await CalightModal.confirm({
         title: "Kontaktbuch entfernen?",
-        content: `<p>„${esc(remove.name)}“ ist leer und wird entfernt. Der Name bleibt reserviert; es gehen keine Kontakte verloren.</p>`,
+        html: `<p>„${esc(remove.name)}“ ist leer und wird entfernt. Der Name bleibt reserviert; es gehen keine Kontakte verloren.</p>`,
         confirmLabel: "Entfernen",
         danger: true,
       });

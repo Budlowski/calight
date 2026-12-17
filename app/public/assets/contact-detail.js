@@ -1,4 +1,4 @@
-// Kontaktdetail (Phase 4.2): Reiter, Rollen, Beziehungen, Archiv, Löschen, Verschieben, Foto.
+// Kontaktdetail (Phase 4.2): Reiter, Rollen, Beziehungen, Archiv, Löschen, Verschieben (Foto über den Editor).
 // Jede Aktion läuft über die API mit Versions- und Rechteprüfung; danach wird die Seite neu geladen,
 // damit Anzeige und Serverzustand übereinstimmen.
 (() => {
@@ -106,7 +106,7 @@
     if (action === "end") {
       const ok = await CalightModal.confirm({
         title: `${info.role} beenden?`,
-        content: `<p>Die Rolle bleibt mit Nummer erhalten und kann später reaktiviert werden. Bestehende Vorgänge, Dokumente und Nummern bleiben unverändert. Für neue Vorgänge steht der Kontakt als ${info.label} nicht mehr zur Auswahl.</p>`,
+        html: `<p>Die Rolle bleibt mit Nummer erhalten und kann später reaktiviert werden. Bestehende Vorgänge, Dokumente und Nummern bleiben unverändert. Für neue Vorgänge steht der Kontakt als ${info.label} nicht mehr zur Auswahl.</p>`,
         confirmLabel: "Rolle beenden",
         danger: true,
       });
@@ -116,7 +116,7 @@
     if (action === "reactivate") {
       const ok = await CalightModal.confirm({
         title: `${info.role} reaktivieren?`,
-        content: `<p>Nummer und bisherige Vorgänge bleiben erhalten.${contact.status === "archived" ? " Der archivierte Kontakt wird dabei ebenfalls reaktiviert." : ""}</p>`,
+        html: `<p>Nummer und bisherige Vorgänge bleiben erhalten.${contact.status === "archived" ? " Der archivierte Kontakt wird dabei ebenfalls reaktiviert." : ""}</p>`,
         confirmLabel: "Reaktivieren",
       });
       if (!ok) return;
@@ -235,7 +235,7 @@
     if (end) {
       const ok = await CalightModal.confirm({
         title: "Beziehung beenden?",
-        content: `<p>${esc(relation.other.displayName)} bleibt als Kontakt erhalten. Die Beziehung erscheint anschließend unter „Beendete Beziehungen“ und kann durch erneutes Verknüpfen wieder aufgenommen werden.</p>`,
+        html: `<p>${esc(relation.other.displayName)} bleibt als Kontakt erhalten. Die Beziehung erscheint anschließend unter „Beendete Beziehungen“ und kann durch erneutes Verknüpfen wieder aufgenommen werden.</p>`,
         confirmLabel: "Beziehung beenden",
         danger: true,
       });
@@ -265,7 +265,7 @@
     const activeRoles = ["customer", "supplier"].filter((type) => contact[type]?.state === "active").map((type) => ROLE[type].role);
     const ok = await CalightModal.confirm({
       title: archive ? "Kontakt archivieren?" : "Kontakt reaktivieren?",
-      content: archive
+      html: archive
         ? `<p>Der Kontakt wird in Übersichten ausgeblendet. Daten, Beziehungen, Dokumente und bestehende Vorgänge bleiben unverändert.${contact.remote ? " Auf dem CardDAV-Server ändert sich nichts." : ""}</p>${activeRoles.length ? `<p><strong>Dabei enden:</strong> ${esc(activeRoles.join(" und "))} (Nummern bleiben erhalten).</p>` : ""}`
         : "<p>Der Kontakt erscheint wieder in den Übersichten. Beendete Geschäftsrollen bleiben beendet und können einzeln reaktiviert werden.</p>",
       confirmLabel: archive ? "Archivieren" : "Reaktivieren",
@@ -289,7 +289,7 @@
     closeMenu();
     const ok = await CalightModal.confirm({
       title: external ? "Kontakt auf dem Server löschen?" : "Kontakt endgültig löschen?",
-      content: external
+      html: external
         ? `<p><strong>${esc(contact.displayName)}</strong> aus dem externen Kontaktbuch <strong>${esc(contact.book.name)}</strong> wird <strong>auf dem CardDAV-Server gelöscht</strong> – und damit auch auf allen Geräten, die dieses Adressbuch nutzen.</p>
            <p class="muted">Nur möglich ohne Geschäftsrolle, Beziehung und Dokumente. Zum bloßen Ausblenden in Calight stattdessen archivieren.</p>`
         : `<p><strong>${esc(contact.displayName)}</strong> wird dauerhaft gelöscht. Das ist nur möglich, solange der Kontakt keine Geschäftsrolle, keine Beziehung und keine Dokumente hat. Im Zweifel stattdessen archivieren.</p>`,
@@ -361,45 +361,6 @@
     sessionStorage.removeItem("calight-contact-notice");
     notify(message, storedNotice, "warning");
   }
-
-  // -------------------------------------------------------------------------
-  // Foto
-  // -------------------------------------------------------------------------
-  const photoInput = root.querySelector("[data-photo-input]");
-  root.querySelector("[data-photo-upload]")?.addEventListener("click", () => {
-    closeMenu();
-    photoInput?.click();
-  });
-  photoInput?.addEventListener("change", async () => {
-    const file = photoInput.files?.[0];
-    if (!file) return;
-    if (file.size > 10 * 1024 * 1024) {
-      notify(message, "Das Foto ist größer als 10 MiB.", "error");
-      return;
-    }
-    const data = new FormData();
-    data.append("photo", file);
-    data.append("version", String(contact.version));
-    try {
-      const response = await fetch(`${base}/photo`, {
-        method: "POST", credentials: "same-origin", body: data,
-        headers: { "X-CSRF-Token": root.dataset.csrf || "", Accept: "application/json" },
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error((result.details || []).join(" ") || result.error || "Das Foto konnte nicht gespeichert werden.");
-      reload();
-    } catch (error) {
-      fail(error);
-    } finally {
-      photoInput.value = "";
-    }
-  });
-  root.querySelector("[data-photo-remove]")?.addEventListener("click", async () => {
-    closeMenu();
-    const ok = await CalightModal.confirm({ title: "Foto entfernen?", content: "<p>Das Foto wird aus dem Kontakt entfernt.</p>", confirmLabel: "Entfernen", danger: true });
-    if (!ok) return;
-    api(`${base}/photo`, { method: "DELETE", body: { version: contact.version } }).then(() => reload(), fail);
-  });
 
   // Menü schließt bei Klick außerhalb.
   document.addEventListener("click", (event) => {

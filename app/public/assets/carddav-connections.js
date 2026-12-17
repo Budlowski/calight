@@ -291,7 +291,7 @@
       if (action === "remove") {
         const ok = await CalightModal.confirm({
           title: "Verbindung entfernen?",
-          content: `<p>„${esc(connection.name)}“ und das gespeicherte Passwort werden aus Calight entfernt. Auf dem Server wird nichts verändert.</p>`,
+          html: `<p>„${esc(connection.name)}“ und das gespeicherte Passwort werden aus Calight entfernt. Auf dem Server wird nichts verändert.</p>`,
           confirmLabel: "Entfernen",
           danger: true,
         });

@@ -255,7 +255,7 @@
   root.querySelector("[data-cancel]").addEventListener("click", async (event) => {
     if (!dirty) return;
     event.preventDefault();
-    const ok = await CalightModal.confirm({ title: "Änderungen verwerfen?", content: "<p>Die Eingaben wurden noch nicht gespeichert.</p>", confirmLabel: "Verwerfen", danger: true });
+    const ok = await CalightModal.confirm({ title: "Änderungen verwerfen?", html: "<p>Die Eingaben wurden noch nicht gespeichert.</p>", confirmLabel: "Verwerfen", danger: true });
     if (ok) {
       dirty = false;
       location.href = root.dataset.backUrl;
@@ -296,7 +296,7 @@
     conflictBox.scrollIntoView({ block: "center", behavior: "smooth" });
     conflictBox.querySelector("[data-conflict-reload]").addEventListener("click", async (event) => {
       const button = event.currentTarget;
-      const ok = await CalightModal.confirm({ title: "Serverstand laden?", content: "<p>Ihre nicht gespeicherten Eingaben werden verworfen. Bitte notieren Sie wichtige Änderungen vorher.</p>", confirmLabel: "Neu laden", danger: true });
+      const ok = await CalightModal.confirm({ title: "Serverstand laden?", html: "<p>Ihre nicht gespeicherten Eingaben werden verworfen. Bitte notieren Sie wichtige Änderungen vorher.</p>", confirmLabel: "Neu laden", danger: true });
       if (!ok) return;
       button.disabled = true;
       try {

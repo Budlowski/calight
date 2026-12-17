@@ -133,14 +133,11 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                         <div class="contact-more-menu">
                             <?php if ($canManage && $roleState($customer) !== 'active'): ?><button type="button" data-role-action="customer:<?= $customer === null ? 'assign' : 'reactivate' ?>" data-icon="user-check"><?= $customer === null ? 'Als Kunde führen' : 'Kundenrolle reaktivieren' ?></button><?php endif; ?>
                             <?php if ($canManage && $roleState($supplier) !== 'active'): ?><button type="button" data-role-action="supplier:<?= $supplier === null ? 'assign' : 'reactivate' ?>" data-icon="truck"><?= $supplier === null ? 'Als Lieferant führen' : 'Lieferantenrolle reaktivieren' ?></button><?php endif; ?>
-                            <?php if ($permissions['photo'] && !$archived): ?><button type="button" data-photo-upload data-icon="image-plus"><?= $contact['card']['has_photo'] ? 'Foto ersetzen' : 'Foto hinzufügen' ?></button><?php endif; ?>
-                            <?php if ($permissions['write'] && !$archived && $contact['card']['has_photo']): ?><button type="button" data-photo-remove data-icon="image-off">Foto entfernen</button><?php endif; ?>
                             <?php if ($permissions['move']): ?><button type="button" data-move data-icon="folder-input"><?= $remote !== null ? 'In lokales Kontaktbuch übernehmen' : 'In anderes Kontaktbuch verschieben' ?></button><?php endif; ?>
                             <?php if ($permissions['archive']): ?><button type="button" data-archive="<?= $archived ? '0' : '1' ?>" data-icon="<?= $archived ? 'refresh-cw' : 'archive' ?>"><?= $archived ? 'Kontakt reaktivieren' : 'Kontakt archivieren' ?></button><?php endif; ?>
-                            <?php if ($permissions['delete']): ?><button type="button" class="danger" data-delete data-icon="trash-2"><?= $remote !== null ? 'Kontakt auf dem Server löschen' : 'Kontakt löschen' ?></button><?php endif; ?>
+                            <?php if ($permissions['delete']): ?><button type="button" class="danger" data-delete data-icon="trash"><?= $remote !== null ? 'Kontakt auf dem Server löschen' : 'Kontakt löschen' ?></button><?php endif; ?>
                         </div>
                     </details>
-                    <input type="file" accept="image/jpeg,image/png,image/gif" data-photo-input hidden>
                 <?php endif; ?>
             </div>
         </div>
