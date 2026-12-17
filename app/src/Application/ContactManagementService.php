@@ -55,9 +55,10 @@ final readonly class ContactManagementService
     {
         $role = $this->requirePermission($actor, 'contacts.read');
         $query = ListQuery::fromArray($parameters, ContactRepository::SORTS, 'name', ContactRepository::FILTERS);
-        $page = $this->repository->page($query, ContactBookAccess::condition($role));
+        $page = $this->repository->page($query, ContactBookAccess::condition($role), ContactBookAccess::condition($role, 'o.book_id')[0]);
         $page['items'] = array_map(static fn (array $row): array => [
             'id' => $row['id'], 'kind' => $row['kind'], 'displayName' => $row['display_name'], 'organization' => $row['organization'],
+            'linkedOrganization' => $row['linked_organization'] ?? null,
             'email' => $row['primary_email'], 'phone' => $row['primary_phone'], 'postalCode' => $row['primary_postal_code'],
             'city' => $row['primary_city'], 'status' => $row['status'], 'updatedAt' => $row['updated_at'],
             'bookId' => $row['book_id'], 'bookName' => $row['book_name'], 'hasPhoto' => (int) $row['has_photo'] === 1,

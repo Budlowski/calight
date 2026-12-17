@@ -6,7 +6,7 @@ use App\Http\Session;
 
 $card = $contact['card'];
 // Anschriften nur mit Land (Standard „Deutschland“ der bisherigen Kundenanlage) gelten in der Anzeige als leer.
-$card['addresses'] = array_values(array_filter($card['addresses'], static fn (array $a): bool => trim($a['street'] . $a['house_number'] . $a['postal_code'] . $a['city']) !== ''));
+$card['addresses'] = array_values(array_filter($card['addresses'], static fn (array $a): bool => trim(($a['extension'] ?? '') . $a['street'] . $a['house_number'] . $a['postal_code'] . $a['city']) !== ''));
 $title = $contact['displayName'];
 $contentClass = 'content-wide';
 $permissions = $contact['permissions'];
@@ -23,7 +23,7 @@ $orderStatusLabels = ['open' => 'Offen', 'in_progress' => 'In Bearbeitung', 'com
 $telHref = static fn (string $phone): string => 'tel:' . preg_replace('/[^0-9+]/', '', $phone);
 $websiteHref = static fn (string $url): ?string => preg_match('#^https?://#i', $url) === 1 ? $url : (preg_match('#^[\w.-]+\.[a-z]{2,}(/.*)?$#i', $url) === 1 ? 'https://' . $url : null);
 $addressLine = static fn (array $a): string => implode(', ', array_filter([
-    trim($a['street'] . ' ' . $a['house_number']), trim($a['postal_code'] . ' ' . $a['city']), $a['country'] !== 'Deutschland' ? $a['country'] : '',
+    $a['extension'] ?? '', trim($a['street'] . ' ' . $a['house_number']), trim($a['postal_code'] . ' ' . $a['city']), $a['country'] !== 'Deutschland' ? $a['country'] : '',
 ]));
 $mapHref = static fn (array $a): string => 'https://www.openstreetmap.org/search?query=' . rawurlencode(implode(', ', array_filter([
     trim($a['street'] . ' ' . $a['house_number']), trim($a['postal_code'] . ' ' . $a['city']), $a['country'],
@@ -34,6 +34,8 @@ $mainEmail = $card['emails'][0] ?? null;
 foreach ($card['emails'] as $email) { if ($email['pref']) { $mainEmail = $email; break; } }
 $mainAddress = $card['addresses'][0] ?? null;
 foreach ($card['addresses'] as $address) { if ($address['main']) { $mainAddress = $address; break; } }
+$copyButton = static fn (string $value, string $label): string => '<button class="icon-button contact-copy" type="button" data-icon="copy" data-copy="'
+    . $escape($value) . '" title="' . $escape($label) . ' kopieren" aria-label="' . $escape($label) . ' kopieren"></button>';
 $roleState = static fn (?array $role): string => $role === null ? 'none' : $role['state'];
 $roleBadge = static function (string $label, ?array $role) use ($escape): string {
     if ($role === null) {
@@ -89,18 +91,25 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 <?php if ($contact['hasThumbnail']): ?>
                     <img class="contact-photo" src="/api/contacts/<?= $escape(rawurlencode($contact['id'])) ?>/photo?v=<?= $escape((string) $contact['version']) ?>" alt="Foto von <?= $escape($contact['displayName']) ?>" width="72" height="72">
                 <?php else: ?>
-                    <span class="contact-photo" data-icon="<?= $isOrg ? 'building' : 'user' ?>" aria-hidden="true"></span>
+                    <span class="contact-photo" aria-hidden="true"><?= $escape(mb_strtoupper(implode('', array_map(static fn (string $w): string => mb_substr($w, 0, 1), array_slice(preg_split('/\s+/u', trim($contact['displayName'])) ?: [], 0, 2))))) ?></span>
                 <?php endif; ?>
             </div>
             <div class="order-heading-main">
-                <span class="service-number"><?= $isOrg ? 'Organisation' : 'Person' ?><?= $contact['book']['name'] !== '' ? ' · ' . $escape($contact['book']['name']) : '' ?></span>
+                <span class="service-number"><?= $isOrg ? 'Organisation' : 'Person' ?><?php if (!$isOrg && $card['organization'] !== ''): ?> · <?= $escape(trim($card['title'] . ' bei ' . $card['organization'])) ?><?php elseif (!$isOrg && $card['title'] !== ''): ?> · <?= $escape($card['title']) ?><?php endif; ?></span>
                 <h1><?= $escape($contact['displayName']) ?></h1>
                 <div class="document-status-line">
                     <?= $roleBadge('Kunde', $customer) ?><?= $roleBadge('Lieferant', $supplier) ?>
                     <?php if ($archived): ?><span class="status-badge status-archived">Archiviert</span><?php endif; ?>
                     <?php if ($contact['status'] === 'source_missing'): ?><span class="status-badge status-archived">Quelle nicht verfügbar</span><?php endif; ?>
-                    <?php if (!$isOrg && $card['organization'] !== ''): ?><span><?= $escape(trim($card['title'] . ' · ' . $card['organization'], ' ·')) ?></span><?php endif; ?>
+                    <?php if ($contact['book']['name'] !== ''): ?><span class="status-badge contact-book-badge" data-icon="contact" title="Gespeichert im Kontaktbuch „<?= $escape($contact['book']['name']) ?>“">Kontaktbuch: <?= $escape($contact['book']['name']) ?></span><?php endif; ?>
                 </div>
+                <?php if ($mainPhone !== null || $mainEmail !== null || $mainAddress !== null): ?>
+                    <div class="contact-quick-actions" aria-label="Schnellaktionen">
+                        <?php if ($mainPhone !== null): ?><a class="button button-light button-small" data-icon="phone" href="<?= $escape($telHref($mainPhone['value'])) ?>" title="<?= $escape($mainPhone['value']) ?>">Anrufen</a><?php endif; ?>
+                        <?php if ($mainEmail !== null): ?><a class="button button-light button-small" data-icon="mail" href="mailto:<?= $escape($mainEmail['value']) ?>" title="<?= $escape($mainEmail['value']) ?>">E-Mail</a><?php endif; ?>
+                        <?php if ($mainAddress !== null): ?><a class="button button-light button-small" data-icon="map-pin" href="<?= $escape($mapHref($mainAddress)) ?>" target="_blank" rel="noopener noreferrer" title="<?= $escape($addressLine($mainAddress)) ?>">Karte</a><?php endif; ?>
+                    </div>
+                <?php endif; ?>
             </div>
             <div class="order-detail-actions">
                 <?php if ($permissions['write'] && !$archived): ?>
@@ -123,26 +132,21 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 <?php endif; ?>
             </div>
         </div>
-        <dl class="project-facts">
-            <div><dt><?= $escape($mainPhone !== null ? ($phoneTypes[$mainPhone['type']] ?? 'Telefon') : 'Telefon') ?></dt><dd><?php if ($mainPhone !== null): ?><a href="<?= $escape($telHref($mainPhone['value'])) ?>"><?= $escape($mainPhone['value']) ?></a><?php else: ?>–<?php endif; ?></dd></div>
-            <div><dt>E-Mail</dt><dd><?php if ($mainEmail !== null): ?><a href="mailto:<?= $escape($mainEmail['value']) ?>"><?= $escape($mainEmail['value']) ?></a><?php else: ?>–<?php endif; ?></dd></div>
-            <div><dt>Hauptanschrift</dt><dd><?php if ($mainAddress !== null): ?><a href="<?= $escape($mapHref($mainAddress)) ?>" target="_blank" rel="noopener noreferrer" title="In Karte öffnen"><?= $escape($addressLine($mainAddress)) ?></a><?php else: ?>–<?php endif; ?></dd></div>
-        </dl>
     </section>
 
     <nav class="tabs order-tabs" aria-label="Kontaktbereiche" role="tablist">
         <?php foreach ($tabs as $key => $label): ?><button class="tab-button<?= $key === 'overview' ? ' active' : '' ?>" type="button" role="tab" aria-selected="<?= $key === 'overview' ? 'true' : 'false' ?>" aria-controls="contact-panel-<?= $escape($key) ?>" data-contact-tab="<?= $escape($key) ?>"><?= $escape($label) ?></button><?php endforeach; ?>
     </nav>
 
-    <div class="tab-panel" id="contact-panel-overview" role="tabpanel" data-contact-panel="overview">
+    <div class="tab-panel contact-tab-panel" id="contact-panel-overview" role="tabpanel" data-contact-panel="overview">
         <section class="card">
             <div class="contact-overview-grid">
                 <div>
                     <h2>Kommunikation</h2>
                     <?php if ($card['phones'] === [] && $card['emails'] === [] && $card['websites'] === []): ?><p class="muted">Keine Kommunikationsdaten hinterlegt.</p><?php endif; ?>
                     <dl class="contact-value-list">
-                        <?php foreach ($card['phones'] as $phone): ?><div data-phone><dt><?= $escape($phoneTypes[$phone['type']] ?? 'Telefon') ?><?= $phone['pref'] ? ' · bevorzugt' : '' ?></dt><dd><a href="<?= $escape($telHref($phone['value'])) ?>"><?= $escape($phone['value']) ?></a></dd></div><?php endforeach; ?>
-                        <?php foreach ($card['emails'] as $email): ?><div data-email><dt><?= $escape($emailTypes[$email['type']] ?? 'E-Mail') ?><?= $email['pref'] ? ' · bevorzugt' : '' ?></dt><dd><a href="mailto:<?= $escape($email['value']) ?>"><?= $escape($email['value']) ?></a></dd></div><?php endforeach; ?>
+                        <?php foreach ($card['phones'] as $phone): ?><div data-phone><dt><?= $escape($phoneTypes[$phone['type']] ?? 'Telefon') ?><?= $phone['pref'] ? ' · bevorzugt' : '' ?></dt><dd><a href="<?= $escape($telHref($phone['value'])) ?>"><?= $escape($phone['value']) ?></a><?= $copyButton($phone['value'], 'Telefonnummer') ?></dd></div><?php endforeach; ?>
+                        <?php foreach ($card['emails'] as $email): ?><div data-email><dt><?= $escape($emailTypes[$email['type']] ?? 'E-Mail') ?><?= $email['pref'] ? ' · bevorzugt' : '' ?></dt><dd><a href="mailto:<?= $escape($email['value']) ?>"><?= $escape($email['value']) ?></a><?= $copyButton($email['value'], 'E-Mail-Adresse') ?></dd></div><?php endforeach; ?>
                         <?php foreach ($card['websites'] as $website): $href = $websiteHref($website['value']); ?><div><dt>Website</dt><dd><?php if ($href !== null): ?><a href="<?= $escape($href) ?>" target="_blank" rel="noopener noreferrer"><?= $escape($website['value']) ?></a><?php else: ?><?= $escape($website['value']) ?><?php endif; ?></dd></div><?php endforeach; ?>
                     </dl>
                 </div>
@@ -152,7 +156,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                     <dl class="contact-value-list">
                         <?php foreach ($card['addresses'] as $address): ?>
                             <div data-address><dt><?= $escape(trim(($purposes[$address['purpose']] ?? 'Adresse') . ($address['label'] !== '' ? ' · ' . $address['label'] : '') . ($address['main'] ? ' · Hauptanschrift' : ''))) ?></dt>
-                                <dd><a href="<?= $escape($mapHref($address)) ?>" target="_blank" rel="noopener noreferrer" data-icon="map-pin" title="In Karte öffnen"><?= $escape($addressLine($address) ?: '–') ?></a></dd></div>
+                                <dd><a href="<?= $escape($mapHref($address)) ?>" target="_blank" rel="noopener noreferrer" data-icon="map-pin" title="In Karte öffnen"><?= $escape($addressLine($address) ?: '–') ?></a><?= $copyButton(implode("\n", array_filter([$isOrg ? $contact['displayName'] : trim($contact['displayName'] . ($card['organization'] !== '' ? "\n" . $card['organization'] : '')), $address['extension'] ?? '', trim($address['street'] . ' ' . $address['house_number']), trim($address['postal_code'] . ' ' . $address['city']), $address['country'] !== 'Deutschland' ? $address['country'] : ''])), 'Anschrift') ?></dd></div>
                         <?php endforeach; ?>
                     </dl>
                 </div>
@@ -168,7 +172,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         </section>
     </div>
 
-    <div class="tab-panel" id="contact-panel-relations" role="tabpanel" data-contact-panel="relations" hidden>
+    <div class="tab-panel contact-tab-panel" id="contact-panel-relations" role="tabpanel" data-contact-panel="relations" hidden>
         <section class="card">
             <div class="section-heading">
                 <div><h2>Ansprechpartner</h2><span class="muted"><?= count($persons) ?> aktiv</span></div>
@@ -201,7 +205,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <?php endif; ?>
     </div>
 
-    <div class="tab-panel" id="contact-panel-roles" role="tabpanel" data-contact-panel="roles" hidden>
+    <div class="tab-panel contact-tab-panel" id="contact-panel-roles" role="tabpanel" data-contact-panel="roles" hidden>
         <div class="contact-role-grid">
             <?php foreach (['customer' => ['Kunde', $customer, 'Kundennummer'], 'supplier' => ['Lieferant', $supplier, 'Lieferantennummer']] as $type => [$label, $role, $numberLabel]): ?>
                 <section class="card contact-role-card" data-role-card="<?= $escape($type) ?>">
@@ -241,14 +245,14 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         </div>
     </div>
 
-    <div class="tab-panel" id="contact-panel-processes" role="tabpanel" data-contact-panel="processes" hidden>
+    <div class="tab-panel contact-tab-panel" id="contact-panel-processes" role="tabpanel" data-contact-panel="processes" hidden>
         <?php if ($customer === null && $supplier === null): ?>
-            <section class="card"><p class="empty-state">Vorgänge entstehen über die Geschäftsrollen Kunde bzw. Lieferant.</p></section>
+            <section class="card"><p class="empty-state contact-empty">Vorgänge entstehen über die Geschäftsrollen Kunde bzw. Lieferant.</p></section>
         <?php endif; ?>
         <?php if ($customer !== null && $canReadOffers): ?>
             <section class="card">
-                <div class="section-heading"><div><h2>Angebote</h2><span class="muted"><?= count($offers) ?> Einträge</span></div></div>
-                <?php if ($offers === []): ?><p class="empty-state">Noch keine Angebote für diesen Kunden.</p><?php else: ?>
+                <div class="section-heading"><div><h2>Angebote (<?= count($offers) ?>)</h2></div></div>
+                <?php if ($offers === []): ?><p class="empty-state contact-empty">Noch keine Angebote für diesen Kunden.</p><?php else: ?>
                     <div class="offer-detail-list">
                         <?php foreach ($offers as $item):
                             $displayDate = $item['status'] === 'draft' || empty($item['submittedAt']) ? $item['updatedAt'] : $item['submittedAt'];
@@ -258,7 +262,6 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                                 <span class="status-badge status-<?= $escape($item['status']) ?>"><?= $escape($offerStatusLabels[$item['status']] ?? $item['status']) ?></span>
                                 <span><?= ($item['documentType'] ?? 'offer') === 'change_order' ? 'Nachtrag' : 'Angebot' ?></span>
                                 <time datetime="<?= $escape($displayDate) ?>"><?= $escape((new DateTimeImmutable($displayDate))->format('d.m.Y H:i')) ?></time>
-                                <span aria-hidden="true"></span>
                             </div>
                         <?php endforeach; ?>
                     </div>
@@ -267,8 +270,8 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <?php endif; ?>
         <?php if ($customer !== null && $canReadOrders): ?>
             <section class="card">
-                <div class="section-heading"><div><h2>Aufträge</h2><span class="muted"><?= count($orders) ?> Einträge</span></div></div>
-                <?php if ($orders === []): ?><p class="empty-state">Noch keine Aufträge für diesen Kunden.</p><?php else: ?>
+                <div class="section-heading"><div><h2>Aufträge (<?= count($orders) ?>)</h2></div></div>
+                <?php if ($orders === []): ?><p class="empty-state contact-empty">Noch keine Aufträge für diesen Kunden.</p><?php else: ?>
                     <div class="offer-detail-list">
                         <?php foreach ($orders as $item): $object = trim(($item['projectNumber'] ?? '') . ' · ' . ($item['projectName'] ?? ''), ' ·'); ?>
                             <div class="offer-detail-row">
@@ -276,7 +279,6 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                                 <span class="status-badge status-<?= $escape($item['status']) ?>"><?= $escape($orderStatusLabels[$item['status']] ?? $item['status']) ?></span>
                                 <span><?= $item['orderType'] === 'regie' ? 'Regie' : 'Angebot' ?></span>
                                 <time datetime="<?= $escape($item['orderDate']) ?>"><?= $escape((new DateTimeImmutable($item['orderDate']))->format('d.m.Y')) ?></time>
-                                <span aria-hidden="true"></span>
                             </div>
                         <?php endforeach; ?>
                     </div>
@@ -285,9 +287,9 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <?php endif; ?>
         <?php if ($supplier !== null && $canReadPurchases): ?>
             <section class="card">
-                <div class="section-heading"><div><h2>Bestellungen</h2><span class="muted"><?= $escape((string) $purchaseOrderTotal) ?> Einträge</span></div>
+                <div class="section-heading"><div><h2>Bestellungen (<?= $escape((string) $purchaseOrderTotal) ?>)</h2></div>
                     <?php if ($purchaseOrderTotal > count($purchaseOrders)): ?><a class="button button-light" href="/purchase-orders?supplier=<?= $escape(rawurlencode($supplier['id'])) ?>">Alle anzeigen</a><?php endif; ?></div>
-                <?php if ($purchaseOrders === []): ?><p class="empty-state">Noch keine Bestellungen bei diesem Lieferanten.</p><?php else: ?>
+                <?php if ($purchaseOrders === []): ?><p class="empty-state contact-empty">Noch keine Bestellungen bei diesem Lieferanten.</p><?php else: ?>
                     <div class="offer-detail-list">
                         <?php foreach ($purchaseOrders as $item): ?>
                             <div class="offer-detail-row">
@@ -295,7 +297,6 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                                 <span class="status-badge status-<?= $escape($item['status']) ?>"><?= $escape($item['statusLabel']) ?></span>
                                 <span><?= $escape($item['deliveryLabel']) ?></span>
                                 <time datetime="<?= $escape((string) $item['orderDate']) ?>"><?= $item['orderDate'] ? $escape((new DateTimeImmutable($item['orderDate']))->format('d.m.Y')) : '–' ?></time>
-                                <span aria-hidden="true"></span>
                             </div>
                         <?php endforeach; ?>
                     </div>
@@ -304,7 +305,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <?php endif; ?>
     </div>
 
-    <div class="tab-panel" id="contact-panel-documents" role="tabpanel" data-contact-panel="documents" hidden>
+    <div class="tab-panel contact-tab-panel" id="contact-panel-documents" role="tabpanel" data-contact-panel="documents" hidden>
         <?php
         // Dokumente bleiben an ihren bisherigen Zielen: Kunden über die Kundenrolle, sonst am Kontakt.
         $documentTarget = $customer !== null ? ['customer', (string) $customer['id']] : ['contact', (string) $contact['id']];

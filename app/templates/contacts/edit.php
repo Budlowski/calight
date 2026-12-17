@@ -5,7 +5,8 @@
 use App\Http\Session;
 
 $isNew = $contact === null;
-$title = $isNew ? 'Kontakt anlegen' : $contact['displayName'] . ' bearbeiten';
+$newLabel = match ($initialRole) { 'customer' => 'Kunde anlegen', 'supplier' => 'Lieferant anlegen', default => 'Kontakt anlegen' };
+$title = $isNew ? $newLabel : $contact['displayName'] . ' bearbeiten';
 $contentClass = 'content-wide';
 $writableBooks = array_values(array_filter($books, static fn (array $book): bool => $book['canWrite']));
 $defaultBook = '';
@@ -25,10 +26,10 @@ $backUrl = $isNew ? ($relateTo !== null ? '/contacts/' . rawurlencode($relateTo[
         </ol>
     </nav>
 
-    <form class="form-stack" data-contact-form novalidate>
+    <form class="contact-editor-form" data-contact-form novalidate>
         <section class="card form-stack">
             <div class="section-heading">
-                <h1><?= $isNew ? ($relateTo !== null ? 'Neue Person für ' . $escape($relateTo['displayName']) : 'Kontakt anlegen') : $escape($contact['displayName']) . ' bearbeiten' ?></h1>
+                <h1><?= $isNew ? ($relateTo !== null ? 'Neue Person für ' . $escape($relateTo['displayName']) : $escape($newLabel)) : $escape($contact['displayName']) . ' bearbeiten' ?></h1>
             </div>
             <div class="segmented contact-kind-switch" role="radiogroup" aria-label="Art des Kontakts">
                 <label><input type="radio" name="kind" value="individual"> <span data-icon="user">Person</span></label>
@@ -51,24 +52,41 @@ $backUrl = $isNew ? ($relateTo !== null ? '/contacts/' . rawurlencode($relateTo[
             </details>
         </section>
 
-        <section class="card form-stack">
-            <h2>Telefon und E-Mail</h2>
-            <div class="contact-multi" data-list="phones"></div>
-            <button class="button button-light button-small" type="button" data-add="phones" data-icon="plus">Telefonnummer</button>
-            <div class="contact-multi" data-list="emails"></div>
-            <button class="button button-light button-small" type="button" data-add="emails" data-icon="plus">E-Mail-Adresse</button>
+        <section class="card form-stack contact-photo-editor">
+            <h2>Kontaktbild</h2>
+            <div class="contact-photo-row">
+                <span class="contact-photo" data-photo-preview aria-hidden="true"></span>
+                <div class="contact-section-actions">
+                    <button class="button button-light button-small" type="button" data-photo-pick data-icon="image-plus">Bild wählen</button>
+                    <button class="button button-light button-small" type="button" data-photo-clear data-icon="image-off" hidden>Bild entfernen</button>
+                </div>
+                <input type="file" accept="image/jpeg,image/png,image/gif" data-photo-file hidden>
+            </div>
+            <small class="muted" data-photo-hint>JPEG, PNG oder GIF, höchstens 10 MiB. Wird sofort gespeichert<?= $isNew ? ' (bei Neuanlage nach dem Anlegen)' : '' ?>.</small>
         </section>
 
         <section class="card form-stack">
+            <h2>Telefon</h2>
+            <div class="contact-multi" data-list="phones"></div>
+            <button class="button button-light button-small" type="button" data-add="phones" data-icon="plus">Telefonnummer hinzufügen</button>
+        </section>
+
+        <section class="card form-stack">
+            <h2>E-Mail</h2>
+            <div class="contact-multi" data-list="emails"></div>
+            <button class="button button-light button-small" type="button" data-add="emails" data-icon="plus">E-Mail-Adresse hinzufügen</button>
+        </section>
+
+        <section class="card form-stack contact-editor-wide">
             <h2>Anschriften</h2>
             <div class="contact-multi" data-list="addresses"></div>
-            <button class="button button-light button-small" type="button" data-add="addresses" data-icon="plus">Anschrift</button>
+            <button class="button button-light button-small" type="button" data-add="addresses" data-icon="plus">Anschrift hinzufügen</button>
         </section>
 
         <section class="card form-stack">
             <h2>Weitere Angaben</h2>
             <div class="contact-multi" data-list="websites"></div>
-            <button class="button button-light button-small" type="button" data-add="websites" data-icon="plus">Website</button>
+            <button class="button button-light button-small" type="button" data-add="websites" data-icon="plus">Website hinzufügen</button>
             <label><span class="field-label">Kategorien</span><input name="categories" maxlength="1000" placeholder="z. B. Architekt, Stammkunde"><small class="muted">Mehrere Kategorien mit Komma trennen.</small></label>
             <label><span class="field-label">Notiz</span><textarea name="note" rows="4" maxlength="5000"></textarea></label>
             <p class="muted contact-hint" data-other-properties hidden data-icon="info"></p>
@@ -99,10 +117,10 @@ $backUrl = $isNew ? ($relateTo !== null ? '/contacts/' . rawurlencode($relateTo[
             </section>
         <?php endif; ?>
 
-        <p class="field-error" data-form-error role="alert" hidden></p>
-        <div class="form-actions contact-form-actions">
+        <p class="field-error contact-editor-wide" data-form-error role="alert" hidden></p>
+        <div class="form-actions contact-form-actions contact-editor-wide">
             <a class="button button-light" href="<?= $escape($backUrl) ?>" data-cancel>Abbrechen</a>
-            <button class="button" type="submit" data-icon="save"><?= $isNew ? 'Kontakt anlegen' : 'Speichern' ?></button>
+            <button class="button" type="submit" data-icon="save"><?= $isNew ? $escape($newLabel) : 'Speichern' ?></button>
         </div>
     </form>
 </div>

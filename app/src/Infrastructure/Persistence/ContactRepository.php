@@ -30,9 +30,10 @@ final readonly class ContactRepository
      * Seite der Kontaktübersicht. Lädt nie die vCard; nur Index- und Rollenspalten.
      *
      * @param array{0:string,1:array<string,string>} $bookCondition aus ContactBookAccess::condition()
+     * @param string $linkedBookCondition dieselbe Bedingung für Spalte o.book_id (verknüpfte Organisation, nur lesbare Bücher)
      * @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string}
      */
-    public function page(ListQuery $query, array $bookCondition): array
+    public function page(ListQuery $query, array $bookCondition, string $linkedBookCondition = '1 = 0'): array
     {
         $from = 'contacts c JOIN contact_books b ON b.id = c.book_id
             LEFT JOIN customers cu ON cu.contact_id = c.id
@@ -64,6 +65,9 @@ final readonly class ContactRepository
             "c.id, c.kind, c.display_name, c.organization, c.primary_email, c.primary_phone, c.primary_postal_code, c.primary_city,
              c.status, c.updated_at, c.book_id, b.name AS book_name,
              EXISTS (SELECT 1 FROM contact_photos ph WHERE ph.contact_id = c.id) AS has_photo,
+             (SELECT o.display_name FROM contact_relations r JOIN contacts o ON o.id = r.target_contact_id
+                WHERE r.person_contact_id = c.id AND r.ended_at IS NULL AND o.kind = 'org' AND o.status <> 'archived' AND ({$linkedBookCondition})
+                ORDER BY r.is_primary DESC, r.sort_order, o.sort_name LIMIT 1) AS linked_organization,
              cu.id AS customer_id, cu.customer_number, cu.active AS customer_active, cu.role_ended_at AS customer_ended_at,
              su.id AS supplier_id, su.supplier_number, su.active AS supplier_active, su.role_ended_at AS supplier_ended_at",
             $from,

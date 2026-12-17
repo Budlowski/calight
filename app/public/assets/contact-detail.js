@@ -40,6 +40,30 @@
   const fail = (error) => notify(message, error.message, "error");
   const closeMenu = () => root.querySelector(".contact-more-actions")?.removeAttribute("open");
 
+  // Kommunikationsdaten und Anschriften kopieren (Clipboard-API, Rückfall über Textauswahl).
+  root.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-copy]");
+    if (!button) return;
+    const text = button.dataset.copy;
+    try {
+      if (navigator.clipboard && isSecureContext) await navigator.clipboard.writeText(text);
+      else {
+        const area = Object.assign(document.createElement("textarea"), { value: text });
+        area.setAttribute("readonly", "");
+        area.style.cssText = "position:fixed;opacity:0";
+        document.body.append(area);
+        area.select();
+        document.execCommand("copy");
+        area.remove();
+      }
+      button.classList.add("is-copied");
+      button.title = "Kopiert";
+      setTimeout(() => { button.classList.remove("is-copied"); button.title = button.getAttribute("aria-label"); }, 1500);
+    } catch {
+      notify(message, "Kopieren ist in diesem Browser nicht möglich.", "error");
+    }
+  });
+
   // -------------------------------------------------------------------------
   // Formularbausteine für Dialoge
   // -------------------------------------------------------------------------
