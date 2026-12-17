@@ -78,4 +78,18 @@ final class VCardDocumentTest extends TestCase
         $this->assertSame(VCardDocument::sha256($first), VCardDocument::sha256($parsed->serialize()), 'Gleiche Werte ändern die vCard nicht.');
         $this->assertSame('Beispiel, Erika', $parsed->index()['sort_name']);
     }
+
+    public function testRemovingGroupedValueDropsItsLabelOnly(): void
+    {
+        $source = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:apple-9\r\nN:Klein;Eva;;;\r\nFN:Eva Klein\r\n"
+            . "item1.EMAIL;TYPE=INTERNET:alt@example.com\r\nitem1.X-ABLabel:Alt\r\nitem2.EMAIL;TYPE=INTERNET:neu@example.com\r\nitem2.X-ABLabel:Neu\r\n"
+            . "X-CUSTOM:bleibt\r\nEND:VCARD\r\n";
+        $card = VCardDocument::parse($source);
+        $data = $card->editable();
+        $data['emails'] = array_values(array_filter($data['emails'], static fn (array $row): bool => $row['value'] === 'neu@example.com'));
+        $card->applyEditable($data);
+        $serialized = $card->serialize();
+        $this->assertTrue(!str_contains($serialized, 'alt@example.com') && !str_contains($serialized, 'X-ABLabel:Alt'), 'Gelöschter Wert ohne verwaiste Bezeichnung.');
+        $this->assertTrue(str_contains($serialized, 'item2.X-ABLabel:Neu') && str_contains($serialized, 'X-CUSTOM:bleibt'), 'Andere Gruppen und eigene Felder bleiben.');
+    }
 }

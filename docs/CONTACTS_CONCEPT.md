@@ -1118,3 +1118,21 @@ Migration `0059_business_contacts`: `offers.contact_person_id`/`customer_address
 - **Historie:** Ausgestellte Dokumente und Bestell-Datenstände bleiben unverändert; bestehende Zuordnungen beendeter Beziehungen bleiben sichtbar, werden aber nicht neu angeboten.
 
 **Abweichungen:** Für Ansprechpartner im Picker werden Buchrechte nicht geprüft (Geschäftspartnerinformation nach 7.3). Die bisherige Lieferanten-Schnellanlage der Bestellungen bleibt als Ausweichweg ohne Kontaktrechte. Aufträge drucken keine Anschrift, daher keine Anschriftenwahl im Auftrag; Lieferanschrift bleibt Freitext. Kontaktfoto im Editor wird erst beim Speichern übernommen (Abbrechen verwirft es).
+
+## 22. Review vor Phase 4.4 (CardDAV)
+
+Modulübergreifende Prüfung von 4.1–4.3. Korrigiert:
+
+- **Buchrechte in der Kompatibilitätsschicht (mittel):** `/customers/{id}`, `/customers/{id}/edit`, `/api/customers…` (Anlage, Änderung, Kopie, Archivierung), `/api/master-data/suppliers…` und die Lieferanten-Schnellanlage `/api/purchase-orders/suppliers` prüften nur `customers.*`/`master_data.write`. Seither gilt für Rollen mit Kontaktzugriff dasselbe Buchrecht wie in der Kontaktverwaltung (`ContactBookAccess::legacyPartner`; Anlage = Standardbuch). Das verhindert auch, dass die alte Pflege später CardDAV-Kontakte lokal überschreibt. `/customers/{id}/edit` leitet mit Kontaktzugriff in den Kontakteditor (verlustfrei, mit Versionsprüfung). Geschäftspartnerinformation und Auswahl bleiben buchunabhängig (7.3/7.4).
+- **Beziehungen (niedrig):** Bearbeiten einer beendeten Beziehung reaktivierte sie stillschweigend; fehlte `primary`, wurde der Hauptansprechpartner entfernt. Jetzt 409 bzw. bisheriger Wert; erneutes Beenden bleibt folgenlos.
+- **vCard-Gruppen (niedrig, CardDAV-relevant):** Beim Löschen eines gruppierten Werts (`item1.EMAIL`) bleiben keine verwaisten Begleiteigenschaften (`item1.X-ABLabel`) zurück; andere Gruppen und unbekannte Eigenschaften bleiben unverändert.
+
+Empfehlungen (nicht umgesetzt, Grundsatz- oder Folgeentscheidungen):
+
+1. **Alte Pflege ohne Versionsprüfung:** `BusinessRoleService::updateCustomer/updateSupplier` schreiben ohne erwartete Version und gleichen Ansprechpartner pauschal ab. Erreichbar nur noch für Rollen ohne Kontaktzugriff bzw. über die Stammdaten-API; Entfernung wie geplant in Phase 5.
+2. **Stammdatenimport (JSON)** legt Lieferanten weiterhin im Standardbuch ohne Buchprüfung an (`master_data.write`); vor CardDAV-Standardbüchern festlegen, ob der Import auf lokale Bücher beschränkt bleibt.
+3. **Anschriftenschlüssel:** Ohne `X-CALIGHT-ID` ist der Schlüssel ein Hash der Anschrift. Externe Änderungen (4.4) lassen gewählte Anschriften in Entwürfen auf die vorgeschlagene Anschrift zurückfallen; ausgestellte Dokumente und Bestell-Datenstände sind nicht betroffen. Beim Abgleich `X-CALIGHT-ID` nachtragen oder Rückfall im Entwurf anzeigen.
+4. **Externe Löschungen/Artwechsel (4.4):** Kontakte mit Rollen, Beziehungen oder Vorgangsbezug (`references()`) dürfen nie gelöscht werden (FK `RESTRICT`), sondern werden `source_missing`. Ein externer Wechsel Person → Organisation bei Ansprechpartnern muss im Abgleich als Konflikt behandelt werden (`order_contacts` prüft die Art nur beim Schreiben).
+5. **Suche:** Picker und Übersicht suchen per `LIKE` über `search_text` (Tabellenscan, Grenze 20 bzw. Seitengröße). Für einige tausend Kontakte ausreichend; bei Bedarf FTS5 in Phase 5.
+
+Einschätzung: Datenmodell, Rechte und vCard-Verarbeitung sind für Phase 4.4 tragfähig.

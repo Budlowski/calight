@@ -204,6 +204,55 @@ final class ContactPickerTest extends TestCase
         });
     }
 
+    public function testLegacyPartnerRoutesRespectContactBookRights(): void
+    {
+        $this->withApplication(function (Application $app, PDO $pdo): void {
+            $this->login('office');
+            $setup = $this->setupPartners($app);
+            // Lesbarer Kunde: alte Bearbeitungsseite leitet in den Kontakteditor (verlustfrei, Versionsprüfung).
+            $edit = $app->handle($this->get('/customers/' . $setup['customer'] . '/edit'));
+            $this->assertSame('/contacts/' . $setup['customerContact'] . '/edit', $edit->headers['Location'] ?? null);
+
+            // Kunde und Lieferant in einem Buch ohne Rechte für Büro.
+            $pdo->exec("INSERT INTO contact_books(id, kind, name, created_at, updated_at) VALUES('book-private', 'local', 'Privat', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')");
+            $move = $pdo->prepare("UPDATE contacts SET book_id = 'book-private' WHERE id = :id");
+            $move->execute(['id' => $setup['customerContact']]);
+            $move->execute(['id' => $setup['supplierContact']]);
+            $this->assertSame(403, $app->handle($this->get('/customers/' . $setup['customer']))->status, 'Keine vollständige Kundenansicht ohne Buchrecht.');
+            $this->assertSame(403, $app->handle($this->get('/customers/' . $setup['customer'] . '/edit'))->status);
+            $this->assertSame(403, $this->send($app, 'PUT', '/api/customers/' . $setup['customer'], ['customerType' => 'company', 'companyName' => 'Fremd'])->status);
+            $this->assertSame(403, $this->post($app, '/api/customers/' . $setup['customer'] . '/archive', ['archived' => true])->status);
+            $this->assertSame(403, $this->post($app, '/api/customers/' . $setup['customer'] . '/copy', [])->status);
+            $this->assertSame(403, $this->post($app, '/api/master-data/suppliers/' . $setup['supplier'] . '/archive', ['archived' => true])->status);
+            $this->assertSame(1, (int) $pdo->query('SELECT active FROM suppliers WHERE id = ' . $pdo->quote($setup['supplier']))->fetchColumn(), 'Lieferant unverändert.');
+            // Geschäftspartnerinformation in Vorgängen bleibt unabhängig vom Buch (Konzept 7.3/7.4).
+            $found = $this->data($app->handle($this->get('/api/contact-picker', ['purpose' => 'offers', 'q' => 'muster'])));
+            $this->assertSame([$setup['customer']], array_column($found['items'], 'id'));
+
+            // Ohne Schreibrecht im Standardbuch keine Anlage über die alte Schnellanlage.
+            $pdo->exec("UPDATE contact_book_permissions SET access = 'read' WHERE role = 'office'");
+            $this->assertSame(403, $this->post($app, '/api/purchase-orders/suppliers', ['name' => 'Schnell GmbH'])->status);
+            $this->assertSame(403, $this->post($app, '/api/customers', ['customerType' => 'company', 'companyName' => 'Alt GmbH'])->status);
+        });
+    }
+
+    public function testEndedRelationIsNotRevivedByEditing(): void
+    {
+        $this->withApplication(function (Application $app, PDO $pdo): void {
+            $this->login('office');
+            $setup = $this->setupPartners($app);
+            $relation = (string) $pdo->query('SELECT id FROM contact_relations WHERE person_contact_id = ' . $pdo->quote($setup['person']))->fetchColumn();
+            $base = "/api/contacts/{$setup['customerContact']}/relations/{$relation}";
+            $this->assertSame(200, $this->send($app, 'PUT', $base, ['function' => 'Einkauf'])->status);
+            $row = $pdo->query('SELECT function, is_primary FROM contact_relations WHERE id = ' . $pdo->quote($relation))->fetch(PDO::FETCH_ASSOC);
+            $this->assertSame(['Einkauf', 1], [$row['function'], (int) $row['is_primary']], 'Hauptansprechpartner bleibt ohne Angabe erhalten.');
+            $this->assertSame(200, $this->post($app, $base . '/end', [])->status);
+            $this->assertSame(200, $this->post($app, $base . '/end', [])->status, 'Erneutes Beenden ist folgenlos.');
+            $this->assertSame(409, $this->send($app, 'PUT', $base, ['function' => 'Wieder da', 'primary' => true])->status, 'Beendete Beziehung wird nicht still reaktiviert.');
+            $this->assertTrue($pdo->query('SELECT ended_at FROM contact_relations WHERE id = ' . $pdo->quote($relation))->fetchColumn() !== null);
+        });
+    }
+
     /**
      * Kunde (Organisation) mit Ansprechpartnerin und zwei Anschriften, Lieferant mit
      * Ansprechpartner, beendete Kundenrolle, Kontakt ohne Rolle.
