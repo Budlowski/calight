@@ -24,4 +24,6 @@ Damit sind alle Referenzen verfügbar, bevor abhängige Artikel und Stammpositio
 
 ## Lieferanten seit Phase 4.1
 
+**Seit Phase 4.5:** Der Bereich `suppliers` ist nur noch exportierbar. Ein Lieferantenimport wird mit HTTP 422 und einem Hinweis auf die Kontaktverwaltung abgelehnt; Lieferanten werden ausschließlich als Rolle eines Kontakts gepflegt. Artikel (`cost-items`) referenzieren Lieferanten weiterhin über `supplierId`; die Lieferanten müssen im Zielsystem bereits mit derselben ID existieren. Der folgende Absatz beschreibt das Importverhalten von 4.1 bis 4.4.
+
 Format und Schlüssel bleiben unverändert. Beim Import wird je Lieferant der Organisationskontakt (Name, Anschrift in der vCard) und die Lieferantenrolle (Nummer, eigene Kundennummer, `contact` als Bestell-Empfängerzusatz `order_recipient`, Aktivstatus) angelegt bzw. über die stabile Lieferanten-ID aktualisiert; unbekannte vCard-Eigenschaften eines vorhandenen Kontakts bleiben erhalten.

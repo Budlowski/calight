@@ -121,3 +121,7 @@ Trigger verhindern Ändern und Löschen des Status. Eine Rücknahme über die An
 ## Kontakte (seit Phase 4.1)
 
 Bereich „Kontakte“ (Stammdaten): `contacts`, `contact_relations`, `contact_events`, `contact_migration_map`, `contact_photos` (seit Phase 4.2; Vorschaudateien unter `documents/contact-photos/` werden mit entfernt). Kunden- und Lieferantenrollen verweisen auf Kontakte; der Bereich ist daher nur zusammen mit „Kunden“ und „Lieferanten“ ausführbar (sonst Konflikt in der Vorschau). Wird nur „Kunden“ bereinigt, bleiben die Kontakte als eigenständige Stammdaten erhalten. Dokumentverknüpfungen mit Ziel „Ansprechpartner“ verweisen auf `contacts`. Kontaktbücher, Buchrechte, CardDAV-Verbindungen und Kontaktmigrationsläufe bleiben immer erhalten.
+
+## Hinweis Phase 4.5
+
+Die Konsolidierung hat keine Tabellen hinzugefügt oder entfernt. Die eingefrorenen Altstrukturen (`customer_contacts`, `customer_addresses`, Altspalten in `customers`/`suppliers`) werden weiterhin mit ihrem Bereich bereinigt.

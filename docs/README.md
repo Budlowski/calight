@@ -27,7 +27,7 @@ Der Fokus liegt auf einer übersichtlichen Bedienung, detaillierter Kalkulation 
 - Interne Kalkulationsübersicht und detaillierte Kalkulations-PDF
 
 ### Stammdaten
-- Kundenverwaltung
+- Kontaktverwaltung mit Kunden- und Lieferantenrollen
 - Objektverwaltung (kundenunabhängige Gebäude, Standorte, Anlagen und Bauvorhaben)
 - Artikel- und Positionsstamm
 - Lohnkostengruppen
@@ -118,7 +118,7 @@ Die folgenden Funktionen sind geplant und teilweise noch nicht implementiert.
 | 4.3 | Einheitliche Kontaktauswahl in Geschäftsvorgängen | Geplant |
 | 4.4 | Optionales Modul „CardDAV-Anbindung“: externe Kontaktbücher synchronisieren und bearbeiten | 4.4.1–4.4.2 implementiert (Verbindungen, Einbinden, lesender Abgleich); Schreiben geplant |
 | 4.4.4 | Abschluss Kontaktverwaltung (ohne Dublettenverwaltung/Zusammenführen) | Implementiert (`0062`) |
-| 4.5 | Konsolidierung der bisherigen Kunden- und Lieferantenverwaltung | Geplant |
+| 4.5 | Konsolidierung der bisherigen Kunden- und Lieferantenverwaltung | Implementiert |
 
 Die Reihenfolge und der Funktionsumfang können sich während der Entwicklung ändern.
 
