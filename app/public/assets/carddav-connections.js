@@ -19,13 +19,12 @@
 
   const stateLabel = (state) => (STATES[state] || STATES.unknown)[0];
 
-  /** Kurze Serveranzeige ohne Pfaddetails (Host und Port). */
+  /** Kurze Serveranzeige: nur Host und Port (Pfade, UUIDs und volle URL nur in den technischen Details). */
   function serverLabel(url) {
     try {
-      const parsed = new URL(url);
-      return parsed.host + (parsed.pathname && parsed.pathname !== "/" ? parsed.pathname : "");
+      return new URL(url).host;
     } catch {
-      return url || "";
+      return String(url || "").replace(/^[a-z]+:\/\//i, "").split("/")[0];
     }
   }
 
@@ -82,6 +81,9 @@
       }).join("")}</tbody></table></div>`;
   }
 
+  /** Jüngster erfolgreicher Kontaktabgleich der eingebundenen Bücher (ISO-Zeit oder null). */
+  const lastSync = (books) => (books || []).map((book) => book.lastSyncSuccessAt).filter(Boolean).sort().pop() || null;
+
   /** Karte einer Verbindung (DOM-frei, für Tests exportiert). */
   function connectionCard(connection, { esc, dateTime, moduleEnabled }) {
     const [label, badge] = STATES[connection.state] || STATES.unknown;
@@ -90,7 +92,7 @@
       `<button class="button button-light button-small" type="button" data-test="${esc(connection.id)}" data-icon="refresh-cw"${!moduleEnabled || paused ? " disabled" : ""}>Verbindung testen</button>`,
       `<span class="carddav-icon-actions">`,
       `<button class="icon-button" type="button" data-edit="${esc(connection.id)}" data-icon="square-pen" title="Bearbeiten" aria-label="Bearbeiten"${moduleEnabled ? "" : " disabled"}></button>`,
-      moduleEnabled ? `<button class="icon-button" type="button" data-${paused ? "resume" : "pause"}="${esc(connection.id)}" data-icon="${paused ? "redo-2" : "circle-stop"}" title="${paused ? "Fortsetzen" : "Pausieren (keine Serverzugriffe)"}" aria-label="${paused ? "Fortsetzen" : "Pausieren"}"></button>` : "",
+      moduleEnabled ? `<button class="icon-button" type="button" data-${paused ? "resume" : "pause"}="${esc(connection.id)}" data-icon="${paused ? "play" : "pause"}" title="${paused ? "Fortsetzen" : "Pausieren (keine Serverzugriffe)"}" aria-label="${paused ? "Fortsetzen" : "Pausieren"}"></button>` : "",
       `<button class="icon-button icon-button-danger" type="button" data-remove="${esc(connection.id)}" data-icon="trash" title="Entfernen" aria-label="Entfernen"></button>`,
       `</span>`,
     ].join("");
@@ -104,11 +106,12 @@
       <dl class="carddav-facts">
         <div><dt>Server</dt><dd>${esc(serverLabel(connection.baseUrl))}</dd></div>
         <div><dt>Benutzer</dt><dd>${esc(connection.username || "–")}</dd></div>
-        <div><dt>Letzte Prüfung</dt><dd>${esc(dateTime(connection.lastCheckedAt))}</dd></div>
+        <div><dt>Verbindung geprüft</dt><dd>${esc(dateTime(connection.lastCheckedAt))}</dd></div>
+        ${connection.integrated?.length ? `<div><dt>Letzter Kontaktabgleich</dt><dd>${esc(dateTime(lastSync(connection.integrated)))}</dd></div>` : ""}
         <div><dt>Adressbücher</dt><dd>${books.length === 1 ? "1 Adressbuch" : `${books.length} Adressbücher`}${connection.integrated?.length ? ` · ${connection.integrated.length} eingebunden` : ""}</dd></div>
       </dl>
       ${connection.lastError && connection.state !== "ok" ? `<p class="notice notice-error">${esc(connection.lastError)}</p>` : ""}
-      ${http ? '<p class="notice notice-warning carddav-http">Unverschlüsselte Verbindung (http): Passwort und Kontaktdaten werden im lokalen Netz im Klartext übertragen.</p>' : ""}
+      ${http ? '<p class="carddav-http" data-icon="info" title="Passwort und Kontaktdaten werden im lokalen Netz im Klartext übertragen.">Unverschlüsselte Verbindung (http) – nur im eigenen Netz verwenden.</p>' : ""}
       ${bookTable(connection, { esc, moduleEnabled })}
       <details class="carddav-technical"><summary>Technische Details</summary>
         <dl class="project-facts">
@@ -235,7 +238,7 @@
       <p>Adressbuch „<strong>${esc(book.name)}</strong>“ der Verbindung „${esc(connection.name)}“ in Calight einbinden.</p>
       <label><span class="field-label">Name in Calight <span aria-hidden="true">*</span></span><input name="name" maxlength="100" required value="${esc(book.name)}">
         <small class="muted">Kann später unabhängig vom Servernamen geändert werden.</small></label>
-      <label><span class="field-label">Recht der Rolle Büro</span><select name="office_access">
+      <label><span class="field-label">Bürozugriff</span><select name="office_access">
         <option value="read" selected>Lesen</option><option value="none">Kein Zugriff</option></select>
         <small class="muted">Externe Kontakte sind in Calight schreibgeschützt. Kunden- und Lieferantenrollen sowie Ansprechpartner bleiben bearbeitbar.</small></label>
       <dl class="project-facts"><div><dt>Recht auf dem Server</dt><dd>${esc(ACCESS[book.access] || ACCESS.unknown)}${book.access === "write" ? " (Calight nutzt nur das Leserecht)" : ""}</dd></div></dl>

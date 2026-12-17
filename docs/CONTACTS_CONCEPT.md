@@ -1174,3 +1174,11 @@ Abweichungen und Festlegungen:
 - Bei Zeitüberschreitung bleibt ein konsistenter Teilstand ohne Tokenfortschreibung; der nächste Lauf setzt ohne Duplikate fort.
 - Geänderte Anschriften: Angebote zeigen einen Hinweis, wenn die gewählte Anschrift nicht mehr eindeutig vorhanden ist; die Auswahl wird nicht still umgestellt (gespeicherter Schlüssel bleibt).
 - Schreiben auf den Server (ETags, If-Match) bleibt Phase 4.4.3 vorbehalten.
+
+## 25. Feinschliff nach Phase 4.4.2 (Kommunikationsdaten und Darstellung)
+
+- **Doppelte Telefonnummern** stammen aus den Original-vCards (z. B. `TEL;TYPE=HOME` und `TEL;TYPE=HOME,VOICE` mit gleicher Nummer, `TYPE=CAR` gleich `CELL,PREF`). Die vCards bleiben unverändert; `VCardDocument::communication()` fasst nur für die Anzeige gleiche Nummern (Vergleich über Ziffern, `00` = `+`) und E-Mail-Adressen (ohne Groß-/Kleinschreibung) zusammen und vereinigt deren Typen.
+- **Bevorzugte Daten** werden zentral ermittelt: Reihenfolge nach PREF-Rang (vCard 4.0 `PREF=1..100`, vCard 3.0 `TYPE=pref`), sonst Originalreihenfolge; gruppierte Eigenschaften übernehmen ihr `X-ABLABEL`. `primaryPhone()` (erste Nummer ohne reines Fax) und `primaryEmail()` speisen Index, Liste, Karten, Detail und Geschäftspartner-Angaben gleichermaßen.
+- **Sortierung**: Personen „Nachname, Vorname“, ohne strukturierten Namen aus dem Anzeigenamen abgeleitet; gespeicherte Daten bleiben unverändert.
+- **Bestehende Kontakte**: `ContactIndexRefresher` berechnet die abgeleiteten Indexspalten einmal je Regelstand (`operational_settings` `contacts.index_version`) neu – ohne vCard, Version oder Änderungszeit zu verändern.
+- **„Geändert“** in der Übersicht zeigt echte Datenänderungen: Ein Abgleich ohne inhaltliche Änderung setzt nur `contact_remote.last_seen_at`.

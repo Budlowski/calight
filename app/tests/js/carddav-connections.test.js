@@ -13,7 +13,8 @@ same(stateLabel("credentials_missing"), "Zugangsdaten neu eingeben", "credential
 same(stateLabel("disabled"), "Anbindung deaktiviert", "module off");
 same(stateLabel("irgendwas"), "Noch nicht geprüft", "fallback");
 same(serverLabel("http://192.168.1.10:5232/"), "192.168.1.10:5232", "server label");
-same(serverLabel("https://cloud.example.de/remote.php/dav/"), "cloud.example.de/remote.php/dav/", "server path");
+same(serverLabel("https://cloud.example.de/remote.php/dav/"), "cloud.example.de", "server without path");
+same(serverLabel("http://radicale:5232/anna/0f1e-uuid/"), "radicale:5232", "host and port only");
 
 // Formularwerte: leeres Passwort bleibt leer (= unverändert), lokales Netz nur mit Bestätigung.
 const data = payload({ name: " Radicale ", baseUrl: " http://radicale:5232/ ", username: "anna", password: "", privateNetwork: true, tlsDisabled: false }, { id: "c1" });
@@ -43,6 +44,7 @@ const withBooks = connectionCard({
 assert(withBooks.includes("Geschäftskontakte") && withBooks.includes("Eingebunden") && withBooks.includes('data-integrate="http://radicale:5232/anna/abcd/"'), "integration state");
 assert(!withBooks.includes('data-integrate="http://radicale:5232/anna/0f1e-uuid/"'), "no double integration");
 assert(withBooks.includes("Unverschlüsselte Verbindung (http)") && !withBooks.includes("Zertifikat wird geprüft"), "http warning");
+assert(withBooks.includes('data-icon="pause"') && withBooks.includes("Verbindung geprüft"), "pause icon and check label");
 assert(withBooks.split("0f1e-uuid").length - 1 === 1 && withBooks.indexOf("0f1e-uuid") > withBooks.indexOf("Technische Details"), "full URL only in details");
 const pausedCard = connectionCard({ id: "c4", name: "P", baseUrl: "https://x/", state: "paused", pausedAt: "2026-12-17", books: [{ name: "B", access: "read", url: "https://x/b/" }], tlsVerify: true }, { esc, dateTime, moduleEnabled: true });
 assert(/data-integrate="https:\/\/x\/b\/"[^>]*disabled/.test(pausedCard) && pausedCard.includes('data-resume="c4"'), "paused: no integration");

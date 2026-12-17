@@ -183,7 +183,7 @@ final readonly class BusinessPartnerInfo
             'last_name' => $last,
             'display_name' => (string) $row['display_name'],
             'email' => $card?->email() ?? '',
-            'phone' => $card?->phone() ?? '',
+            'phone' => $card?->primaryPhone() ?? '',
             'website' => $card?->website() ?? '',
             'vat_id' => (string) $row['vat_id'],
             'notes' => (string) $row['notes'],
@@ -225,7 +225,7 @@ final readonly class BusinessPartnerInfo
             'contact_version' => (int) ($row['contact_version'] ?? 1),
             'book_id' => $row['book_id'] ?? null,
             'email' => $card?->email() ?? '',
-            'phone' => $card?->phone() ?? '',
+            'phone' => $card?->primaryPhone() ?? '',
         ] + $main;
     }
 

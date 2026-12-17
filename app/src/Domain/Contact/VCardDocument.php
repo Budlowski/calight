@@ -161,15 +161,23 @@ final class VCardDocument
     /** Bevorzugte E-Mail-Adresse. */
     public function email(): string
     {
-        $property = $this->preferredOf($this->card->select('EMAIL'));
-        return $property === null ? '' : $this->clean((string) $property->getValue());
+        return $this->primaryEmail();
     }
 
-    /** Bevorzugte Telefonnummer ohne Mobil- und Faxnummern (Festnetz/allgemein). */
+    /**
+     * Bevorzugte Telefonnummer ohne Mobil- und Faxnummern (Festnetz/allgemein). Eine Nummer, die
+     * zugleich als Mobilnummer geführt wird (z. B. TYPE=CAR mit gleicher Nummer), wird nicht doppelt geliefert.
+     */
     public function phone(): string
     {
-        $property = $this->preferredOf($this->telephones(false));
-        return $property === null ? '' : $this->telephoneValue($property);
+        $mobile = self::phoneKey($this->mobile());
+        foreach ($this->preferredFirst($this->telephones(false)) as $property) {
+            $value = $this->telephoneValue($property);
+            if (self::phoneKey($value) !== '' && self::phoneKey($value) !== $mobile) {
+                return $value;
+            }
+        }
+        return '';
     }
 
     /** Bevorzugte Mobilnummer. */
@@ -177,6 +185,108 @@ final class VCardDocument
     {
         $property = $this->preferredOf($this->telephones(true));
         return $property === null ? '' : $this->telephoneValue($property);
+    }
+
+    /**
+     * Kommunikationsdaten für die Anzeige (zentral für Listen, Karten, Detail, Schnellaktionen
+     * und mobile Ansichten): gleiche Nummern bzw. Adressen werden zusammengefasst (Typen vereinigt,
+     * bevorzugt, wenn eine Fassung bevorzugt ist), Reihenfolge nach PREF-Rang (vCard 4.0
+     * PREF=1..100, vCard 3.0 TYPE=pref), sonst Originalreihenfolge. Gruppierte Eigenschaften
+     * übernehmen ihr X-ABLABEL. Die vCard selbst bleibt unverändert.
+     *
+     * @return array{phones:list<array{value:string,types:list<string>,label:string,pref:bool,fax:bool}>,emails:list<array{value:string,types:list<string>,label:string,pref:bool}>}
+     */
+    public function communication(): array
+    {
+        $phones = [];
+        foreach ($this->preferredFirst($this->card->select('TEL')) as $property) {
+            $value = $this->telephoneValue($property);
+            $key = self::phoneKey($value);
+            if ($key === '') {
+                continue;
+            }
+            $types = $this->displayTypes($property, ['work', 'home', 'cell', 'fax', 'car', 'pager', 'video', 'text']);
+            $this->mergeValue($phones, $key, $value, $types, $this->isPreferred($property), $this->groupLabel($property));
+        }
+        $emails = [];
+        foreach ($this->preferredFirst($this->card->select('EMAIL')) as $property) {
+            $value = $this->clean((string) $property->getValue());
+            if ($value === '') {
+                continue;
+            }
+            $this->mergeValue($emails, mb_strtolower($value), $value, $this->displayTypes($property, ['work', 'home']), $this->isPreferred($property), $this->groupLabel($property));
+        }
+        $phones = array_map(static fn (array $phone): array => $phone + ['fax' => $phone['types'] !== [] && array_diff($phone['types'], ['fax']) === []], array_values($phones));
+        return ['phones' => $phones, 'emails' => array_values($emails)];
+    }
+
+    /** Bevorzugte Telefonnummer für Listen und Schnellaktionen (ohne reine Faxnummern). */
+    public function primaryPhone(): string
+    {
+        foreach ($this->communication()['phones'] as $phone) {
+            if (!$phone['fax']) {
+                return $phone['value'];
+            }
+        }
+        return '';
+    }
+
+    public function primaryEmail(): string
+    {
+        return $this->communication()['emails'][0]['value'] ?? '';
+    }
+
+    /** Vergleichsschlüssel einer Telefonnummer: Ziffern mit führendem +, 00-Präfix als +. */
+    public static function phoneKey(string $value): string
+    {
+        $value = trim($value);
+        $digits = preg_replace('/\D+/', '', $value) ?? '';
+        if ($digits === '') {
+            return '';
+        }
+        if (str_starts_with($value, '+')) {
+            return '+' . $digits;
+        }
+        return str_starts_with($digits, '00') ? '+' . substr($digits, 2) : $digits;
+    }
+
+    /**
+     * @param array<string,array<string,mixed>> $list
+     * @param list<string> $types
+     */
+    private function mergeValue(array &$list, string $key, string $value, array $types, bool $pref, string $label): void
+    {
+        if (!isset($list[$key])) {
+            $list[$key] = ['value' => $value, 'types' => $types, 'label' => $label, 'pref' => $pref];
+            return;
+        }
+        $list[$key]['types'] = array_values(array_unique([...$list[$key]['types'], ...$types]));
+        $list[$key]['pref'] = $list[$key]['pref'] || $pref;
+        if ($list[$key]['label'] === '') {
+            $list[$key]['label'] = $label;
+        }
+    }
+
+    /** @param list<string> $known @return list<string> */
+    private function displayTypes(Property $property, array $known): array
+    {
+        $types = array_map(static fn (string $type): string => $type === 'mobile' ? 'cell' : $type, $this->types($property));
+        return array_values(array_intersect($known, $types));
+    }
+
+    /** Beschriftung gruppierter Eigenschaften (item1.TEL + item1.X-ABLABEL), Apple-Platzhalter bereinigt. */
+    private function groupLabel(Property $property): string
+    {
+        $group = (string) $property->group;
+        if ($group === '') {
+            return '';
+        }
+        foreach ($this->card->select('X-ABLABEL') as $label) {
+            if (strcasecmp((string) $label->group, $group) === 0) {
+                return trim(preg_replace('/^_\$!<(.*)>!\$_$/', '$1', $this->clean((string) $label->getValue())) ?? '');
+            }
+        }
+        return '';
     }
 
     public function website(): string
@@ -273,9 +383,14 @@ final class VCardDocument
         [, $given, $family] = $this->personName();
         $organization = $this->organization();
         $display = $this->displayName();
-        $sort = $kind === self::KIND_INDIVIDUAL && $family !== ''
-            ? trim($family . ($given !== '' ? ', ' . $given : ''))
-            : $display;
+        // Einheitliche Sortierung: Personen „Nachname, Vorname“ (ohne strukturierten Namen aus dem
+        // Anzeigenamen abgeleitet), Organisationen nach Anzeigename. Gespeicherte Daten bleiben unverändert.
+        $words = preg_split('/\s+/u', trim($display)) ?: [];
+        $sort = match (true) {
+            $kind === self::KIND_INDIVIDUAL && $family !== '' => trim($family . ($given !== '' ? ', ' . $given : '')),
+            $kind === self::KIND_INDIVIDUAL && $organization === '' && count($words) >= 2 && !str_contains($display, ',') => array_pop($words) . ', ' . implode(' ', $words),
+            default => $display,
+        };
         $main = $this->mainAddress() ?? ($this->additionalAddresses()[0] ?? null);
 
         $search = [$display, $given, $family, $organization];
@@ -306,8 +421,8 @@ final class VCardDocument
             'sort_name' => $sort !== '' ? $sort : $display,
             'organization' => $organization,
             'search_text' => $searchText,
-            'primary_email' => $this->email(),
-            'primary_phone' => $this->phone() !== '' ? $this->phone() : $this->mobile(),
+            'primary_email' => $this->primaryEmail(),
+            'primary_phone' => $this->primaryPhone(),
             'primary_postal_code' => $main['postal_code'] ?? '',
             'primary_city' => $main['city'] ?? '',
         ];

@@ -239,6 +239,25 @@ final class ContactManagementTest extends TestCase
         });
     }
 
+    public function testIndexRefresherUpdatesSyncedContactsWithoutTouchingVCard(): void
+    {
+        $this->with(function (PDO $pdo, ContactManagementService $contacts): void {
+            $id = $contacts->create(['card' => ['kind' => 'individual', 'given_name' => 'Eva', 'family_name' => 'Klein',
+                'phones' => [['value' => '0711 1', 'type' => 'work'], ['value' => '0170 2', 'type' => 'cell', 'pref' => true]]]], self::OFFICE);
+            $before = $pdo->query('SELECT vcard, version, updated_at FROM contacts WHERE id = ' . $pdo->quote($id))->fetch(PDO::FETCH_ASSOC);
+            $pdo->exec("UPDATE contacts SET primary_phone = 'veraltet', sort_name = 'x' WHERE id = " . $pdo->quote($id));
+            $pdo->exec("DELETE FROM operational_settings WHERE setting_key = 'contacts.index_version'");
+            $refresher = new \App\Application\ContactIndexRefresher($pdo);
+            $this->assertSame(1, $refresher->refreshIfOutdated());
+            $after = $pdo->query('SELECT vcard, version, updated_at, primary_phone, sort_name FROM contacts WHERE id = ' . $pdo->quote($id))->fetch(PDO::FETCH_ASSOC);
+            $this->assertSame([$before['vcard'], $before['version'], $before['updated_at']], [$after['vcard'], $after['version'], $after['updated_at']]);
+            $this->assertSame(['0170 2', 'Klein, Eva'], [$after['primary_phone'], $after['sort_name']]);
+            $detail = $contacts->detail($id, self::OFFICE);
+            $this->assertSame('0170 2', $detail['communication']['phones'][0]['value'], 'Detail und Liste nennen dieselbe bevorzugte Nummer.');
+            $this->assertSame(-1, $refresher->refreshIfOutdated(), 'Nur einmal je Regelstand.');
+        });
+    }
+
     private function with(callable $test): void
     {
         $tmp = sys_get_temp_dir() . '/calight-contact-management-' . bin2hex(random_bytes(6));

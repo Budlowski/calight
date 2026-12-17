@@ -172,3 +172,7 @@ Alternativ in OMV unter *System → Geplante Aufgaben* (Benutzer root, alle 15 M
 | `php bin/console contacts:sync` | fällige externe Kontaktbücher lesend abgleichen (Zeitplan) |
 | `php bin/console contacts:sync --force` | alle aktiven externen Bücher sofort abgleichen |
 | `php bin/console contacts:sync --book=<ID> [--force]` | ein Buch abgleichen; mit `--force` auch im Zustand „Abgleich ausstehend“ |
+
+## Anzeige abgeglichener Kontakte
+
+Abgeglichene vCards werden unverändert gespeichert. Doppelte Telefonnummern oder E-Mail-Adressen aus der Quelle (z. B. gleiche Nummer mit `HOME` und `HOME,VOICE`) fasst Calight nur in der Anzeige zusammen; bevorzugte Werte folgen `PREF` (siehe `docs/CONTACTS_CONCEPT.md`, Abschnitt 25). Die Verbindungsübersicht unterscheidet „Verbindung geprüft“ vom „Letzten Kontaktabgleich“.

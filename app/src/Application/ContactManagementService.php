@@ -166,6 +166,7 @@ final readonly class ContactManagementService
             'book' => ['id' => $contact['book_id'], 'name' => (string) ($book['name'] ?? ''), 'kind' => (string) ($book['kind'] ?? 'local')],
             'remote' => $external ? $this->remoteInfo($id, $book) : null,
             'card' => $card->editable(),
+            'communication' => $card->communication(),
             'hasThumbnail' => $this->repository->photo($id) !== null || $card->photoData() !== null,
             'customer' => $this->customerShape($roles['customer']),
             'supplier' => $this->supplierShape($roles['supplier']),

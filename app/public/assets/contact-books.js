@@ -27,12 +27,18 @@
     const external = book.kind === "carddav" ? book.external || {} : null;
     const status = removed ? '<span class="status-badge status-archived">Entfernt</span>'
       : book.isDefault ? '<span class="status-badge status-active">Standardbuch</span>' : "";
+    // Direkt sichtbar: Aktualisieren (extern) und Bearbeiten; selteneres im Drei-Punkte-Menü.
+    const menu = (items) => (items.filter(Boolean).length ? `<details class="contact-more-actions contact-book-menu">
+        <summary class="icon-button" data-icon="ellipsis" title="Weitere Aktionen" aria-label="Weitere Aktionen"></summary>
+        <div class="contact-more-menu">${items.join("")}</div></details>` : "");
     let actions = "";
     if (!removed && !external) {
       actions = [
         `<button class="icon-button" type="button" data-edit-book="${esc(book.id)}" data-icon="square-pen" title="Bearbeiten" aria-label="Bearbeiten"></button>`,
-        book.isDefault ? "" : `<button class="button button-light button-small" type="button" data-default-book="${esc(book.id)}">Als Standard</button>`,
-        book.isDefault ? "" : `<button class="icon-button icon-button-danger" type="button" data-remove-book="${esc(book.id)}" data-icon="trash" title="${book.contactCount ? "Nur leere Bücher können entfernt werden" : "Entfernen"}" aria-label="Entfernen"${book.contactCount ? " disabled" : ""}></button>`,
+        book.isDefault ? "" : menu([
+          `<button type="button" data-default-book="${esc(book.id)}" data-icon="user-check">Als Standard festlegen</button>`,
+          `<button type="button" class="danger" data-remove-book="${esc(book.id)}" data-icon="trash" title="${book.contactCount ? "Nur leere Bücher können entfernt werden" : "Entfernen"}"${book.contactCount ? " disabled" : ""}>Entfernen</button>`,
+        ]),
       ].join("");
     } else if (!removed) {
       const paused = Boolean(external.pausedAt);
@@ -40,9 +46,11 @@
       actions = [
         `<button class="icon-button" type="button" data-sync-book="${esc(book.id)}" data-icon="refresh-cw" title="Jetzt aktualisieren" aria-label="Jetzt aktualisieren"${syncable ? "" : " disabled"}></button>`,
         `<button class="icon-button" type="button" data-edit-book="${esc(book.id)}" data-icon="square-pen" title="Bearbeiten" aria-label="Bearbeiten"></button>`,
-        `<button class="icon-button" type="button" data-${paused ? "resume" : "pause"}-book="${esc(book.id)}" data-icon="${paused ? "redo-2" : "circle-stop"}" title="${paused ? "Fortsetzen" : "Pausieren (kein Abgleich)"}" aria-label="${paused ? "Fortsetzen" : "Pausieren"}"></button>`,
-        `<button class="icon-button" type="button" data-convert-book="${esc(book.id)}" data-icon="folder-input" title="In lokales Kontaktbuch umwandeln" aria-label="In lokales Kontaktbuch umwandeln"></button>`,
-        `<button class="icon-button icon-button-danger" type="button" data-remove-book="${esc(book.id)}" data-icon="trash" title="Entfernen" aria-label="Entfernen"></button>`,
+        menu([
+          `<button type="button" data-${paused ? "resume" : "pause"}-book="${esc(book.id)}" data-icon="${paused ? "play" : "pause"}">${paused ? "Abgleich fortsetzen" : "Abgleich pausieren"}</button>`,
+          `<button type="button" data-convert-book="${esc(book.id)}" data-icon="folder-input">In lokales Kontaktbuch umwandeln</button>`,
+          `<button type="button" class="danger" data-remove-book="${esc(book.id)}" data-icon="trash">Entfernen</button>`,
+        ]),
       ].join("");
     }
     const source = external
@@ -56,7 +64,8 @@
     return `<tr${removed ? ' class="archived-row"' : ""}>
       <td><strong>${esc(book.name)}</strong> ${status}</td>
       <td class="contact-book-source">${source}</td>
-      <td class="cell-count">${Number(book.contactCount) || 0}</td>
+      <td class="cell-count">${removed || !Number(book.contactCount) ? Number(book.contactCount) || 0
+        : `<a href="/contacts?book=${encodeURIComponent(book.id)}&amp;status=all" title="Kontakte dieses Buchs anzeigen">${Number(book.contactCount)}</a>`}</td>
       <td>${esc(ACCESS_LABELS[book.officeAccess] || ACCESS_LABELS.none)}</td>
       <td class="contact-book-sync">${sync}</td>
       <td class="cell-actions"><span class="contact-book-actions">${actions}</span></td>
@@ -91,7 +100,7 @@
     form.noValidate = true;
     form.innerHTML = `
       <label><span class="field-label">Name <span aria-hidden="true">*</span></span><input name="name" maxlength="100" required value="${esc(book?.name || "")}"></label>
-      <label><span class="field-label">Recht der Rolle Büro</span><select name="office_access">
+      <label><span class="field-label">Bürozugriff</span><select name="office_access">
         ${Object.entries(ACCESS_LABELS).filter(([key]) => book?.kind !== "carddav" || key !== "write").map(([key, label]) => `<option value="${key}"${key === (book?.officeAccess || "write") ? " selected" : ""}>${esc(label)}</option>`).join("")}
       </select>${book?.kind === "carddav" ? '<small class="muted">Externe Kontakte sind schreibgeschützt; der Name in Calight ist unabhängig vom Servernamen.</small>' : ""}</label>
       <p class="field-error" data-dialog-error hidden></p>`;
@@ -143,6 +152,12 @@
   }
 
   root.querySelector("[data-new-book]").addEventListener("click", () => editor());
+  // Drei-Punkte-Menüs: nach Auswahl und bei Klick außerhalb schließen.
+  document.addEventListener("click", (event) => {
+    root.querySelectorAll(".contact-book-menu[open]").forEach((menu) => {
+      if (!menu.contains(event.target) || event.target.closest(".contact-more-menu button")) menu.removeAttribute("open");
+    });
+  });
   body.addEventListener("click", async (event) => {
     const find = (attribute) => books.find((book) => book.id === event.target.closest(`[${attribute}]`)?.getAttribute(attribute));
     const edit = find("data-edit-book");

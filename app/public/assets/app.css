@@ -2016,3 +2016,40 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 .contact-book-sync .status-badge { margin-bottom: 2px; }
 .contact-book-convert-facts { margin: 0; padding-left: 1.2em; }
 .contact-remote-info { margin: 4px 0 0; font-size: var(--font-small); }
+
+/* Kontakt-Optimierung vor Phase 4.4.3: Kommunikation, Detail, Übersicht, Karten, CardDAV. */
+.icon-pause { --icon-url: url('/assets/icons/lucide/pause.svg'); }
+.icon-play { --icon-url: url('/assets/icons/lucide/play.svg'); }
+.contact-overview-grid > div > h2:not(:first-child) { margin-top: var(--space-3); }
+.contact-value-compact { gap: 4px; }
+.contact-value-compact > div { display: grid; grid-template-columns: minmax(90px, 130px) minmax(0, 1fr); align-items: center; gap: var(--space-2); }
+.contact-value-compact dt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.contact-value-compact dd { margin: 0; }
+.contact-pref { color: #b7791f; font-size: 13px; line-height: 1; }
+.contact-source-details { margin-top: var(--space-3); font-size: var(--font-small); }
+.contact-source-details summary { cursor: pointer; color: var(--muted); }
+.contact-source-details .project-facts { margin: var(--space-2) 0; }
+.contact-source-badge { background: #eef3f7; color: #385d76; }
+.contact-book-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; overflow: hidden; color: #385d76; font-size: var(--font-small); white-space: nowrap; text-overflow: ellipsis; }
+.contact-book-tag .ui-icon, .contact-comm-line .ui-icon { width: 13px; height: 13px; flex: 0 0 13px; }
+.contact-comm-line { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.contact-communication { display: grid; gap: 2px; }
+.contact-col-name { width: 32%; }
+.contact-col-roles { width: 18%; }
+.contact-col-comm { width: 28%; }
+.contact-col-place { width: 14%; }
+#contacts-app #contact-search { flex: 1 1 320px; min-width: 220px; }
+.contact-card { gap: var(--space-3); padding: 16px; align-content: start; }
+.contact-card .contact-avatar { width: 48px; height: 48px; flex-basis: 48px; font-size: 15px; }
+.contact-card-head { align-items: flex-start; }
+.contact-card-title { flex: 1 1 auto; min-width: 0; }
+.contact-card-badges { flex: 0 1 auto; justify-content: flex-end; }
+.contact-card-body { display: grid; gap: 4px; color: var(--muted); font-size: var(--font-small); }
+.contact-card-body a { color: var(--text); }
+.contact-card-foot { padding-top: var(--space-2); border-top: 1px solid var(--border); }
+.carddav-card { padding: 16px; }
+.carddav-http { display: flex; align-items: center; gap: 6px; margin: 0; color: #8a5a00; font-size: var(--font-small); }
+.carddav-http .ui-icon { width: 14px; height: 14px; flex: 0 0 14px; }
+.carddav-actions { justify-content: space-between; }
+#contact-books-app .table-wrap { overflow: visible; }
+.contact-book-actions .contact-more-menu { min-width: 230px; }
