@@ -79,6 +79,26 @@ final readonly class Bootstrap
             new \App\Infrastructure\WebDav\WebDavClient($this->config->davPorts));
     }
 
+    /**
+     * Lesender CardDAV-Abgleich (Phase 4.4.2) für Weboberfläche und Konsole (contacts:sync).
+     * Eigener WebDAV-Client mit größerem Antwortlimit (Sammelabfragen mit Fotos), gleiche Prüfungen.
+     */
+    public function cardDavSync(string $root, ?ModuleService $modules = null): \App\Application\CardDav\CardDavSyncService
+    {
+        $contacts = new \App\Infrastructure\Persistence\ContactRepository($this->pdo);
+        return new \App\Application\CardDav\CardDavSyncService($this->pdo, $contacts, new \App\Security\ContactBookAccess($this->pdo),
+            new ContactPhotoService($contacts, new AttachmentStore($this->config->documentsPath)), $modules ?? new ModuleService($this->pdo),
+            \App\Infrastructure\Security\SecretBox::fromConfig($this->config, $root, $this->pdo),
+            new \App\Infrastructure\WebDav\WebDavClient($this->config->davPorts, null, null, 48 * 1_048_576, 30));
+    }
+
+    public function cardDavBooks(string $root, \App\Application\CardDav\CardDavSyncService $sync, ?ModuleService $modules = null): \App\Application\CardDav\CardDavBookService
+    {
+        $contacts = new \App\Infrastructure\Persistence\ContactRepository($this->pdo);
+        return new \App\Application\CardDav\CardDavBookService($this->pdo, $contacts,
+            new ContactPhotoService($contacts, new AttachmentStore($this->config->documentsPath)), $sync, $modules ?? new ModuleService($this->pdo));
+    }
+
     public function application(string $root): Application
     {
         // Datenverzeichnisse im öffentlichen Webverzeichnis würden Dateien direkt ausliefern.
@@ -109,6 +129,8 @@ final readonly class Bootstrap
         $contactManagement = new ContactManagementService($contactRepository, $contactService,
             new BusinessRoleService(new \App\Infrastructure\Persistence\BusinessRoleRepository($this->pdo), $contactService, new BusinessPartnerInfo($this->pdo), $numberRanges),
             $contactBookAccess, new ContactPhotoService($contactRepository, new AttachmentStore($this->config->documentsPath)));
+        $cardDavSync = $this->cardDavSync($root, $modules);
+        $cardDavBooks = $this->cardDavBooks($root, $cardDavSync, $modules);
         $customerProjects = new CustomerProjectController(
             $view,
             new CustomerProjectService(new CustomerProjectRepository($this->pdo), $numberRanges),
@@ -170,9 +192,9 @@ final readonly class Bootstrap
                     $this->config->backupsPath !== '' ? $this->config->backupsPath : dirname($this->config->databasePath, 2) . '/backups'))),
             new NumberRangeController($view, new NumberRangeService($this->pdo, $numberRanges)),
             new \App\Security\LoginThrottle($this->pdo, $this->config->trustedProxies),
-            new \App\Http\ContactController($view, $contactManagement, new ContactBookService($contactRepository), $offerService, $orderService, $purchaseOrderService,
+            new \App\Http\ContactController($view, $contactManagement, new ContactBookService($contactRepository, $cardDavSync, $cardDavBooks), $offerService, $orderService, $purchaseOrderService,
                 new ContactPickerService($this->pdo, new BusinessPartnerInfo($this->pdo), $contactBookAccess, $contactService),
-                $this->cardDavConnections($root, $modules)),
+                $this->cardDavConnections($root, $modules), $cardDavSync, $cardDavBooks),
         );
     }
 }

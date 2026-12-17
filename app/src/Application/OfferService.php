@@ -132,12 +132,15 @@ final readonly class OfferService
         $partners=new BusinessPartnerInfo($this->pdo);
         $role=$partners->role('customer',(string)$offer['customer_id']);
         $person=$offer['contact_person_id']!==null?$partners->person((string)$offer['contact_person_id'],$role['contact_id']??null):null;
-        $address=$role!==null?BusinessPartnerInfo::chooseAddress($partners->addresses($role['contact_id']),(string)$offer['customer_address_key']):null;
+        $addresses=$role!==null?$partners->addresses($role['contact_id']):[];
+        $address=$role!==null?BusinessPartnerInfo::chooseAddress($addresses,(string)$offer['customer_address_key']):null;
+        // Gewählte Anschrift nicht mehr eindeutig (z. B. extern im CardDAV-Adressbuch geändert): Hinweis statt stiller Umstellung.
+        $addressMissing=(string)$offer['customer_address_key']!==''&&!in_array((string)$offer['customer_address_key'],array_column($addresses,'key'),true);
         return ['customerId'=>(string)$offer['customer_id'],'customerName'=>$role['name']??'','customerNumber'=>$role['number']??'','customerActive'=>$role['active']??false,
             'personId'=>$offer['contact_person_id'],'personName'=>$person!==null?$person['name']:'','personFunction'=>$person['function']??'',
             'personInactive'=>$person!==null&&(!$person['related']||$person['archived']),
             'addressKey'=>(string)$offer['customer_address_key'],'addressLines'=>$address!==null?BusinessPartnerInfo::addressLines($address):[],
-            'draft'=>(string)$offer['status']==='draft'];
+            'addressMissing'=>$addressMissing,'draft'=>(string)$offer['status']==='draft'];
     }
 
     private function copyPartnerDetails(string $sourceId,string $targetId): void

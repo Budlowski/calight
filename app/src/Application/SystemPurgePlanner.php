@@ -69,7 +69,7 @@ final class SystemPurgePlanner
         'material_requests' => 'materials',
         'attachments' => 'documents', 'attachment_links' => 'documents',
         'employees' => 'employees', 'suppliers' => 'suppliers', 'cost_items' => 'cost_items',
-        'contacts' => 'contacts', 'contact_relations' => 'contacts', 'contact_events' => 'contacts', 'contact_migration_map' => 'contacts', 'contact_photos' => 'contacts',
+        'contacts' => 'contacts', 'contact_relations' => 'contacts', 'contact_events' => 'contacts', 'contact_migration_map' => 'contacts', 'contact_photos' => 'contacts', 'contact_remote' => 'contacts',
         'service_templates' => 'service_templates', 'service_template_components' => 'service_templates',
         'master_categories' => 'categories_texts', 'trailing_texts' => 'categories_texts',
         'cost_centers' => 'cost_centers',
@@ -100,6 +100,7 @@ final class SystemPurgePlanner
         'contacts' => 'Kontakte', 'contact_relations' => 'Kontaktbeziehungen', 'contact_events' => 'Kontaktverlauf',
         'contact_migration_map' => 'Zuordnung migrierter Altdatensätze zu Kontakten',
         'contact_photos' => 'Vorschaubilder der Kontaktfotos',
+        'contact_remote' => 'Serverzuordnung externer Kontakte (CardDAV-Cache)',
     ];
 
     /** Spalten mit Dateiverweisen relativ zu APP_DOCUMENTS_PATH. */
@@ -420,6 +421,7 @@ final class SystemPurgePlanner
                 $this->add('contact_events');
                 $this->add('contact_migration_map');
                 $this->add('contact_photos');
+                $this->add('contact_remote');
                 break;
         }
     }
