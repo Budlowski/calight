@@ -499,6 +499,10 @@ final readonly class ContactManagementService
         if ($relation === null || ($relation['person_contact_id'] !== $id && $relation['target_contact_id'] !== $id)) {
             throw new ContactValidationException(['Beziehung wurde nicht gefunden.']);
         }
+        // Beendete Beziehungen bleiben nachvollziehbar; erneutes Verknüpfen nur bewusst über relate().
+        if ($relation['ended_at'] !== null && !(bool) ($input['ended'] ?? false)) {
+            throw new ContactConflictException('Die Beziehung ist beendet. Bitte den Kontakt bei Bedarf neu verknüpfen.');
+        }
         $otherId = $relation['person_contact_id'] === $id ? (string) $relation['target_contact_id'] : (string) $relation['person_contact_id'];
         $this->contacts->readable($otherId, $role);
         $userId = $this->userId($actor);
@@ -508,7 +512,7 @@ final readonly class ContactManagementService
         }
         $this->transactional(fn (): string => $this->contacts->relate((string) $relation['person_contact_id'], (string) $relation['target_contact_id'],
             $this->text((string) ($input['function'] ?? $relation['function']), 'Funktion'), (int) $relation['sort_order'],
-            (bool) ($input['primary'] ?? false), $userId));
+            (bool) ($input['primary'] ?? ((int) $relation['is_primary'] === 1)), $userId));
     }
 
     // ---------------------------------------------------------------------

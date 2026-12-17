@@ -721,11 +721,29 @@ final class VCardDocument
         }
         foreach ($existing as $index => $property) {
             if (!isset($kept[$index])) {
-                $this->card->remove($property);
+                $this->removeGrouped($property);
             }
         }
         if ($preferable) {
             $this->setPreferred($targets);
+        }
+    }
+
+    /**
+     * Entfernt einen Wert samt Begleiteigenschaften derselben Gruppe (z. B. Apple `item1.X-ABLabel`),
+     * damit gelöschte Werte keine verwaisten Bezeichnungen hinterlassen. Andere Gruppen bleiben.
+     */
+    private function removeGrouped(Property $property): void
+    {
+        $group = (string) ($property->group ?? '');
+        $this->card->remove($property);
+        if ($group === '') {
+            return;
+        }
+        foreach ($this->card->children() as $child) {
+            if ($child instanceof Property && strcasecmp((string) ($child->group ?? ''), $group) === 0) {
+                $this->card->remove($child);
+            }
         }
     }
 
@@ -787,7 +805,7 @@ final class VCardDocument
         }
         foreach ($existing as $index => $property) {
             if (!isset($kept[$index])) {
-                $this->card->remove($property);
+                $this->removeGrouped($property);
             }
         }
         if (!$mainSeen && $targets !== []) {

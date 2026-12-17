@@ -84,7 +84,7 @@ final readonly class Bootstrap
         $priceCalculator=new PriceCalculator();
         $offerCalculator=new OfferCalculator($priceCalculator);
         $masterDataService=new MasterDataService(new MasterDataRepository($this->pdo),$priceCalculator,new NumberRangeRepository($this->pdo));
-        $masterData = new MasterDataController($view,$masterDataService);
+        $masterData = new MasterDataController($view,$masterDataService,new \App\Security\ContactBookAccess($this->pdo));
         $numberRanges = new NumberRangeRepository($this->pdo);
         $documentSettingsRepository=new DocumentSettingsRepository($this->pdo);
         $settingsService=new DocumentSettingsService($documentSettingsRepository);
@@ -104,6 +104,7 @@ final readonly class Bootstrap
             $offerService,
             $orderService,
             $contactManagement,
+            $contactBookAccess,
         );
         $documentLockService=new DocumentLockService($this->pdo,new DocumentLockRepository($this->pdo));
         $userRepository=new UserRepository($this->pdo);
@@ -145,7 +146,7 @@ final readonly class Bootstrap
             new MaterialRequestController($view,$materialRequestService),
             new MeasurementController($view,$measurementService,new MeasurementPdfService($measurementService,$measurementRepository,$documentSettingsRepository,$documentArchive)),
             new WorkReportController($view,$workReportService,new WorkReportPdfService($workReportService,$documentSettingsRepository,$documentArchive),$documentSettingsRepository),
-            new PurchaseOrderController($view,$purchaseOrderService,$masterDataService),
+            new PurchaseOrderController($view,$purchaseOrderService,$masterDataService,new \App\Security\ContactBookAccess($this->pdo)),
             new DocumentController($view,$documentService),
             new TimeTrackingController($view,$timeTracking,$timeApprovals),
             new CostCenterController($view,new CostCenterService($this->pdo,new CostCenterRepository($this->pdo),dirname(__DIR__,2).'/config/cost-center-template.json')),

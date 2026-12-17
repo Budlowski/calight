@@ -7,13 +7,14 @@ namespace App\Http;
 use App\Application\MasterDataService;
 use App\Application\PurchaseOrderService;
 use App\Domain\Order\OrderValidationException;
+use App\Security\ContactBookAccess;
 use App\View\View;
 use JsonException;
 
 /** Bestellungen: Übersicht, Detailseite und JSON-API (Rechte siehe AuthorizationPolicy). */
 final readonly class PurchaseOrderController
 {
-    public function __construct(private View $view, private PurchaseOrderService $service, private MasterDataService $masterData)
+    public function __construct(private View $view, private PurchaseOrderService $service, private MasterDataService $masterData, private ?ContactBookAccess $books = null)
     {
     }
 
@@ -34,7 +35,7 @@ final readonly class PurchaseOrderController
             $this->actor(),
         )]));
         // Lieferant direkt aus dem Bestelldialog anlegen: gleiches Stammdatenmodell, keine Doppelanlage gleichen Namens.
-        $router->add('POST', '/api/purchase-orders/suppliers', fn (Request $request): Response => $this->mutate($request, fn (array $data): array => $this->masterData->createSupplier($data, true), 201));
+        $router->add('POST', '/api/purchase-orders/suppliers', fn (Request $request): Response => $this->mutate($request, fn (array $data): array => $this->books?->requireLegacyPartner((string) (Session::user()['role'] ?? ''), 'supplier', null, true) ?? $this->masterData->createSupplier($data, true), 201));
         $router->add('GET', '/api/purchase-orders', fn (Request $request): Response => Response::json(['data' => $this->service->page($request->query, $this->actor())]));
         $router->add('GET', '/api/purchase-orders/{id}', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->service->detail($parameters['id'], $this->actor())]));
         $router->add('POST', '/api/purchase-orders', fn (Request $request): Response => $this->mutate($request, fn (array $data): array => ($data['origin'] ?? '') === 'external'

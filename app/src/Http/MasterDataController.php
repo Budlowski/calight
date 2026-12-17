@@ -6,12 +6,13 @@ namespace App\Http;
 
 use App\Application\MasterDataService;
 use App\Domain\MasterData\MasterDataValidationException;
+use App\Security\ContactBookAccess;
 use App\View\View;
 use JsonException;
 
 final readonly class MasterDataController
 {
-    public function __construct(private View $view, private MasterDataService $service)
+    public function __construct(private View $view, private MasterDataService $service, private ?ContactBookAccess $books = null)
     {
     }
 
@@ -63,13 +64,13 @@ final readonly class MasterDataController
         ));
 
         $router->add('POST', '/api/master-data/suppliers', fn (Request $request): Response => $this->mutation(
-            $request, fn (array $data): array => $this->service->createSupplier($data), 201
+            $request, fn (array $data): array => $this->guardSupplier(null) ?? $this->service->createSupplier($data), 201
         ));
         $router->add('PUT', '/api/master-data/suppliers/{id}', fn (Request $request, array $parameters): Response => $this->mutation(
-            $request, fn (array $data): array => $this->service->updateSupplier($parameters['id'], $data)
+            $request, fn (array $data): array => $this->guardSupplier($parameters['id']) ?? $this->service->updateSupplier($parameters['id'], $data)
         ));
         $router->add('POST', '/api/master-data/suppliers/{id}/archive', fn (Request $request, array $parameters): Response => $this->mutation(
-            $request, fn (array $data): array => $this->service->setSupplierArchived($parameters['id'], (bool) ($data['archived'] ?? true))
+            $request, fn (array $data): array => $this->guardSupplier($parameters['id']) ?? $this->service->setSupplierArchived($parameters['id'], (bool) ($data['archived'] ?? true))
         ));
 
         $router->add('POST', '/api/master-data/cost-items', fn (Request $request): Response => $this->mutation(
@@ -117,6 +118,12 @@ final readonly class MasterDataController
         $document=$this->service->exportScope($scope);
         $name='calight-'.($names[$scope]??'stammdaten').'-'.date('Y-m-d').'.json';
         return Response::json($document,200,['Content-Disposition'=>'attachment; filename="'.$name.'"','Cache-Control'=>'no-store']);
+    }
+
+    /** Buchrechte der bisherigen Lieferantenpflege (ContactBookAccess::legacyPartner). */
+    private function guardSupplier(?string $id): null
+    {
+        return $this->books?->requireLegacyPartner((string) (Session::user()['role'] ?? ''), 'supplier', $id, true);
     }
 
     private function mutation(Request $request, callable $operation, int $status = 200): Response
