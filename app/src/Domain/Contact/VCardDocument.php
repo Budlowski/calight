@@ -189,6 +189,28 @@ final class VCardDocument
         return $org instanceof Property ? $this->parts($org, 1)[0] : '';
     }
 
+    /** Abteilung: zweite ORG-Komponente (vCard „Organisation;Abteilung“). */
+    public function department(): string
+    {
+        $org = $this->card->ORG ?? null;
+        return $org instanceof Property ? $this->parts($org, 2)[1] : '';
+    }
+
+    /**
+     * Initialen für Platzhalter-Avatare: erster Buchstabe des ersten und des letzten Worts des
+     * Anzeigenamens (gleiche Regel wie CalightContacts.initials im Browser).
+     */
+    public static function initials(string $name): string
+    {
+        $words = array_values(array_filter(preg_split('/\s+/u', trim($name)) ?: [], static fn (string $w): bool => preg_match('/[\p{L}\p{N}]/u', $w) === 1));
+        if ($words === []) {
+            return '?';
+        }
+        $first = mb_substr($words[0], 0, 1);
+        $last = count($words) > 1 ? mb_substr($words[count($words) - 1], 0, 1) : '';
+        return mb_strtoupper($first . $last, 'UTF-8');
+    }
+
     public function title(): string
     {
         return $this->clean((string) ($this->card->TITLE ?? ''));
@@ -576,6 +598,33 @@ final class VCardDocument
         }
     }
 
+    /** Setzt die Abteilung (zweite ORG-Komponente); weitere Komponenten bleiben erhalten. */
+    public function setDepartment(string $department): void
+    {
+        $department = $this->clean($department);
+        $existing = $this->card->ORG ?? null;
+        if (!$existing instanceof Property) {
+            if ($department !== '') {
+                $this->card->add('ORG', ['', $department]);
+            }
+            return;
+        }
+        $parts = $this->parts($existing, 1);
+        if (($parts[1] ?? '') === $department) {
+            return;
+        }
+        $parts = $this->parts($existing, 2);
+        $parts[1] = $department;
+        while (count($parts) > 1 && end($parts) === '') {
+            array_pop($parts);
+        }
+        if ($parts === ['']) {
+            $this->card->remove($existing);
+            return;
+        }
+        $existing->setParts($parts);
+    }
+
     public function setTitle(string $title): void
     {
         $this->setFirstOf($this->card->select('TITLE'), 'TITLE', $this->clean($title), []);
@@ -699,7 +748,7 @@ final class VCardDocument
         }
         return [
             'kind' => $this->kind(), 'formatted_name' => $this->formattedName(), 'prefix' => $prefix, 'given_name' => $given,
-            'family_name' => $family, 'organization' => $this->organization(), 'title' => $this->title(), 'note' => $this->note(),
+            'family_name' => $family, 'organization' => $this->organization(), 'department' => $this->department(), 'title' => $this->title(), 'note' => $this->note(),
             'categories' => $this->categories(), 'emails' => $emails, 'phones' => $phones, 'addresses' => $addresses,
             'websites' => $websites, 'has_photo' => $this->card->select('PHOTO') !== [], 'other_properties' => $this->otherProperties(),
         ];
@@ -719,6 +768,9 @@ final class VCardDocument
         }
         $this->setPersonName((string) ($data['prefix'] ?? ''), (string) ($data['given_name'] ?? ''), (string) ($data['family_name'] ?? ''));
         $this->setOrganization((string) ($data['organization'] ?? ''));
+        if (array_key_exists('department', $data)) {
+            $this->setDepartment((string) $data['department']);
+        }
         $this->setTitle((string) ($data['title'] ?? ''));
         $this->setNote((string) ($data['note'] ?? ''));
         $formatted = $this->clean((string) ($data['formatted_name'] ?? ''));

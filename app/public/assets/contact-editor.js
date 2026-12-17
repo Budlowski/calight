@@ -14,7 +14,7 @@
   const errorBox = root.querySelector("[data-form-error]");
   const card = contact?.card ?? {
     kind: root.dataset.initialKind === "org" ? "org" : "individual",
-    formatted_name: "", prefix: "", given_name: "", family_name: "", organization: "", title: "", note: "", categories: [],
+    formatted_name: "", prefix: "", given_name: "", family_name: "", organization: "", department: "", title: "", note: "", categories: [],
     emails: [], phones: [], addresses: [], websites: [], other_properties: [],
   };
   let dirty = false;
@@ -41,11 +41,11 @@
     phones: (row) => `
       <select name="type" aria-label="Art der Telefonnummer">${options(PHONE_TYPES, row.type || "work")}</select>
       <input name="value" type="tel" maxlength="200" value="${esc(row.value || "")}" aria-label="Telefonnummer" placeholder="z. B. 0711 123456" autocomplete="tel">
-      <label class="check-inline contact-pref" title="Bevorzugte Telefonnummer"><input type="radio" name="pref-phones" data-pref${row.pref ? " checked" : ""}> bevorzugt</label>`,
+      <label class="contact-pref contact-pref-star" title="Als bevorzugte Telefonnummer markieren"><input type="radio" name="pref-phones" data-pref${row.pref ? " checked" : ""}><span aria-hidden="true">★</span><span class="visually-hidden">Als bevorzugte Telefonnummer markieren</span></label>`,
     emails: (row) => `
       <select name="type" aria-label="Art der E-Mail-Adresse">${options(EMAIL_TYPES, row.type || "work")}</select>
       <input name="value" type="email" maxlength="200" value="${esc(row.value || "")}" aria-label="E-Mail-Adresse" placeholder="name@beispiel.de" autocomplete="email">
-      <label class="check-inline contact-pref" title="Bevorzugte E-Mail-Adresse"><input type="radio" name="pref-emails" data-pref${row.pref ? " checked" : ""}> bevorzugt</label>`,
+      <label class="contact-pref contact-pref-star" title="Als bevorzugte E-Mail-Adresse markieren"><input type="radio" name="pref-emails" data-pref${row.pref ? " checked" : ""}><span aria-hidden="true">★</span><span class="visually-hidden">Als bevorzugte E-Mail-Adresse markieren</span></label>`,
     websites: (row) => `<input name="value" type="url" maxlength="200" value="${esc(row.value || "")}" aria-label="Website" placeholder="https://…" class="contact-wide-input">`,
     addresses: (row) => {
       const field = (name, label, attrs = "") => `<label class="contact-field-${name}"><span class="field-label">${label}</span><input name="${name}" maxlength="200" value="${esc(row[name] || "")}"${attrs}></label>`;
@@ -121,6 +121,7 @@
     given_name: kind() === "org" ? card.given_name : form.elements.given_name.value,
     family_name: kind() === "org" ? card.family_name : form.elements.family_name.value,
     organization: kind() === "org" ? form.elements.organization_org.value : form.elements.organization_person.value,
+    department: kind() === "org" ? card.department || "" : form.elements.department.value,
     title: form.elements.title.value,
     note: form.elements.note.value,
     categories: form.elements.categories.value,
@@ -148,6 +149,7 @@
   form.elements.family_name.value = card.family_name || "";
   form.elements.organization_person.value = card.organization || "";
   form.elements.organization_org.value = card.organization || "";
+  form.elements.department.value = card.department || "";
   form.elements.title.value = card.title || "";
   form.elements.note.value = card.note || "";
   form.elements.categories.value = (card.categories || []).join(", ");
@@ -178,7 +180,9 @@
   let photoChange = null; // null | { file } | { remove: true }
   let previewUrl = "";
   function showPhoto(src) {
-    photoPreview.innerHTML = src ? `<img src="${esc(src)}" alt="">` : esc(CalightContacts.initials(suggestedName(currentCard()) || contact?.displayName || ""));
+    // Initialen nach derselben Regel und aus demselben Namen wie in Detail und Übersicht (Anzeigename).
+    const current = currentCard();
+    photoPreview.innerHTML = src ? `<img src="${esc(src)}" alt="">` : esc(CalightContacts.initials(current.formatted_name.trim() || suggestedName(current) || contact?.displayName || ""));
     photoClear.hidden = !src;
   }
   async function uploadPhoto(id, version, file) {
@@ -268,10 +272,15 @@
     errorBox.scrollIntoView({ block: "center", behavior: "smooth" });
   };
 
-  // Hinweis bei Anlage in einem externen Buch.
+  // Speicherziel oben anzeigen, sobald ein externes Buch gewählt ist.
   const bookSelect = form.elements.book_id instanceof HTMLSelectElement ? form.elements.book_id : null;
-  const bookHint = root.querySelector("[data-book-hint]");
-  const updateBookHint = () => { if (bookHint) bookHint.hidden = bookSelect?.selectedOptions[0]?.dataset.kind !== "carddav"; };
+  const bookTarget = root.querySelector("[data-book-target]");
+  const updateBookHint = () => {
+    if (!bookTarget || !bookSelect) return;
+    const option = bookSelect.selectedOptions[0];
+    bookTarget.hidden = option?.dataset.kind !== "carddav";
+    bookTarget.querySelector("[data-book-target-name]").textContent = option?.textContent.replace(/ \(CardDAV\)$/, "") ?? "";
+  };
   bookSelect?.addEventListener("change", updateBookHint);
   updateBookHint();
 
@@ -316,6 +325,10 @@
     if (saving) return;
     errorBox.hidden = true;
     const payload = cardPayload(currentCard());
+    if (bookSelect && !bookSelect.value) {
+      showError("Bitte ein Kontaktbuch wählen.");
+      return;
+    }
     if (!payload.formatted_name && !suggestedName(payload)) {
       showError(payload.kind === "org" ? "Bitte den Namen der Organisation angeben." : "Bitte Vor- oder Nachnamen angeben.");
       return;
@@ -359,8 +372,9 @@
         try {
           const fresh = await api(`/api/contacts/${encodeURIComponent(created.id)}`);
           await applyPhoto(created.id, fresh.version);
-        } catch {
-          // Kontakt ist angelegt; das Bild lässt sich auf der Detailseite erneut hinzufügen.
+        } catch (error) {
+          // Kontakt ist angelegt; der Hinweis erscheint auf der Detailseite (Bild dort über „Bearbeiten“ erneut wählen).
+          sessionStorage.setItem("calight-contact-notice", `Der Kontakt wurde angelegt, das Kontaktbild jedoch nicht übertragen: ${error.message} Bitte das Bild über „Bearbeiten“ erneut wählen.`);
         }
       }
       location.href = form.elements.relate_to ? root.dataset.backUrl : `/contacts/${encodeURIComponent(created.id)}`;

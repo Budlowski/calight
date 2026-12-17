@@ -32,6 +32,21 @@ final class VCardDocumentTest extends TestCase
         $this->assertSame([], $again->problems());
     }
 
+    public function testDepartmentAndInitials(): void
+    {
+        $card = VCardDocument::parse("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:d-1\r\nN:Tester;Max;;;\r\nFN:Max Peter Tester\r\nORG:Muster GmbH;Vertrieb;Innendienst\r\nEND:VCARD\r\n");
+        $this->assertSame(['Muster GmbH', 'Vertrieb'], [$card->organization(), $card->department()]);
+        $card->setDepartment('Einkauf');
+        $this->assertTrue(str_contains($card->serialize(), 'ORG:Muster GmbH;Einkauf;Innendienst'), 'Weitere ORG-Komponenten bleiben erhalten.');
+        $card->setDepartment('');
+        $this->assertSame('', VCardDocument::parse($card->serialize())->department());
+        $card->setOrganization('Neu AG');
+        $this->assertSame('Neu AG', VCardDocument::parse($card->serialize())->organization(), 'Organisation bleibt getrennt von der Abteilung.');
+        // Initialen: erstes und letztes Wort, gleiche Regel wie im Browser (CalightContacts.initials).
+        $this->assertSame(['MT', 'EM', '?', 'Ä'], [VCardDocument::initials('Max Peter Tester'), VCardDocument::initials('erika muster'), VCardDocument::initials(' '), VCardDocument::initials('Ärger')]);
+        $this->assertSame('MG', VCardDocument::initials('Müller & Söhne GmbH'));
+    }
+
     public function testTargetedChangesPreserveUnknownProperties(): void
     {
         $source = "BEGIN:VCARD\r\nVERSION:3.0\r\nPRODID:-//Apple Inc.//iOS//EN\r\nUID:apple-123\r\nN:Klein;Eva;;Dr.;\r\nFN:Dr. Eva Klein\r\n"

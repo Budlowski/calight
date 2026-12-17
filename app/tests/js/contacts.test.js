@@ -78,4 +78,9 @@ same(accessText({ kind: "carddav", writeEnabled: false, officeAccess: "read", ex
 assert(accessText({ kind: "carddav", writeEnabled: true, officeAccess: "read", external: { remoteAccess: "write" } }).startsWith("Schreiben freigegeben · Büro: "), "external released");
 assert(accessText({ kind: "carddav", writeEnabled: true, officeAccess: "read", external: { remoteAccess: "read" } }).startsWith("Server nur lesend"), "server read only");
 
+// Phase 4.4.4: Initialen aus erstem und letztem Wort (gleiche Regel wie VCardDocument::initials).
+same(initials("Max Peter Tester"), "MT", "initials first and last word");
+// Abteilung wird mitgesendet (zweite ORG-Komponente).
+same(cardPayload({ kind: "individual", given_name: "A", department: " Einkauf " }).department, "Einkauf", "department in payload");
+
 console.log("contacts.test.js: ok");

@@ -120,6 +120,12 @@
     results.after(pagination);
 
     let state = parseState(location.search, config);
+    // Reiterfilter (z. B. Kunden/Lieferanten): diese Werte gelten nicht als zusätzlicher Filter,
+    // bleiben beim Zurücksetzen erhalten und erzeugen keinen Chip.
+    const tabValues = options.tabFilters || {};
+    const isTabValue = (name, value) => Boolean(value) && (tabValues[name] || []).includes(value);
+    const listKey = `calight-list:${location.pathname}`;
+    const scrollKey = `calight-scroll:${location.pathname}`;
     let data = null;
     let controller = null;
     let searchTimer = null;
@@ -207,7 +213,7 @@
 
     function renderChips() {
       if (!chips) return;
-      const active = secondary.filter(([name]) => state.filters[name]).map(([name, element]) => {
+      const active = secondary.filter(([name]) => state.filters[name] && !isTabValue(name, state.filters[name])).map(([name, element]) => {
         const text = element.type === "checkbox" ? filterLabel(element) : `${filterLabel(element)}: ${element.selectedOptions?.[0]?.textContent ?? element.value}`;
         return `<button class="overview-filter-chip" type="button" data-clear-filter="${escapeHtml(name)}" title="Filter entfernen">${escapeHtml(text)} <span aria-hidden="true">×</span><span class="visually-hidden">entfernen</span></button>`;
       });
@@ -233,12 +239,13 @@
       renderChips();
     }
 
-    const isDefault = () => !state.q && Object.values(state.filters).every((value) => !value)
+    const isDefault = () => !state.q && Object.entries(state.filters).every(([name, value]) => !value || isTabValue(name, value))
       && state.sort === defaultSort && state.dir === sorts[defaultSort].dir;
 
     function writeUrl(mode) {
       const query = serializeState(state, config);
       const url = `${location.pathname}${query ? `?${query}` : ""}`;
+      try { sessionStorage.setItem(listKey, query ? `?${query}` : ""); } catch { /* ohne Speicher kein Rücksprung */ }
       if (url === `${location.pathname}${location.search}`) return;
       if (mode === "push") history.pushState(null, "", url);
       else history.replaceState(null, "", url);
@@ -332,6 +339,7 @@
         }
         if (count) count.textContent = `${numberFormat.format(result.total)} ${result.total === 1 ? "Eintrag" : "Einträge"}`;
         view.render();
+        restoreScroll();
         options.onLoad?.(result);
       } catch (exception) {
         if (exception.name === "AbortError") return;
@@ -374,7 +382,7 @@
       update({ sort, dir });
     });
     reset?.addEventListener("click", () => {
-      const cleared = Object.fromEntries(config.filterNames.map((name) => [name, ""]));
+      const cleared = Object.fromEntries(config.filterNames.map((name) => [name, isTabValue(name, state.filters[name]) ? state.filters[name] : ""]));
       update({ q: "", filters: cleared, sort: defaultSort, dir: sorts[defaultSort].dir });
       search?.focus();
     });
@@ -397,6 +405,22 @@
     pagination.addEventListener("change", (event) => {
       if (!event.target.matches("[data-per-page]")) return;
       update({ perPage: Number(event.target.value) });
+    });
+
+    // Scrollposition beim Verlassen merken und nach der Rückkehr (gleicher Listenstatus) einmalig
+    // wiederherstellen; die übrigen Werte stehen in der URL.
+    let scrollPending = true;
+    function restoreScroll() {
+      if (!scrollPending) return;
+      scrollPending = false;
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(scrollKey) || "null");
+        sessionStorage.removeItem(scrollKey);
+        if (saved && saved.search === location.search && saved.y > 0) requestAnimationFrame(() => window.scrollTo(0, saved.y));
+      } catch { /* ignorieren */ }
+    }
+    window.addEventListener("pagehide", () => {
+      try { sessionStorage.setItem(scrollKey, JSON.stringify({ search: location.search, y: Math.round(window.scrollY) })); } catch { /* ignorieren */ }
     });
 
     // Browser-Zurück/Vorwärts stellt den Listenstatus aus der URL wieder her.
@@ -422,5 +446,16 @@
     };
   }
 
-  globalThis.CalightListView = Object.freeze({ create, enableRowNavigation, createListPage, parseState, serializeState, pageNumbers });
+  /**
+   * Links zurück zur Übersicht (z. B. Brotkrümel) auf den zuletzt verwendeten Listenstatus
+   * (Suche, Filter, Sortierung, Seite) setzen. Die Ansicht liegt ohnehin in localStorage.
+   */
+  function restoreListLinks(container, path) {
+    let search = "";
+    try { search = sessionStorage.getItem(`calight-list:${path}`) || ""; } catch { return; }
+    if (!search.startsWith("?")) return;
+    container.querySelectorAll(`a[href="${path}"]`).forEach((link) => { link.href = `${path}${search}`; });
+  }
+
+  globalThis.CalightListView = Object.freeze({ create, enableRowNavigation, createListPage, parseState, serializeState, pageNumbers, restoreListLinks });
 })();
