@@ -1107,3 +1107,14 @@ Dienste: `VCardDocument` (Adapter), `ContactService`, `BusinessRoleService`, `Bu
 4. Altzustand „inaktiv ohne Enddatum“ (frühere Deaktivierung) gilt als beendete Rolle; neue Beendigungen setzen immer das Enddatum.
 5. Die Funktion „Kopieren“ eines Kunden gibt es nur noch auf der bisherigen Bearbeitungsseite; die Kontaktverwaltung legt neue Kontakte an.
 6. Der Kartenlink nutzt die OpenStreetMap-Suche; es werden keine Daten vorab übertragen.
+
+## 21. Umsetzungsstand Phase 4.3 und Abweichungen
+
+Migration `0059_business_contacts`: `offers.contact_person_id`/`customer_address_key`, `work_reports.contact_person_id`, `purchase_orders.contact_person_id`/`supplier_address_key`, Tabelle `order_contacts` (mehrere Ansprechpartner, höchstens ein Hauptansprechpartner, nur Personen; Bereinigung mit dem Bereich Aufträge).
+
+- **Gemeinsame Auswahl** `public/assets/partner-picker.js` (`CalightPartnerPicker`) für Kunden und Lieferanten; API `GET /api/contact-picker?purpose=…&q=…` und `GET /api/contact-picker/{rollenId}`. Berechtigt über die Schreibberechtigung des Vorgangs (offers, orders, workreports, daily, purchases, articles); Treffer nur aktive Rollen nicht archivierter Kontakte, kompakt (Name, Nummer, Ort), Ansprechpartner ohne Kommunikationsdaten.
+- **Direktanlage** mit `contacts.roles` + `contacts.write`: neuer Kunde/Lieferant mit Dublettenhinweis, Rolle für vorhandenen Kontakt (nur bewusst, bestehende Nummernkreise), neue oder vorhandene Person als Ansprechpartner. Eingaben des Elternformulars bleiben erhalten.
+- **Vorgänge:** Angebote (Ansprechpartner, Anschrift; Rechnungsanschrift vorgeschlagen; Revisionen/Kopien übernehmen), Aufträge (übernehmen den Ansprechpartner des Angebots, danach unabhängig; mobile Ansicht mit Anruf/E-Mail), Rapporte (Name zusätzlich als Text), Tagesberichte (Kunde optional), Bestellungen (Ansprechpartner und Anschrift im Datenstand), Artikel (Lieferant).
+- **Historie:** Ausgestellte Dokumente und Bestell-Datenstände bleiben unverändert; bestehende Zuordnungen beendeter Beziehungen bleiben sichtbar, werden aber nicht neu angeboten.
+
+**Abweichungen:** Für Ansprechpartner im Picker werden Buchrechte nicht geprüft (Geschäftspartnerinformation nach 7.3). Die bisherige Lieferanten-Schnellanlage der Bestellungen bleibt als Ausweichweg ohne Kontaktrechte. Aufträge drucken keine Anschrift, daher keine Anschriftenwahl im Auftrag; Lieferanschrift bleibt Freitext. Kontaktfoto im Editor wird erst beim Speichern übernommen (Abbrechen verwirft es).
