@@ -70,7 +70,7 @@
         return { ...row, [key]: flag };
       });
     };
-    const hasAddress = (row) => ["street", "house_number", "postal_code", "city", "country"].some((key) => String(row[key] ?? "").trim());
+    const hasAddress = (row) => ["extension", "street", "house_number", "postal_code", "city", "country"].some((key) => String(row[key] ?? "").trim());
     return {
       kind: card.kind === "org" ? "org" : "individual",
       formatted_name: String(card.formatted_name ?? "").trim(),
@@ -111,6 +111,10 @@
   const roleFilter = root.querySelector("#contact-role-filter");
   const tabs = [...root.querySelectorAll("[data-role-tab]")];
 
+  const newButton = root.querySelector("[data-new-contact]");
+  const NEW_LABELS = { customer: "Kunde anlegen", supplier: "Lieferant anlegen" };
+
+  // Reiter markieren; der Anlegen-Button folgt dem Reiter und vergibt die Rolle direkt mit.
   const syncTabs = () => {
     const role = new URLSearchParams(location.search).get("role") || "";
     tabs.forEach((tab) => {
@@ -118,6 +122,12 @@
       tab.classList.toggle("active", active);
       tab.setAttribute("aria-current", active ? "true" : "false");
     });
+    if (newButton) {
+      newButton.href = NEW_LABELS[role] ? `/contacts/new?role=${role}` : "/contacts/new";
+      const label = NEW_LABELS[role] || "Kontakt anlegen";
+      const textNode = [...newButton.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+      if (textNode) textNode.textContent = label; else newButton.append(label);
+    }
   };
 
   const communication = (item) => [
@@ -125,8 +135,11 @@
     item.email ? `<a href="mailto:${esc(item.email)}" data-stop-row>${esc(item.email)}</a>` : "",
   ].filter(Boolean).join("<br>") || "–";
 
+  // Bei Personen die verknüpfte Organisation (Beziehung), sonst die Organisation aus der vCard.
+  const personOrg = (item) => (item.kind === "individual" ? item.linkedOrganization || item.organization || "" : "");
+
   const nameCell = (item) => `<span class="contact-name-cell">${avatar(item)}<span><strong>${esc(item.displayName)}</strong>`
-    + `<small><span data-icon="${kindIcon(item.kind)}" aria-hidden="true"></span>${kindLabel(item.kind)}${item.kind === "individual" && item.organization ? ` · ${esc(item.organization)}` : ""}</small></span></span>`;
+    + `<small><span data-icon="${kindIcon(item.kind)}" aria-hidden="true"></span>${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}</small></span></span>`;
 
   const rowClass = (item) => (item.status === "archived" ? ' class="archived-row"' : "");
 
@@ -152,7 +165,7 @@
     return `
     <article class="overview-card contact-card${item.status === "archived" ? " archived-row" : ""}" tabindex="0" data-href="${contactHref(item.id)}">
       <div class="contact-card-head">${avatar(item)}<div><div class="overview-card-title" title="${esc(item.displayName)}">${esc(item.displayName)}</div>
-        <small class="muted">${kindLabel(item.kind)}${item.bookName && root.querySelector("#contact-book-filter:not([hidden])") ? ` · ${esc(item.bookName)}` : ""}</small></div></div>
+        <small class="muted">${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}${item.bookName && root.querySelector("#contact-book-filter:not([hidden])") ? ` · ${esc(item.bookName)}` : ""}</small></div></div>
       <div class="contact-badges">${roleBadges(item)}${item.status === "archived" ? '<span class="status-badge status-archived">Archiviert</span>' : ""}</div>
       <div class="overview-card-meta">
         <span>${esc(placeLine(item) || "Kein Ort")}</span>
@@ -181,7 +194,6 @@
     },
     primaryFilters: ["role", "kind"],
     sortSelect: root.querySelector("#contact-sort"),
-    count: root.querySelector("#contact-result-count"),
     reset: root.querySelector("#contact-reset"),
     message,
     defaultSort: "name",

@@ -498,7 +498,8 @@ final class VCardDocument
             $purpose = strtolower($this->parameter($property, 'X-CALIGHT-PURPOSE'));
             $main = $this->isPreferred($property);
             $addresses[] = ['ref' => 'ADR:' . $index, 'purpose' => in_array($purpose, self::ADDRESS_PURPOSES, true) ? $purpose : ($main ? 'invoice' : 'other'),
-                'label' => $this->parameter($property, 'X-CALIGHT-LABEL'), 'main' => $main] + $this->addressValues($property);
+                'label' => $this->parameter($property, 'X-CALIGHT-LABEL'), 'main' => $main,
+                'extension' => $this->parts($property, 7)[1]] + $this->addressValues($property);
         }
         $websites = [];
         foreach (array_values($this->card->select('URL')) as $index => $property) {
@@ -739,6 +740,14 @@ final class VCardDocument
             } else {
                 $property = $this->addAddress($values, 'work');
                 $property['X-CALIGHT-ID'] = \App\Support\Uuid::v4();
+            }
+            // Adresszusatz (ADR-Komponente „extended address“), z. B. c/o oder Gebäudeteil.
+            // Fehlt das Feld (ältere Aufrufer), bleibt ein vorhandener Zusatz unverändert.
+            $extension = $this->clean((string) ($row['extension'] ?? ''));
+            $parts = $this->parts($property, 7);
+            if (array_key_exists('extension', $row) && $parts[1] !== $extension) {
+                $parts[1] = $extension;
+                $property->setParts($parts);
             }
             $purpose = in_array((string) ($row['purpose'] ?? ''), self::ADDRESS_PURPOSES, true) ? (string) $row['purpose'] : 'other';
             $property['X-CALIGHT-PURPOSE'] = $purpose;

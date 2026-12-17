@@ -11,7 +11,7 @@ $tabs = ['' => 'Alle Kontakte', 'customer' => 'Kunden', 'supplier' => 'Lieferant
     <div class="page-heading">
         <div><h1>Kontakte</h1></div>
         <?php if ($canWrite && $writableBooks !== []): ?>
-            <a class="button" href="/contacts/new" data-icon="plus" data-new-contact>Kontakt anlegen</a>
+            <a class="button" href="/contacts/new" data-icon="plus" data-new-contact><?= $escape(match ($_GET['role'] ?? '') { 'customer' => 'Kunde anlegen', 'supplier' => 'Lieferant anlegen', default => 'Kontakt anlegen' }) ?></a>
         <?php endif; ?>
     </div>
     <div id="contacts-message" class="notice" role="status" hidden></div>
@@ -36,7 +36,6 @@ $tabs = ['' => 'Alle Kontakte', 'customer' => 'Kunden', 'supplier' => 'Lieferant
             <option value="">Aktive Kontakte</option><option value="archived">Archivierte Kontakte</option><option value="all">Aktive und archivierte</option>
         </select>
         <select id="contact-sort" aria-label="Sortierung"></select>
-        <span class="management-result-count" id="contact-result-count"></span>
         <button class="button button-light" id="contact-reset" type="button" data-icon="refresh-cw">Zurücksetzen</button>
         <div class="view-switch" role="group" aria-label="Ansicht"><button class="icon-button" type="button" data-list-view="table" data-icon="list" title="Tabelle" aria-label="Tabellenansicht"></button><button class="icon-button" type="button" data-list-view="cards" data-icon="layout-grid" title="Karten" aria-label="Kartenansicht"></button></div>
     </div>

@@ -29,24 +29,28 @@
   const templates = {
     phones: (row) => `
       <select name="type" aria-label="Art der Telefonnummer">${options(PHONE_TYPES, row.type || "work")}</select>
-      <input name="value" type="tel" maxlength="200" value="${esc(row.value || "")}" aria-label="Telefonnummer" placeholder="Telefonnummer">
+      <input name="value" type="tel" maxlength="200" value="${esc(row.value || "")}" aria-label="Telefonnummer" placeholder="z. B. 0711 123456" autocomplete="tel">
       <label class="check-inline contact-pref" title="Bevorzugte Telefonnummer"><input type="radio" name="pref-phones" data-pref${row.pref ? " checked" : ""}> bevorzugt</label>`,
     emails: (row) => `
       <select name="type" aria-label="Art der E-Mail-Adresse">${options(EMAIL_TYPES, row.type || "work")}</select>
-      <input name="value" type="email" maxlength="200" value="${esc(row.value || "")}" aria-label="E-Mail-Adresse" placeholder="E-Mail-Adresse">
+      <input name="value" type="email" maxlength="200" value="${esc(row.value || "")}" aria-label="E-Mail-Adresse" placeholder="name@beispiel.de" autocomplete="email">
       <label class="check-inline contact-pref" title="Bevorzugte E-Mail-Adresse"><input type="radio" name="pref-emails" data-pref${row.pref ? " checked" : ""}> bevorzugt</label>`,
     websites: (row) => `<input name="value" type="url" maxlength="200" value="${esc(row.value || "")}" aria-label="Website" placeholder="https://…" class="contact-wide-input">`,
-    addresses: (row) => `
+    addresses: (row) => {
+      const field = (name, label, attrs = "") => `<label class="contact-field-${name}"><span class="field-label">${label}</span><input name="${name}" maxlength="200" value="${esc(row[name] || "")}"${attrs}></label>`;
+      return `
       <div class="contact-address-grid">
-        <select name="purpose" aria-label="Zweck der Anschrift">${options(ADDRESS_PURPOSES, row.purpose || "invoice")}</select>
-        <input name="label" maxlength="200" value="${esc(row.label || "")}" aria-label="Bezeichnung" placeholder="Bezeichnung (optional)">
-        <input name="street" maxlength="200" value="${esc(row.street || "")}" aria-label="Straße" placeholder="Straße" autocomplete="address-line1">
-        <input name="house_number" maxlength="200" value="${esc(row.house_number || "")}" aria-label="Hausnummer" placeholder="Nr.">
-        <input name="postal_code" maxlength="200" value="${esc(row.postal_code || "")}" aria-label="PLZ" placeholder="PLZ" autocomplete="postal-code">
-        <input name="city" maxlength="200" value="${esc(row.city || "")}" aria-label="Ort" placeholder="Ort" autocomplete="address-level2">
-        <input name="country" maxlength="200" value="${esc(row.country || "")}" aria-label="Land" placeholder="Land (optional)" autocomplete="country-name">
+        <label class="contact-field-purpose"><span class="field-label">Zweck</span><select name="purpose">${options(ADDRESS_PURPOSES, row.purpose || "invoice")}</select></label>
+        ${field("label", "Bezeichnung (optional)", ' placeholder="z. B. Lager Nord"')}
+        ${field("extension", "Adresszusatz (optional)", ' placeholder="z. B. c/o, Gebäude, Etage" autocomplete="address-line2"')}
+        ${field("street", "Straße", ' autocomplete="address-line1"')}
+        ${field("house_number", "Hausnummer")}
+        ${field("postal_code", "PLZ", ' autocomplete="postal-code" inputmode="numeric"')}
+        ${field("city", "Ort", ' autocomplete="address-level2"')}
+        ${field("country", "Land (optional)", ' autocomplete="country-name"')}
         <label class="check-inline contact-pref"><input type="radio" name="pref-addresses" data-pref${row.main ? " checked" : ""}> Hauptanschrift</label>
-      </div>`,
+      </div>`;
+    },
   };
 
   function addRow(list, row = {}) {
@@ -57,7 +61,20 @@
     element.dataset.key = `row-${counter += 1}`;
     element.innerHTML = `${templates[list](row)}<button class="icon-button icon-button-danger" type="button" data-remove data-icon="trash" title="Entfernen" aria-label="Entfernen"></button>`;
     container.append(element);
+    syncPreferred();
     return element;
+  }
+
+  // „Bevorzugt“/„Hauptanschrift“ nur bei mehreren Einträgen; ein einzelner Eintrag gilt als bevorzugt.
+  function syncPreferred() {
+    root.querySelectorAll("[data-list]").forEach((container) => {
+      const rows = container.querySelectorAll(":scope > .contact-multi-row");
+      container.classList.toggle("is-single", rows.length < 2);
+      if (rows.length === 1) {
+        const pref = rows[0].querySelector("[data-pref]");
+        if (pref) pref.checked = true;
+      }
+    });
   }
 
   const readRows = (list) => [...root.querySelectorAll(`[data-list="${list}"] > .contact-multi-row`)].map((element) => {
@@ -139,6 +156,61 @@
   applyKind();
 
   // ---------------------------------------------------------------------------
+  // Kontaktbild: wird sofort gespeichert (eigene API), bei Neuanlage nach dem Anlegen.
+  // ---------------------------------------------------------------------------
+  const photoFile = root.querySelector("[data-photo-file]");
+  const photoPreview = root.querySelector("[data-photo-preview]");
+  const photoClear = root.querySelector("[data-photo-clear]");
+  const photoAllowed = contact ? Boolean(contact.permissions?.photo) : true;
+  let pendingPhoto = null;
+  function showPhoto(src) {
+    photoPreview.innerHTML = src ? `<img src="${esc(src)}" alt="">` : esc(CalightContacts.initials(suggestedName(currentCard()) || contact?.displayName || ""));
+    photoClear.hidden = !src;
+  }
+  async function uploadPhoto(id, version, file) {
+    const data = new FormData();
+    data.append("photo", file);
+    data.append("version", String(version));
+    const response = await fetch(`/api/contacts/${encodeURIComponent(id)}/photo`, {
+      method: "POST", credentials: "same-origin", body: data,
+      headers: { "X-CSRF-Token": root.dataset.csrf || "", Accept: "application/json" },
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error((result.details || []).join(" ") || result.error || "Das Bild konnte nicht gespeichert werden.");
+    return result.data ?? result;
+  }
+  if (!photoAllowed) root.querySelector(".contact-photo-editor").hidden = true;
+  showPhoto(contact?.hasThumbnail ? `/api/contacts/${encodeURIComponent(contact.id)}/photo?v=${contact.version}` : "");
+  root.querySelector("[data-photo-pick]").addEventListener("click", () => photoFile.click());
+  photoFile.addEventListener("change", async () => {
+    const file = photoFile.files?.[0];
+    photoFile.value = "";
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) { showError("Das Bild ist größer als 10 MiB."); return; }
+    errorBox.hidden = true;
+    if (!contact) {
+      pendingPhoto = file;
+      showPhoto(URL.createObjectURL(file));
+      return;
+    }
+    try {
+      const updated = await uploadPhoto(contact.id, contact.version, file);
+      contact.version = updated.version ?? contact.version;
+      showPhoto(`/api/contacts/${encodeURIComponent(contact.id)}/photo?v=${contact.version}`);
+    } catch (error) { showError(error.message); }
+  });
+  photoClear.addEventListener("click", async () => {
+    if (!contact) { pendingPhoto = null; showPhoto(""); return; }
+    const ok = await CalightModal.confirm({ title: "Bild entfernen?", content: "<p>Das Kontaktbild wird sofort entfernt.</p>", confirmLabel: "Entfernen", danger: true });
+    if (!ok) return;
+    try {
+      const updated = await api(`/api/contacts/${encodeURIComponent(contact.id)}/photo`, { method: "DELETE", body: { version: contact.version } });
+      contact.version = (updated?.data ?? updated)?.version ?? contact.version;
+      showPhoto("");
+    } catch (error) { showError(error.message); }
+  });
+
+  // ---------------------------------------------------------------------------
   // Ereignisse
   // ---------------------------------------------------------------------------
   form.addEventListener("input", (event) => {
@@ -161,6 +233,7 @@
     const remove = event.target.closest("[data-remove]");
     if (remove) {
       remove.closest(".contact-multi-row").remove();
+      syncPreferred();
       dirty = true;
     }
   });
@@ -213,6 +286,14 @@
       if (form.elements.supplier_role?.checked) body.supplier_role = true;
       const created = await api("/api/contacts", { method: "POST", body });
       dirty = false;
+      if (pendingPhoto) {
+        try {
+          const fresh = await api(`/api/contacts/${encodeURIComponent(created.id)}`);
+          await uploadPhoto(created.id, (fresh?.data ?? fresh).version, pendingPhoto);
+        } catch {
+          // Kontakt ist angelegt; das Bild lässt sich auf der Detailseite erneut hinzufügen.
+        }
+      }
       location.href = form.elements.relate_to ? root.dataset.backUrl : `/contacts/${encodeURIComponent(created.id)}`;
     } catch (error) {
       // Versionskonflikt: Eingaben bleiben stehen; Neuladen zeigt den aktuellen Stand.
