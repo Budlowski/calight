@@ -91,12 +91,16 @@
       return dialogForm(`
         ${action === "assign" ? field("Kundennummer", '<input name="customer_number" maxlength="100" autocomplete="off">', "Leer lassen: Die Nummer wird aus dem Nummernkreis vergeben.") : ""}
         ${field("Umsatzsteuer-ID", `<input name="vat_id" maxlength="50" value="${esc(role.vatId || "")}">`)}
-        ${field("Interne Notizen", `<textarea name="notes" rows="4" maxlength="5000">${esc(role.notes || "")}</textarea>`)}`);
+        ${field("Rechnungs-E-Mail", `<input name="invoice_email" type="email" maxlength="200" value="${esc(role.invoiceEmail || "")}">`)}
+        ${field("Unsere Lieferantennummer beim Kunden", `<input name="our_supplier_number" maxlength="100" value="${esc(role.ourSupplierNumber || "")}">`)}
+        ${field("Interne Notiz", `<textarea name="notes" rows="3" maxlength="5000">${esc(role.notes || "")}</textarea>`, "Nur in Calight, nicht in der vCard.")}`);
     }
     return dialogForm(`
       ${action === "assign" ? field("Lieferantennummer", '<input name="supplier_number" maxlength="100" autocomplete="off">', "Leer lassen: Die Nummer wird aus dem Nummernkreis vergeben.") : ""}
       ${field("Unsere Kundennummer beim Lieferanten", `<input name="customer_number" maxlength="100" value="${esc(role.customerNumber || "")}">`)}
-      ${field("Bestell-Empfängerzusatz", `<input name="order_recipient" maxlength="200" value="${esc(role.orderRecipient || "")}">`, "Erscheint in Bestellungen unter dem Lieferantennamen, z. B. „Innendienst“.")}`);
+      ${field("Bestell-E-Mail", `<input name="order_email" type="email" maxlength="200" value="${esc(role.orderEmail || "")}">`)}
+      ${field("Bestell-Empfängerzusatz", `<input name="order_recipient" maxlength="200" value="${esc(role.orderRecipient || "")}">`, "Erscheint in Bestellungen unter dem Lieferantennamen.")}
+      ${field("Interne Notiz", `<textarea name="supplier_notes" rows="3" maxlength="5000">${esc(role.notes || "")}</textarea>`, "Nur in Calight, nicht in der vCard.")}`);
   }
 
   async function roleAction(type, action) {

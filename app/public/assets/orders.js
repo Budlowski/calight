@@ -73,8 +73,9 @@
     renderCard,
   });
 
-  function newOrder() {
+  function newOrder(intent = null) {
     const form = root.querySelector("[data-order-template]").content.firstElementChild.cloneNode(true);
+    CalightPartnerPicker.preselect(form.elements.customerId, intent, form.elements.contactPersonId);
     // Objekte sind kundenunabhängig: jedes aktive Objekt ist wählbar.
     // Phase 4.3: einheitliche Kundenauswahl; der gewählte Ansprechpartner wird Hauptansprechpartner.
     CalightPartnerPicker.attach(form.elements.customerId, { purpose: "orders" });
@@ -95,6 +96,9 @@
     });
   }
 
-  root.querySelector("[data-new-order]")?.addEventListener("click", newOrder);
+  root.querySelector("[data-new-order]")?.addEventListener("click", () => newOrder());
+  // Schnellanlage aus dem Kontakt: Regieauftrag mit vorausgewähltem Kunden (nur mit Schreibrecht).
+  const orderIntent = CalightPartnerPicker.takeNewIntent();
+  if (orderIntent && root.querySelector("[data-new-order]")) newOrder(orderIntent);
   list.start();
 })();

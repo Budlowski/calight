@@ -38,6 +38,10 @@ $mainAddress = $card['addresses'][0] ?? null;
 foreach ($card['addresses'] as $address) { if ($address['main']) { $mainAddress = $address; break; } }
 $copyButton = static fn (string $value, string $label): string => '<button class="icon-button contact-copy" type="button" data-icon="copy" data-copy="'
     . $escape($value) . '" title="' . $escape($label) . ' kopieren" aria-label="' . $escape($label) . ' kopieren"></button>';
+// Personen: „Funktion, Abteilung bei Organisation“ – nur vorhandene Teile.
+$department = (string) ($card['department'] ?? '');
+$personLine = $isOrg ? '' : trim(implode(', ', array_filter([$card['title'], $department], static fn (string $v): bool => $v !== ''))
+    . ($card['organization'] !== '' ? ' bei ' . $card['organization'] : ''));
 $roleState = static fn (?array $role): string => $role === null ? 'none' : $role['state'];
 $roleBadge = static function (string $label, ?array $role) use ($escape): string {
     if ($role === null) {
@@ -53,7 +57,22 @@ $memberships = array_values(array_filter($activeRelations, static fn (array $r):
 $canReadOffers = Session::can('offers.read');
 $canReadOrders = Session::can('orders.read');
 $canReadPurchases = Session::can('purchases.read');
-$processCount = count($offers) + count($orders) + $purchaseOrderTotal;
+$asContactPerson ??= ['offers' => [], 'orders' => [], 'purchaseOrders' => []];
+$personProcessCount = count($asContactPerson['offers']) + count($asContactPerson['orders']) + count($asContactPerson['purchaseOrders']);
+$processCount = count($offers) + count($orders) + $purchaseOrderTotal + $personProcessCount;
+// Schnellanlage (Phase 4.4.4): nur mit Schreibrecht, aktivem Modul und aktiver Rolle; die Übersicht
+// öffnet ihren Anlegedialog mit vorausgewähltem Partner, der Server prüft erneut.
+$quickParams = static fn (array $role): string => http_build_query(['new' => '1', 'partner' => $role['id'],
+    'partner_label' => ($role['number'] ? $role['number'] . ' · ' : '') . $contact['displayName']]);
+$quickCreate = [];
+if ($customer !== null && $roleState($customer) === 'active' && !$archived) {
+    if (Session::can('offers.write')) { $quickCreate[] = ['/offers?' . $quickParams($customer), 'file-text', 'Angebot anlegen']; }
+    if (Session::can('orders.write')) { $quickCreate[] = ['/orders?' . $quickParams($customer), 'folder-kanban', 'Regieauftrag anlegen']; }
+}
+if ($supplier !== null && $roleState($supplier) === 'active' && !$archived && Session::can('purchases.write') && $moduleEnabled('procurement')) {
+    $quickCreate[] = ['/purchase-orders?' . $quickParams($supplier), 'shopping-cart', 'Bestellung anlegen'];
+}
+$purchaseStatusLabels = ['draft' => 'Entwurf', 'ordered' => 'Bestellt', 'cancelled' => 'Storniert'];
 $tabs = ['overview' => 'Übersicht', 'relations' => 'Beziehungen (' . count($activeRelations) . ')', 'roles' => 'Geschäftsrollen',
     'processes' => 'Vorgänge (' . $processCount . ')', 'documents' => 'Dokumente'];
 $canManage = $permissions['roles'] && !$archived;
@@ -91,13 +110,13 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <div class="page-heading order-detail-heading contact-heading">
             <div class="contact-photo-wrap">
                 <?php if ($contact['hasThumbnail']): ?>
-                    <img class="contact-photo" src="/api/contacts/<?= $escape(rawurlencode($contact['id'])) ?>/photo?v=<?= $escape((string) $contact['version']) ?>" alt="Foto von <?= $escape($contact['displayName']) ?>" width="72" height="72">
+                    <img class="contact-photo<?= $isOrg ? ' contact-photo-logo' : '' ?>" src="/api/contacts/<?= $escape(rawurlencode($contact['id'])) ?>/photo?v=<?= $escape((string) $contact['version']) ?>" alt="Foto von <?= $escape($contact['displayName']) ?>" width="72" height="72">
                 <?php else: ?>
-                    <span class="contact-photo" aria-hidden="true"><?= $escape(mb_strtoupper(implode('', array_map(static fn (string $w): string => mb_substr($w, 0, 1), array_slice(preg_split('/\s+/u', trim($contact['displayName'])) ?: [], 0, 2))))) ?></span>
+                    <span class="contact-photo" aria-hidden="true"><?= $escape(\App\Domain\Contact\VCardDocument::initials($contact['displayName'])) ?></span>
                 <?php endif; ?>
             </div>
             <div class="order-heading-main">
-                <span class="service-number"><?= $isOrg ? 'Organisation' : 'Person' ?><?php if (!$isOrg && $card['organization'] !== ''): ?> · <?= $escape(trim($card['title'] . ' bei ' . $card['organization'])) ?><?php elseif (!$isOrg && $card['title'] !== ''): ?> · <?= $escape($card['title']) ?><?php endif; ?></span>
+                <span class="service-number"><?= $isOrg ? 'Organisation' : 'Person' ?><?= $personLine !== '' ? ' · ' . $escape($personLine) : '' ?></span>
                 <h1><?= $escape($contact['displayName']) ?></h1>
                 <div class="document-status-line">
                     <?= $roleBadge('Kunde', $customer) ?><?= $roleBadge('Lieferant', $supplier) ?>
@@ -108,7 +127,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                         <?php if ($permissions['write'] || $archived): ?>
                             <span class="status-badge contact-source-badge" data-icon="refresh-cw" title="Externer Kontakt aus „<?= $escape($contact['book']['name']) ?>“ (CardDAV); Änderungen werden direkt auf dem Server gespeichert">CardDAV</span>
                         <?php else: ?>
-                            <span class="status-badge contact-source-badge" data-icon="refresh-cw" title="<?= $escape($permissions['readOnlyReason'] ?? 'Kontaktdaten schreibgeschützt') ?>">CardDAV · schreibgeschützt</span>
+                            <span class="status-badge contact-source-badge" data-icon="refresh-cw" title="<?= $escape($permissions['readOnlyReason'] ?? 'Kontaktdaten nur lesend') ?>">CardDAV · nur lesend</span>
                         <?php endif; ?>
                         <?php if ($remote['issue'] !== ''): ?><span class="status-badge status-in_progress" title="<?= $escape($remote['issue']) ?>">Prüfhinweis</span><?php endif; ?>
                         <?php if ($remote['bookPaused']): ?><span class="status-badge status-archived">Abgleich pausiert</span><?php endif; ?>
@@ -126,12 +145,14 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 <?php if ($permissions['write'] && !$archived): ?>
                     <a class="button button-light" data-icon="square-pen" href="<?= $escape($contactUrl) ?>/edit">Bearbeiten</a>
                 <?php endif; ?>
-                <?php if ($permissions['write'] || $permissions['archive'] || ($permissions['copy'] ?? false) || ($canManage && ($roleState($customer) !== 'active' || $roleState($supplier) !== 'active'))): ?>
+                <?php if ($permissions['write'] || $permissions['archive'] || ($permissions['copy'] ?? false) || $canManage): ?>
                     <details class="contact-more-actions">
                         <summary class="icon-button" data-icon="ellipsis" title="Weitere Aktionen" aria-label="Weitere Aktionen"></summary>
                         <div class="contact-more-menu">
                             <?php if ($canManage && $roleState($customer) !== 'active'): ?><button type="button" data-role-action="customer:<?= $customer === null ? 'assign' : 'reactivate' ?>" data-icon="user-check"><?= $customer === null ? 'Als Kunde führen' : 'Kundenrolle reaktivieren' ?></button><?php endif; ?>
                             <?php if ($canManage && $roleState($supplier) !== 'active'): ?><button type="button" data-role-action="supplier:<?= $supplier === null ? 'assign' : 'reactivate' ?>" data-icon="truck"><?= $supplier === null ? 'Als Lieferant führen' : 'Lieferantenrolle reaktivieren' ?></button><?php endif; ?>
+                            <?php if ($canManage && $roleState($customer) === 'active'): ?><button type="button" class="danger" data-role-action="customer:end" data-icon="circle-stop">Kundenrolle beenden …</button><?php endif; ?>
+                            <?php if ($canManage && $roleState($supplier) === 'active'): ?><button type="button" class="danger" data-role-action="supplier:end" data-icon="circle-stop">Lieferantenrolle beenden …</button><?php endif; ?>
                             <?php if ($permissions['move']): ?><button type="button" data-move data-icon="folder-input"><?= $remote !== null ? 'In lokales Kontaktbuch verschieben …' : 'In anderes Kontaktbuch verschieben …' ?></button><?php endif; ?>
                             <?php if ($permissions['copy'] ?? false): ?><button type="button" data-copy data-icon="copy"><?= $remote !== null ? 'Lokale Kopie anlegen …' : 'Kopieren …' ?></button><?php endif; ?>
                             <?php if ($permissions['archive']): ?><button type="button" data-archive="<?= $archived ? '0' : '1' ?>" data-icon="<?= $archived ? 'refresh-cw' : 'archive' ?>"><?= $archived ? 'Kontakt reaktivieren' : 'Kontakt archivieren' ?></button><?php endif; ?>
@@ -154,7 +175,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                     <?php if ($communication['phones'] !== []): ?>
                         <h2>Telefon</h2>
                         <dl class="contact-value-list contact-value-compact">
-                            <?php foreach ($communication['phones'] as $phone): ?><div data-phone><dt><?= $escape($valueLabel($phone, 'Telefon')) ?></dt><dd><a href="<?= $escape($telHref($phone['value'])) ?>"><?= $escape($phone['value']) ?></a><?php if ($phone['pref']): ?><span class="contact-pref" title="Bevorzugt" aria-label="bevorzugt">★</span><?php endif; ?><?= $copyButton($phone['value'], 'Telefonnummer') ?></dd></div><?php endforeach; ?>
+                            <?php foreach ($communication['phones'] as $phone): ?><div data-phone><dt><?= $escape($valueLabel($phone, 'Telefon')) ?></dt><dd><a href="<?= $escape($telHref($phone['value'])) ?>"><?= $escape($phone['value']) ?></a><?php if ($phone['pref'] && count($communication['phones']) > 1): ?><span class="contact-pref" title="Bevorzugt" aria-label="bevorzugt">★</span><?php endif; ?><?= $copyButton($phone['value'], 'Telefonnummer') ?></dd></div><?php endforeach; ?>
                         </dl>
                     <?php endif; ?>
                     <?php if ($communication['emails'] !== []): ?>
@@ -182,25 +203,27 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                     </dl>
                 </div>
             </div>
-            <?php if ($card['categories'] !== [] || $card['note'] !== '' || ($isOrg ? false : $card['title'] !== '')): ?>
+            <?php if ($card['categories'] !== [] || $card['note'] !== '' || (!$isOrg && ($card['title'] !== '' || $department !== ''))): ?>
                 <dl class="project-facts contact-extra-facts">
                     <?php if (!$isOrg && $card['title'] !== ''): ?><div><dt>Funktion / Titel</dt><dd><?= $escape($card['title']) ?></dd></div><?php endif; ?>
+                    <?php if (!$isOrg && $department !== ''): ?><div><dt>Abteilung</dt><dd><?= $escape($department) ?></dd></div><?php endif; ?>
                     <?php if ($card['categories'] !== []): ?><div><dt>Kategorien</dt><dd class="contact-badges"><?php foreach ($card['categories'] as $category): ?><span class="status-badge"><?= $escape($category) ?></span><?php endforeach; ?></dd></div><?php endif; ?>
                 </dl>
-                <?php if ($card['note'] !== ''): ?><p class="order-description contact-note"><strong>Notiz:</strong> <?= nl2br($escape($card['note'])) ?></p><?php endif; ?>
+                <?php if ($card['note'] !== ''): ?><p class="order-description contact-note"><strong>Notiz (vCard):</strong> <?= nl2br($escape($card['note'])) ?></p><?php endif; ?>
             <?php endif; ?>
             <?php if ($remote !== null): ?>
                 <details class="contact-source-details">
                     <summary>Herkunft und Abgleich</summary>
                     <dl class="project-facts">
                         <div><dt>Quelle</dt><dd>CardDAV<?= $remote['connectionName'] !== '' ? ' · ' . $escape($remote['connectionName']) : '' ?><?= $remote['remoteName'] !== '' ? ' · ' . $escape($remote['remoteName']) : '' ?></dd></div>
-                        <div><dt>Letzter Abgleich</dt><dd><?= $remote['lastSyncSuccessAt'] !== null ? $escape((new DateTimeImmutable((string) $remote['lastSyncSuccessAt']))->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('d.m.Y H:i')) : 'noch nicht' ?></dd></div>
+                        <div><dt>Kontaktbuch</dt><dd><?= $escape($contact['book']['name']) ?> · <?= $permissions['write'] ? 'Schreiben möglich' : 'nur lesend' ?></dd></div>
+                        <div><dt>Letzter Kontaktabgleich</dt><dd><?= $remote['lastSyncSuccessAt'] !== null ? $escape((new DateTimeImmutable((string) $remote['lastSyncSuccessAt']))->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('d.m.Y H:i')) : 'noch nicht' ?></dd></div>
                         <?php if ($remote['issue'] !== ''): ?><div><dt>Prüfhinweis</dt><dd><?= $escape($remote['issue']) ?></dd></div><?php endif; ?>
                         <?php if (!$permissions['write'] && ($permissions['readOnlyReason'] ?? null) !== null): ?><div><dt>Schreibschutz</dt><dd><?= $escape($permissions['readOnlyReason']) ?></dd></div><?php endif; ?>
                     </dl>
                     <p class="muted"><?= $permissions['write']
                         ? 'Kontaktdaten werden direkt auf dem CardDAV-Server gespeichert. Geschäftsrollen, Nummern, interne Angaben und Ansprechpartner bleiben nur in Calight.'
-                        : 'Kontaktdaten werden vom Server übernommen und sind hier schreibgeschützt. Geschäftsrollen und Ansprechpartner bleiben in Calight bearbeitbar.' ?></p>
+                        : 'Kontaktdaten werden vom Server übernommen und können von Ihnen hier nicht geändert werden. Geschäftsrollen und Ansprechpartner bleiben in Calight bearbeitbar.' ?></p>
                     <?php if ($permissions['remoteRefresh']): ?><button class="button button-light button-small" type="button" data-remote-refresh data-icon="refresh-cw">Serverstand laden</button><?php endif; ?>
                 </details>
             <?php endif; ?>
@@ -250,30 +273,32 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                         <?php if ($canManage): ?>
                             <div class="contact-section-actions">
                                 <?php if ($role === null): ?>
-                                    <button class="button button-light" type="button" data-role-action="<?= $escape($type) ?>:assign" data-icon="plus"><?= $type === 'customer' ? 'Als Kunde führen' : 'Als Lieferant führen' ?></button>
+                                    <button class="button button-light button-small" type="button" data-role-action="<?= $escape($type) ?>:assign" data-icon="plus"><?= $type === 'customer' ? 'Als Kunde führen' : 'Als Lieferant führen' ?></button>
                                 <?php elseif ($roleState($role) === 'active'): ?>
-                                    <button class="button button-light" type="button" data-role-action="<?= $escape($type) ?>:update" data-icon="square-pen">Angaben bearbeiten</button>
-                                    <button class="button button-danger-light" type="button" data-role-action="<?= $escape($type) ?>:end" data-icon="circle-stop">Rolle beenden</button>
+                                    <button class="button button-light button-small" type="button" data-role-action="<?= $escape($type) ?>:update" data-icon="square-pen">Bearbeiten</button>
                                 <?php else: ?>
-                                    <button class="button button-light" type="button" data-role-action="<?= $escape($type) ?>:reactivate" data-icon="refresh-cw">Rolle reaktivieren</button>
+                                    <button class="button button-light button-small" type="button" data-role-action="<?= $escape($type) ?>:reactivate" data-icon="refresh-cw">Reaktivieren</button>
                                 <?php endif; ?>
                             </div>
                         <?php endif; ?>
                     </div>
                     <?php if ($role === null): ?>
-                        <p class="muted">Der Kontakt wird nicht als <?= $escape($label) ?> geführt. Die Nummer wird erst bei der Vergabe aus dem Nummernkreis gezogen.</p>
+                        <p class="muted">Nicht als <?= $escape($label) ?> geführt.</p>
                     <?php else: ?>
-                        <dl class="project-facts">
+                        <dl class="project-facts contact-role-facts">
                             <div><dt><?= $escape($numberLabel) ?></dt><dd><?= $escape((string) ($role['number'] ?: '–')) ?></dd></div>
                             <?php if ($type === 'customer'): ?>
-                                <div><dt>Umsatzsteuer-ID</dt><dd><?= $escape($role['vatId'] ?: '–') ?></dd></div>
+                                <?php if ($role['vatId'] !== ''): ?><div><dt>Umsatzsteuer-ID</dt><dd><?= $escape($role['vatId']) ?></dd></div><?php endif; ?>
+                                <?php if (($role['invoiceEmail'] ?? '') !== ''): ?><div><dt>Rechnungs-E-Mail</dt><dd><a href="mailto:<?= $escape($role['invoiceEmail']) ?>"><?= $escape($role['invoiceEmail']) ?></a></dd></div><?php endif; ?>
+                                <?php if (($role['ourSupplierNumber'] ?? '') !== ''): ?><div><dt>Unsere Lieferantennr. beim Kunden</dt><dd><?= $escape($role['ourSupplierNumber']) ?></dd></div><?php endif; ?>
                             <?php else: ?>
-                                <div><dt>Unsere Kundennummer</dt><dd><?= $escape($role['customerNumber'] ?: '–') ?></dd></div>
-                                <div><dt>Bestell-Empfängerzusatz</dt><dd><?= $escape($role['orderRecipient'] ?: '–') ?></dd></div>
+                                <?php if ($role['customerNumber'] !== ''): ?><div><dt>Unsere Kundennr. beim Lieferanten</dt><dd><?= $escape($role['customerNumber']) ?></dd></div><?php endif; ?>
+                                <?php if (($role['orderEmail'] ?? '') !== ''): ?><div><dt>Bestell-E-Mail</dt><dd><a href="mailto:<?= $escape($role['orderEmail']) ?>"><?= $escape($role['orderEmail']) ?></a></dd></div><?php endif; ?>
+                                <?php if ($role['orderRecipient'] !== ''): ?><div><dt>Bestell-Empfängerzusatz</dt><dd><?= $escape($role['orderRecipient']) ?></dd></div><?php endif; ?>
                             <?php endif; ?>
                             <?php if ($role['endedAt'] !== null): ?><div><dt>Beendet am</dt><dd><?= $escape((new DateTimeImmutable($role['endedAt']))->format('d.m.Y')) ?></dd></div><?php endif; ?>
                         </dl>
-                        <?php if ($type === 'customer' && $role['notes'] !== ''): ?><p class="order-description" data-notes><strong>Interne Notizen:</strong> <?= $escape($role['notes']) ?></p><?php endif; ?>
+                        <?php if (($role['notes'] ?? '') !== ''): ?><p class="order-description" data-notes><strong>Interne Notiz (nur Calight):</strong> <?= nl2br($escape($role['notes'])) ?></p><?php endif; ?>
                     <?php endif; ?>
                 </section>
             <?php endforeach; ?>
@@ -281,8 +306,13 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
     </div>
 
     <div class="tab-panel contact-tab-panel" id="contact-panel-processes" role="tabpanel" data-contact-panel="processes" hidden>
-        <?php if ($customer === null && $supplier === null): ?>
-            <section class="card"><p class="empty-state contact-empty">Vorgänge entstehen über die Geschäftsrollen Kunde bzw. Lieferant.</p></section>
+        <?php if ($quickCreate !== []): ?>
+            <div class="contact-section-actions contact-quick-create">
+                <?php foreach ($quickCreate as [$href, $icon, $label]): ?><a class="button button-light button-small" href="<?= $escape($href) ?>" data-icon="<?= $escape($icon) ?>"><?= $escape($label) ?></a><?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+        <?php if ($customer === null && $supplier === null && $personProcessCount === 0): ?>
+            <section class="card"><p class="empty-state contact-empty">Vorgänge entstehen über die Geschäftsrollen Kunde bzw. Lieferant<?= $isOrg ? '' : ' oder als Ansprechpartner' ?>.</p></section>
         <?php endif; ?>
         <?php if ($customer !== null && $canReadOffers): ?>
             <section class="card">
@@ -336,6 +366,37 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                         <?php endforeach; ?>
                     </div>
                 <?php endif; ?>
+            </section>
+        <?php endif; ?>
+        <?php if ($personProcessCount > 0): ?>
+            <section class="card">
+                <div class="section-heading"><div><h2>Als Ansprechpartner (<?= $personProcessCount ?>)</h2></div></div>
+                <div class="offer-detail-list">
+                    <?php foreach ($asContactPerson['offers'] as $item): ?>
+                        <div class="offer-detail-row">
+                            <a class="offer-detail-main" href="/offers/<?= $escape(rawurlencode($item['id'])) ?>"><strong><?= $escape($item['title'] ?: 'Angebot') ?></strong><small><?= $escape($item['offer_number'] ?: 'Entwurf ohne Nummer') ?><?= ($item['partner_name'] ?? '') !== '' ? ' · ' . $escape($item['partner_name']) : '' ?></small></a>
+                            <span class="status-badge status-<?= $escape($item['status']) ?>"><?= $escape($offerStatusLabels[$item['status']] ?? $item['status']) ?></span>
+                            <span>Angebot</span>
+                            <time datetime="<?= $escape($item['updated_at']) ?>"><?= $escape((new DateTimeImmutable($item['updated_at']))->format('d.m.Y')) ?></time>
+                        </div>
+                    <?php endforeach; ?>
+                    <?php foreach ($asContactPerson['orders'] as $item): ?>
+                        <div class="offer-detail-row">
+                            <a class="offer-detail-main" href="/orders/<?= $escape(rawurlencode($item['id'])) ?>"><strong><?= $escape($item['title']) ?></strong><small><?= $escape($item['order_number']) ?><?= ($item['partner_name'] ?? '') !== '' ? ' · ' . $escape($item['partner_name']) : '' ?></small></a>
+                            <span class="status-badge status-<?= $escape($item['status']) ?>"><?= $escape($orderStatusLabels[$item['status']] ?? $item['status']) ?></span>
+                            <span>Auftrag</span>
+                            <time datetime="<?= $escape($item['order_date']) ?>"><?= $escape((new DateTimeImmutable($item['order_date']))->format('d.m.Y')) ?></time>
+                        </div>
+                    <?php endforeach; ?>
+                    <?php foreach ($asContactPerson['purchaseOrders'] as $item): ?>
+                        <div class="offer-detail-row">
+                            <a class="offer-detail-main" href="/purchase-orders/<?= $escape(rawurlencode($item['id'])) ?>"><strong><?= $escape($item['title'] ?: 'Bestellung') ?></strong><small><?= $escape($item['order_number']) ?><?= ($item['partner_name'] ?? '') !== '' ? ' · ' . $escape($item['partner_name']) : '' ?></small></a>
+                            <span class="status-badge status-<?= $escape($item['status']) ?>"><?= $escape($purchaseStatusLabels[$item['status']] ?? $item['status']) ?></span>
+                            <span>Bestellung</span>
+                            <time datetime="<?= $escape((string) $item['order_date']) ?>"><?= $item['order_date'] ? $escape((new DateTimeImmutable($item['order_date']))->format('d.m.Y')) : '–' ?></time>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
             </section>
         <?php endif; ?>
     </div>

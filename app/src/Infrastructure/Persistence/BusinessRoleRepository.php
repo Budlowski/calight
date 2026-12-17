@@ -21,14 +21,14 @@ final readonly class BusinessRoleRepository
     /** @return array<string,mixed>|null */
     public function customer(string $id): ?array
     {
-        return $this->one('SELECT id, customer_number, vat_id, notes, active, role_ended_at, copied_from_id, contact_id, created_at, updated_at
+        return $this->one('SELECT id, customer_number, vat_id, notes, invoice_email, our_supplier_number, active, role_ended_at, copied_from_id, contact_id, created_at, updated_at
             FROM customers WHERE id = :id', ['id' => $id]);
     }
 
     /** @return array<string,mixed>|null */
     public function supplier(string $id): ?array
     {
-        return $this->one('SELECT id, supplier_number, customer_number, order_recipient, active, role_ended_at, contact_id, created_at, updated_at
+        return $this->one('SELECT id, supplier_number, customer_number, order_recipient, order_email, notes, active, role_ended_at, contact_id, created_at, updated_at
             FROM suppliers WHERE id = :id', ['id' => $id]);
     }
 
@@ -43,6 +43,20 @@ final readonly class BusinessRoleRepository
     {
         $this->execute('UPDATE customers SET vat_id = :vat_id, notes = :notes, updated_at = :updated_at WHERE id = :id',
             ['vat_id' => $vatId, 'notes' => $notes, 'updated_at' => $updatedAt, 'id' => $id]);
+    }
+
+    /** Lokale kaufmännische Zusatzangaben der Kundenrolle (Migration 0062, nie in der vCard). */
+    public function updateCustomerExtras(string $id, string $invoiceEmail, string $ourSupplierNumber, string $updatedAt): void
+    {
+        $this->execute('UPDATE customers SET invoice_email = :invoice_email, our_supplier_number = :our_supplier_number, updated_at = :updated_at WHERE id = :id',
+            ['invoice_email' => $invoiceEmail, 'our_supplier_number' => $ourSupplierNumber, 'updated_at' => $updatedAt, 'id' => $id]);
+    }
+
+    /** Lokale kaufmännische Zusatzangaben der Lieferantenrolle (Migration 0062, nie in der vCard). */
+    public function updateSupplierExtras(string $id, string $orderEmail, string $notes, string $updatedAt): void
+    {
+        $this->execute('UPDATE suppliers SET order_email = :order_email, notes = :notes, updated_at = :updated_at WHERE id = :id',
+            ['order_email' => $orderEmail, 'notes' => $notes, 'updated_at' => $updatedAt, 'id' => $id]);
     }
 
     /** @param array<string,mixed> $row */
@@ -67,14 +81,14 @@ final readonly class BusinessRoleRepository
     /** @return array<string,mixed>|null Kundenrolle eines Kontakts (aktiv oder beendet) */
     public function customerByContact(string $contactId): ?array
     {
-        return $this->one('SELECT id, customer_number, customer_type, vat_id, notes, active, role_ended_at, copied_from_id, contact_id, created_at, updated_at
+        return $this->one('SELECT id, customer_number, customer_type, vat_id, notes, invoice_email, our_supplier_number, active, role_ended_at, copied_from_id, contact_id, created_at, updated_at
             FROM customers WHERE contact_id = :contact', ['contact' => $contactId]);
     }
 
     /** @return array<string,mixed>|null Lieferantenrolle eines Kontakts (aktiv oder beendet) */
     public function supplierByContact(string $contactId): ?array
     {
-        return $this->one('SELECT id, supplier_number, customer_number, order_recipient, active, role_ended_at, contact_id, created_at, updated_at
+        return $this->one('SELECT id, supplier_number, customer_number, order_recipient, order_email, notes, active, role_ended_at, contact_id, created_at, updated_at
             FROM suppliers WHERE contact_id = :contact', ['contact' => $contactId]);
     }
 

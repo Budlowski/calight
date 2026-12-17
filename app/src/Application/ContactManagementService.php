@@ -143,6 +143,38 @@ final readonly class ContactManagementService
      * @param array<string,mixed> $actor
      * @return array<string,mixed>
      */
+    /**
+     * Vorgänge, in denen dieser Personenkontakt Ansprechpartner ist – nur Module mit Leserecht,
+     * Aufträge zusätzlich nach OrderVisibility.
+     *
+     * @param array<string,mixed> $actor
+     * @param array{offers:bool,orders:bool,purchases:bool} $allowed
+     * @return array{offers:list<array<string,mixed>>,orders:list<array<string,mixed>>,purchaseOrders:list<array<string,mixed>>}
+     */
+    public function personProcesses(string $id, array $actor, array $allowed): array
+    {
+        $role = $this->requirePermission($actor, 'contacts.read');
+        $contact = $this->contacts->readable($id, $role);
+        $empty = ['offers' => [], 'orders' => [], 'purchaseOrders' => []];
+        if ($contact['kind'] !== VCardDocument::KIND_INDIVIDUAL) {
+            return $empty;
+        }
+        $result = $this->repository->personProcesses($id);
+        if (!$allowed['offers']) {
+            $result['offers'] = [];
+        }
+        if (!$allowed['purchases']) {
+            $result['purchaseOrders'] = [];
+        }
+        if (!$allowed['orders']) {
+            $result['orders'] = [];
+        } else {
+            $visible = \App\Infrastructure\Persistence\OrderVisibility::visibleIds($this->repository->pdo(), $actor, array_map(static fn (array $o): string => (string) $o['id'], $result['orders']));
+            $result['orders'] = array_values(array_filter($result['orders'], static fn (array $o): bool => isset($visible[(string) $o['id']])));
+        }
+        return $result;
+    }
+
     public function detail(string $id, array $actor): array
     {
         $role = $this->requirePermission($actor, 'contacts.read');
@@ -620,7 +652,44 @@ final readonly class ContactManagementService
                 'supplier:reactivate' => $this->roles->reactivateSupplier($roleId, $userId),
                 default => throw new ContactValidationException(['Unbekannte Rollenaktion.']),
             };
+            // Lokale Zusatzangaben (Migration 0062) bei Vergabe und Änderung; nur mitgesendete Felder.
+            if (in_array($action, ['assign', 'update'], true) && ($extras = $this->roleExtras($type, $input)) !== null) {
+                $target = $this->roles->rolesOf($id)[$type === 'supplier' ? 'supplier' : 'customer'];
+                if ($target !== null) {
+                    $current = $type === 'supplier'
+                        ? ['order_email' => (string) ($target['order_email'] ?? ''), 'notes' => (string) ($target['notes'] ?? '')]
+                        : ['invoice_email' => (string) ($target['invoice_email'] ?? ''), 'our_supplier_number' => (string) ($target['our_supplier_number'] ?? '')];
+                    if (array_merge($current, $extras) !== $current) {
+                        $this->roles->updateRoleExtras($type === 'supplier' ? 'supplier' : 'customer', (string) $target['id'], array_merge($current, $extras), $userId);
+                    }
+                }
+            }
         });
+    }
+
+    /**
+     * Mitgesendete lokale Rollenfelder prüfen; null, wenn keines enthalten ist.
+     *
+     * @param array<string,mixed> $input
+     * @return array<string,string>|null
+     */
+    private function roleExtras(string $type, array $input): ?array
+    {
+        $fields = $type === 'supplier'
+            ? ['order_email' => ['Bestell-E-Mail', 200], 'supplier_notes' => ['Interne Notiz', self::MAX_NOTE]]
+            : ['invoice_email' => ['Rechnungs-E-Mail', 200], 'our_supplier_number' => ['Unsere Lieferantennummer beim Kunden', 100]];
+        $result = [];
+        foreach ($fields as $key => [$label, $max]) {
+            if (!array_key_exists($key, $input)) {
+                continue;
+            }
+            $value = $this->text((string) $input[$key], $label, $max);
+            if (str_ends_with($key, '_email') && $value !== '' && filter_var($value, FILTER_VALIDATE_EMAIL) === false) {
+                throw new ContactValidationException(['Ungültige ' . $label . ': ' . $value]);
+            }
+            $result[$key === 'supplier_notes' ? 'notes' : $key] = $value;
+        }
+        return $result === [] ? null : $result;
     }
 
     // ---------------------------------------------------------------------
@@ -706,6 +775,10 @@ final readonly class ContactManagementService
         foreach (['formatted_name' => 'Anzeigename', 'prefix' => 'Anrede', 'given_name' => 'Vorname', 'family_name' => 'Nachname',
             'organization' => 'Organisation', 'title' => 'Funktion/Titel'] as $key => $label) {
             $result[$key] = $this->text((string) ($card[$key] ?? ''), $label);
+        }
+        // Abteilung (zweite ORG-Komponente) nur übernehmen, wenn der Editor sie mitsendet.
+        if (array_key_exists('department', $card)) {
+            $result['department'] = $this->text((string) $card['department'], 'Abteilung');
         }
         $result['note'] = $this->text((string) ($card['note'] ?? ''), 'Notiz', self::MAX_NOTE);
         foreach (['emails', 'phones', 'websites', 'addresses', 'categories'] as $list) {
@@ -872,6 +945,7 @@ final readonly class ContactManagementService
     {
         return $role === null ? null : ['id' => $role['id'], 'number' => $role['customer_number'], 'state' => BusinessRoleService::state($role),
             'endedAt' => $role['role_ended_at'], 'vatId' => (string) $role['vat_id'], 'notes' => (string) $role['notes'],
+            'invoiceEmail' => (string) ($role['invoice_email'] ?? ''), 'ourSupplierNumber' => (string) ($role['our_supplier_number'] ?? ''),
             'customerType' => $role['customer_type'] ?? null];
     }
 
@@ -879,7 +953,8 @@ final readonly class ContactManagementService
     private function supplierShape(?array $role): ?array
     {
         return $role === null ? null : ['id' => $role['id'], 'number' => $role['supplier_number'], 'state' => BusinessRoleService::state($role),
-            'endedAt' => $role['role_ended_at'], 'customerNumber' => (string) $role['customer_number'], 'orderRecipient' => (string) $role['order_recipient']];
+            'endedAt' => $role['role_ended_at'], 'customerNumber' => (string) $role['customer_number'], 'orderRecipient' => (string) $role['order_recipient'],
+            'orderEmail' => (string) ($role['order_email'] ?? ''), 'notes' => (string) ($role['notes'] ?? '')];
     }
 
     /** @param array<string,mixed> $actor */

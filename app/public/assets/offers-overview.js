@@ -89,8 +89,9 @@
     renderCard,
   });
 
-  function createOffer() {
+  function createOffer(intent = null) {
     const form = root.querySelector("#new-offer-template").content.firstElementChild.cloneNode(true);
+    CalightPartnerPicker.preselect(form.elements.customerId, intent, form.elements.contactPersonId);
     const file = form.querySelector("[data-import-file]");
     const basics = () => ({ projectId: form.elements.projectId.value, customerId: form.elements.customerId.value });
     // Phase 4.3: einheitliche Kundenauswahl mit Ansprechpartner und Anschrift (serverseitig geprüft).
@@ -168,7 +169,10 @@
     }
   }
 
-  root.querySelector("#new-offer")?.addEventListener("click", createOffer);
+  root.querySelector("#new-offer")?.addEventListener("click", () => createOffer());
+  // Schnellanlage aus dem Kontakt: Dialog mit vorausgewähltem Kunden öffnen (nur mit Schreibrecht).
+  const offerIntent = CalightPartnerPicker.takeNewIntent();
+  if (offerIntent && root.querySelector("#new-offer")) createOffer(offerIntent);
   results.addEventListener("click", (event) => {
     const copy = event.target.closest("[data-copy-offer]");
     const remove = event.target.closest("[data-delete-offer]");

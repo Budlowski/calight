@@ -35,4 +35,11 @@ const payload = cardPayload({ kind: "org", organization: "X", addresses: [{ exte
 same(payload.addresses.length, 1, "address with only extension kept, empty dropped");
 same(payload.addresses[0].extension, "c/o Verwaltung", "extension passed to API");
 
+// Phase 4.4.4: Schnellanlage aus dem Kontakt – Vorauswahl aus der URL.
+const { takeNewIntent } = globalThis.CalightPartnerPicker;
+same(takeNewIntent("?new=1&partner=r1&partner_label=K-1%20%C2%B7%20Muster&person=p1&person_label=Erika"),
+  { partner: "r1", partnerLabel: "K-1 · Muster", person: "p1", personLabel: "Erika" }, "new intent");
+same(takeNewIntent("?partner=r1"), null, "no intent without new=1");
+same(takeNewIntent(""), null, "no intent");
+
 console.log("partner-picker.test.js: ok");
