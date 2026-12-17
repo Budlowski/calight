@@ -96,3 +96,7 @@ sudo chown -R 33:33 /srv/calight/backups && sudo chmod 700 /srv/calight/backups
 ```
 
 Danach Mount ergänzen, Container neu erstellen und mit `storage:check` sowie `ls -l` im Container prüfen, dass die Dateien sichtbar sind.
+
+## Schlüssel für Zugangsdaten externer Anbindungen
+
+Für die CardDAV-Anbindung (und später CalDAV) verschlüsselt Calight Passwörter mit einer Schlüsseldatei (`APP_SECRET_KEY_FILE`). Sie gehört **nicht** in die Datenverzeichnisse, wird getrennt von den Datenbanksicherungen gesichert und nie automatisch neu erzeugt. Einrichtung, Compose-Ergänzung und Sicherung: [carddav.md](carddav.md).

@@ -18,6 +18,10 @@ services:
       APP_SECURE_COOKIES: "${APP_SECURE_COOKIES:-0}"
       APP_TIMEZONE: "${APP_TIMEZONE:-Europe/Berlin}"
       APP_MOBILE_HOST: "${APP_MOBILE_HOST:-}"
+      # Optional (CardDAV-Anbindung): Schlüsseldatei für Zugangsdaten außerhalb von /var/www/data,
+      # siehe docs/carddav.md. Ohne Schlüssel läuft Calight normal, nur CardDAV ist nicht nutzbar.
+      # APP_SECRET_KEY_FILE: /run/secrets/calight/calight.key
+      # APP_DAV_PORTS: "80,443,5232,8443"
     volumes:
       # Alle Anwendungsdaten (Datenbank, Angebote, Dokumente, Vorlagen) liegen unter /var/www/data.
       # Standard ist ein benanntes Volume. Alternativ ein Host-Verzeichnis AUSSERHALB des
@@ -25,6 +29,8 @@ services:
       #   - /srv/calight-data:/var/www/data
       # Siehe docs/storage.md.
       - calight-data:/var/www/data
+      # Optional (CardDAV): Verzeichnis mit der Schlüsseldatei, nur lesend.
+      # - /srv/calight-secrets:/run/secrets/calight:ro
 
 volumes:
   calight-data:
