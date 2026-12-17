@@ -236,6 +236,40 @@ final class ContactPickerTest extends TestCase
         });
     }
 
+    public function testLegacyWritesNeedCurrentVersionAndSupplierImportRespectsBooks(): void
+    {
+        $this->withApplication(function (Application $app, PDO $pdo): void {
+            $this->login('office');
+            $setup = $this->setupPartners($app);
+            // Alte Kundenpflege: ohne bzw. mit veralteter Version keine verlorenen Änderungen.
+            $customers = json_decode($app->handle($this->get('/api/customer-projects'))->body, true)['customers'];
+            $customer = array_values(array_filter($customers, static fn (array $c): bool => $c['id'] === $setup['customer']))[0];
+            $without = $customer;
+            unset($without['contactVersion']);
+            $this->assertSame(409, $this->send($app, 'PUT', '/api/customers/' . $setup['customer'], $without)->status, 'Version ist Pflicht.');
+            $this->assertSame(409, $this->send($app, 'PUT', '/api/customers/' . $setup['customer'], ['contactVersion' => $customer['contactVersion'] - 1] + $customer)->status, 'Veraltete Version.');
+            $this->assertSame(200, $this->send($app, 'PUT', '/api/customers/' . $setup['customer'], ['phone' => '0711 999'] + $customer)->status);
+            $this->assertSame(409, $this->send($app, 'PUT', '/api/customers/' . $setup['customer'], ['phone' => '0711 000'] + $customer)->status, 'Zweiter Stand auf alter Grundlage.');
+
+            // Alte Lieferantenpflege ebenso.
+            $suppliers = json_decode($app->handle($this->get('/api/master-data'))->body, true)['suppliers'];
+            $supplier = array_values(array_filter($suppliers, static fn (array $row): bool => $row['id'] === $setup['supplier']))[0];
+            $this->assertSame(200, $this->send($app, 'PUT', '/api/master-data/suppliers/' . $setup['supplier'], ['city' => 'Reutlingen'] + $supplier)->status);
+            $this->assertSame(409, $this->send($app, 'PUT', '/api/master-data/suppliers/' . $setup['supplier'], ['city' => 'Ulm'] + $supplier)->status);
+
+            // Lieferantenimport: vorhandene Lieferanten im fremden Buch und neue ohne Standardbuch-Schreibrecht abgelehnt.
+            $document = static fn (array $items): array => ['format' => 'calight-master-data', 'schemaVersion' => 1, 'scope' => 'suppliers', 'items' => $items];
+            $pdo->exec("INSERT INTO contact_books(id, kind, name, created_at, updated_at) VALUES('book-private', 'local', 'Privat', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')");
+            $pdo->prepare("UPDATE contacts SET book_id = 'book-private' WHERE id = :id")->execute(['id' => $setup['supplierContact']]);
+            $this->assertSame(403, $this->post($app, '/api/master-data/import/suppliers', $document([['id' => $setup['supplier'], 'name' => 'Überschrieben', 'active' => true]]))->status);
+            $this->assertSame('Lieferwerk KG', (string) $pdo->query('SELECT display_name FROM contacts WHERE id = ' . $pdo->quote($setup['supplierContact']))->fetchColumn());
+            $pdo->exec("UPDATE contact_book_permissions SET access = 'read' WHERE role = 'office'");
+            $this->assertSame(403, $this->post($app, '/api/master-data/import/suppliers', $document([['id' => \App\Support\Uuid::v4(), 'name' => 'Neu KG', 'active' => true]]))->status);
+            $pdo->exec("UPDATE contact_book_permissions SET access = 'write' WHERE role = 'office'");
+            $this->assertSame(200, $this->post($app, '/api/master-data/import/suppliers', $document([['id' => \App\Support\Uuid::v4(), 'name' => 'Neu KG', 'active' => true]]))->status, 'Mit Schreibrecht im Standardbuch.');
+        });
+    }
+
     public function testEndedRelationIsNotRevivedByEditing(): void
     {
         $this->withApplication(function (Application $app, PDO $pdo): void {

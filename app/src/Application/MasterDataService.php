@@ -348,11 +348,12 @@ final class MasterDataService
     }
 
     /** @param array<string,mixed> $input */
-    public function updateSupplier(string $id, array $input): array
+    public function updateSupplier(string $id, array $input, bool $requireVersion = false): array
     {
+        $version = CustomerProjectService::expectedVersion($input, $requireVersion);
         $existing = $this->requireSupplier($id);
         $data = $this->supplierData($input, $existing);
-        $this->transaction(fn () => $this->roles->updateSupplier($id, $data));
+        $this->transaction(fn () => $this->roles->updateSupplier($id, $data, null, null, $version));
         return $this->mapSupplier($this->requireSupplier($id));
     }
 
@@ -697,6 +698,7 @@ final class MasterDataService
             'contact' => $row['contact'], 'street' => (string) ($row['street'] ?? ''), 'houseNumber' => (string) ($row['house_number'] ?? ''),
             'postalCode' => (string) ($row['postal_code'] ?? ''), 'city' => (string) ($row['city'] ?? ''), 'country' => (string) ($row['country'] ?? ''),
             'customerNumber' => (string) ($row['customer_number'] ?? ''), 'active' => (bool) $row['active'],
+            'contactVersion' => (int) ($row['contact_version'] ?? 1),
         ];
     }
 

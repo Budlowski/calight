@@ -79,7 +79,7 @@
 
   function payload() {
     const data = Object.fromEntries(new FormData(form));
-    if (isCustomer) return { ...data, autoCustomerNumber: false, contacts, addresses };
+    if (isCustomer) return { ...data, autoCustomerNumber: false, contacts, addresses, contactVersion: item.contactVersion };
     return { ...data, legacySiteAddress: item.legacySiteAddress || "" };
   }
 

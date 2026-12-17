@@ -80,7 +80,7 @@ final readonly class CustomerProjectController
         $router->add('GET', '/api/projects', fn (Request $r): Response => $this->api(fn () => Response::json(['data' => $this->service->projectPage($r->query)])));
         $router->add('GET', '/api/customer-projects', fn (): Response => $this->api(fn () => Response::json($this->service->overview())));
         $router->add('POST', '/api/customers', fn (Request $r): Response => $this->mutation($r, fn ($d) => $this->guardPartner('customer', null, true) ?? $this->service->createCustomer($d), 201));
-        $router->add('PUT', '/api/customers/{id}', fn (Request $r, array $p): Response => $this->mutation($r, fn ($d) => $this->guardPartner('customer', $p['id'], true) ?? $this->service->updateCustomer($p['id'], $d)));
+        $router->add('PUT', '/api/customers/{id}', fn (Request $r, array $p): Response => $this->mutation($r, fn ($d) => $this->guardPartner('customer', $p['id'], true) ?? $this->service->updateCustomer($p['id'], $d, true)));
         $router->add('POST', '/api/customers/{id}/copy', fn (Request $r, array $p): Response => $this->mutation($r, fn () => $this->guardPartner('customer', $p['id'], true) ?? $this->guardPartner('customer', null, true) ?? $this->service->copyCustomer($p['id']), 201));
         $router->add('POST', '/api/customers/{id}/archive', fn (Request $r, array $p): Response => $this->mutation($r, fn ($d) => $this->guardPartner('customer', $p['id'], true) ?? $this->service->setCustomerArchived($p['id'], (bool)($d['archived']??true))));
         $router->add('POST', '/api/projects', fn (Request $r): Response => $this->mutation($r, fn ($d) => $this->service->createProject($d), 201));

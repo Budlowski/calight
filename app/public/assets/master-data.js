@@ -271,6 +271,7 @@
         save: async () => {
           const body = Object.fromEntries(["street", "houseNumber", "postalCode", "city", "country", "customerNumber", "contact", "name"].map((key) => [key, value(form, key)]));
           body.supplierNumber = value(form, "supplierNumber") || null;
+          if (item) body.contactVersion = item.contactVersion;
           await mutate(item ? `/api/master-data/suppliers/${encodeURIComponent(item.id)}` : "/api/master-data/suppliers", body, item ? "Lieferant gespeichert." : "Lieferant angelegt.", item ? "PUT" : "POST");
         },
       });
