@@ -77,6 +77,8 @@ final class AuthorizationPolicy
         if ($path === '/api/contact-picker' || str_starts_with($path, '/api/contact-picker/')) return ['dashboard.read'];
         // Kontaktbücher (Einstellungen → Kontakte → Kontaktbücher): nur Administratoren.
         if ($path === '/settings/contact-books' || str_starts_with($path, '/api/contact-books')) return ['contact_books.manage'];
+        // CardDAV-Verbindungen (Modul carddav): nur Administratoren; Modulsperre über ModuleService::ROUTES.
+        if (str_starts_with($path, '/api/carddav/')) return ['contact_books.manage'];
         // Kontaktverwaltung (Phase 4.2): Rollenrecht hier, Buchrechte prüft ContactManagementService je Kontakt.
         if (preg_match('#^/api/contacts/[^/]+/(customer-role|supplier-role|relations)(/.*)?$#', $path) === 1) return ['contacts.read', 'contacts.roles'];
         if ($path === '/contacts/new' || preg_match('#^/contacts/[^/]+/edit$#', $path) === 1) return ['contacts.read', 'contacts.write'];

@@ -16,4 +16,9 @@ return new Config(
     // Sicherungen der Datenbereinigung; außerhalb von Dokumenten-/Angebotsverzeichnis.
     backupsPath: getenv('APP_BACKUPS_PATH') ?: '/var/www/data/backups',
     trustedProxies: array_values(array_filter(array_map('trim', explode(',', (string) (getenv('APP_TRUSTED_PROXIES') ?: ''))))),
+    // Schlüssel für Zugangsdaten externer Anbindungen (CardDAV); siehe docs/carddav.md.
+    secretKeyFile: trim((string) (getenv('APP_SECRET_KEY_FILE') ?: '')),
+    secretKey: trim((string) (getenv('APP_SECRET_KEY') ?: '')),
+    davPorts: array_values(array_filter(array_map('intval', explode(',', (string) (getenv('APP_DAV_PORTS') ?: '80,443,5232,8443'))),
+        static fn (int $port): bool => $port > 0 && $port < 65536)),
 );

@@ -68,6 +68,17 @@ final readonly class Bootstrap
         return new self($config, ConnectionFactory::create($config->databasePath));
     }
 
+    /**
+     * CardDAV-Verbindungen (Modul carddav): gemeinsam für Weboberfläche und Konsole, damit Modul-,
+     * Pausen- und Schlüsselregeln überall gleich gelten.
+     */
+    public function cardDavConnections(string $root, ?ModuleService $modules = null): \App\Application\CardDav\CardDavConnectionService
+    {
+        return new \App\Application\CardDav\CardDavConnectionService($this->pdo, $modules ?? new ModuleService($this->pdo),
+            \App\Infrastructure\Security\SecretBox::fromConfig($this->config, $root, $this->pdo),
+            new \App\Infrastructure\WebDav\WebDavClient($this->config->davPorts));
+    }
+
     public function application(string $root): Application
     {
         // Datenverzeichnisse im öffentlichen Webverzeichnis würden Dateien direkt ausliefern.
@@ -160,7 +171,8 @@ final readonly class Bootstrap
             new NumberRangeController($view, new NumberRangeService($this->pdo, $numberRanges)),
             new \App\Security\LoginThrottle($this->pdo, $this->config->trustedProxies),
             new \App\Http\ContactController($view, $contactManagement, new ContactBookService($contactRepository), $offerService, $orderService, $purchaseOrderService,
-                new ContactPickerService($this->pdo, new BusinessPartnerInfo($this->pdo), $contactBookAccess, $contactService)),
+                new ContactPickerService($this->pdo, new BusinessPartnerInfo($this->pdo), $contactBookAccess, $contactService),
+                $this->cardDavConnections($root, $modules)),
         );
     }
 }
