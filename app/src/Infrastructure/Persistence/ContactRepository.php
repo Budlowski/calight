@@ -258,6 +258,32 @@ final readonly class ContactRepository
         return $id;
     }
 
+    /**
+     * Standardbuch für Neuanlagen in der Kontaktverwaltung: ausdrücklich gewähltes externes Buch
+     * (operational_settings contacts.new_contact_book), sonst das lokale Standardbuch. Ein nicht mehr
+     * vorhandenes oder entferntes Buch zählt nicht; dann gilt wieder das lokale Standardbuch.
+     */
+    public function newContactBookId(): string
+    {
+        $statement = $this->pdo->prepare("SELECT b.id FROM operational_settings s JOIN contact_books b ON b.id = s.setting_value
+            WHERE s.setting_key = 'contacts.new_contact_book' AND b.archived_at IS NULL");
+        $statement->execute();
+        $id = $statement->fetchColumn();
+        return is_string($id) && $id !== '' ? $id : $this->defaultBookId();
+    }
+
+    /** Externes Standardbuch für Neuanlagen setzen bzw. (null) aufheben. */
+    public function setNewContactBook(?string $bookId, string $userId, string $now): void
+    {
+        if ($bookId === null) {
+            $this->execute("DELETE FROM operational_settings WHERE setting_key = 'contacts.new_contact_book'", []);
+            return;
+        }
+        $this->execute("INSERT INTO operational_settings (setting_key, setting_value, updated_by_user_id, updated_at) VALUES ('contacts.new_contact_book', :value, :user, :now)
+            ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_by_user_id = excluded.updated_by_user_id, updated_at = excluded.updated_at",
+            ['value' => $bookId, 'user' => $userId, 'now' => $now]);
+    }
+
     /** @return array<string,mixed>|null */
     public function book(string $id): ?array
     {

@@ -53,8 +53,8 @@ final readonly class ContactBookAccess
 
     /**
      * Schreiben verlangt das Buchrecht „write“ und ein beschreibbares Buch. Lokale archivierte Bücher
-     * sind nie beschreibbar. CardDAV-Bücher (Phase 4.4.3) nur, wenn das Buch intern ausdrücklich zum
-     * Schreiben freigegeben ist (auch für Administratoren) und der Zustand von Modul, Verbindung,
+     * sind nie beschreibbar. CardDAV-Bücher (Phase 4.4.3) nur mit Schreibfreigabe des Buchs
+     * (write_enabled; Administratoren), zusätzlich Bürorecht „write“ für das Büro, und wenn der Zustand von Modul, Verbindung,
      * Synchronisation und Serverrechten es zulässt.
      */
     public function canWrite(string $role, string $bookId): bool
@@ -79,12 +79,10 @@ final readonly class ContactBookAccess
         if ($book === null || $book['archived_at'] !== null) {
             return false;
         }
-        if ($book['kind'] !== 'local') {
-            $granted = $this->pdo->prepare("SELECT 1 FROM contact_book_permissions WHERE book_id = :book AND access = 'write'");
-            $granted->execute(['book' => $bookId]);
-            if ($granted->fetchColumn() === false) {
-                return false;
-            }
+        // Externe Bücher: ausdrückliche Schreibfreigabe des Buchs (Administratorentscheidung,
+        // contact_books.write_enabled) – unabhängig vom Bürorecht, das zusätzlich gilt.
+        if ($book['kind'] !== 'local' && (int) ($book['write_enabled'] ?? 0) !== 1) {
+            return false;
         }
         if (self::isAdministrator($role)) {
             return true;

@@ -78,8 +78,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
 ?>
 <div id="contact-detail" class="record-detail-page contact-detail" data-contact-id="<?= $escape($contact['id']) ?>" data-version="<?= $escape((string) $contact['version']) ?>"
     data-csrf="<?= $escape($csrfToken) ?>" data-contact="<?= $escape(json_encode($contact, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>"
-    data-books="<?= $escape(json_encode(array_values(array_filter($books, static fn (array $b): bool => $b['canWrite'] && $b['id'] !== $contact['book']['id']
-        && ($contact['remote'] === null || $b['kind'] === 'local'))), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>">
+    data-books="<?= $escape(json_encode(array_values(array_filter($books, static fn (array $b): bool => $b['canWrite'])), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>">
     <nav class="breadcrumb" aria-label="Brotkrümelnavigation">
         <ol>
             <li><a href="/contacts">Kontakte</a></li>
@@ -127,13 +126,14 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 <?php if ($permissions['write'] && !$archived): ?>
                     <a class="button button-light" data-icon="square-pen" href="<?= $escape($contactUrl) ?>/edit">Bearbeiten</a>
                 <?php endif; ?>
-                <?php if ($permissions['write'] || $permissions['archive'] || ($canManage && ($roleState($customer) !== 'active' || $roleState($supplier) !== 'active'))): ?>
+                <?php if ($permissions['write'] || $permissions['archive'] || ($permissions['copy'] ?? false) || ($canManage && ($roleState($customer) !== 'active' || $roleState($supplier) !== 'active'))): ?>
                     <details class="contact-more-actions">
                         <summary class="icon-button" data-icon="ellipsis" title="Weitere Aktionen" aria-label="Weitere Aktionen"></summary>
                         <div class="contact-more-menu">
                             <?php if ($canManage && $roleState($customer) !== 'active'): ?><button type="button" data-role-action="customer:<?= $customer === null ? 'assign' : 'reactivate' ?>" data-icon="user-check"><?= $customer === null ? 'Als Kunde führen' : 'Kundenrolle reaktivieren' ?></button><?php endif; ?>
                             <?php if ($canManage && $roleState($supplier) !== 'active'): ?><button type="button" data-role-action="supplier:<?= $supplier === null ? 'assign' : 'reactivate' ?>" data-icon="truck"><?= $supplier === null ? 'Als Lieferant führen' : 'Lieferantenrolle reaktivieren' ?></button><?php endif; ?>
-                            <?php if ($permissions['move']): ?><button type="button" data-move data-icon="folder-input"><?= $remote !== null ? 'In lokales Kontaktbuch übernehmen' : 'In anderes Kontaktbuch verschieben' ?></button><?php endif; ?>
+                            <?php if ($permissions['move']): ?><button type="button" data-move data-icon="folder-input"><?= $remote !== null ? 'In lokales Kontaktbuch verschieben …' : 'In anderes Kontaktbuch verschieben …' ?></button><?php endif; ?>
+                            <?php if ($permissions['copy'] ?? false): ?><button type="button" data-copy data-icon="copy"><?= $remote !== null ? 'Lokale Kopie anlegen …' : 'Kopieren …' ?></button><?php endif; ?>
                             <?php if ($permissions['archive']): ?><button type="button" data-archive="<?= $archived ? '0' : '1' ?>" data-icon="<?= $archived ? 'refresh-cw' : 'archive' ?>"><?= $archived ? 'Kontakt reaktivieren' : 'Kontakt archivieren' ?></button><?php endif; ?>
                             <?php if ($permissions['delete']): ?><button type="button" class="danger" data-delete data-icon="trash"><?= $remote !== null ? 'Kontakt auf dem Server löschen' : 'Kontakt löschen' ?></button><?php endif; ?>
                         </div>

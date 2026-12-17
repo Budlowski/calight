@@ -9,7 +9,7 @@ $contentClass = 'content-wide';
 <div class="admin-content">
 <section id="carddav-app" class="overview-page carddav-section" data-csrf="<?= $escape($csrfToken) ?>" aria-labelledby="carddav-heading">
     <div class="page-heading">
-        <div><h1 id="carddav-heading">CardDAV-Verbindungen</h1><p class="muted">Externe Adressbücher, z. B. Radicale oder Nextcloud. Eingebundene Adressbücher werden lesend abgeglichen; Calight verändert auf dem Server nichts. Die eingebundenen Bücher erscheinen unter <a href="/settings/contact-books">Kontaktbücher</a>.</p></div>
+        <div><h1 id="carddav-heading">CardDAV-Verbindungen</h1><p class="muted">Externe Adressbücher, z. B. Radicale oder Nextcloud. Eingebundene Adressbücher werden regelmäßig abgeglichen. Calight ändert Kontakte auf dem Server nur in Büchern mit Schreibfreigabe – direkt beim Speichern, mit Schutz vor parallelen Änderungen. Die eingebundenen Bücher erscheinen unter <a href="/settings/contact-books">Kontaktbücher</a>.</p></div>
         <button class="button" type="button" data-new-connection data-icon="plus">Verbindung hinzufügen</button>
     </div>
     <div class="notice notice-warning" data-dav-module hidden>Die CardDAV-Anbindung ist deaktiviert. Gespeicherte Verbindungen und abgeglichene Kontakte bleiben erhalten; es findet keine Kommunikation mit Servern statt. Aktivieren unter <a href="/settings/modules">Einstellungen → Module</a>.</div>

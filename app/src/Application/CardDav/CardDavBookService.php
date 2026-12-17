@@ -59,7 +59,7 @@ final class CardDavBookService
         }
         $access = (string) ($input['office_access'] ?? 'read');
         if (!in_array($access, ['none', 'read'], true)) {
-            throw new ContactValidationException(['Externe Kontaktbücher können nur gelesen werden (Recht „Lesen“ oder „Kein Zugriff“).']);
+            throw new ContactValidationException(['Beim Einbinden ist nur „Lesen“ oder „Kein Zugriff“ möglich. Schreiben lässt sich danach unter „Kontaktbücher → Bearbeiten“ freigeben.']);
         }
         $url = trim((string) ($input['url'] ?? ''));
         $discovered = null;
@@ -146,6 +146,7 @@ final class CardDavBookService
             }
             $this->assertNotSyncing($book);
             $now = Clock::now();
+            $this->pdo->prepare('DELETE FROM carddav_tombstones WHERE book_id = :book')->execute(['book' => $id]);
             $restored = (int) $this->scalar("SELECT COUNT(*) FROM contacts WHERE book_id = :book AND status = 'source_missing'", ['book' => $id]);
             $this->pdo->prepare("UPDATE contacts SET status = 'active', source_missing_since = NULL, updated_at = :now, version = version + 1
                 WHERE book_id = :book AND status = 'source_missing'")->execute(['now' => $now, 'book' => $id]);
@@ -168,6 +169,9 @@ final class CardDavBookService
         $this->write(function () use ($id, $actor, &$paths): void {
             $book = $this->external($id);
             $this->assertNotSyncing($book);
+            if ($this->scalar("SELECT 1 FROM operational_settings WHERE setting_key = 'contacts.new_contact_book' AND setting_value = :book", ['book' => $id]) !== false) {
+                throw new ContactConflictException('Das Buch ist Standardbuch für neue Kontakte. Bitte zuerst ein anderes Standardbuch festlegen.');
+            }
             $referenced = $this->referenced($id);
             if ($referenced !== []) {
                 throw new ContactConflictException(count($referenced) . ' Kontakt(e) dieses Buchs werden als Kunde, Lieferant, Ansprechpartner, in Dokumenten oder Vorgängen verwendet. '
@@ -177,6 +181,7 @@ final class CardDavBookService
             $statement->execute(['book' => $id]);
             $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
             $this->pdo->prepare('DELETE FROM contact_remote WHERE book_id = :book')->execute(['book' => $id]);
+            $this->pdo->prepare('DELETE FROM carddav_tombstones WHERE book_id = :book')->execute(['book' => $id]);
             foreach ($rows as $row) {
                 $this->contacts->delete((string) $row['id']);
                 if ($row['storage_path'] !== null) {

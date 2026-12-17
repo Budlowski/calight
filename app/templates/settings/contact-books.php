@@ -10,7 +10,7 @@ $contentClass = 'content-wide';
 <div class="admin-content">
 <div id="contact-books-app" class="overview-page" data-csrf="<?= $escape($csrfToken) ?>">
     <div class="page-heading">
-        <div><h1>Kontaktbücher</h1><p class="muted">Administratoren sehen alle Bücher. Das Büro erhält Lese- oder Schreibrecht je Buch; Monteure greifen auf Kontakte nur über ihre Aufträge zu. Externe Bücher werden unter <a href="/settings/carddav">CardDAV-Verbindungen</a> eingebunden und sind in Calight schreibgeschützt.</p></div>
+        <div><h1>Kontaktbücher</h1><p class="muted">Administratoren sehen alle Bücher. Das Büro erhält Lese- oder Schreibrecht je Buch; Monteure greifen auf Kontakte nur über ihre Aufträge zu. Externe Bücher werden unter <a href="/settings/carddav">CardDAV-Verbindungen</a> eingebunden; Schreiben auf dem Server muss je Buch ausdrücklich freigegeben werden.</p></div>
         <button class="button" type="button" data-new-book data-icon="plus">Kontaktbuch anlegen</button>
     </div>
     <div class="notice" data-message role="status" hidden></div>

@@ -220,7 +220,7 @@ final readonly class ContactService
     {
         $book = $this->contacts->book($bookId) ?? throw new ContactValidationException(['Kontaktbuch wurde nicht gefunden.']);
         if ($book['kind'] !== 'local') {
-            throw new ContactConflictException('Externe Kontaktbücher (CardDAV) sind derzeit schreibgeschützt.');
+            throw new ContactConflictException('Externe Kontaktbücher (CardDAV) können hier nicht bearbeitet werden. Bitte den Kontakt unter „Kontakte“ bearbeiten bzw. anlegen.');
         }
         if ($book['archived_at'] !== null) {
             throw new ContactConflictException('Das Kontaktbuch ist archiviert.');

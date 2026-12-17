@@ -83,6 +83,18 @@ final class VCardDocument
     }
 
     /**
+     * Eigenständige Kopie mit neuer UID (Kontakt kopieren; die Quelle bleibt unverändert).
+     */
+    public function copyFor(string $contactId): self
+    {
+        $card = clone $this->card;
+        $card->remove('UID');
+        $card->add('UID', 'urn:uuid:' . $contactId);
+        $card->remove('REV');
+        return new self($card);
+    }
+
+    /**
      * Fassung in einer anderen vCard-Version (nur beim ausdrücklichen Verschieben in ein externes
      * Buch, das die bisherige Version nicht unterstützt; Konzept 5.2). Nicht abbildbare Parameter
      * können dabei verloren gehen.

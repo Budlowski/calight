@@ -20,7 +20,8 @@ use App\Support\Uuid;
  * Ausbaustufe nur für das Büro – Monteure haben kein contacts.read, ein Buchrecht wäre wirkungslos
  * und bleibt daher unverändert (spätere Lesefreigabe ohne Umbau möglich). Entfernt werden nur
  * leere Bücher (auch ohne archivierte Kontakte); entfernte Bücher werden archiviert, nicht
- * gelöscht. Das Standardbuch bleibt immer ein aktives lokales Buch.
+ * gelöscht. Das lokale Standardbuch bleibt immer ein aktives lokales Buch; zusätzlich kann ein
+ * beschreibbares externes Buch Standardbuch für Neuanlagen sein (operational_settings).
  */
 final readonly class ContactBookService
 {
@@ -44,12 +45,14 @@ final readonly class ContactBookService
         foreach ($this->repository->pdo()->query('SELECT * FROM carddav_connections')->fetchAll(\PDO::FETCH_ASSOC) as $connection) {
             $connections[(string) $connection['id']] = $connection;
         }
-        return array_map(function (array $book) use ($connections): array {
+        $newContactBook = $this->repository->newContactBookId();
+        return array_map(function (array $book) use ($connections, $newContactBook): array {
             $connection = $book['connection_id'] !== null ? ($connections[(string) $book['connection_id']] ?? null) : null;
             $state = $book['kind'] === 'carddav' && $connection !== null && $this->sync !== null ? $this->sync->state($book, $connection) : ($book['kind'] === 'carddav' ? 'unknown' : 'local');
             $summary = json_decode((string) ($book['last_sync_summary_json'] ?? '{}'), true);
             return [
-                'id' => $book['id'], 'name' => $book['name'], 'kind' => $book['kind'], 'isDefault' => (int) $book['is_default'] === 1,
+                'id' => $book['id'], 'name' => $book['name'], 'kind' => $book['kind'], 'isDefault' => $book['id'] === $newContactBook,
+                'writeEnabled' => $book['kind'] === 'carddav' ? (int) ($book['write_enabled'] ?? 0) === 1 : true,
                 'archivedAt' => $book['archived_at'], 'contactCount' => (int) $book['contact_count'],
                 'officeAccess' => $book['office_access'] ?? 'none', 'technicianAccess' => $book['technician_access'] ?? 'none',
                 'convertedAt' => $book['converted_at'] ?? null,
@@ -95,30 +98,60 @@ final readonly class ContactBookService
         $book = $this->book($id);
         $name = $this->name($input);
         $access = $this->access($input['office_access'] ?? 'none');
-        // Phase 4.4.3: Schreibrecht für externe Bücher nur, wenn der Server es nicht ausdrücklich verweigert.
-        // Die Freigabe ändert keine Kontaktdaten.
-        if ($book['kind'] === 'carddav' && $access === 'write' && in_array($book['remote_access'] ?? 'unknown', ['read', 'none'], true)) {
-            throw new ContactValidationException(['Der CardDAV-Server erlaubt für dieses Adressbuch nur das Lesen. Bitte „Lesen“ oder „Kein Zugriff“ wählen.']);
+        $external = $book['kind'] === 'carddav';
+        // Schreibfreigabe des externen Buchs (Administratorentscheidung) getrennt vom Bürozugriff.
+        // Ohne Angabe bleibt die bisherige Freigabe unverändert.
+        $writeEnabled = $external ? (array_key_exists('write_enabled', $input) ? (bool) $input['write_enabled'] : (int) ($book['write_enabled'] ?? 0) === 1) : true;
+        if ($external && $writeEnabled && in_array($book['remote_access'] ?? 'unknown', ['read', 'none'], true)) {
+            throw new ContactValidationException(['Der CardDAV-Server erlaubt für dieses Adressbuch nur das Lesen. Schreiben kann nicht freigegeben werden.']);
         }
-        $this->write(function () use ($id, $book, $name, $access, $actor): void {
+        if ($external && !$writeEnabled && $access === 'write') {
+            throw new ContactValidationException(['Das Büro kann nur schreiben, wenn das Schreiben auf dem Server für dieses Buch freigegeben ist.']);
+        }
+        if ($external && !$writeEnabled && $this->repository->newContactBookId() === $id) {
+            throw new ContactConflictException('Das Buch ist Standardbuch für neue Kontakte. Bitte zuerst ein anderes Standardbuch festlegen.');
+        }
+        $this->write(function () use ($id, $book, $name, $access, $actor, $external, $writeEnabled): void {
             $now = Clock::now();
             if ($name !== $book['name']) {
                 $this->repository->renameBook($id, $name, $now);
             }
+            if ($external) {
+                $this->repository->pdo()->prepare('UPDATE contact_books SET write_enabled = :enabled, updated_at = :now WHERE id = :id')
+                    ->execute(['enabled' => $writeEnabled ? 1 : 0, 'now' => $now, 'id' => $id]);
+            }
             $this->repository->setBookPermission($id, 'office', $access === 'none' ? null : $access);
-            $this->repository->insertEvent(Uuid::v4(), null, $id, 'updated', ['book' => $name, 'office' => $access], $this->userId($actor), $now);
+            $this->repository->insertEvent(Uuid::v4(), null, $id, 'updated', ['book' => $name, 'office' => $access] + ($external ? ['write' => $writeEnabled] : []), $this->userId($actor), $now);
         });
     }
 
-    /** @param array<string,mixed> $actor */
+    /**
+     * Standardbuch für neue Kontakte. Lokale Bücher werden Standardbuch (is_default); ein
+     * beschreibbares externes Buch wird ausdrücklich als Standardbuch für Neuanlagen der
+     * Kontaktverwaltung gewählt – das lokale Standardbuch bleibt für ältere Formulare bestehen.
+     *
+     * @param array<string,mixed> $actor
+     */
     public function makeDefault(string $id, array $actor): void
     {
         $this->require($actor);
         $book = $this->book($id);
-        if ($book['kind'] !== 'local' || $book['archived_at'] !== null) {
-            throw new ContactConflictException('Nur aktive lokale Kontaktbücher können Standardbuch sein.');
+        $userId = (string) ($actor['id'] ?? '');
+        if ($book['kind'] === 'carddav') {
+            if ((int) ($book['write_enabled'] ?? 0) !== 1) {
+                throw new ContactConflictException('Externe Kontaktbücher können erst nach der Schreibfreigabe Standardbuch werden.');
+            }
+            $this->write(fn () => $this->repository->setNewContactBook($id, $userId, Clock::now()));
+            return;
         }
-        $this->write(fn () => $this->repository->setDefaultBook($id, Clock::now()));
+        if ($book['kind'] !== 'local') {
+            throw new ContactConflictException('Nur aktive Kontaktbücher können Standardbuch sein.');
+        }
+        $this->write(function () use ($id, $userId): void {
+            $now = Clock::now();
+            $this->repository->setDefaultBook($id, $now);
+            $this->repository->setNewContactBook(null, $userId, $now);
+        });
     }
 
     /**
@@ -136,7 +169,7 @@ final readonly class ContactBookService
         }
         $this->write(function () use ($id, $actor): void {
             $book = $this->book($id);
-            if ((int) $book['is_default'] === 1) {
+            if ((int) $book['is_default'] === 1 || $this->repository->newContactBookId() === $id) {
                 throw new ContactConflictException('Das Standardbuch kann nicht entfernt werden. Bitte zuerst ein anderes Buch als Standard festlegen.');
             }
             if ($book['kind'] !== 'local') {

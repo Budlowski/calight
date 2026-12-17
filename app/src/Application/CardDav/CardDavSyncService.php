@@ -257,6 +257,14 @@ final class CardDavSyncService
             $newCtag = $result['ctag'];
             $removed = array_values(array_diff(array_keys($known), array_keys($listing)));
             $full = true;
+            // Vollständige Auflistung: Vormerkungen für nicht mehr vorhandene Ressourcen erledigen.
+            $tombstones = $this->pdo->prepare('SELECT href FROM carddav_tombstones WHERE book_id = :book');
+            $tombstones->execute(['book' => $bookId]);
+            foreach ($tombstones->fetchAll(PDO::FETCH_COLUMN) as $href) {
+                if (!isset($listing[$href])) {
+                    $this->pdo->prepare('DELETE FROM carddav_tombstones WHERE book_id = :book AND href = :href')->execute(['book' => $bookId, 'href' => $href]);
+                }
+            }
         }
 
         // Nur neue oder geänderte Ressourcen laden (ETag-Vergleich).
@@ -353,6 +361,11 @@ final class CardDavSyncService
             }
         }
 
+        if ($mapping === null && $this->tombstoned($bookId, $href, $uid)) {
+            // Bereits in ein lokales Buch übernommen, Löschung auf dem Server blieb unklar: keine Dublette.
+            $this->failed($summary, $href, 'Bereits in ein lokales Kontaktbuch übernommen; die Ressource ist noch auf dem Server. Bitte dort löschen.');
+            return;
+        }
         if ($mapping === null) {
             $id = Uuid::v4();
             $this->contacts->insert($index + [
@@ -411,6 +424,8 @@ final class CardDavSyncService
      */
     private function vanish(string $bookId, string $href, ?string $userId, array &$summary): int
     {
+        // Auf dem Server gelöscht: eine Vormerkung nach unklarer Übernahme ist damit erledigt.
+        $this->pdo->prepare('DELETE FROM carddav_tombstones WHERE book_id = :book AND href = :href')->execute(['book' => $bookId, 'href' => $href]);
         $mapping = $this->mappingByHref($bookId, $href);
         if ($mapping === null) {
             return 0;
@@ -765,6 +780,13 @@ final class CardDavSyncService
         // Ein Versuch oder Erfolg nach Aktivierung/Fortsetzen löst den Zustand auf.
         $latest = max((string) ($book['last_sync_attempt_at'] ?? ''), (string) ($book['last_sync_success_at'] ?? ''));
         return $latest === '' || $latest < max($marks);
+    }
+
+    private function tombstoned(string $bookId, string $href, string $uid): bool
+    {
+        $statement = $this->pdo->prepare("SELECT 1 FROM carddav_tombstones WHERE book_id = :book AND (href = :href OR (uid <> '' AND uid = :uid))");
+        $statement->execute(['book' => $bookId, 'href' => $href, 'uid' => $uid]);
+        return $statement->fetchColumn() !== false;
     }
 
     private function transaction(callable $operation): void

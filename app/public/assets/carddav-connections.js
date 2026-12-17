@@ -240,9 +240,9 @@
         <small class="muted">Kann später unabhängig vom Servernamen geändert werden.</small></label>
       <label><span class="field-label">Bürozugriff</span><select name="office_access">
         <option value="read" selected>Lesen</option><option value="none">Kein Zugriff</option></select>
-        <small class="muted">Externe Kontakte sind in Calight schreibgeschützt. Kunden- und Lieferantenrollen sowie Ansprechpartner bleiben bearbeitbar.</small></label>
-      <dl class="project-facts"><div><dt>Recht auf dem Server</dt><dd>${esc(ACCESS[book.access] || ACCESS.unknown)}${book.access === "write" ? " (Calight nutzt nur das Leserecht)" : ""}</dd></div></dl>
-      <p class="notice">Nach dem Einbinden werden alle Kontakte einmal vollständig vom Server geladen. Das kann bei großen Adressbüchern etwas dauern. Auf dem Server wird nichts verändert.</p>
+        <small class="muted">Nach dem Einbinden schreibgeschützt. Schreiben auf dem Server lässt sich danach unter „Kontaktbücher → Bearbeiten“ freigeben. Rollen und Ansprechpartner bleiben in Calight bearbeitbar.</small></label>
+      <dl class="project-facts"><div><dt>Recht auf dem Server</dt><dd>${esc(ACCESS[book.access] || ACCESS.unknown)}${book.access === "write" ? " (Schreiben in Calight erst nach Freigabe)" : ""}</dd></div></dl>
+      <p class="notice">Nach dem Einbinden werden alle Kontakte einmal vollständig vom Server geladen. Das kann bei großen Adressbüchern etwas dauern. Das Einbinden selbst verändert auf dem Server nichts.</p>
       <p class="field-error" data-dialog-error hidden></p>`;
     Calight.createDialog({
       title: "Adressbuch einbinden",
@@ -291,7 +291,7 @@
       if (action === "remove") {
         const ok = await CalightModal.confirm({
           title: "Verbindung entfernen?",
-          html: `<p>„${esc(connection.name)}“ und das gespeicherte Passwort werden aus Calight entfernt. Auf dem Server wird nichts verändert.</p>`,
+          html: `<p>„${esc(connection.name)}“ und das gespeicherte Passwort werden aus Calight entfernt. Die Adressbücher auf dem Server bleiben unverändert.</p>`,
           confirmLabel: "Entfernen",
           danger: true,
         });
