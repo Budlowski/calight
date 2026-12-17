@@ -89,7 +89,7 @@ final class VCardDocumentTest extends TestCase
         $data['emails'] = array_values(array_filter($data['emails'], static fn (array $row): bool => $row['value'] === 'neu@example.com'));
         $card->applyEditable($data);
         $serialized = $card->serialize();
-        $this->assertTrue(!str_contains($serialized, 'alt@example.com') && !str_contains($serialized, 'X-ABLabel:Alt'), 'Gelöschter Wert ohne verwaiste Bezeichnung.');
-        $this->assertTrue(str_contains($serialized, 'item2.X-ABLabel:Neu') && str_contains($serialized, 'X-CUSTOM:bleibt'), 'Andere Gruppen und eigene Felder bleiben.');
+        $this->assertTrue(!str_contains($serialized, 'alt@example.com') && stripos($serialized, 'X-ABLabel:Alt') === false, 'Gelöschter Wert ohne verwaiste Bezeichnung.');
+        $this->assertTrue(stripos($serialized, 'item2.X-ABLabel:Neu') !== false && stripos($serialized, 'neu@example.com') !== false && stripos($serialized, 'X-CUSTOM:bleibt') !== false, 'Andere Gruppen und eigene Felder bleiben.');
     }
 }
