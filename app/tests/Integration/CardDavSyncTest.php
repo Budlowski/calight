@@ -211,7 +211,8 @@ final class CardDavSyncTest extends TestCase
             $env['books']->setPaused($bookId, true, self::ADMIN);
             $server['allCalls'] = [];
             $this->assertSame('skipped', $env['sync']->syncManually($bookId, self::ADMIN)['status']);
-            $pdo->exec("UPDATE contact_books SET last_sync_attempt_at = '2026-01-01T00:00:00Z'");
+            // Letzter Abgleich zeitlich vor dem Fortsetzen (sonst gleiche Sekunde wie das Fortsetzen).
+            $pdo->exec("UPDATE contact_books SET last_sync_attempt_at = '2026-01-01T00:00:00Z', last_sync_success_at = '2026-01-01T00:00:00Z'");
             $this->assertSame([], array_values(array_filter($env['sync']->syncDue(self::ADMIN)['books'], static fn (array $b): bool => $b['status'] !== 'skipped')));
             $this->assertSame([], $server['allCalls'], 'Pausiert: keine Anfrage.');
             $this->assertSame(1, $this->count($pdo, $bookId));
@@ -338,7 +339,7 @@ final class CardDavSyncTest extends TestCase
             $this->assertSame($before, count($server['cards']), 'Server unverändert.');
             $env['connections']->remove($connection, self::ADMIN);
 
-            $this->assertSame('contacts', SystemPurgePlanner::TABLE_AREAS['contact_remote'] ?? null, 'contact_remote gehört zur Bereinigung „Kontakte“.');
+            $this->assertSame('contacts', (new \ReflectionClassConstant(SystemPurgePlanner::class, 'TABLE_AREAS'))->getValue()['contact_remote'] ?? null, 'contact_remote gehört zur Bereinigung „Kontakte“.');
             $this->assertIntegrity($env['pdo']);
         });
     }

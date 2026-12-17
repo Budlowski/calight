@@ -81,7 +81,7 @@ final class VCardRoundTripTest extends TestCase
         $photo = 'PHOTO;ENCODING=b;TYPE=PNG:' . self::PHOTO;
         return [
             'apple-3.0' => "BEGIN:VCARD\r\nVERSION:3.0\r\nPRODID:-//Apple Inc.//iPhone OS 17.0//EN\r\nN:Becker;Anna;;;\r\nFN:Anna Becker\r\nORG:Muster GmbH;\r\n"
-                . "item1.TEL;type=pref:+49 30 1\r\nitem1.X-ABLabel:_$!<Assistant>!$_\r\nTEL;type=CELL;type=VOICE:+49 170 2\r\n"
+                . "item1.TEL;type=pref:+49 30 1\r\nitem1.X-ABLabel:_\$!<Assistant>!\$_\r\nTEL;type=CELL;type=VOICE:+49 170 2\r\n"
                 . "EMAIL;type=INTERNET;type=WORK:anna@firma.de\r\nitem2.ADR;type=WORK:;;Hauptstr. 1;Berlin;;10115;Deutschland\r\nitem2.X-ABADR:de\r\n"
                 . "NOTE:Alte Notiz\r\nX-APPLE-UNKNOWN;X-P=1:bleibt\r\n{$photo}\r\nCATEGORIES:Kunde,VIP\r\nUID:apple-1\r\nEND:VCARD\r\n",
             'duplicates-4.0' => "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:urn:uuid:dup-1\r\nFN:Doppelt\r\nN:Doppelt;;;;\r\n"

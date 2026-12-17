@@ -99,7 +99,7 @@ final class CardDavWriteTest extends TestCase
             $bookId = $env['bookId'];
             $photo = 'PHOTO;ENCODING=b;TYPE=PNG:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
             $apple = "BEGIN:VCARD\r\nVERSION:3.0\r\nPRODID:-//Apple Inc.//iOS 17//EN\r\nN:Apfel;Anna;;;\r\nFN:Anna Apfel\r\nitem1.TEL;type=pref:+49 30 1\r\n"
-                . "item1.X-ABLabel:_$!<Assistant>!$_\r\nTEL;type=CELL:+49 170 2\r\nEMAIL;type=INTERNET:anna@apfel.de\r\nX-APPLE-UNKNOWN;X-P=1:bleibt\r\n"
+                . "item1.X-ABLabel:_\$!<Assistant>!\$_\r\nTEL;type=CELL:+49 170 2\r\nEMAIL;type=INTERNET:anna@apfel.de\r\nX-APPLE-UNKNOWN;X-P=1:bleibt\r\n"
                 . $photo . "\r\nUID:apple-anna\r\nEND:VCARD\r\n";
             $this->serverPut($server, 'apple.vcf', $apple);
             $env['sync']->syncManually($bookId, self::ADMIN);
