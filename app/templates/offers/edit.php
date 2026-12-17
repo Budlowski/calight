@@ -19,6 +19,7 @@ $documentName=$isChangeOrder?'Nachtrag':'Angebot';
         $partner=$partnerSelection??null; if($partner!==null): $partnerEditable=$partner['draft']&&!$permissionReadOnly; ?>
         <details class="offer-compact-details offer-partner" id="offer-partner" data-offer-id="<?= $escape($offer['id']) ?>" data-csrf="<?= $escape($csrfToken) ?>"<?= $partnerEditable?' data-editable="1"':'' ?>>
             <summary>Empfänger: <strong><?= $escape(trim(($partner['customerNumber']!==''?$partner['customerNumber'].' · ':'').$partner['customerName'])) ?></strong><?php if($partner['personName']!==''): ?> · z. Hd. <?= $escape($partner['personName']) ?><?php endif; ?><?php if($partner['addressLines']!==[]): ?> · <?= $escape(implode(', ',$partner['addressLines'])) ?><?php endif; ?></summary>
+            <?php if(!empty($partner['addressMissing'])): ?><p class="notice notice-warning">Die gewählte Anschrift ist beim Kontakt nicht mehr vorhanden oder wurde geändert (z. B. im externen Adressbuch). Angezeigt wird der Vorschlag<?= $partnerEditable?'; bitte die Anschrift prüfen und neu wählen':'' ?>. Ausgegebene Dokumente bleiben unverändert.</p><?php endif; ?>
             <?php if($partnerEditable): ?>
                 <select name="customerId" hidden><option value="<?= $escape($partner['customerId']) ?>" selected><?= $escape($partner['customerName']) ?></option></select>
                 <div class="form-grid">

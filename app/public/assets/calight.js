@@ -428,6 +428,18 @@
     return { workLocation, assignmentKind };
   }
 
+  /**
+   * Abgleich externer Kontaktbücher bei Bedarf (Phase 4.4.2): höchstens einmal je Seitenaufruf, als
+   * eigener Hintergrundaufruf mit kurzem Zeitbudget. Fehler (z. B. fehlendes Recht, Server nicht
+   * erreichbar) bleiben folgenlos; die Arbeit mit den vorhandenen Daten wird nie blockiert.
+   */
+  let contactSync = null;
+  function syncContactsDue() {
+    if (typeof document === "undefined") return Promise.resolve(null);
+    contactSync ??= api("/api/contacts/sync-due", { method: "POST", body: {} }).catch(() => null);
+    return contactSync;
+  }
+
   globalThis.Calight = Object.freeze({ ui, paths, moduleReadOnly, readOnly, esc, api, format, exact, collator, normalize, matches, notify, createDialog, suggest, searchableSelect, suggestPlacement,
-    costTargetOptions, costTargetSelect, parseCostTarget, workLocationFields, readWorkLocation });
+    costTargetOptions, costTargetSelect, parseCostTarget, workLocationFields, readWorkLocation, syncContactsDue });
 })();

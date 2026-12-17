@@ -58,6 +58,7 @@ $groups = $adminArea === 'master-data'
         ],
         'Kontakte' => [
             ['key' => 'contact-books', 'label' => 'Kontaktbücher', 'href' => '/settings/contact-books', 'visible' => $can('contact_books.manage')],
+            ['key' => 'carddav', 'label' => 'CardDAV-Verbindungen', 'href' => '/settings/carddav', 'visible' => $can('contact_books.manage')],
         ],
         'System' => [
             ['key' => 'number-ranges', 'label' => 'Nummernkreise', 'href' => '/settings/number-ranges', 'visible' => $can('number_ranges.manage')],

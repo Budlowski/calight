@@ -59,4 +59,17 @@ assert(emptyRow.includes("&lt;Leer&gt;") && !/data-remove-book="b3"[^>]*disabled
 const removedRow = bookRow({ id: "b4", name: "Alt", kind: "local", isDefault: false, contactCount: 0, officeAccess: "none", archivedAt: "2026-01-01" }, esc);
 assert(removedRow.includes("Entfernt") && !removedRow.includes("data-edit-book"), "removed book without actions");
 
+// Externe Bücher: Quelle, Abgleichstatus mit Zusammenfassung, Aktionen je Zustand.
+const { summaryText } = globalThis.CalightContactBooks;
+same(summaryText({ created: 3, updated: 0, removed: 1, failed: 0 }), "3 neu, 1 entfernt", "sync summary");
+same(summaryText({ created: 0, updated: 0 }), "keine Änderungen", "no changes");
+same(summaryText({}), "", "never synced");
+const externalRow = bookRow({ id: "b5", name: "Geschäftlich", kind: "carddav", isDefault: false, contactCount: 12, officeAccess: "read", archivedAt: null,
+  external: { connectionName: "Radicale", remoteName: "Geschäftlich Kontakte", state: "ok", stateLabel: "Aktuell", lastSyncSuccessAt: "2026-12-17T10:00:00Z", pausedAt: null, summary: { created: 12 } } }, esc);
+assert(externalRow.includes("CardDAV · Radicale") && externalRow.includes("Server: Geschäftlich Kontakte") && externalRow.includes("Aktuell") && externalRow.includes("12 neu"), "external row");
+assert(externalRow.includes('data-sync-book="b5"') && externalRow.includes('data-pause-book="b5"') && externalRow.includes('data-convert-book="b5"') && !externalRow.includes("data-default-book"), "external actions");
+const pausedRow = bookRow({ id: "b6", name: "P", kind: "carddav", contactCount: 0, officeAccess: "none", archivedAt: null,
+  external: { state: "paused", stateLabel: "Pausiert", pausedAt: "2026-12-17" } }, esc);
+assert(/data-sync-book="b6"[^>]*disabled/.test(pausedRow) && pausedRow.includes('data-resume-book="b6"'), "paused book");
+
 console.log("contacts.test.js: ok");
