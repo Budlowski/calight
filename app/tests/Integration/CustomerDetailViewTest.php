@@ -82,12 +82,9 @@ final class CustomerDetailViewTest extends TestCase
             $this->assertTrue(!str_contains($empty, '/offers/' . $offers['own']) && !str_contains($empty, '/orders/' . $orders['own']), 'Keine fremden Vorgänge im Leerzustand.');
             $this->assertSame(404, $application->handle($this->get('/customers/00000000-0000-4000-8000-000000000000'))->status);
 
-            // Bearbeitung: bestehendes Formular mit Rückweg zur Detailansicht.
+            // Bearbeitung: mit Kontaktzugriff im Kontakteditor (verlustfrei, Versionsprüfung; Review vor 4.4).
             $edit = $application->handle($this->get('/customers/' . $customer['id'] . '/edit'));
-            $this->assertSame(200, $edit->status);
-            foreach (['customer-detail-form', 'customer-project-detail.js', 'data-return-url="/customers/' . $customer['id'] . '"', 'data-cancel', 'data-copy', 'data-archive', 'data-add-contact', 'data-add-address'] as $needle) {
-                $this->assertTrue(str_contains($edit->body, $needle), 'Bearbeitungsseite enthält: ' . $needle);
-            }
+            $this->assertSame([303, '/contacts/' . $contactId . '/edit'], [$edit->status, $edit->headers['Location'] ?? null]);
             $this->assertSame(404, $application->handle($this->get('/customers/00000000-0000-4000-8000-000000000000/edit'))->status);
         });
     }
@@ -138,7 +135,7 @@ final class CustomerDetailViewTest extends TestCase
             $copy = $application->handle(new Request('POST', '/api/customers/' . $customer['id'] . '/copy', [], [], ['x-csrf-token' => 'token'], '{}'));
             $this->assertSame(201, $copy->status);
             $copyId = json_decode($copy->body, true, flags: JSON_THROW_ON_ERROR)['data']['id'];
-            $this->assertSame(200, $application->handle($this->get('/customers/' . $copyId . '/edit'))->status, 'Kopie öffnet im Formular.');
+            $this->assertSame(303, $application->handle($this->get('/customers/' . $copyId . '/edit'))->status, 'Kopie öffnet im Kontakteditor.');
             $archived = $application->handle(new Request('POST', '/api/customers/' . $customer['id'] . '/archive', [], [], ['x-csrf-token' => 'token'], '{"archived":true}'));
             $this->assertSame(200, $archived->status);
             $this->assertTrue(str_contains($this->follow($application, '/customers/' . $customer['id'])->body, 'Kunde 10001 · beendet'), 'Archivieren beendet die Kundenrolle.');
