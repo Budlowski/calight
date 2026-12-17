@@ -94,7 +94,7 @@ Grundlage: Code und Migrationen bis `0055` (kundenunabhängige Objekte), `AGENTS
 7. **CardDAV schreibt direkt.** Eine Änderung an einem CardDAV-Kontakt gilt erst nach erfolgreicher Serverantwort als gespeichert. Keine Offline-Warteschlange, keine verdeckten Wiederholungen.
 8. **Der Cache ist nie eine zweite Datenquelle.** CardDAV-Kontakte sind lokal nur über den Schreibweg zum Server änderbar.
 9. **Historische Geschäftsbeziehungen bleiben erhalten.** Externes Löschen, Entfernen eines Kontaktbuchs oder Beenden einer Rolle löscht keine Geschäftsvorgänge, Nummern oder Archive. Keine stillen Kaskaden.
-10. **Keine automatische Zusammenführung** anhand von Namen, Anschriften oder E-Mail-Adressen. Zusammenführen nur ausdrücklich durch einen Administrator.
+10. **Keine Zusammenführung und keine Dublettenverwaltung in Calight** (Entscheidung Phase 4.4.4). Umfangreiche Kontaktpflege erfolgt in Thunderbird bzw. anderen CardDAV-Clients.
 11. **Nummernkreise unverändert:** `customer`/`supplier` werden bei Vergabe der Rolle verbraucht, nicht beim Anlegen eines Kontakts.
 12. **Geschäftsvorgänge sind unabhängig von CardDAV.** Bestehende Kunden und Lieferanten bleiben für neue Vorgänge nutzbar – bei Serverausfall, pausierter Verbindung oder deaktiviertem Modul. Lokale Kontaktverwaltung und Geschäftsvorgänge funktionieren vollständig ohne CardDAV-Verbindung, ohne Schlüsseldatei und ohne erreichbaren Server.
 13. **Basissystem und Module:** Kontaktverwaltung, lokale Kontaktbücher, Kunden- und Lieferantenrollen, Beziehungen und Kontaktbuchrechte gehören **dauerhaft zum Basissystem** und haben keine Laufzeitabhängigkeit von CardDAV. Die CardDAV-Anbindung ist das optionale Modul `carddav` (standardmäßig deaktiviert, siehe 6.6). Der Kalender ist ein davon unabhängiges optionales Modul.
@@ -128,7 +128,7 @@ Grundlage: Code und Migrationen bis `0055` (kundenunabhängige Objekte), `AGENTS
 | Bereich | Komponenten | Modul |
 |---|---|---|
 | Domain | `Domain\Contact\VCardDocument` (Adapter um `sabre/vobject`), `ContactValidator` | Basissystem |
-| Application | `ContactService`, `ContactBookService` (lokale Bücher, Rechte, Umwandlung 11.1), `ContactRelationService`, `BusinessRoleService`, `BusinessPartnerInfo`, später `ContactMergeService` | Basissystem |
+| Application | `ContactService`, `ContactBookService` (lokale Bücher, Rechte, Umwandlung 11.1), `ContactRelationService`, `BusinessRoleService`, `BusinessPartnerInfo` | Basissystem |
 | Infrastructure | `ContactRepository`, `ContactBookRepository` | Basissystem |
 | Security | `ContactBookAccess` (zentral wie `OrderVisibility`) | Basissystem |
 | Http | `ContactController`, `ContactBookController` | Basissystem |
@@ -323,7 +323,6 @@ Neu: `order_recipient` TEXT NOT NULL DEFAULT '' – übernimmt den bisherigen Fr
 | CardDAV-Kontakt speichern | **Erst** HTTP-Schreiben (außerhalb einer DB-Transaktion, kein Sperren der DB während Netzwerkzugriff), **dann** `BEGIN IMMEDIATE`: Cache, `contact_remote`, Ereignis. Schlägt der zweite Teil fehl, korrigiert der nächste Abgleich den Cache (der Server ist führend). |
 | Rolle vergeben | `BEGIN IMMEDIATE`: Nummer reservieren (`NumberRangeRepository`), `customers`/`suppliers`-Zeile anlegen, Ereignis |
 | Abgleich eines Kontaktbuchs | HTTP-Abruf in Blöcken; je Block eine kurze Transaktion; `sync_token` erst nach dem letzten erfolgreichen Block speichern |
-| Zusammenführen | eine Transaktion über alle umgehängten Rollen, Beziehungen und Dokumentverknüpfungen |
 | Datenmigration | je Block eine Transaktion (wiederaufnehmbar); Umschaltung in **einer** Transaktion (siehe 10) |
 
 ### 4.12 Integritätsprüfungen (Trigger)
@@ -630,7 +629,7 @@ Unverändert: `customer`/`supplier`-Kreise, `assigned_numbers.entity_id` = Rolle
 3. **Ausfallsicher und wiederaufnehmbar:** Die Übernahme läuft in kleinen, idempotenten Blöcken. Ein Abbruch an jeder Stelle hinterlässt einen konsistenten Zustand, ein erneuter Start setzt fort.
 4. **Keine teilweise umgestellte Anwendung:** Bis zur Umschaltung bleiben die bisherigen Tabellen die einzige Datenquelle der Geschäftslogik. Die neue Anwendungsversion bedient keine fachlichen Anfragen, bevor die Umschaltung abgeschlossen ist. Die Umschaltung ist eine einzige Transaktion.
 5. **Erst prüfen, dann umschalten:** Umgeschaltet wird nur nach vollständig bestandener Integritätsprüfung (10.6).
-6. **Keine automatische Zusammenführung** anhand von Namen, Anschriften oder E-Mail-Adressen.
+6. **Keine Zusammenführung** von Kontakten in Calight (siehe Abschnitt 27).
 
 ### 10.2 Bestandsprüfung vor der Umsetzung
 
@@ -764,7 +763,7 @@ Alle Prüfungen müssen bestanden sein; das Ergebnis steht in `contact_migration
 
 | Fall | Behandlung |
 |---|---|
-| Firma als Kunde **und** Lieferant | zwei Kontakte, zwei Rollen; **keine** automatische Zusammenführung. Später Werkzeug „Zusammenführen“ (Administrator): Zielkontakt wählen, Rollen, Beziehungen und Dokumentverknüpfungen umhängen, Quellkontakt `archived` mit Ereignis `merged`. |
+| Firma als Kunde **und** Lieferant | ein Kontakt kann beide Rollen tragen; bereits getrennt migrierte Kontakte bleiben getrennt. Ein Zusammenführungswerkzeug ist nicht vorgesehen (Abschnitt 27). |
 | `projects.contact_id` (seit `0055` NULL) / `project_legacy_customers` | keine Änderung |
 | Archivierte PDFs, `snapshot.json`, `basis_json`, `supplier_snapshot` | keine Änderung |
 | Stammdaten-JSON (Lieferanten) | Export liefert weiterhin das bisherige Format (abgeleitet aus Kontakt + Rolle); Import älterer Dateien legt Kontakt + Rolle an bzw. aktualisiert sie über `supplierNumber`. `docs/master-data-json.md` anpassen. |
@@ -882,7 +881,6 @@ Einheitliche Antwortform `{data}` bzw. `{error, details}` (Systemaudit F-09). Al
 | POST | `/api/contacts/{id}/customer-role/end` / `supplier-role/end` | `contacts.roles` | Rolle beenden |
 | POST/PATCH/DELETE | `/api/contacts/{id}/relations[/{relationId}]` | `contacts.roles` | Beziehungen |
 | GET | `/api/contact-picker?role=customer\|supplier&q=` | Leserecht des Vorgangs | Auswahl (liefert Rollen-IDs) |
-| POST | `/api/contacts/merge` | Administrator | Zusammenführen (später) |
 | GET/POST/PATCH/DELETE | `/api/contact-books[/{id}]` | `contact_books.manage` | lokale Bücher, Rechte, Entfernen (Basissystem) |
 | POST | `/api/contact-books/{id}/convert-to-local` | `contact_books.manage` | Umwandlung CardDAV → lokal (Basissystem, ohne Serverzugriff, in jedem Modulzustand) |
 | POST | `/api/carddav/books/{id}/sync` | `contacts.read` + Buch | Abgleich anstoßen (gedrosselt) – Modul `carddav` |
@@ -931,7 +929,7 @@ Bestehende Routen `/api/customers…` bleiben in der Übergangszeit als Kompatib
 | Unberechtigter Buchzugriff | zentrale SQL-Bedingung `ContactBookAccess`; Tests für jede Route; IDs aus anderen Büchern liefern 404 |
 | Rollen über API umgehen | FK auf Rollentabellen + Dienstprüfung (8.3) |
 | Löschen referenzierter Partner | RESTRICT + Archivierung + `source_missing` |
-| Doppelte Kontakte | Hinweis beim Anlegen auf mögliche Dubletten (Name/E-Mail, nur Anzeige), Zusammenführen nur manuell |
+| Doppelte Kontakte | Hinweis beim Anlegen auf mögliche Dubletten (Name/E-Mail, nur Anzeige); keine Dublettenverwaltung und kein Zusammenführen in Calight |
 | Gleichnamige Kontakte in verschiedenen Büchern | Buchname in Auswahl und Liste sichtbar |
 | Abgleich überlastet Server/Calight | Drosselung (max. 1 Abgleich je Buch gleichzeitig, Mindestabstand 60 s für manuelle Auslösung), Blockgröße, Zeitlimits |
 | Unvollständige Migration | wiederaufnehmbare Übernahme, vollständige Prüfung vor atomarer Umschaltung, Startsperre bis zur Umschaltung, Pflichtsicherung (10.3–10.7) |
@@ -1056,7 +1054,7 @@ Die vorgeschlagene Reihenfolge weicht bewusst von der Ausgangsskizze ab: **CardD
 
 ### Phase 5 – Konsolidierung
 - Alte Kunden-/Lieferanten-Oberflächen und `/api/customers…` entfernen; Rechte `customers.*` auf `contacts.*` abbilden.
-- Zusammenführen (Administrator), Anonymisierung (E8).
+- Anonymisierung (E8). Zusammenführen entfällt (Abschnitt 27).
 - Optionale Konsolidierungsmigration: eingefrorene Altspalten und `customer_contacts`/`customer_addresses` entfernen (nur nach Produktivbewährung und Sicherung; `contact_migration_map` bleibt als Herkunftsnachweis).
 - Regressionstests, Prüfung Datenbereinigung und Berechtigungen, abschließende UI-Tests; Doku (`AGENTS.md`, `ROADMAP.md`, `master-data-json.md`, `system-purge.md`, `ui-guidelines.md`) nachziehen.
 
@@ -1080,7 +1078,7 @@ Dienste: `VCardDocument` (Adapter), `ContactService`, `BusinessRoleService`, `Bu
 8. Inaktive Kunden/Lieferanten: Kontakt bei der Migration archiviert; spätere Archivierung über die bisherige Oberfläche ändert nur `active` der Rolle.
 9. Lokale Kontakte gehören zum Basissystem; das Modul heißt `carddav` (nicht implementiert, aus).
 
-**Offen (Phase 4.3 ff.):** Auswahl in Vorgängen, CardDAV, Zusammenführen, Anonymisieren (Kontaktoberfläche und `role_ended_at` siehe Abschnitt 20).
+**Offen (Phase 4.3 ff.):** Auswahl in Vorgängen, CardDAV, Anonymisieren (Kontaktoberfläche und `role_ended_at` siehe Abschnitt 20).
 
 ## 20. Umsetzungsstand Phase 4.2 und Abweichungen
 
@@ -1201,4 +1199,20 @@ Abweichungen und Festlegungen:
 - Verschieben zwischen zwei externen Büchern ist nicht umgesetzt (Folgeschritt; Weg: Übernahme in ein lokales Buch, dann Veröffentlichen).
 - Die bisherigen Kunden-/Lieferantenformulare und Schnellanlagen schreiben weiterhin nur lokal (Standardbuch); externe Kontakte werden dort nicht bearbeitet.
 - Foto-Änderungen im Editor werden nach den Kontaktdaten als zweiter, ebenfalls ETag-geschützter Schreibvorgang übertragen.
-- Ist nach einer unklaren Übernahme die Serverressource doch noch vorhanden, legt der nächste Abgleich sie als neuen externen Kontakt an; der Hinweis und das Ereignis `needs_review` weisen darauf hin.
+- Ist nach einer unklaren Übernahme die Serverressource doch noch vorhanden, verhindert seit Migration `0062` ein Grabstein (`carddav_tombstones`) den erneuten Import; der Hinweis und das Ereignis `needs_review` weisen darauf hin (Abschnitt 27).
+
+## 27. Feinschliff Phase 4.4.4 (Kontaktverwaltung abgeschlossen)
+
+**Abgrenzung.** Die Kontaktverwaltung bleibt bewusst schlank; umfangreiche Pflege erfolgt in Thunderbird bzw. anderen CardDAV-Clients. Keine Dublettenverwaltung, kein Zusammenführen, keine automatische Datenbereinigung, keine Warnungen wegen doppelter Kommunikationsdaten, keine CRM-Funktionen. Original-vCards bleiben verlustfrei; der Organisationstext der vCard (`ORG`) bleibt von tatsächlich verknüpften Organisationskontakten (Beziehungen) getrennt. Der Ereignistyp `merged` bleibt nur als Wert der bestehenden CHECK-Liste erhalten.
+
+**Rechte und CardDAV (Migration `0062`).** Schreibfreigabe eines externen Buchs (`contact_books.write_enabled`) getrennt vom Bürozugriff; die Migration setzt sie nur für Bücher mit bisherigem Schreibrecht. Ein freigegebenes externes Buch kann Standardbuch für neue Kontakte sein (`operational_settings` `contacts.new_contact_book`); ist es nicht beschreibbar, zeigt der Editor einen Hinweis ohne Vorauswahl, der Server speichert nie still lokal. Verschieben eines externen Kontakts in ein lokales Buch löscht ihn auf dem Server (Bestätigung nennt die Wirkung); „Kopieren“ legt eine unabhängige Kopie mit neuer UID an. Grabsteine (`carddav_tombstones`) verhindern Doppelimporte nach unklarem Löschen bei der Übernahme. Verbindungskarten unterscheiden „Letzter Verbindungstest“ und „Letzter Kontaktabgleich“, Adressbuchadressen erscheinen in den technischen Details ohne erneute Serveradresse.
+
+**Übersicht.** Reiter Alle Kontakte/Kunden/Lieferanten; „Ohne Geschäftsrolle“ und Kontaktart liegen in den erweiterten Filtern. Kunden/Lieferanten gelten als Reiter (`tabFilters` in `list-view.js`): kein Chip, „Alle zurücksetzen“ behält den Reiter. Der zuletzt verwendete Listenstatus liegt in `sessionStorage`; Brotkrümel und Abbrechen auf Detail- und Editorseite führen dorthin zurück, die Scrollposition wird bei Rückkehr wiederhergestellt. Firmensuche weiterhin über die Freitextsuche.
+
+**Detail und Editor.** Initialen zentral nach derselben Regel (erstes und letztes Wort des Anzeigenamens: `VCardDocument::initials`, `CalightContacts.initials`). Stern nur bei mehreren Einträgen; im Editor wählt ein anklickbarer Stern den bevorzugten Wert. Logos und Bilder vollständig (`object-fit: contain`). Abteilung = zweite `ORG`-Komponente (weitere Komponenten bleiben). Herkunft und Abgleich einklappbar mit Kontaktbuch, Schreibmöglichkeit, letztem Abgleich und Prüfhinweis. Editor: Bild im Stammdatenbereich, zwei unabhängig fließende Spalten, Anschriften über volle Breite, Speicherziel bei externen Büchern oben, fehlgeschlagene Bildübertragung nach der Anlage als Hinweis auf der Detailseite. Die vCard-Notiz ist als „Notiz (Teil der vCard)“ von internen Rollennotizen getrennt.
+
+**Geschäftsrollen.** Lokale Felder: Kunde – Rechnungs-E-Mail, unsere Lieferantennummer beim Kunden; Lieferant – Bestell-E-Mail, interne Notiz (zusätzlich bestehend: Umsatzsteuer-ID, interne Notiz Kunde, unsere Kundennummer beim Lieferanten, Bestell-Empfängerzusatz). Sie gelangen nie in eine vCard. Rollen kompakt; „Rolle beenden“ im Aktionsmenü.
+
+**Vorgänge.** Schnellanlage aus dem Kontakt (Angebot, Regieauftrag, Bestellung) über die bestehenden Anlegedialoge der Übersichten (`?new=1&partner=…`, `CalightPartnerPicker.takeNewIntent`/`preselect`); nur mit Schreibrecht, aktiver Rolle und aktivem Modul, der Server prüft die Auswahl erneut. Personen zeigen zusätzlich Vorgänge, in denen sie Ansprechpartner sind (Angebote und Bestellungen über `contact_person_id`, Aufträge über `order_contacts`), nur mit Leserecht des Moduls und Aufträge nach `OrderVisibility`; je Art höchstens 25.
+
+**Bewusst offen.** Verschieben zwischen zwei externen Büchern; Schnellanlage von Rapporten (bestehender Ablauf ohne Vorauswahl); Vorauswahl eines Ansprechpartners bei der Schnellanlage aus einem Personenkontakt.

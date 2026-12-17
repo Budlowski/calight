@@ -206,4 +206,4 @@ Nach jedem Schreiben lädt Calight die tatsächlich gespeicherte Fassung (Normal
 
 ## Anzeige abgeglichener Kontakte
 
-Abgeglichene vCards werden unverändert gespeichert. Doppelte Telefonnummern oder E-Mail-Adressen aus der Quelle (z. B. gleiche Nummer mit `HOME` und `HOME,VOICE`) fasst Calight nur in der Anzeige zusammen; bevorzugte Werte folgen `PREF` (siehe `docs/CONTACTS_CONCEPT.md`, Abschnitt 25). Die Verbindungsübersicht unterscheidet „Verbindung geprüft“ vom „Letzten Kontaktabgleich“.
+Abgeglichene vCards werden unverändert gespeichert. Doppelte Telefonnummern oder E-Mail-Adressen aus der Quelle (z. B. gleiche Nummer mit `HOME` und `HOME,VOICE`) fasst Calight nur in der Anzeige zusammen; bevorzugte Werte folgen `PREF` (siehe `docs/CONTACTS_CONCEPT.md`, Abschnitt 25). Die Verbindungsübersicht unterscheidet „Letzter Verbindungstest“ (Erreichbarkeit und Rechte) vom „Letzten Kontaktabgleich“ (Kontaktdaten); Adressbuchadressen erscheinen in den technischen Details ohne erneute Serveradresse.
