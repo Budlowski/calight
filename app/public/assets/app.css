@@ -2080,7 +2080,9 @@ small > .contact-book-tag { margin-left: 8px; font-size: inherit; }
 /* Kontakteditor: Stammdaten mit Bild, zwei unabhängig fließende Spalten */
 .contact-master { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 220px); align-items: start; gap: 16px; }
 .contact-photo-editor { order: 2; display: flex; flex-direction: column; gap: var(--space-2); }
-.contact-photo-editor .contact-photo-row { flex-direction: column; align-items: flex-start; }
+.contact-photo-editor .contact-photo-row { flex-direction: row; align-items: center; gap: var(--space-4); }
+.contact-photo-editor .contact-section-actions { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: var(--space-2); margin: 0; }
+.contact-photo-editor .contact-section-actions .button { justify-content: flex-start; }
 .contact-photo-editor .contact-photo { width: 96px; height: 96px; flex-basis: 96px; }
 .contact-photo-editor .contact-photo img { object-fit: contain; }
 .contact-master-fields { min-width: 0; }
