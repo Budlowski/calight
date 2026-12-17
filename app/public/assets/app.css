@@ -1986,3 +1986,18 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
     .order-contact-links { grid-column: 1 / -1; grid-row: 2; }
     .partner-picker-actions .button { flex: 1 1 100%; justify-content: center; }
 }
+
+/* Phase 4.4.1: CardDAV-Verbindungen (Einstellungen → Kontaktbücher). */
+.carddav-section { margin-top: var(--space-5, 32px); }
+.carddav-list { display: grid; gap: var(--space-3); }
+.carddav-card { display: grid; gap: var(--space-2, 8px); }
+.carddav-card h3 { margin: 0; }
+.carddav-meta { margin: 0; font-size: var(--font-small); }
+.carddav-books { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.carddav-books li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.carddav-books small { display: block; }
+.carddav-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.carddav-technical summary, .carddav-advanced summary { cursor: pointer; color: var(--muted); font-size: var(--font-small); }
+.carddav-advanced { display: grid; gap: var(--space-3); }
+.carddav-test-result:empty { display: none; }
+.status-badge.status-dav-error { background: #faecea; color: #711d14; }
