@@ -95,8 +95,10 @@ final readonly class ContactBookService
         $book = $this->book($id);
         $name = $this->name($input);
         $access = $this->access($input['office_access'] ?? 'none');
-        if ($book['kind'] === 'carddav' && $access === 'write') {
-            throw new ContactValidationException(['Externe Kontaktbücher können nur gelesen werden (Recht „Lesen“ oder „Kein Zugriff“).']);
+        // Phase 4.4.3: Schreibrecht für externe Bücher nur, wenn der Server es nicht ausdrücklich verweigert.
+        // Die Freigabe ändert keine Kontaktdaten.
+        if ($book['kind'] === 'carddav' && $access === 'write' && in_array($book['remote_access'] ?? 'unknown', ['read', 'none'], true)) {
+            throw new ContactValidationException(['Der CardDAV-Server erlaubt für dieses Adressbuch nur das Lesen. Bitte „Lesen“ oder „Kein Zugriff“ wählen.']);
         }
         $this->write(function () use ($id, $book, $name, $access, $actor): void {
             $now = Clock::now();

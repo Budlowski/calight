@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Application;
 
+use App\Application\CardDav\CardDavContactWriter;
 use App\Domain\Contact\ContactConflictException;
+use App\Domain\Contact\ContactRemoteException;
 use App\Domain\Contact\ContactValidationException;
 use App\Domain\Contact\VCardDocument;
 use App\Http\AccessDeniedException;
@@ -26,6 +28,10 @@ use App\Support\Uuid;
  * Geschäftsvorgänge (Angebote, Aufträge, Rapporte, Bestellungen) lesen Kunden- und Lieferanten-
  * angaben weiterhin über BusinessPartnerInfo ohne Buchprüfung (Abschnitt 7.3); Monteure erhalten
  * hier keinen Zugriff, solange ihre Rolle kein contacts.read hat.
+ *
+ * Phase 4.4.3: Kontakte beschreibbarer CardDAV-Bücher werden über CardDavContactWriter direkt auf
+ * dem Server geändert; der lokale Stand folgt erst nach bestätigtem Erfolg. Geschäftsrollen,
+ * Beziehungen und Archivstatus bleiben reine Calight-Daten und gelangen nie in eine vCard.
  */
 final readonly class ContactManagementService
 {
@@ -39,6 +45,7 @@ final readonly class ContactManagementService
         private BusinessRoleService $roles,
         private ContactBookAccess $access,
         private ?ContactPhotoService $photos = null,
+        private ?CardDavContactWriter $remote = null,
     ) {
     }
 
@@ -111,7 +118,7 @@ final readonly class ContactManagementService
      * Lesbare Kontaktbücher für Filter, Anlage und Verschieben.
      *
      * @param array<string,mixed> $actor
-     * @return list<array{id:string,name:string,kind:string,isDefault:bool,canWrite:bool}>
+     * @return list<array{id:string,name:string,kind:string,isDefault:bool,canWrite:bool,readOnlyReason:?string}>
      */
     public function books(array $actor): array
     {
@@ -121,8 +128,10 @@ final readonly class ContactManagementService
             if ($book['archived_at'] !== null || !$this->access->canRead($role, (string) $book['id'])) {
                 continue;
             }
+            $canWrite = RolePermissions::allows($role, 'contacts.write') && $this->access->canWrite($role, (string) $book['id']);
             $result[] = ['id' => (string) $book['id'], 'name' => (string) $book['name'], 'kind' => (string) $book['kind'],
-                'isDefault' => (int) $book['is_default'] === 1, 'canWrite' => $this->access->canWrite($role, (string) $book['id'])];
+                'isDefault' => (int) $book['is_default'] === 1, 'canWrite' => $canWrite,
+                'readOnlyReason' => $canWrite ? null : $this->readOnlyReason($book, $role)];
         }
         return $result;
     }
@@ -142,8 +151,13 @@ final readonly class ContactManagementService
         $canWrite = $this->writable($contact, $role);
         $external = ($book['kind'] ?? 'local') === 'carddav';
         $canRoles = ($canWrite || $external) && RolePermissions::allows($role, 'contacts.roles');
+        $writeBooks = array_filter($this->books($actor), static fn (array $b): bool => $b['canWrite'] && $b['id'] !== $contact['book_id']);
+        $localTargets = array_filter($writeBooks, static fn (array $b): bool => $b['kind'] === 'local');
         $roles = $this->roles->rolesOf($id);
         $references = $this->repository->references($id);
+        $referenced = $references['roles'] + $references['relations'] + $references['documents'] + $references['migrated'] + $references['processes'] > 0;
+        $canArchive = $external ? RolePermissions::allows($role, 'contacts.write') && $contact['status'] !== 'source_missing'
+            && $this->access->hasWriteRight($role, (string) $contact['book_id']) : $canWrite;
 
         $relations = [];
         $hidden = 0;
@@ -173,10 +187,15 @@ final readonly class ContactManagementService
             'relations' => $relations, 'hiddenRelations' => $hidden,
             'references' => $references,
             'permissions' => [
-                'write' => $canWrite, 'roles' => $canRoles,
-                'move' => $canWrite && count(array_filter($this->books($actor), static fn (array $b): bool => $b['canWrite'])) > 1,
-                'delete' => $canWrite && $references['roles'] + $references['relations'] + $references['documents'] + $references['migrated'] + $references['processes'] === 0,
+                'write' => $canWrite, 'roles' => $canRoles, 'archive' => $canArchive,
+                // Extern → extern ist nicht vorgesehen (Folgeschritt); extern → lokal = Übernahme.
+                'move' => $canWrite && ($external ? $localTargets !== [] : $writeBooks !== []),
+                'takeOver' => $canWrite && $external && $localTargets !== [],
+                'delete' => $canWrite && !$referenced,
+                'serverDelete' => $external,
                 'photo' => $canWrite && ContactPhotoService::available(),
+                'remoteRefresh' => $external && RolePermissions::allows($role, 'contacts.write'),
+                'readOnlyReason' => $canWrite || $contact['status'] === 'archived' ? null : $this->readOnlyReason($book, $role, (string) $contact['status']),
             ],
         ];
     }
@@ -214,6 +233,7 @@ final readonly class ContactManagementService
         if (!$this->access->canWrite($role, $bookId)) {
             throw new AccessDeniedException('contacts.write');
         }
+        $book = $this->repository->book($bookId) ?? throw new ContactValidationException(['Kontaktbuch wurde nicht gefunden.']);
         $data = $this->cardInput($input['card'] ?? null);
         $wantsCustomer = (bool) ($input['customer_role'] ?? false);
         $wantsSupplier = (bool) ($input['supplier_role'] ?? false);
@@ -221,27 +241,64 @@ final readonly class ContactManagementService
         if (($wantsCustomer || $wantsSupplier || $relateTo !== '') && !RolePermissions::allows($role, 'contacts.roles')) {
             throw new AccessDeniedException('contacts.roles');
         }
-        $id = Uuid::v4();
-        $card = VCardDocument::create($id, (string) $data['kind']);
-        $card->applyEditable($data);
-        $this->transactional(function () use ($id, $bookId, $card, $userId, $wantsCustomer, $wantsSupplier, $relateTo, $input, $role): void {
-            $this->contacts->create($id, $bookId, $card, $userId);
-            $this->photos?->refresh($id, $card);
-            if ($wantsCustomer) {
+        if ($relateTo !== '') {
+            // Vor jedem Serverzugriff prüfen, damit eine Ablehnung nichts extern anlegt.
+            $target = $this->businessContact($relateTo, $role);
+            if ($target['status'] !== 'active') {
+                throw new ContactConflictException('Archivierte Kontakte können nicht neu verknüpft werden.');
+            }
+        }
+        // Die vom Editor erzeugte ID macht wiederholte Anfragen (Doppelklick, erneutes Senden nach
+        // Verbindungsabbruch) idempotent: Ein bereits angelegter Kontakt wird nicht erneut angelegt.
+        $id = $this->clientId($input);
+        $existing = $this->repository->find($id);
+        if ($existing !== null && (string) $existing['book_id'] !== $bookId) {
+            throw new ContactConflictException('Dieser Kontakt wurde bereits in einem anderen Kontaktbuch angelegt. Bitte neu laden.');
+        }
+        $complete = function () use ($id, $userId, $wantsCustomer, $wantsSupplier, $relateTo, $input): void {
+            $current = $this->roles->rolesOf($id);
+            if ($wantsCustomer && $current['customer'] === null) {
                 $this->roles->assignCustomer($id, ['customer_number' => (string) ($input['customer_number'] ?? '')], $userId);
             }
-            if ($wantsSupplier) {
+            if ($wantsSupplier && $current['supplier'] === null) {
                 $this->roles->assignSupplier($id, ['supplier_number' => (string) ($input['supplier_number'] ?? '')], $userId);
             }
-            if ($relateTo !== '') {
-                $target = $this->contacts->readable($relateTo, $role);
-                if (!$this->writable($target, $role)) {
-                    throw new AccessDeniedException('contacts.write');
-                }
+            $relation = $relateTo === '' ? null : $this->repository->relationBetween($id, $relateTo);
+            if ($relateTo !== '' && ($relation === null || $relation['ended_at'] !== null)) {
                 $this->contacts->relate($id, $relateTo, $this->text((string) ($input['relation_function'] ?? ''), 'Funktion'),
                     $this->nextSortOrder($relateTo), (bool) ($input['relation_primary'] ?? false), $userId);
             }
-        });
+        };
+
+        if ($book['kind'] !== 'carddav') {
+            $card = VCardDocument::create($id, (string) $data['kind']);
+            $card->applyEditable($data);
+            $this->transactional(function () use ($id, $bookId, $card, $userId, $complete): void {
+                if ($this->repository->find($id) === null) {
+                    $this->contacts->create($id, $bookId, $card, $userId);
+                    $this->photos?->refresh($id, $card);
+                }
+                $complete();
+            });
+            return $id;
+        }
+
+        $remote = $this->remote ?? throw new ContactConflictException('Externe Kontaktbücher sind hier nur lesbar.');
+        if ($existing === null) {
+            $card = VCardDocument::create($id, (string) $data['kind'], (string) ($book['vcard_version'] ?? '') === '3.0' ? '3.0' : '4.0');
+            $card->applyEditable($data);
+            $remote->create($id, $book, $card, $userId);
+        }
+        // Rollen und Beziehungen getrennt vom Serverschritt: Scheitert dieser Teil, bleibt der
+        // angelegte Kontakt bestehen; erneutes Speichern ergänzt nur das Fehlende.
+        try {
+            $this->transactional($complete);
+        } catch (\Throwable $exception) {
+            error_log('Calight Kontakte: Rollen/Beziehung nach CardDAV-Anlage nicht gespeichert (' . $id . '): ' . $exception::class);
+            throw new ContactRemoteException('partial', 'Der Kontakt wurde auf dem Server angelegt, die Geschäftsrolle bzw. Verknüpfung aber nicht gespeichert. '
+                . ($exception instanceof ContactValidationException || $exception instanceof ContactConflictException ? $exception->getMessage() . ' ' : '')
+                . 'Bitte erneut speichern – der Kontakt wird dabei nicht doppelt angelegt.', $id);
+        }
         return $id;
     }
 
@@ -266,6 +323,24 @@ final readonly class ContactManagementService
         }
         $card = VCardDocument::parse((string) $contact['vcard']);
         $card->applyEditable($data);
+        $this->save($contact, $card, $version, $actor);
+    }
+
+    /**
+     * Speichert eine geänderte vCard: lokal mit Versionsprüfung, extern per If-Match direkt auf dem
+     * Server (lokaler Stand erst nach bestätigtem Erfolg).
+     *
+     * @param array<string,mixed> $contact
+     * @param array<string,mixed> $actor
+     */
+    private function save(array $contact, VCardDocument $card, int $version, array $actor): void
+    {
+        $id = (string) $contact['id'];
+        if ($this->external($contact)) {
+            ($this->remote ?? throw new ContactConflictException('Externe Kontaktbücher sind hier nur lesbar.'))
+                ->update($contact, $card, $this->userId($actor));
+            return;
+        }
         $this->transactional(function () use ($id, $card, $version, $actor): void {
             $this->contacts->update($id, $card, $version, $this->userId($actor));
             $this->photos?->refresh($id, $card);
@@ -281,7 +356,16 @@ final readonly class ContactManagementService
     public function setArchived(string $id, bool $archived, array $actor): void
     {
         $role = $this->requirePermission($actor, 'contacts.write');
-        $this->writableContact($id, $role, true);
+        $contact = $this->contacts->readable($id, $role);
+        if ($this->external($contact)) {
+            // Archivieren ist eine lokale Calight-Angabe: internes Schreibrecht genügt, der Server
+            // wird nicht verändert und muss nicht erreichbar sein.
+            if (!$this->access->hasWriteRight($role, (string) $contact['book_id'])) {
+                throw new AccessDeniedException('contacts.write');
+            }
+        } else {
+            $this->writableContact($id, $role, true);
+        }
         $userId = $this->userId($actor);
         $this->transactional(function () use ($id, $archived, $userId, $role): void {
             if ($archived) {
@@ -298,6 +382,7 @@ final readonly class ContactManagementService
 
     /**
      * Physisches Löschen nur ohne Rollen, Beziehungen, Dokumentverknüpfungen und Übernahmenachweis.
+     * Externe Kontakte werden auf dem CardDAV-Server gelöscht (If-Match), lokal erst danach.
      *
      * @param array<string,mixed> $actor
      */
@@ -308,19 +393,14 @@ final readonly class ContactManagementService
         if ((int) $contact['version'] !== $version) {
             throw new ContactConflictException('Der Kontakt wurde zwischenzeitlich geändert. Bitte neu laden.');
         }
+        if ($this->external($contact)) {
+            $this->assertDeletable($id, true);
+            ($this->remote ?? throw new ContactConflictException('Externe Kontaktbücher sind hier nur lesbar.'))->delete($contact, $this->userId($actor));
+            return;
+        }
         $photoPath = null;
         $this->transactional(function () use ($id, &$photoPath): void {
-            $references = $this->repository->references($id);
-            $reasons = array_filter([
-                $references['roles'] > 0 ? 'Geschäftsrollen (Kunde/Lieferant)' : null,
-                $references['relations'] > 0 ? 'Beziehungen zu anderen Kontakten' : null,
-                $references['documents'] > 0 ? 'verknüpfte Dokumente' : null,
-                $references['processes'] > 0 ? 'Ansprechpartner in Geschäftsvorgängen' : null,
-                $references['migrated'] > 0 ? 'Übernahmenachweis aus den bisherigen Kunden- und Lieferantendaten' : null,
-            ]);
-            if ($reasons !== []) {
-                throw new ContactConflictException('Der Kontakt kann nicht gelöscht werden (' . implode(', ', $reasons) . '). Bitte stattdessen archivieren.');
-            }
+            $this->assertDeletable($id, false);
             $photoPath = $this->repository->photo($id)['storage_path'] ?? null;
             $this->repository->delete($id);
         });
@@ -329,13 +409,33 @@ final readonly class ContactManagementService
         }
     }
 
+    private function assertDeletable(string $id, bool $external): void
+    {
+        $references = $this->repository->references($id);
+        $reasons = array_filter([
+            $references['roles'] > 0 ? 'Geschäftsrollen (Kunde/Lieferant)' : null,
+            $references['relations'] > 0 ? 'Beziehungen zu anderen Kontakten' : null,
+            $references['documents'] > 0 ? 'verknüpfte Dokumente' : null,
+            $references['processes'] > 0 ? 'Ansprechpartner in Geschäftsvorgängen' : null,
+            $references['migrated'] > 0 ? 'Übernahmenachweis aus den bisherigen Kunden- und Lieferantendaten' : null,
+        ]);
+        if ($reasons !== []) {
+            throw new ContactConflictException('Der Kontakt kann nicht gelöscht werden (' . implode(', ', $reasons) . '). Bitte stattdessen archivieren'
+                . ($external ? ' oder in ein lokales Kontaktbuch übernehmen' : '') . '.');
+        }
+    }
+
     /**
-     * Verschiebt einen Kontakt zwischen lokalen Büchern. ID, UID, Rollen, Beziehungen und
-     * Dokumentverknüpfungen bleiben unverändert; Schreibrecht in beiden Büchern erforderlich.
+     * Verschiebt einen Kontakt. ID, UID, Rollen, Beziehungen und Dokumentverknüpfungen bleiben
+     * unverändert; Schreibrecht in beiden Büchern erforderlich.
+     *  - lokal → lokal: nur das Buch wechselt;
+     *  - lokal → CardDAV: Anlage auf dem Server, danach lokale Umstellung (sonst Rücknahme);
+     *  - CardDAV → lokal: Übernahme, danach Löschung auf dem Server (Rückgabe: Hinweis bei unklarem Ausgang);
+     *  - CardDAV → CardDAV: nicht unterstützt (Folgeschritt).
      *
      * @param array<string,mixed> $actor
      */
-    public function move(string $id, string $bookId, int $version, array $actor): void
+    public function move(string $id, string $bookId, int $version, array $actor): ?string
     {
         $role = $this->requirePermission($actor, 'contacts.write');
         $contact = $this->writableContact($id, $role, true);
@@ -343,16 +443,47 @@ final readonly class ContactManagementService
             throw new ContactConflictException('Der Kontakt wurde zwischenzeitlich geändert. Bitte neu laden.');
         }
         if ($bookId === (string) $contact['book_id']) {
-            return;
+            return null;
         }
         if (!$this->access->canWrite($role, $bookId)) {
             throw new AccessDeniedException('contacts.write');
+        }
+        $target = $this->repository->book($bookId) ?? throw new ContactValidationException(['Kontaktbuch wurde nicht gefunden.']);
+        $sourceExternal = $this->external($contact);
+        $targetExternal = $target['kind'] === 'carddav';
+        if ($sourceExternal || $targetExternal) {
+            $remote = $this->remote ?? throw new ContactConflictException('Externe Kontaktbücher sind hier nur lesbar.');
+            if ($sourceExternal && $targetExternal) {
+                throw new ContactConflictException('Verschieben zwischen zwei externen Kontaktbüchern ist noch nicht möglich. Bitte den Kontakt zuerst in ein lokales Kontaktbuch übernehmen.');
+            }
+            if ($targetExternal) {
+                $remote->publish($contact, $target, $this->userId($actor));
+                return null;
+            }
+            return $remote->takeOver($contact, $target, $this->userId($actor));
         }
         $this->transactional(function () use ($id, $bookId, $contact, $actor): void {
             $now = Clock::now();
             $this->repository->moveContact($id, $bookId, $now);
             $this->repository->insertEvent(Uuid::v4(), $id, $bookId, 'moved_book', ['from' => $contact['book_id'], 'to' => $bookId], $this->userId($actor), $now);
         });
+        return null;
+    }
+
+    /**
+     * Lädt den aktuellen Serverstand eines externen Kontakts (nach Konflikt oder unklarem Ausgang).
+     *
+     * @param array<string,mixed> $actor
+     * @return string updated|restored|removed|missing|failed|unchanged
+     */
+    public function refresh(string $id, array $actor): string
+    {
+        $role = $this->requirePermission($actor, 'contacts.read');
+        $contact = $this->contacts->readable($id, $role);
+        if (!$this->external($contact)) {
+            return 'unchanged';
+        }
+        return ($this->remote ?? throw new ContactConflictException('Externe Kontaktbücher sind hier nur lesbar.'))->refresh($id, $this->userId($actor));
     }
 
     // ---------------------------------------------------------------------
@@ -371,10 +502,7 @@ final readonly class ContactManagementService
         $jpeg = $photos->prepareUpload($bytes);
         $card = VCardDocument::parse((string) $contact['vcard']);
         $card->setPhoto($jpeg);
-        $this->transactional(function () use ($id, $card, $version, $actor, $photos): void {
-            $this->contacts->update($id, $card, $version, $this->userId($actor));
-            $photos->refresh($id, $card);
-        });
+        $this->save($contact, $card, $version, $actor);
     }
 
     /** @param array<string,mixed> $actor */
@@ -387,10 +515,7 @@ final readonly class ContactManagementService
         }
         $card = VCardDocument::parse((string) $contact['vcard']);
         $card->removePhoto();
-        $this->transactional(function () use ($id, $card, $version, $actor): void {
-            $this->contacts->update($id, $card, $version, $this->userId($actor));
-            $this->photos?->refresh($id, $card);
-        });
+        $this->save($contact, $card, $version, $actor);
     }
 
     /** @param array<string,mixed> $actor */
@@ -602,8 +727,8 @@ final readonly class ContactManagementService
 
     /**
      * Kontakt für Geschäftsrollen und Beziehungen (Calight-Daten, nicht die vCard): lokale Bücher
-     * verlangen das Schreibrecht wie bisher; bei externen CardDAV-Büchern genügt das Leserecht,
-     * da die vCard dort ohnehin schreibgeschützt ist (CONTACTS_CONCEPT 7.4, Phase 4.4.2).
+     * verlangen das Schreibrecht wie bisher; bei externen CardDAV-Büchern genügt das Leserecht
+     * (CONTACTS_CONCEPT 7.4, Phase 4.4.2), unabhängig vom Serverzustand (Phase 4.4.3).
      *
      * @return array<string,mixed>
      */
@@ -646,6 +771,35 @@ final readonly class ContactManagementService
             'lastSeenAt' => $row['last_seen_at'] ?? null, 'issue' => (string) ($row['issue'] ?? ''),
             'lastSyncSuccessAt' => $book['last_sync_success_at'] ?? null, 'bookPaused' => ($book['paused_at'] ?? null) !== null,
         ];
+    }
+
+    /** Vom Editor erzeugte Kontakt-ID (UUID) oder eine neue. @param array<string,mixed> $input */
+    private function clientId(array $input): string
+    {
+        $id = strtolower(trim((string) ($input['client_id'] ?? '')));
+        if ($id === '') {
+            return Uuid::v4();
+        }
+        if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/', $id) !== 1) {
+            throw new ContactValidationException(['Ungültige Kennung des neuen Kontakts. Bitte die Seite neu laden.']);
+        }
+        return $id;
+    }
+
+    /**
+     * Verständlicher Grund, warum ein Buch bzw. Kontakt nicht bearbeitet werden kann (ohne Technik).
+     *
+     * @param array<string,mixed> $book
+     */
+    private function readOnlyReason(array $book, string $role, string $status = 'active'): ?string
+    {
+        if ($status === 'source_missing') {
+            return 'Der Kontakt fehlt auf dem CardDAV-Server.';
+        }
+        if (!RolePermissions::allows($role, 'contacts.write') || !$this->access->hasWriteRight($role, (string) ($book['id'] ?? ''))) {
+            return ($book['kind'] ?? 'local') === 'carddav' ? 'Dieses externe Kontaktbuch ist nur zum Lesen freigegeben.' : 'Kein Schreibrecht für dieses Kontaktbuch.';
+        }
+        return $this->access->externalBlocker((string) $book['id']);
     }
 
     private function hasActivePersonRelations(string $id): bool

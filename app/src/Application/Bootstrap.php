@@ -92,6 +92,18 @@ final readonly class Bootstrap
             new \App\Infrastructure\WebDav\WebDavClient($this->config->davPorts, null, null, 48 * 1_048_576, 30));
     }
 
+    /**
+     * Schreibender CardDAV-Zugriff (Phase 4.4.3): eigener WebDAV-Client mit denselben Netzwerk- und
+     * Antwortprüfungen wie der Abgleich; Zugangsdaten nur über CardDavSyncService::requestOptions().
+     */
+    public function cardDavWriter(\App\Application\CardDav\CardDavSyncService $sync): \App\Application\CardDav\CardDavContactWriter
+    {
+        $contacts = new \App\Infrastructure\Persistence\ContactRepository($this->pdo);
+        return new \App\Application\CardDav\CardDavContactWriter($this->pdo, $contacts,
+            new ContactPhotoService($contacts, new AttachmentStore($this->config->documentsPath)), $sync,
+            new \App\Infrastructure\WebDav\WebDavClient($this->config->davPorts, null, null, 48 * 1_048_576, 30));
+    }
+
     public function cardDavBooks(string $root, \App\Application\CardDav\CardDavSyncService $sync, ?ModuleService $modules = null): \App\Application\CardDav\CardDavBookService
     {
         $contacts = new \App\Infrastructure\Persistence\ContactRepository($this->pdo);
@@ -128,10 +140,14 @@ final readonly class Bootstrap
         $contactRepository = new \App\Infrastructure\Persistence\ContactRepository($this->pdo);
         $contactBookAccess = new \App\Security\ContactBookAccess($this->pdo);
         $contactService = new ContactService($contactRepository, $contactBookAccess);
+        $cardDavSync = $this->cardDavSync($root, $modules);
+        // Nur die Kontaktverwaltung schreibt in CardDAV-Bücher (Phase 4.4.3); alle übrigen Stellen
+        // (Kunden-/Lieferantenformulare, Bestellungen, Stammdaten) behandeln sie weiter als lesbar.
+        $contactManagementAccess = new \App\Security\ContactBookAccess($this->pdo, $cardDavSync->writeBlocker(...));
         $contactManagement = new ContactManagementService($contactRepository, $contactService,
             new BusinessRoleService(new \App\Infrastructure\Persistence\BusinessRoleRepository($this->pdo), $contactService, new BusinessPartnerInfo($this->pdo), $numberRanges),
-            $contactBookAccess, new ContactPhotoService($contactRepository, new AttachmentStore($this->config->documentsPath)));
-        $cardDavSync = $this->cardDavSync($root, $modules);
+            $contactManagementAccess, new ContactPhotoService($contactRepository, new AttachmentStore($this->config->documentsPath)),
+            $this->cardDavWriter($cardDavSync));
         $cardDavBooks = $this->cardDavBooks($root, $cardDavSync, $modules);
         $customerProjects = new CustomerProjectController(
             $view,

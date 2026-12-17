@@ -26,8 +26,9 @@ use Throwable;
  * Lesender Abgleich externer CardDAV-Adressbücher (Phase 4.4.2, CONTACTS_CONCEPT 6.2, 6.6).
  *
  * Grundsätze:
- * - Der Server ist führend; Calight hält einen Lesecache (contacts + contact_remote) und schreibt
- *   nie auf den Server.
+ * - Der Server ist führend; Calight hält einen Lesecache (contacts + contact_remote). Dieser Dienst
+ *   schreibt nie auf den Server; Schreibvorgänge (Phase 4.4.3) führt CardDavContactWriter aus und
+ *   nutzt dafür Zustand, Sperre und Einzelabruf dieses Dienstes.
  * - Kommunikation nur im wirksamen Zustand „aktiv“ (Modul an, Verbindung und Buch nicht pausiert,
  *   Zugangsdaten lesbar). Nach Modulaktivierung oder Fortsetzen ist zuerst ein manueller Abgleich nötig.
  * - Je Buch höchstens ein Abgleich gleichzeitig (atomare Sperre sync_locked_until).
@@ -45,6 +46,8 @@ final class CardDavSyncService
     public const DUE_BUDGET_SECONDS = 10;
     public const MANUAL_BUDGET_SECONDS = 120;
     private const LOCK_GRACE_SECONDS = 120;
+    /** Sperre eines Buchs während eines Schreibvorgangs (Sekunden; Zeitlimit des Clients plus Reserve). */
+    public const WRITE_LOCK_SECONDS = 90;
     private const MAX_ERRORS = 20;
 
     public function __construct(
@@ -182,10 +185,7 @@ final class CardDavSyncService
             return ['bookId' => $bookId, 'status' => 'locked', 'ok' => false, 'message' => 'Für dieses Kontaktbuch läuft bereits ein Abgleich.', 'summary' => []];
         }
         try {
-            $password = $connection['secret_ciphertext'] !== null ? $this->secrets->decrypt((string) $connection['secret_ciphertext']) : '';
-            $options = ['username' => (string) $connection['username'], 'password' => $password, 'auth' => (string) $connection['auth_scheme'],
-                'tlsVerify' => (int) $connection['tls_verify'] === 1, 'caBundle' => $connection['ca_bundle_path'] ?? null,
-                'allowPrivate' => $connection['network_scope'] === 'private'];
+            $options = $this->requestOptions($connection);
             $summary = $this->run($book, $options, $started + max(5, $budgetSeconds), $userId);
             $message = self::summaryText($summary);
             return ['bookId' => $bookId, 'status' => $summary['complete'] ? 'done' : 'partial', 'ok' => true, 'message' => $message, 'summary' => $summary];
@@ -438,6 +438,132 @@ final class CardDavSyncService
         }
         $summary['removed']++;
         return 1;
+    }
+
+    // ---------------------------------------------------------------------
+    // Schreibzugriff (Phase 4.4.3): Zustand, Sperre, Einzelabruf
+    // ---------------------------------------------------------------------
+
+    /**
+     * Anfrageoptionen einer Verbindung (Zugangsdaten entschlüsselt, nur im Speicher).
+     *
+     * @param array<string,mixed> $connection
+     * @return array<string,mixed>
+     * @throws SecretKeyException
+     */
+    public function requestOptions(array $connection): array
+    {
+        $password = $connection['secret_ciphertext'] !== null ? $this->secrets->decrypt((string) $connection['secret_ciphertext']) : '';
+        return ['username' => (string) $connection['username'], 'password' => $password, 'auth' => (string) $connection['auth_scheme'],
+            'tlsVerify' => (int) $connection['tls_verify'] === 1, 'caBundle' => $connection['ca_bundle_path'] ?? null,
+            'allowPrivate' => $connection['network_scope'] === 'private'];
+    }
+
+    /**
+     * Warum in ein externes Buch derzeit nicht geschrieben werden kann; null = beschreibbar.
+     * Verlangt: Modul aktiv, Verbindung und Buch nicht pausiert, Zugangsdaten lesbar, kein
+     * ausstehender Abgleich, mindestens ein vollständiger Abgleich und kein reines Leserecht auf
+     * dem Server. „Server nicht erreichbar“ oder ein Abgleichsfehler sperren nicht: Der
+     * Schreibversuch meldet dann selbst verständlich, dass nichts gespeichert wurde.
+     *
+     * @param array<string,mixed> $book
+     */
+    public function writeBlocker(array $book): ?string
+    {
+        if ($book['kind'] !== 'carddav') {
+            return null;
+        }
+        if ($book['archived_at'] !== null) {
+            return 'Das Kontaktbuch wurde entfernt.';
+        }
+        if (in_array($book['remote_access'] ?? 'unknown', ['read', 'none'], true)) {
+            return 'Der CardDAV-Server erlaubt für dieses Adressbuch nur das Lesen.';
+        }
+        try {
+            $state = $this->state($book);
+        } catch (ContactValidationException) {
+            return 'Die Verbindung des Kontaktbuchs fehlt.';
+        }
+        if (in_array($state, ['ok', 'error', 'unreachable'], true)) {
+            return $book['last_sync_success_at'] === null ? 'Das Kontaktbuch wurde noch nicht vollständig abgeglichen.' : null;
+        }
+        return match ($state) {
+            'never' => 'Das Kontaktbuch wurde noch nicht vollständig abgeglichen.',
+            'pending' => 'Abgleich ausstehend: Bitte das Kontaktbuch zuerst aktualisieren.',
+            default => self::stateLabel($state) . '.',
+        };
+    }
+
+    /**
+     * Sperrt ein Buch für einen Schreibvorgang (dieselbe Sperre wie der Abgleich): Abgleich und
+     * Schreiben laufen nie gleichzeitig, ein neu angelegter Kontakt kann daher nicht vor seiner
+     * Zuordnung als fremder Kontakt importiert werden. Setzt keinen Abgleichsversuch.
+     */
+    public function lockForWrite(string $bookId): bool
+    {
+        $now = Clock::now();
+        $statement = $this->pdo->prepare('UPDATE contact_books SET sync_locked_until = :until
+            WHERE id = :id AND (sync_locked_until IS NULL OR sync_locked_until < :now)');
+        $statement->execute(['until' => gmdate('Y-m-d\TH:i:s\Z', time() + self::WRITE_LOCK_SECONDS), 'now' => $now, 'id' => $bookId]);
+        return $statement->rowCount() === 1;
+    }
+
+    public function unlockWrite(string $bookId): void
+    {
+        $this->unlock($bookId);
+    }
+
+    /**
+     * Einen Kontakt einzeln vom Server neu laden (Konfliktauflösung, unklares Schreibergebnis,
+     * „Serverstand laden“). Nutzt dieselbe Übernahme wie der Abgleich; nur im wirksamen Zustand
+     * „aktiv“. Mit $locked hält der Aufrufer die Buchsperre bereits.
+     *
+     * @return string updated|unchanged|restored|missing|removed|failed
+     */
+    public function refreshContact(string $contactId, ?string $userId, bool $locked = false): string
+    {
+        $mapping = $this->mappingByContact($contactId) ?? throw new ContactConflictException('Der Kontakt hat keine Zuordnung zu einem CardDAV-Server.');
+        $bookId = (string) $mapping['book_id'];
+        $book = $this->book($bookId);
+        $connection = $this->connectionRow((string) $book['connection_id']);
+        $state = $this->state($book, $connection);
+        if (!in_array($state, ['ok', 'error', 'unreachable', 'never'], true)) {
+            throw new \App\Domain\Contact\ContactRemoteException('unreachable', self::stateLabel($state) . ' – der Serverstand kann derzeit nicht geladen werden.', $contactId);
+        }
+        if (!$locked && !$this->lockForWrite($bookId)) {
+            throw new ContactConflictException('Für dieses Kontaktbuch läuft gerade ein Abgleich oder eine Änderung. Bitte in einigen Sekunden erneut versuchen.');
+        }
+        try {
+            $client = new CardDavSyncClient($this->http);
+            $href = (string) $mapping['href'];
+            $result = $client->fetch((string) $book['remote_url'], [$href], $this->requestOptions($connection));
+            $summary = ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'removed' => 0, 'missing' => 0, 'restored' => 0, 'failed' => 0, 'errors' => []];
+            $vanished = [];
+            if (isset($result['cards'][$href])) {
+                $card = $result['cards'][$href];
+                $this->transaction(function () use ($bookId, $href, $card, $userId, &$summary, &$vanished): void {
+                    $this->apply($bookId, $href, $card['etag'], $card['data'], $userId, $summary, $vanished, false);
+                });
+            } else {
+                $this->transaction(function () use ($bookId, $href, $userId, &$summary): void {
+                    $this->vanish($bookId, $href, $userId, $summary);
+                });
+            }
+            foreach (['updated', 'restored', 'removed', 'missing', 'failed'] as $key) {
+                if ($summary[$key] > 0) {
+                    return $key;
+                }
+            }
+            return 'unchanged';
+        } catch (SecretKeyException $exception) {
+            throw new \App\Domain\Contact\ContactRemoteException('unreachable', 'Zugangsdaten nicht lesbar: ' . $exception->getMessage(), $contactId);
+        } catch (WebDavException $exception) {
+            throw new \App\Domain\Contact\ContactRemoteException('unreachable', $exception->getMessage() . ' Der Serverstand konnte nicht geladen werden.', $contactId);
+        } finally {
+            if (!$locked) {
+                $this->unlock($bookId);
+            }
+        }
     }
 
     // ---------------------------------------------------------------------

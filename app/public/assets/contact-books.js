@@ -98,11 +98,14 @@
     const form = document.createElement("form");
     form.className = "form-stack";
     form.noValidate = true;
+    const serverReadOnly = book?.kind === "carddav" && ["read", "none"].includes(book.external?.remoteAccess);
     form.innerHTML = `
       <label><span class="field-label">Name <span aria-hidden="true">*</span></span><input name="name" maxlength="100" required value="${esc(book?.name || "")}"></label>
       <label><span class="field-label">Bürozugriff</span><select name="office_access">
-        ${Object.entries(ACCESS_LABELS).filter(([key]) => book?.kind !== "carddav" || key !== "write").map(([key, label]) => `<option value="${key}"${key === (book?.officeAccess || "write") ? " selected" : ""}>${esc(label)}</option>`).join("")}
-      </select>${book?.kind === "carddav" ? '<small class="muted">Externe Kontakte sind schreibgeschützt; der Name in Calight ist unabhängig vom Servernamen.</small>' : ""}</label>
+        ${Object.entries(ACCESS_LABELS).map(([key, label]) => `<option value="${key}"${key === (book?.officeAccess || "write") ? " selected" : ""}${key === "write" && serverReadOnly ? " disabled" : ""}>${esc(label)}${key === "write" && serverReadOnly ? " (Server erlaubt nur Lesen)" : ""}</option>`).join("")}
+      </select>${book?.kind === "carddav" ? `<small class="muted">${serverReadOnly
+        ? "Der CardDAV-Server erlaubt für dieses Adressbuch nur das Lesen."
+        : "„Lesen und schreiben“ ändert Kontakte direkt auf dem CardDAV-Server (nur bei aktiver Verbindung und abgeglichenem Buch)."} Der Name in Calight ist unabhängig vom Servernamen.</small>` : ""}</label>
       <p class="field-error" data-dialog-error hidden></p>`;
     Calight.createDialog({
       title: book ? "Kontaktbuch bearbeiten" : "Kontaktbuch anlegen",

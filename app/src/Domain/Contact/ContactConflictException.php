@@ -7,6 +7,6 @@ namespace App\Domain\Contact;
 use RuntimeException;
 
 /** Kontakt nicht beschreibbar oder zwischenzeitlich geändert (HTTP 409). */
-final class ContactConflictException extends RuntimeException
+class ContactConflictException extends RuntimeException
 {
 }

@@ -282,7 +282,13 @@ final class CardDavSyncTest extends TestCase
             $external = array_values(array_filter($books, static fn (array $b): bool => $b['id'] === $bookId))[0];
             $this->assertSame(['Radicale', 'Geschäftskontakte', 'ok'], [$external['external']['connectionName'], $external['external']['remoteName'], $external['external']['state']]);
             $this->assertTrue(!str_contains(json_encode($books), 'geheim'), 'Keine Zugangsdaten.');
-            $this->assertSame(422, $this->send($app, 'PUT', '/api/contact-books/' . $bookId, ['name' => 'Extern', 'office_access' => 'write'])->status, 'Externe Bücher nur lesend.');
+            // Phase 4.4.3: Schreibfreigabe nur, wenn der Server das Schreiben nicht ausdrücklich verweigert.
+            $env['pdo']->exec("UPDATE contact_books SET remote_access = 'read' WHERE id = '{$bookId}'");
+            $this->assertSame(422, $this->send($app, 'PUT', '/api/contact-books/' . $bookId, ['name' => 'Extern', 'office_access' => 'write'])->status, 'Server nur lesend.');
+            $env['pdo']->exec("UPDATE contact_books SET remote_access = 'unknown' WHERE id = '{$bookId}'");
+            $vcard = $this->contact($env['pdo'], $bookId, 'uid-a')['vcard'];
+            $this->assertSame(200, $this->send($app, 'PUT', '/api/contact-books/' . $bookId, ['name' => 'Extern', 'office_access' => 'write'])->status, 'Ausdrückliche Schreibfreigabe.');
+            $this->assertSame($vcard, $this->contact($env['pdo'], $bookId, 'uid-a')['vcard'], 'Rechteänderung ändert keine Kontaktdaten.');
         });
     }
 

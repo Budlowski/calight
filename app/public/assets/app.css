@@ -2065,3 +2065,9 @@ small > .contact-book-tag { margin-left: 8px; font-size: inherit; }
 .carddav-actions { justify-content: space-between; }
 #contact-books-app .table-wrap { overflow: visible; }
 .contact-book-actions .contact-more-menu { min-width: 230px; }
+
+/* Phase 4.4.3 – schreibender CardDAV-Zugriff */
+.contact-conflict { border:1px solid #d8a538; background:#fff7dd; color:#684b08; border-radius:8px; padding:12px 14px; }
+.contact-conflict p { margin:0 0 6px; }
+.contact-conflict .form-actions { margin-top:10px; }
+.contact-source-details [data-remote-refresh] { margin-top:8px; }

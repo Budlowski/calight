@@ -80,7 +80,10 @@ final readonly class ContactService
         });
     }
 
-    /** Archiviert bzw. reaktiviert einen lokalen Kontakt (Daten bleiben unverändert). */
+    /**
+     * Archiviert bzw. reaktiviert einen Kontakt (Daten bleiben unverändert). Der Status ist eine
+     * rein lokale Calight-Angabe und wird nie an einen CardDAV-Server übertragen (Phase 4.4.3).
+     */
     public function setArchived(string $id, bool $archived, ?string $userId): void
     {
         $this->transactional(function () use ($id, $archived, $userId): void {
@@ -89,7 +92,12 @@ final readonly class ContactService
             if ($current['status'] === $target) {
                 return;
             }
-            $this->assertLocalBook((string) $current['book_id']);
+            if ($current['status'] === 'source_missing') {
+                throw new ContactConflictException('Der Kontakt fehlt auf dem CardDAV-Server und kann nicht archiviert werden.');
+            }
+            if (($this->contacts->book((string) $current['book_id'])['archived_at'] ?? null) !== null) {
+                throw new ContactConflictException('Das Kontaktbuch ist archiviert.');
+            }
             $now = Clock::now();
             $this->contacts->setStatus($id, $target, $now);
             $this->contacts->insertEvent(Uuid::v4(), $id, (string) $current['book_id'], $archived ? 'archived' : 'restored', [], $userId, $now);

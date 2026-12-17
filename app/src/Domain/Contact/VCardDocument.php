@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Contact;
 
 use Sabre\VObject\Component\VCard;
+use Sabre\VObject\Document;
 use Sabre\VObject\ParseException;
 use Sabre\VObject\Property;
 use Sabre\VObject\Reader;
@@ -58,13 +59,19 @@ final class VCardDocument
         return $card;
     }
 
-    /** Neue lokale vCard 4.0 mit UID urn:uuid:<Kontakt-ID>. */
-    public static function create(string $contactId, string $kind): self
+    /**
+     * Neue vCard mit UID urn:uuid:<Kontakt-ID>: lokal immer 4.0, in externen Büchern die Version des
+     * Adressbuchs (3.0, wenn der Server 4.0 nicht ausdrücklich unterstützt).
+     */
+    public static function create(string $contactId, string $kind, string $version = '4.0'): self
     {
         if (!in_array($kind, [self::KIND_INDIVIDUAL, self::KIND_ORG], true)) {
             throw new ContactValidationException(['Ungültige Kontaktart.']);
         }
-        $card = new VCard(['VERSION' => '4.0', 'PRODID' => self::PRODID, 'UID' => 'urn:uuid:' . $contactId], false);
+        if (!in_array($version, ['3.0', '4.0'], true)) {
+            throw new ContactValidationException(['Nur vCards der Versionen 3.0 und 4.0 werden unterstützt.']);
+        }
+        $card = new VCard(['VERSION' => $version, 'PRODID' => self::PRODID, 'UID' => 'urn:uuid:' . $contactId], false);
         $document = new self($card);
         $document->setKind($kind);
         return $document;
@@ -73,6 +80,28 @@ final class VCardDocument
     public function serialize(): string
     {
         return $this->card->serialize();
+    }
+
+    /**
+     * Fassung in einer anderen vCard-Version (nur beim ausdrücklichen Verschieben in ein externes
+     * Buch, das die bisherige Version nicht unterstützt; Konzept 5.2). Nicht abbildbare Parameter
+     * können dabei verloren gehen.
+     */
+    public function convertedTo(string $version): self
+    {
+        if ($version === $this->version()) {
+            return $this;
+        }
+        $target = match ($version) {
+            '3.0' => Document::VCARD30,
+            '4.0' => Document::VCARD40,
+            default => throw new ContactValidationException(['Nur vCards der Versionen 3.0 und 4.0 werden unterstützt.']),
+        };
+        $converted = $this->card->convert($target);
+        if (!$converted instanceof VCard) {
+            throw new ContactValidationException(['Die vCard konnte nicht umgewandelt werden.']);
+        }
+        return new self($converted);
     }
 
     public function version(): string
@@ -493,6 +522,9 @@ final class VCardDocument
         $existing = $this->card->N ?? null;
         if ($existing instanceof Property) {
             $parts = $this->parts($existing, 5);
+            if ($parts[0] === $family && $parts[1] === $given && $parts[3] === $prefix) {
+                return; // unverändert: Eigenschaft bleibt Byte für Byte erhalten
+            }
             $parts[0] = $family;
             $parts[1] = $given;
             $parts[3] = $prefix;
@@ -520,6 +552,9 @@ final class VCardDocument
                 return;
             }
             $parts = $this->parts($existing, 1);
+            if ($parts[0] === $name) {
+                return;
+            }
             $parts[0] = $name;
             $existing->setParts($parts);
             return;
@@ -623,20 +658,25 @@ final class VCardDocument
     public function editable(): array
     {
         [$prefix, $given, $family] = $this->personName();
+        // „Bevorzugt“ markiert genau den Hauptwert je Liste (bei fremden vCards können mehrere Werte
+        // PREF tragen); Speichern ohne Änderung der Auswahl lässt die Kennzeichnungen unverändert.
+        $primaryEmail = $this->primaryOf(array_values($this->card->select('EMAIL')), true);
+        $primaryPhone = $this->primaryOf(array_values($this->card->select('TEL')), true);
+        $primaryAddress = $this->primaryOf(array_values($this->card->select('ADR')), false);
         $emails = [];
         foreach (array_values($this->card->select('EMAIL')) as $index => $property) {
             $emails[] = ['ref' => 'EMAIL:' . $index, 'value' => $this->clean((string) $property->getValue()),
-                'type' => $this->knownType($property, self::EMAIL_TYPES), 'pref' => $this->isPreferred($property)];
+                'type' => $this->knownType($property, self::EMAIL_TYPES), 'pref' => $property === $primaryEmail];
         }
         $phones = [];
         foreach (array_values($this->card->select('TEL')) as $index => $property) {
             $phones[] = ['ref' => 'TEL:' . $index, 'value' => $this->telephoneValue($property),
-                'type' => $this->knownType($property, self::PHONE_TYPES), 'pref' => $this->isPreferred($property)];
+                'type' => $this->knownType($property, self::PHONE_TYPES), 'pref' => $property === $primaryPhone];
         }
         $addresses = [];
         foreach (array_values($this->card->select('ADR')) as $index => $property) {
             $purpose = strtolower($this->parameter($property, 'X-CALIGHT-PURPOSE'));
-            $main = $this->isPreferred($property);
+            $main = $property === $primaryAddress;
             $addresses[] = ['ref' => 'ADR:' . $index, 'purpose' => in_array($purpose, self::ADDRESS_PURPOSES, true) ? $purpose : ($main ? 'invoice' : 'other'),
                 'label' => $this->parameter($property, 'X-CALIGHT-LABEL'), 'main' => $main,
                 'extension' => $this->parts($property, 7)[1]] + $this->addressValues($property);
@@ -662,7 +702,9 @@ final class VCardDocument
     public function applyEditable(array $data): void
     {
         $kind = (string) ($data['kind'] ?? $this->kind());
-        $this->setKind($kind);
+        if ($kind !== $this->kind()) {
+            $this->setKind($kind); // nur bei Wechsel, sonst bleibt KIND an seiner Stelle
+        }
         $this->setPersonName((string) ($data['prefix'] ?? ''), (string) ($data['given_name'] ?? ''), (string) ($data['family_name'] ?? ''));
         $this->setOrganization((string) ($data['organization'] ?? ''));
         $this->setTitle((string) ($data['title'] ?? ''));
@@ -679,7 +721,10 @@ final class VCardDocument
         $this->setFormattedName($formatted);
 
         $this->applyList('EMAIL', $this->listInput($data['emails'] ?? []), function (Property $property, array $row): void {
-            $property->setValue($this->clean((string) $row['value']));
+            $value = $this->clean((string) $row['value']);
+            if ($this->clean((string) $property->getValue()) !== $value) {
+                $property->setValue($value);
+            }
             $this->setKnownType($property, self::EMAIL_TYPES, (string) ($row['type'] ?? 'other'));
         }, function (array $row): array {
             $value = $this->clean((string) $row['value']);
@@ -691,11 +736,16 @@ final class VCardDocument
         $this->applyList('TEL', $this->listInput($data['phones'] ?? []), function (Property $property, array $row): void {
             $value = $this->clean((string) $row['value']);
             $uri = isset($property['VALUE']) && strtolower((string) $property['VALUE']) === 'uri';
-            $property->setValue($uri ? 'tel:' . $value : $value);
+            if ($this->telephoneValue($property) !== $value) {
+                $property->setValue($uri ? 'tel:' . $value : $value);
+            }
             $this->setKnownType($property, self::PHONE_TYPES, (string) ($row['type'] ?? 'other'));
         }, fn (array $row): array => [$this->clean((string) $row['value']), []], true);
         $this->applyList('URL', $this->listInput($data['websites'] ?? []), function (Property $property, array $row): void {
-            $property->setValue($this->clean((string) $row['value']));
+            $value = $this->clean((string) $row['value']);
+            if ($this->clean((string) $property->getValue()) !== $value) {
+                $property->setValue($value);
+            }
         }, fn (array $row): array => [$this->clean((string) $row['value']), []], false);
         $this->applyAddresses($this->listInput($data['addresses'] ?? [], true));
         $this->setCategories(is_array($data['categories'] ?? null) ? array_map('strval', $data['categories']) : []);
@@ -825,14 +875,16 @@ final class VCardDocument
                 $kept[(int) $index] = true;
                 $create($row); // gleiche Prüfung wie bei neuen Werten
                 $update($property, $row);
+                $isNew = false;
             } else {
                 [$value, $parameters] = $create($row);
                 $property = $this->card->add($name, $value, $parameters);
                 if ($name === 'EMAIL' || $name === 'TEL') {
                     $update($property, $row);
                 }
+                $isNew = true;
             }
-            $targets[] = [$property, (bool) ($row['pref'] ?? false)];
+            $targets[] = [$property, (bool) ($row['pref'] ?? false), $isNew];
         }
         foreach ($existing as $index => $property) {
             if (!isset($kept[$index])) {
@@ -895,9 +947,11 @@ final class VCardDocument
                         $property['X-CALIGHT-HOUSE-NUMBER'] = $values['house_number'];
                     }
                 }
+                $isNew = false;
             } else {
                 $property = $this->addAddress($values, 'work');
                 $property['X-CALIGHT-ID'] = \App\Support\Uuid::v4();
+                $isNew = true;
             }
             // Adresszusatz (ADR-Komponente „extended address“), z. B. c/o oder Gebäudeteil.
             // Fehlt das Feld (ältere Aufrufer), bleibt ein vorhandener Zusatz unverändert.
@@ -907,35 +961,66 @@ final class VCardDocument
                 $parts[1] = $extension;
                 $property->setParts($parts);
             }
+            // Zweck und Bezeichnung nur bei Änderung schreiben: Unveränderte Anschriften fremder
+            // vCards erhalten keine Calight-Parameter.
             $purpose = in_array((string) ($row['purpose'] ?? ''), self::ADDRESS_PURPOSES, true) ? (string) $row['purpose'] : 'other';
-            $property['X-CALIGHT-PURPOSE'] = $purpose;
-            unset($property['X-CALIGHT-LABEL']);
+            if ($isNew || $purpose !== $this->addressPurpose($property)) {
+                $property['X-CALIGHT-PURPOSE'] = $purpose;
+            }
             $label = $this->clean((string) ($row['label'] ?? ''));
-            if ($label !== '') {
-                $property['X-CALIGHT-LABEL'] = $label;
+            if ($label !== $this->parameter($property, 'X-CALIGHT-LABEL')) {
+                unset($property['X-CALIGHT-LABEL']);
+                if ($label !== '') {
+                    $property['X-CALIGHT-LABEL'] = $label;
+                }
             }
             $main = !$mainSeen && (bool) ($row['main'] ?? false);
             $mainSeen = $mainSeen || $main;
-            $targets[] = [$property, $main];
+            $targets[] = [$property, $main, $isNew];
         }
+        $hadMain = false;
         foreach ($existing as $index => $property) {
+            $hadMain = $hadMain || $this->isPreferred($property);
             if (!isset($kept[$index])) {
                 $this->removeGrouped($property);
             }
         }
-        if (!$mainSeen && $targets !== []) {
+        // Eine Hauptanschrift wird nur festgelegt, wenn es vorher eine gab oder Anschriften neu sind.
+        if (!$mainSeen && $targets !== [] && ($hadMain || array_filter($targets, static fn (array $target): bool => $target[2]) !== [])) {
             $targets[0][1] = true;
         }
-        $this->setPreferred($targets);
+        $this->setPreferred($targets, false);
     }
 
     /**
      * Genau ein Wert einer Liste ist bevorzugt (PREF=1 bzw. TYPE=PREF), sofern einer gewählt wurde.
      *
-     * @param list<array{0:Property,1:bool}> $targets
+     * Unverändert bleibt die Liste, wenn die Auswahl dem bisherigen Stand entspricht – auch bei
+     * fremden vCards mit mehreren bevorzugten Werten (PREF=1 und PREF=2, doppelte Einträge). Ein
+     * einzelner vorhandener Wert ohne Kennzeichnung bleibt ohne (die Oberfläche markiert einen
+     * einzelnen Eintrag nur zur Anzeige als bevorzugt).
+     *
+     * @param list<array{0:Property,1:bool,2?:bool}> $targets [Eigenschaft, bevorzugt, neu]
+     * @param bool $ranked Hauptwert nach PREF-Rang (Telefon, E-Mail) statt nach Reihenfolge (Anschriften)
      */
-    private function setPreferred(array $targets): void
+    private function setPreferred(array $targets, bool $ranked = true): void
     {
+        $existing = [];
+        $wanted = null;
+        $wantedNew = false;
+        foreach ($targets as $target) {
+            if (!($target[2] ?? false)) {
+                $existing[] = $target[0];
+            }
+            if ($wanted === null && $target[1]) {
+                $wanted = $target[0];
+                $wantedNew = $target[2] ?? false;
+            }
+        }
+        $current = $this->primaryOf($existing, $ranked);
+        if (!$wantedNew && ($wanted === $current || ($current === null && count($targets) === 1))) {
+            return; // Auswahl entspricht dem bisherigen Hauptwert: nichts ändern
+        }
         $chosen = false;
         foreach ($targets as [$property, $preferred]) {
             $preferred = $preferred && !$chosen;
@@ -954,6 +1039,28 @@ final class VCardDocument
             }
             $this->writeTypes($property, $types);
         }
+    }
+
+    /**
+     * Hauptwert einer Liste: der bevorzugte Wert mit dem höchsten Rang (PREF=1 vor PREF=2, sonst
+     * Reihenfolge) bzw. bei Anschriften der erste bevorzugte. Grundlage für die Auswahl im Editor.
+     *
+     * @param list<Property> $properties
+     */
+    private function primaryOf(array $properties, bool $ranked): ?Property
+    {
+        $preferred = array_values(array_filter($properties, fn (Property $property): bool => $this->isPreferred($property)));
+        if ($preferred === []) {
+            return null;
+        }
+        return $ranked ? $this->preferredFirst($preferred)[0] : $preferred[0];
+    }
+
+    /** Zweck einer Anschrift wie in der Editorsicht (Parameter, sonst aus der Kennzeichnung abgeleitet). */
+    private function addressPurpose(Property $address): string
+    {
+        $purpose = strtolower($this->parameter($address, 'X-CALIGHT-PURPOSE'));
+        return in_array($purpose, self::ADDRESS_PURPOSES, true) ? $purpose : ($this->isPreferred($address) ? 'invoice' : 'other');
     }
 
     /** @param list<string> $known */
@@ -1145,7 +1252,12 @@ final class VCardDocument
                 $this->card->remove($existing);
                 return;
             }
-            if ((string) $existing->getValue() !== $value) {
+            $current = match ($name) {
+                'NOTE' => trim(str_replace("\r", '', (string) $existing->getValue())),
+                'TEL' => $this->telephoneValue($existing),
+                default => $this->clean((string) $existing->getValue()),
+            };
+            if ($current !== $value) {
                 $existing->setValue($value);
                 if ($name === 'TEL' && isset($existing['VALUE']) && strtolower((string) $existing['VALUE']) === 'uri') {
                     $existing->setValue('tel:' . $value);
@@ -1161,7 +1273,11 @@ final class VCardDocument
     private function setSingle(string $name, string $value): void
     {
         $existing = $this->card->select($name);
-        $first = array_shift($existing);
+        $first = $existing[0] ?? null;
+        if ($first instanceof Property && $this->clean((string) $first->getValue()) === $value) {
+            return; // unverändert (auch weitere Fassungen bleiben erhalten)
+        }
+        array_shift($existing);
         foreach ($existing as $duplicate) {
             $this->card->remove($duplicate);
         }
