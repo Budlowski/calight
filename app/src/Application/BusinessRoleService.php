@@ -155,6 +155,25 @@ final readonly class BusinessRoleService
         $this->contacts->event((string) $role['contact_id'], 'role_changed', ['role' => 'supplier', 'role_id' => $id], $userId);
     }
 
+    /**
+     * Lokale Zusatzangaben einer Rolle (Rechnungs-/Bestell-E-Mail, eigene Lieferantennummer beim
+     * Kunden, interne Notiz zum Lieferanten). Sie bleiben ausschließlich in Calight.
+     *
+     * @param array<string,string> $extras
+     */
+    public function updateRoleExtras(string $type, string $id, array $extras, ?string $userId): void
+    {
+        $now = Clock::now();
+        if ($type === 'customer') {
+            $role = $this->roles->customer($id) ?? throw new ContactConflictException('Kunde wurde nicht gefunden.');
+            $this->roles->updateCustomerExtras($id, trim($extras['invoice_email'] ?? ''), trim($extras['our_supplier_number'] ?? ''), $now);
+        } else {
+            $role = $this->roles->supplier($id) ?? throw new ContactConflictException('Lieferant wurde nicht gefunden.');
+            $this->roles->updateSupplierExtras($id, trim($extras['order_email'] ?? ''), trim($extras['notes'] ?? ''), $now);
+        }
+        $this->contacts->event((string) $role['contact_id'], 'role_changed', ['role' => $type, 'role_id' => $id], $userId);
+    }
+
     /** „Rolle beenden“: Rolle bleibt mit Nummer erhalten, Vorgänge und Dokumente bleiben unverändert. */
     public function endCustomer(string $id, ?string $userId): void
     {

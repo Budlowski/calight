@@ -212,7 +212,7 @@
   const orderOptions = () => reference.orders.map((order) => `<option value="${esc(order.id)}">${esc(order.orderNumber)} · ${esc(order.title)}</option>`).join("");
 
   /** Anlegen: getrennte Dialoge für neue (interne) und extern bereits ausgelöste Bestellungen. */
-  function newOrder(external) {
+  function newOrder(external, intent = null) {
     const form = document.createElement("form");
     form.className = "form-stack";
     form.noValidate = true;
@@ -231,6 +231,7 @@
         <select name="orderId">${Calight.costTargetOptions(reference.costTargets)}</select></label>
       ${external ? "" : '<p class="muted">Positionen und Lieferanschrift erfassen Sie anschließend auf der Bestellseite.</p>'}
       <p class="field-error" data-dialog-error hidden></p>`;
+    CalightPartnerPicker.preselect(form.elements.supplierId, intent, form.elements.contactPersonId);
     supplierPicker(form.elements.supplierId, reference.suppliers, {
       onCreated: () => { supplierFilter.innerHTML = '<option value="">Alle Lieferanten</option>' + supplierOptions(); },
     });
@@ -273,11 +274,15 @@
     });
   }
 
+  // Vor list.start() lesen und entfernen, damit die Listenparameter sauber bleiben.
+  const purchaseIntent = CalightPartnerPicker.takeNewIntent();
   async function init() {
     reference = await api("/api/purchase-orders/reference-data");
     supplierFilter.innerHTML = '<option value="">Alle Lieferanten</option>' + supplierOptions();
     orderFilter.innerHTML = '<option value="">Alle Aufträge</option>' + orderOptions();
     list.start();
+    // Schnellanlage aus dem Kontakt: neue Bestellung mit vorausgewähltem Lieferanten.
+    if (purchaseIntent && root.querySelector("[data-new]")) newOrder(false, purchaseIntent);
   }
 
   root.querySelector("[data-new]")?.addEventListener("click", () => newOrder(false));

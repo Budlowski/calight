@@ -487,5 +487,36 @@
     return { reload: () => load(false), current: () => current };
   }
 
-  globalThis.CalightPartnerPicker = Object.freeze({ attach, details, personDialog, partnerInfo, label, personLabel, addressLabel, quickCard, TYPES });
+  /**
+   * Schnellanlage aus dem Kontakt (Phase 4.4.4): Übersichten öffnen ihren Anlegedialog bei
+   * „?new=1“ einmalig. Die Parameter werden sofort aus der URL entfernt (kein erneutes Öffnen bei
+   * Zurück/Neuladen). Gibt die Vorauswahl zurück oder null.
+   */
+  function takeNewIntent(search = typeof location === "undefined" ? "" : location.search) {
+    const params = new URLSearchParams(search);
+    if (params.get("new") !== "1") return null;
+    const intent = {
+      partner: params.get("partner") || "", partnerLabel: params.get("partner_label") || "",
+      person: params.get("person") || "", personLabel: params.get("person_label") || "",
+    };
+    ["new", "partner", "partner_label", "person", "person_label"].forEach((key) => params.delete(key));
+    if (typeof history !== "undefined" && typeof location !== "undefined" && search === location.search) {
+      const rest = params.toString();
+      history.replaceState(null, "", `${location.pathname}${rest ? `?${rest}` : ""}`);
+    }
+    return intent;
+  }
+
+  /** Vorauswahl vor attach()/details() setzen; der Server prüft die Auswahl beim Anlegen erneut. */
+  function preselect(select, intent, person = null) {
+    if (!intent?.partner) return;
+    if (![...select.options].some((option) => option.value === intent.partner)) select.add(new Option(intent.partnerLabel || "Ausgewählter Kontakt", intent.partner));
+    select.value = intent.partner;
+    if (person && intent.person) {
+      if (![...person.options].some((option) => option.value === intent.person)) person.add(new Option(intent.personLabel || "Ansprechpartner", intent.person));
+      person.value = intent.person;
+    }
+  }
+
+  globalThis.CalightPartnerPicker = Object.freeze({ attach, details, personDialog, partnerInfo, label, personLabel, addressLabel, quickCard, TYPES, takeNewIntent, preselect });
 })();

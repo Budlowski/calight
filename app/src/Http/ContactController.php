@@ -213,7 +213,7 @@ final readonly class ContactController
      * (Aufträge zusätzlich nach OrderVisibility). Keine verkaufsseitigen Werte.
      *
      * @param array<string,mixed> $contact
-     * @return array{offers:list<array<string,mixed>>,orders:list<array<string,mixed>>,purchaseOrders:list<array<string,mixed>>,purchaseOrderTotal:int}
+     * @return array{offers:list<array<string,mixed>>,orders:list<array<string,mixed>>,purchaseOrders:list<array<string,mixed>>,purchaseOrderTotal:int,asContactPerson:array<string,list<array<string,mixed>>>}
      */
     private function processes(array $contact): array
     {
@@ -232,6 +232,11 @@ final readonly class ContactController
             $result['purchaseOrders'] = $page['items'];
             $result['purchaseOrderTotal'] = (int) $page['total'];
         }
+        // Phase 4.4.4: Vorgänge, in denen die Person Ansprechpartner ist.
+        $result['asContactPerson'] = ($contact['kind'] ?? '') === 'individual'
+            ? $this->contacts->personProcesses((string) $contact['id'], $this->actor(), [
+                'offers' => Session::can('offers.read'), 'orders' => Session::can('orders.read'), 'purchases' => Session::can('purchases.read')])
+            : ['offers' => [], 'orders' => [], 'purchaseOrders' => []];
         return $result;
     }
 

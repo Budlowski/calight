@@ -134,6 +134,38 @@ final class ContactManagementTest extends TestCase
         });
     }
 
+    public function testRoleExtrasStayLocalAndPersonProcesses(): void
+    {
+        $this->with(function (PDO $pdo, ContactManagementService $contacts): void {
+            // Phase 4.4.4: lokale Rollenfelder (Migration 0062) – nie in der vCard.
+            $org = $contacts->create(['card' => ['kind' => 'org', 'organization' => 'Muster Bau GmbH']], self::OFFICE);
+            $vcardBefore = (string) $pdo->query('SELECT vcard FROM contacts WHERE id = ' . $pdo->quote($org))->fetchColumn();
+            $contacts->role($org, 'customer', 'assign', ['invoice_email' => 'rechnung@muster.test', 'our_supplier_number' => 'L-77'], self::OFFICE);
+            $contacts->role($org, 'supplier', 'assign', ['order_email' => 'bestellung@muster.test', 'supplier_notes' => 'Nur vormittags liefern'], self::OFFICE);
+            $detail = $contacts->detail($org, self::OFFICE);
+            $this->assertSame(['rechnung@muster.test', 'L-77'], [$detail['customer']['invoiceEmail'], $detail['customer']['ourSupplierNumber']]);
+            $this->assertSame(['bestellung@muster.test', 'Nur vormittags liefern'], [$detail['supplier']['orderEmail'], $detail['supplier']['notes']]);
+            $contacts->role($org, 'customer', 'update', ['vat_id' => 'DE1', 'notes' => '', 'invoice_email' => ''], self::OFFICE);
+            $updated = $contacts->detail($org, self::OFFICE)['customer'];
+            $this->assertSame(['', 'L-77', 'DE1'], [$updated['invoiceEmail'], $updated['ourSupplierNumber'], $updated['vatId']], 'Nur mitgesendete Felder ändern sich.');
+            $this->assertSame($vcardBefore, (string) $pdo->query('SELECT vcard FROM contacts WHERE id = ' . $pdo->quote($org))->fetchColumn(), 'Kaufmännische Angaben bleiben lokal.');
+            $this->assertThrows(ContactValidationException::class, fn () => $contacts->role($org, 'supplier', 'update', ['order_email' => 'keine-mail'], self::OFFICE));
+
+            // Vorgänge, in denen eine Person Ansprechpartner ist (Auftrag über order_contacts).
+            $person = $contacts->create(['card' => ['kind' => 'individual', 'given_name' => 'Erika', 'family_name' => 'Muster', 'organization' => 'Muster Bau GmbH', 'department' => 'Einkauf']], self::OFFICE);
+            $this->assertSame('Einkauf', $contacts->detail($person, self::OFFICE)['card']['department'], 'Abteilung als zweite ORG-Komponente.');
+            $now = '2026-12-17T10:00:00+00:00';
+            $pdo->prepare("INSERT INTO orders(id,order_number,customer_id,order_type,title,order_date,status,created_at,updated_at) VALUES('o-1','A1',:customer,'regie','Umbau','2026-12-01','in_progress',:now,:now)")
+                ->execute(['customer' => $detail['customer']['id'], 'now' => $now]);
+            $pdo->prepare("INSERT INTO order_contacts(order_id,contact_id,is_primary,sort_order,created_at) VALUES('o-1',:person,1,0,:now)")->execute(['person' => $person, 'now' => $now]);
+            $all = ['offers' => true, 'orders' => true, 'purchases' => true];
+            $processes = $contacts->personProcesses($person, self::ADMIN, $all);
+            $this->assertSame([['A1', 'Muster Bau GmbH']], array_map(static fn (array $o): array => [$o['order_number'], $o['partner_name']], $processes['orders']));
+            $this->assertSame([], $contacts->personProcesses($person, self::ADMIN, ['orders' => false] + $all)['orders'], 'Ohne Leserecht keine Aufträge.');
+            $this->assertSame([], $contacts->personProcesses($org, self::ADMIN, $all)['orders'], 'Organisationen sind keine Ansprechpartner.');
+        });
+    }
+
     public function testRelationsInBothDirectionsAndDeletionProtection(): void
     {
         $this->with(function (PDO $pdo, ContactManagementService $contacts): void {

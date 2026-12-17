@@ -244,6 +244,27 @@ final readonly class ContactRepository
             ['id' => $contactId]);
     }
 
+    /**
+     * Vorgänge, in denen die Person als Ansprechpartner hinterlegt ist (Angebote, Aufträge über
+     * order_contacts, Bestellungen); je höchstens 25, neueste zuerst. Nur Kopfdaten ohne Beträge.
+     *
+     * @return array{offers:list<array<string,mixed>>,orders:list<array<string,mixed>>,purchaseOrders:list<array<string,mixed>>}
+     */
+    public function personProcesses(string $contactId): array
+    {
+        return [
+            'offers' => $this->all("SELECT o.id, o.offer_number, COALESCE(o.list_title, '') AS title, o.status, o.updated_at,
+                (SELECT c.display_name FROM customers cu JOIN contacts c ON c.id = cu.contact_id WHERE cu.id = o.customer_id) AS partner_name
+                FROM offers o WHERE o.contact_person_id = :id ORDER BY o.updated_at DESC, o.id LIMIT 25", ['id' => $contactId]),
+            'orders' => $this->all("SELECT o.id, o.order_number, o.title, o.status, o.order_date,
+                (SELECT c.display_name FROM customers cu JOIN contacts c ON c.id = cu.contact_id WHERE cu.id = o.customer_id) AS partner_name
+                FROM order_contacts oc JOIN orders o ON o.id = oc.order_id WHERE oc.contact_id = :id ORDER BY o.order_date DESC, o.id LIMIT 25", ['id' => $contactId]),
+            'purchaseOrders' => $this->all("SELECT p.id, p.order_number, p.title, p.status, p.order_date,
+                (SELECT c.display_name FROM suppliers su JOIN contacts c ON c.id = su.contact_id WHERE su.id = p.supplier_id) AS partner_name
+                FROM purchase_orders p WHERE p.contact_person_id = :id ORDER BY COALESCE(p.order_date, p.created_at) DESC, p.id LIMIT 25", ['id' => $contactId]),
+        ];
+    }
+
     public function pdo(): PDO
     {
         return $this->pdo;
