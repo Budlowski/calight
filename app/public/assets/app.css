@@ -2078,11 +2078,14 @@ small > .contact-book-tag { margin-left: 8px; font-size: inherit; }
 @media (max-width: 480px) { .contact-form-actions { bottom: calc(-1 * var(--space-3)); margin-bottom: calc(-1 * var(--space-3)); } }
 
 /* Kontakteditor: Stammdaten mit Bild, zwei unabhängig fließende Spalten */
-.contact-master { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 220px); align-items: start; gap: 16px; }
-/* Bildbereich als gerahmtes Feld: Bild mittig, Knöpfe in Bildbreite darunter. */
-.contact-photo-editor { order: 2; display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); text-align: center; }
+/* Kopfbereich: Stammdatenkasten und eigenständiger Bildkasten nebeneinander. */
+.contact-editor-top { display: grid; grid-template-columns: minmax(0, 1fr) 220px; align-items: start; gap: 16px; }
+.contact-editor-top:has(> .contact-photo-editor[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.contact-editor-top > .card { margin: 0; }
+.contact-photo-editor[hidden] { display: none; }
+.contact-photo-editor { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); text-align: center; }
 .contact-photo-editor > .field-label { align-self: stretch; text-align: left; }
-.contact-photo-editor .contact-photo-row { flex-direction: column; align-items: center; gap: var(--space-3); }
+.contact-photo-editor .contact-photo-row { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); }
 .contact-photo-editor .contact-section-actions { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; width: 140px; gap: var(--space-2); margin: 0; }
 .contact-photo-editor .contact-section-actions .button { width: 100%; justify-content: center; }
 .contact-photo-editor .contact-photo { width: 140px; height: 140px; flex-basis: 140px; font-size: 32px; }
@@ -2093,8 +2096,7 @@ small > .contact-book-tag { margin-left: 8px; font-size: inherit; }
 .contact-editor-column { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .contact-editor-column > .card { margin: 0; }
 @media (max-width: 800px) {
-    .contact-master, .contact-editor-columns { grid-template-columns: 1fr; }
-    .contact-photo-editor { order: 0; }
+    .contact-editor-top, .contact-editor-columns { grid-template-columns: 1fr; }
 }
 
 /* Kontakte 4.4.4: Stern für bevorzugte Werte, Logos, Speicherziel, Rollen, Schnellanlage */

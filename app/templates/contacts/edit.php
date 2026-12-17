@@ -39,47 +39,49 @@ $backUrl = $isNew ? ($relateTo !== null ? '/contacts/' . rawurlencode($relateTo[
             <?php endif; ?>
             <p class="notice contact-target-notice contact-editor-wide" data-icon="refresh-cw" data-book-target<?= ($singleBook['kind'] ?? '') === 'carddav' ? '' : ' hidden' ?>>Speicherziel: externes Kontaktbuch „<span data-book-target-name><?= $escape((string) ($singleBook['name'] ?? '')) ?></span>“. Der Kontakt wird direkt auf dem CardDAV-Server angelegt; Geschäftsrollen und interne Angaben bleiben nur in Calight.</p>
         <?php endif; ?>
-        <section class="card form-stack contact-editor-wide">
-            <div class="section-heading">
-                <h1><?= $isNew ? ($relateTo !== null ? 'Neue Person für ' . $escape($relateTo['displayName']) : $escape($newLabel)) : $escape($contact['displayName']) . ' bearbeiten' ?></h1>
-            </div>
-            <div class="contact-master">
-                <div class="contact-photo-editor">
-                    <span class="field-label">Kontaktbild</span>
-                    <div class="contact-photo-row">
-                        <span class="contact-photo" data-photo-preview aria-hidden="true"></span>
-                        <div class="contact-section-actions">
-                            <button class="button button-light button-small" type="button" data-photo-pick data-icon="image-plus">Bild wählen</button>
-                            <button class="button button-light button-small" type="button" data-photo-clear data-icon="image-off" hidden>Bild entfernen</button>
+        <div class="contact-editor-top contact-editor-wide">
+            <section class="card form-stack contact-master-card">
+                <div class="section-heading">
+                    <h1><?= $isNew ? ($relateTo !== null ? 'Neue Person für ' . $escape($relateTo['displayName']) : $escape($newLabel)) : $escape($contact['displayName']) . ' bearbeiten' ?></h1>
+                </div>
+                <div class="contact-master">
+                    <div class="contact-master-fields form-stack">
+                        <div class="segmented contact-kind-switch" role="radiogroup" aria-label="Art des Kontakts">
+                            <label><input type="radio" name="kind" value="individual"> <span data-icon="user">Person</span></label>
+                            <label><input type="radio" name="kind" value="org"<?= $relateTo !== null ? ' disabled' : '' ?>> <span data-icon="building">Organisation</span></label>
                         </div>
-                        <input type="file" accept="image/jpeg,image/png,image/gif" data-photo-file hidden>
+                        <div class="form-grid contact-name-grid" data-person-fields>
+                            <label><span class="field-label">Anrede / Titel</span><input name="prefix" maxlength="200" autocomplete="honorific-prefix"></label>
+                            <span aria-hidden="true"></span>
+                            <label><span class="field-label">Vorname</span><input name="given_name" maxlength="200" autocomplete="given-name"></label>
+                            <label><span class="field-label">Nachname</span><input name="family_name" maxlength="200" autocomplete="family-name"></label>
+                            <label><span class="field-label">Organisation</span><input name="organization_person" maxlength="200" autocomplete="organization"></label>
+                            <label><span class="field-label">Abteilung</span><input name="department" maxlength="200"></label>
+                            <label><span class="field-label">Funktion / Position</span><input name="title" maxlength="200" autocomplete="organization-title"></label>
+                        </div>
+                        <div class="form-grid" data-org-fields hidden>
+                            <label class="form-grid-wide"><span class="field-label">Name der Organisation <span aria-hidden="true">*</span></span><input name="organization_org" maxlength="200" autocomplete="organization"></label>
+                        </div>
+                        <details class="contact-optional" data-display-name-details>
+                            <summary>Anzeigename anpassen</summary>
+                            <label><span class="field-label">Anzeigename</span><input name="formatted_name" maxlength="200" data-formatted-name><small class="muted">Leer lassen: wird aus Name bzw. Organisation gebildet.</small></label>
+                        </details>
                     </div>
-                    <small class="muted" data-photo-hint>JPEG, PNG oder GIF, höchstens 10 MiB.</small>
                 </div>
-                <div class="contact-master-fields form-stack">
-                    <div class="segmented contact-kind-switch" role="radiogroup" aria-label="Art des Kontakts">
-                        <label><input type="radio" name="kind" value="individual"> <span data-icon="user">Person</span></label>
-                        <label><input type="radio" name="kind" value="org"<?= $relateTo !== null ? ' disabled' : '' ?>> <span data-icon="building">Organisation</span></label>
+            </section>
+            <section class="card contact-photo-editor">
+                <span class="field-label">Kontaktbild</span>
+                <div class="contact-photo-row">
+                    <span class="contact-photo" data-photo-preview aria-hidden="true"></span>
+                    <div class="contact-section-actions">
+                        <button class="button button-light button-small" type="button" data-photo-pick data-icon="image-plus">Bild wählen</button>
+                        <button class="button button-light button-small" type="button" data-photo-clear data-icon="image-off" hidden>Bild entfernen</button>
                     </div>
-                    <div class="form-grid contact-name-grid" data-person-fields>
-                        <label><span class="field-label">Anrede / Titel</span><input name="prefix" maxlength="200" autocomplete="honorific-prefix"></label>
-                        <span aria-hidden="true"></span>
-                        <label><span class="field-label">Vorname</span><input name="given_name" maxlength="200" autocomplete="given-name"></label>
-                        <label><span class="field-label">Nachname</span><input name="family_name" maxlength="200" autocomplete="family-name"></label>
-                        <label><span class="field-label">Organisation</span><input name="organization_person" maxlength="200" autocomplete="organization"></label>
-                        <label><span class="field-label">Abteilung</span><input name="department" maxlength="200"></label>
-                        <label><span class="field-label">Funktion / Position</span><input name="title" maxlength="200" autocomplete="organization-title"></label>
-                    </div>
-                    <div class="form-grid" data-org-fields hidden>
-                        <label class="form-grid-wide"><span class="field-label">Name der Organisation <span aria-hidden="true">*</span></span><input name="organization_org" maxlength="200" autocomplete="organization"></label>
-                    </div>
-                    <details class="contact-optional" data-display-name-details>
-                        <summary>Anzeigename anpassen</summary>
-                        <label><span class="field-label">Anzeigename</span><input name="formatted_name" maxlength="200" data-formatted-name><small class="muted">Leer lassen: wird aus Name bzw. Organisation gebildet.</small></label>
-                    </details>
+                    <input type="file" accept="image/jpeg,image/png,image/gif" data-photo-file hidden>
                 </div>
-            </div>
-        </section>
+                <small class="muted" data-photo-hint>JPEG, PNG oder GIF, höchstens 10 MiB.</small>
+            </section>
+        </div>
 
         <div class="contact-editor-columns contact-editor-wide">
             <div class="contact-editor-column">
