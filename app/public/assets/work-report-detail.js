@@ -180,6 +180,7 @@
     return {
       version: report.version,
       contactPerson: proofForm.elements.contactPerson.value.trim(),
+      contactPersonId: proofForm.elements.contactPersonId.value,
       workLocation: proofForm.elements.workLocation.value.trim(),
       description: proofForm.elements.description.value.trim(),
       notes: proofForm.elements.notes.value.trim(),
@@ -381,12 +382,43 @@
     root.querySelector("[data-billing-actions]").innerHTML = billingActions.join("");
   }
 
+  // Phase 4.3: Ansprechpartner aus den Kontaktbeziehungen des Kunden übernehmen. Der Name bleibt als
+  // Text im Rapport (festgeschrieben mit der Einreichung); freie Eingabe löst die Verknüpfung.
+  const personPick = proofForm.elements.contactPersonId;
+  let persons = null;
+  async function renderPersonPick() {
+    personPick.hidden = true;
+    if (!editableProof() || !globalThis.CalightPartnerPicker || !report.customerId) return;
+    if (persons === null) {
+      try {
+        persons = (await CalightPartnerPicker.partnerInfo("workreports", report.customerId)).persons;
+      } catch {
+        persons = [];
+      }
+    }
+    const current = report.contactPersonId || "";
+    personPick.innerHTML = '<option value="">Aus den Ansprechpartnern des Kunden wählen …</option>'
+      + persons.map((person) => `<option value="${esc(person.id)}">${esc(CalightPartnerPicker.personLabel(person))}</option>`).join("")
+      + (current && !persons.some((person) => person.id === current) ? `<option value="${esc(current)}">${esc(report.contactPerson || "Bisheriger Ansprechpartner")}</option>` : "");
+    personPick.value = current;
+    personPick.hidden = persons.length === 0 && !current;
+  }
+  personPick.addEventListener("change", () => {
+    const person = persons?.find((entry) => entry.id === personPick.value);
+    if (person) proofForm.elements.contactPerson.value = person.name;
+    proofForm.elements.contactPerson.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  proofForm.elements.contactPerson.addEventListener("input", (event) => {
+    if (event.isTrusted) personPick.value = "";
+  });
+
   function render() {
     renderHeader();
     for (const name of ["contactPerson", "workLocation", "description", "notes"]) {
       proofForm.elements[name].value = report[name] ?? "";
       proofForm.elements[name].disabled = !editableProof();
     }
+    renderPersonPick();
     root.querySelectorAll("[data-add-labor], [data-add-material]").forEach((button) => { button.hidden = !editableProof(); });
     root.querySelector("[data-proof-hint]").textContent = editableProof()
       ? "Ausgeführte Arbeiten, Stunden und Material – ohne Preise. Stunden erscheinen in der Zeiterfassung der Mitarbeiter. Nach dem Einreichen unveränderlich."

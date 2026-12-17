@@ -156,13 +156,16 @@
   applyKind();
 
   // ---------------------------------------------------------------------------
-  // Kontaktbild: wird sofort gespeichert (eigene API), bei Neuanlage nach dem Anlegen.
+  // Kontaktbild: Auswahl und Entfernen werden erst mit „Speichern“ übernommen; „Abbrechen“
+  // verwirft sie (keine unbeabsichtigt gespeicherten Änderungen). Neuanlage: nach dem Anlegen.
   // ---------------------------------------------------------------------------
   const photoFile = root.querySelector("[data-photo-file]");
   const photoPreview = root.querySelector("[data-photo-preview]");
   const photoClear = root.querySelector("[data-photo-clear]");
   const photoAllowed = contact ? Boolean(contact.permissions?.photo) : true;
-  let pendingPhoto = null;
+  const originalPhoto = contact?.hasThumbnail ? `/api/contacts/${encodeURIComponent(contact.id)}/photo?v=${contact.version}` : "";
+  let photoChange = null; // null | { file } | { remove: true }
+  let previewUrl = "";
   function showPhoto(src) {
     photoPreview.innerHTML = src ? `<img src="${esc(src)}" alt="">` : esc(CalightContacts.initials(suggestedName(currentCard()) || contact?.displayName || ""));
     photoClear.hidden = !src;
@@ -179,35 +182,30 @@
     if (!response.ok) throw new Error((result.details || []).join(" ") || result.error || "Das Bild konnte nicht gespeichert werden.");
     return result.data ?? result;
   }
+  /** Vorgemerkte Bildänderung nach dem Speichern der Kontaktdaten ausführen. */
+  async function applyPhoto(id, version) {
+    if (photoChange?.file) await uploadPhoto(id, version, photoChange.file);
+    else if (photoChange?.remove) await api(`/api/contacts/${encodeURIComponent(id)}/photo`, { method: "DELETE", body: { version } });
+  }
   if (!photoAllowed) root.querySelector(".contact-photo-editor").hidden = true;
-  showPhoto(contact?.hasThumbnail ? `/api/contacts/${encodeURIComponent(contact.id)}/photo?v=${contact.version}` : "");
+  showPhoto(originalPhoto);
   root.querySelector("[data-photo-pick]").addEventListener("click", () => photoFile.click());
-  photoFile.addEventListener("change", async () => {
+  photoFile.addEventListener("change", () => {
     const file = photoFile.files?.[0];
     photoFile.value = "";
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) { showError("Das Bild ist größer als 10 MiB."); return; }
     errorBox.hidden = true;
-    if (!contact) {
-      pendingPhoto = file;
-      showPhoto(URL.createObjectURL(file));
-      return;
-    }
-    try {
-      const updated = await uploadPhoto(contact.id, contact.version, file);
-      contact.version = updated.version ?? contact.version;
-      showPhoto(`/api/contacts/${encodeURIComponent(contact.id)}/photo?v=${contact.version}`);
-    } catch (error) { showError(error.message); }
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = URL.createObjectURL(file);
+    photoChange = { file };
+    dirty = true;
+    showPhoto(previewUrl);
   });
-  photoClear.addEventListener("click", async () => {
-    if (!contact) { pendingPhoto = null; showPhoto(""); return; }
-    const ok = await CalightModal.confirm({ title: "Bild entfernen?", content: "<p>Das Kontaktbild wird sofort entfernt.</p>", confirmLabel: "Entfernen", danger: true });
-    if (!ok) return;
-    try {
-      const updated = await api(`/api/contacts/${encodeURIComponent(contact.id)}/photo`, { method: "DELETE", body: { version: contact.version } });
-      contact.version = (updated?.data ?? updated)?.version ?? contact.version;
-      showPhoto("");
-    } catch (error) { showError(error.message); }
+  photoClear.addEventListener("click", () => {
+    photoChange = originalPhoto ? { remove: true } : null;
+    dirty = true;
+    showPhoto("");
   });
 
   // ---------------------------------------------------------------------------
@@ -273,7 +271,14 @@
     submit.disabled = true;
     try {
       if (contact) {
-        await api(`/api/contacts/${encodeURIComponent(contact.id)}`, { method: "PUT", body: { card: payload, version: contact.version } });
+        const saved = await api(`/api/contacts/${encodeURIComponent(contact.id)}`, { method: "PUT", body: { card: payload, version: contact.version } });
+        contact.version = saved.version ?? contact.version;
+        if (photoChange) {
+          await applyPhoto(contact.id, contact.version).catch((error) => {
+            throw new Error(`Die Kontaktdaten sind gespeichert, das Bild jedoch nicht: ${error.message}`);
+          });
+          photoChange = null;
+        }
         dirty = false;
         location.href = `/contacts/${encodeURIComponent(contact.id)}`;
         return;
@@ -286,10 +291,10 @@
       if (form.elements.supplier_role?.checked) body.supplier_role = true;
       const created = await api("/api/contacts", { method: "POST", body });
       dirty = false;
-      if (pendingPhoto) {
+      if (photoChange?.file) {
         try {
           const fresh = await api(`/api/contacts/${encodeURIComponent(created.id)}`);
-          await uploadPhoto(created.id, (fresh?.data ?? fresh).version, pendingPhoto);
+          await applyPhoto(created.id, fresh.version);
         } catch {
           // Kontakt ist angelegt; das Bild lässt sich auf der Detailseite erneut hinzufügen.
         }

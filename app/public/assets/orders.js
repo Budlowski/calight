@@ -76,7 +76,9 @@
   function newOrder() {
     const form = root.querySelector("[data-order-template]").content.firstElementChild.cloneNode(true);
     // Objekte sind kundenunabhängig: jedes aktive Objekt ist wählbar.
-    Calight.searchableSelect(form.elements.customerId, { placeholder: "Kundennummer oder Name eingeben …" });
+    // Phase 4.3: einheitliche Kundenauswahl; der gewählte Ansprechpartner wird Hauptansprechpartner.
+    CalightPartnerPicker.attach(form.elements.customerId, { purpose: "orders" });
+    CalightPartnerPicker.details(form.elements.customerId, { purpose: "orders", person: form.elements.contactPersonId });
     Calight.searchableSelect(form.elements.projectId, { placeholder: "Objektnummer oder Bezeichnung eingeben …" });
     Calight.createDialog({
       title: "Regieauftrag anlegen",
@@ -85,7 +87,9 @@
       discardMessage: "Den begonnenen Regieauftrag verwerfen?",
       initialFocus: ".suggest-select input",
       submit: async () => {
-        const order = await api("/api/orders", { method: "POST", body: Object.fromEntries(new FormData(form)) });
+        const { contactPersonId, ...fields } = Object.fromEntries(new FormData(form));
+        const person = form.elements.contactPersonId.value || contactPersonId || "";
+        const order = await api("/api/orders", { method: "POST", body: { ...fields, contacts: person ? [{ id: person, primary: true }] : [] } });
         location.assign(href(order));
       },
     });

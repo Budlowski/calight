@@ -93,8 +93,10 @@
     const form = root.querySelector("#new-offer-template").content.firstElementChild.cloneNode(true);
     const file = form.querySelector("[data-import-file]");
     const basics = () => ({ projectId: form.elements.projectId.value, customerId: form.elements.customerId.value });
+    // Phase 4.3: einheitliche Kundenauswahl mit Ansprechpartner und Anschrift (serverseitig geprüft).
+    CalightPartnerPicker.attach(form.elements.customerId, { purpose: "offers" });
+    CalightPartnerPicker.details(form.elements.customerId, { purpose: "offers", person: form.elements.contactPersonId, address: form.elements.addressKey });
     // Objekte sind kundenunabhängig: jedes aktive Objekt ist wählbar.
-    Calight.searchableSelect(form.elements.customerId, { placeholder: "Kundennummer oder Name eingeben …" });
     Calight.searchableSelect(form.elements.projectId, { placeholder: "Objektnummer oder Bezeichnung eingeben …" });
 
     const dialog = Calight.createDialog({
@@ -104,7 +106,8 @@
       discardMessage: "Den begonnenen Angebotsentwurf verwerfen?",
       initialFocus: ".suggest-select input",
       submit: async () => {
-        const result = await api("/api/offers", { method: "POST", body: { ...basics(), title: form.elements.title.value } });
+        const result = await api("/api/offers", { method: "POST", body: { ...basics(), title: form.elements.title.value,
+          contactPersonId: form.elements.contactPersonId.value, addressKey: form.elements.addressKey.value } });
         location.assign(result.url);
       },
       extraActions: [{

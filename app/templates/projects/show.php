@@ -114,6 +114,8 @@ $legacy = $project['legacyCustomer'];
         <template data-offer-template>
             <form class="form-stack" novalidate>
                 <label>Kunde <span aria-hidden="true">*</span><select name="customerId" required><option value="">Kunde auswählen …</option></select></label>
+                <label>Ansprechpartner (optional)<select name="contactPersonId" disabled><option value="">Kein Ansprechpartner</option></select></label>
+                <label>Anschrift<select name="addressKey" disabled><option value="">Standardanschrift</option></select></label>
                 <label>Bezeichnung <span aria-hidden="true">*</span><input name="title" maxlength="200" required></label>
                 <p class="muted">Objekt: <?= $escape(trim(($project['projectNumber'] ?? '') . ' · ' . $project['name'], ' ·')) ?> · Die Angebotsnummer wird erst bei der Abgabe vergeben.</p>
                 <p class="field-error" data-dialog-error hidden></p>

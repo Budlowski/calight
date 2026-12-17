@@ -50,30 +50,14 @@
   }
 
   /**
-   * Lieferantenauswahl mit Schnellanlage: Die Suche bleibt erhalten; „Neuen Lieferanten anlegen“
-   * öffnet einen kleinen Dialog über dem aktuellen (Name Pflicht, Rest optional). Nach dem
-   * Speichern wird der neue Lieferant ausgewählt. Vorhandene Lieferanten werden nie geändert.
+   * Lieferantenauswahl (Phase 4.3: einheitliche Geschäftspartnerauswahl CalightPartnerPicker mit
+   * serverseitiger Suche, Neuanlage als Kontakt mit Lieferantenrolle und Dublettenhinweis).
+   * Ohne Kontaktrechte bleibt die bisherige Schnellanlage über /api/purchase-orders/suppliers
+   * erhalten (Name Pflicht, Rest optional). Vorhandene Lieferanten werden nie geändert.
    */
   function supplierPicker(select, suppliers, { onCreated = null } = {}) {
-    const picker = Calight.searchableSelect(select, { placeholder: "Lieferantennummer oder Name eingeben …" });
     const label = select.closest("label");
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "button button-light purchase-supplier-create";
-    toggle.dataset.icon = "plus";
-    toggle.title = "Neuen Lieferanten anlegen";
-    toggle.setAttribute("aria-label", "Neuen Lieferanten anlegen");
-    // Plus-Knopf direkt neben dem Suchfeld, damit das Formularraster unverändert bleibt.
-    const box = select.nextElementSibling?.classList.contains("suggest-select") ? select.nextElementSibling : null;
-    if (box) {
-      const row = document.createElement("div");
-      row.className = "purchase-supplier-row";
-      box.before(row);
-      row.append(box, toggle);
-    } else {
-      select.after(toggle);
-    }
-    toggle.addEventListener("click", () => {
+    const legacyCreate = (choose) => {
       const form = document.createElement("form");
       form.className = "form-stack";
       form.noValidate = true;
@@ -107,10 +91,7 @@
                 const supplier = await api("/api/purchase-orders/suppliers", { method: "POST", body });
                 const entry = { id: supplier.id, number: supplier.supplierNumber, name: supplier.name };
                 suppliers.push(entry);
-                select.add(new Option(supplierLabel(entry), entry.id));
-                select.value = entry.id;
-                select.dispatchEvent(new Event("change", { bubbles: true }));
-                picker?.refresh();
+                choose(entry);
                 onCreated?.(entry);
                 return true;
               } catch (exception) {
@@ -122,8 +103,17 @@
           },
         ],
       });
+    };
+    // Neu angelegte oder zugewiesene Lieferanten auch in die Referenzliste (z. B. Lieferantenfilter).
+    select.addEventListener("change", () => {
+      const option = select.selectedOptions[0];
+      if (!option?.value || suppliers.some((supplier) => supplier.id === option.value)) return;
+      const [number, ...name] = option.textContent.split(" · ");
+      const entry = name.length ? { id: option.value, number, name: name.join(" · ") } : { id: option.value, number: "", name: number };
+      suppliers.push(entry);
+      onCreated?.(entry);
     });
-    return picker;
+    return CalightPartnerPicker.attach(select, { purpose: "purchases", fallbackCreate: legacyCreate });
   }
 
   globalThis.CalightPurchaseOrders = Object.freeze({ href, badge, originBadge, statusBadges, listStatus, jobLabel, money, today, supplierLabel, postForm, supplierPicker });
@@ -229,6 +219,8 @@
     form.innerHTML = `
       <label><span class="field-label">Lieferant <span aria-hidden="true">*</span></span>
         <select name="supplierId" required><option value="">Lieferant auswählen …</option>${supplierOptions()}</select></label>
+      <label><span class="field-label">Ansprechpartner (optional)</span>
+        <select name="contactPersonId" disabled><option value="">Kein Ansprechpartner</option></select></label>
       ${external ? `<div class="dialog-form-grid">
         <label><span class="field-label">Externe Bestellnummer (optional)</span><input name="externalReference" maxlength="100" autocomplete="off" placeholder="z. B. Bestellnr. des Webshops"></label>
         <label><span class="field-label">Bestelldatum</span><input name="orderDate" type="date" value="${today()}"></label>
@@ -242,6 +234,7 @@
     supplierPicker(form.elements.supplierId, reference.suppliers, {
       onCreated: () => { supplierFilter.innerHTML = '<option value="">Alle Lieferanten</option>' + supplierOptions(); },
     });
+    CalightPartnerPicker.details(form.elements.supplierId, { purpose: "purchases", person: form.elements.contactPersonId });
     Calight.searchableSelect(form.elements.orderId, { placeholder: "Auftrag oder Kostenstelle: Nummer oder Bezeichnung …" });
 
     Calight.createDialog({
@@ -252,7 +245,7 @@
       initialFocus: ".suggest-select input",
       submit: async () => {
         if (!form.elements.supplierId.value) throw new Error("Bitte einen Lieferanten auswählen oder neu anlegen.");
-        const body = { supplierId: form.elements.supplierId.value, ...Calight.parseCostTarget(form.elements.orderId.value) };
+        const body = { supplierId: form.elements.supplierId.value, contactPersonId: form.elements.contactPersonId.value, ...Calight.parseCostTarget(form.elements.orderId.value) };
         if (external) {
           Object.assign(body, {
             origin: "external",
