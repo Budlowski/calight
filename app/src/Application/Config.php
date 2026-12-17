@@ -23,6 +23,14 @@ final readonly class Config
         // Nur deren X-Forwarded-For wird für die Quell-IP der Anmeldedrosselung ausgewertet.
         /** @var list<string> */
         public array $trustedProxies = [],
+        // Schlüssel für Zugangsdaten externer Anbindungen (CardDAV, später CalDAV; CONTACTS_CONCEPT 15.1):
+        // Datei außerhalb aller Datenverzeichnisse (APP_SECRET_KEY_FILE) oder Base64-Wert (APP_SECRET_KEY).
+        // Leer: Calight läuft normal, nur externe Anbindungen sind nicht nutzbar.
+        public string $secretKeyFile = '',
+        public string $secretKey = '',
+        // Erlaubte Zielports externer WebDAV-Anbindungen (APP_DAV_PORTS, kommagetrennt).
+        /** @var list<int> */
+        public array $davPorts = [80, 443, 5232, 8443],
     ) {
     }
 }

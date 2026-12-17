@@ -16,8 +16,9 @@ use PDO;
  * Calight bleibt eine Anwendung mit einem Schema: Module sind nur globale Schalter für
  * Oberfläche, Routen und Aktionen. Migrationen laufen immer vollständig, Daten werden bei einer
  * Deaktivierung nie gelöscht. Persistenz in operational_settings (`modules.<schlüssel>` = 1/0);
- * ohne gespeicherten Wert ist ein implementiertes Modul aktiv – bestehende Installationen
- * behalten damit nach dem Update ihren vollen Funktionsumfang.
+ * ohne gespeicherten Wert gilt der Standardwert des Moduls (`default`, sonst aktiv) – bestehende
+ * Installationen behalten damit nach dem Update ihren vollen Funktionsumfang; neue externe
+ * Anbindungen (CardDAV) sind dagegen standardmäßig aus.
  *
  * Das Basissystem ist immer aktiv. Noch nicht implementierte Module sind vorgesehen, aber weder
  * aktivierbar noch in Navigation oder Oberfläche sichtbar.
@@ -26,7 +27,7 @@ final class ModuleService
 {
     public const CORE = 'core';
 
-    /** @var array<string,array{icon:string,label:string,description:string,implemented:bool,note?:string}> */
+    /** @var array<string,array{icon:string,label:string,description:string,implemented:bool,note?:string,default?:bool}> */
     public const DEFINITIONS = [
         'core' => [
             'icon' => 'layout-dashboard', 'label' => 'Basissystem', 'implemented' => true,
@@ -51,10 +52,11 @@ final class ModuleService
             'note' => 'Nutzt vorhandene Daten aus Arbeitserfassung und Beschaffung; fehlende Quellen gelten nicht als null Kosten.',
         ],
         // Lokale Kontakte gehören zum Basissystem (docs/CONTACTS_CONCEPT.md, 6.6). Die CardDAV-Anbindung
-        // ist optional, noch nicht umgesetzt und später standardmäßig deaktiviert (Phase 4.4).
+        // ist optional und standardmäßig deaktiviert; ohne aktives Modul keine externe Kommunikation.
         'carddav' => [
-            'icon' => 'users', 'label' => 'CardDAV-Anbindung', 'implemented' => false,
-            'description' => 'Externe Kontaktbücher über CardDAV synchronisieren und verwalten.',
+            'icon' => 'users', 'label' => 'CardDAV-Anbindung', 'implemented' => true, 'default' => false,
+            'description' => 'Externe Kontaktbücher über CardDAV verbinden (Phase 4.4.1: Verbindungen und Adressbuchermittlung, noch ohne Abgleich).',
+            'note' => 'Lokale Kontakte, Kunden und Lieferanten bleiben unabhängig davon vollständig nutzbar.',
         ],
         'calendar' => [
             'icon' => 'calendar-days', 'label' => 'Kalender', 'implemented' => false,
@@ -75,7 +77,11 @@ final class ModuleService
     public const ROUTES = [
         'work_tracking' => ['/time-tracking', '/api/time-tracking', '/daily-reports', '/api/daily-reports', '/work-reports', '/api/work-reports', '/mobile/times', '/mobile/daily-reports', '/mobile/rapports'],
         'procurement' => ['/purchase-orders', '/api/purchase-orders', '/material-requests', '/api/material-requests', '/mobile/material-requests'],
+        'carddav' => ['/api/carddav'],
     ];
+
+    /** Schreibende Aufrufe, die auch bei deaktiviertem Modul erlaubt sind (Entfernen ohne Serverzugriff). */
+    private const ALWAYS_ALLOWED = ['#^/api/carddav/connections/[^/]+/remove$#'];
 
     /** Kostenstellen sind gemeinsame Grundlage dieser Module (Verwaltung sichtbar, sobald eines aktiv ist). */
     public const COST_CENTER_MODULES = ['work_tracking', 'procurement'];
@@ -93,7 +99,7 @@ final class ModuleService
         if ($definition === null || !$definition['implemented']) {
             return false;
         }
-        return $module === self::CORE || ($this->state()[$module] ?? true);
+        return $module === self::CORE || ($this->state()[$module] ?? ($definition['default'] ?? true));
     }
 
     /** Kostenstellenverwaltung und -auswahl stehen bereit, sobald ein nutzendes Modul aktiv ist. */
@@ -134,6 +140,11 @@ final class ModuleService
             return 'Kostenstellen werden nur mit aktiver Arbeitserfassung oder Beschaffung gepflegt.';
         }
         $module = self::moduleForPath($path);
+        foreach (self::ALWAYS_ALLOWED as $pattern) {
+            if (preg_match($pattern, $path) === 1) {
+                return null;
+            }
+        }
         if ($module === null || $this->isEnabled($module)) {
             return null;
         }
@@ -235,6 +246,10 @@ final class ModuleService
             $add($count("SELECT COUNT(*) FROM purchase_orders WHERE status = 'ordered' AND (delivery_status <> 'delivered' OR payment_status <> 'paid')"),
                 'Bestellung ist noch nicht vollständig geliefert oder bezahlt', 'Bestellungen sind noch nicht vollständig geliefert oder bezahlt');
             $add($count("SELECT COUNT(*) FROM material_requests WHERE status = 'open'"), 'offene Materialanforderung', 'offene Materialanforderungen');
+        }
+        if ($module === 'carddav') {
+            $add($count('SELECT COUNT(*) FROM carddav_connections'), 'CardDAV-Verbindung bleibt gespeichert (ohne Serverzugriff)', 'CardDAV-Verbindungen bleiben gespeichert (ohne Serverzugriff)');
+            $add($count("SELECT COUNT(*) FROM contact_books WHERE kind = 'carddav' AND archived_at IS NULL"), 'CardDAV-Kontaktbuch bleibt lesbar', 'CardDAV-Kontaktbücher bleiben lesbar');
         }
         return $items;
     }

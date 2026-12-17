@@ -161,6 +161,69 @@ try {
         exit($problems === [] ? 0 : 1);
     }
 
+    if ($command === 'secrets:generate-key') {
+        // Schlüssel für Zugangsdaten externer Anbindungen (CardDAV). Überschreibt nie eine vorhandene Datei.
+        $file = '';
+        foreach (array_slice($argv, 2) as $argument) {
+            if (str_starts_with($argument, '--file=')) {
+                $file = substr($argument, 7);
+            }
+        }
+        $file = $file !== '' ? $file : $bootstrap->config->secretKeyFile;
+        if ($file === '') {
+            fwrite(STDERR, "Kein Pfad: APP_SECRET_KEY_FILE setzen oder --file=<Pfad> angeben.\n");
+            exit(1);
+        }
+        \App\Infrastructure\Security\SecretBox::generateKeyFile($file);
+        echo "Schluessel erzeugt: {$file} (Rechte 0600).\n";
+        echo "WICHTIG: Diese Datei getrennt von den Datenbanksicherungen sichern. Ohne sie sind gespeicherte Zugangsdaten unbrauchbar.\n";
+        exit(0);
+    }
+
+    if ($command === 'secrets:status') {
+        $box = \App\Infrastructure\Security\SecretBox::fromConfig($bootstrap->config, $root, $bootstrap->pdo);
+        $status = $box->status();
+        echo "Schluessel: {$status['state']}\n  {$status['message']}\n";
+        if ($status['state'] === 'ok') {
+            echo '  Fingerabdruck: ' . $box->fingerprint() . "\n";
+        }
+        exit($status['state'] === 'ok' ? 0 : 1);
+    }
+
+    if ($command === 'secrets:reset') {
+        // Nach Schlüsselverlust: gespeicherte (unlesbare) Zugangsdaten verwerfen, damit sie mit dem
+        // neuen Schlüssel neu eingegeben werden können. Server-Zugangsdaten bleiben unverändert.
+        if (!in_array('--confirm', $argv, true)) {
+            fwrite(STDERR, "Verwirft alle gespeicherten Passwoerter externer Anbindungen und den Schluessel-Fingerabdruck.\nZum Ausfuehren: php bin/console secrets:reset --confirm\n");
+            exit(1);
+        }
+        $bootstrap->pdo->exec('BEGIN IMMEDIATE');
+        $count = $bootstrap->pdo->exec("UPDATE carddav_connections SET secret_ciphertext = NULL, health = 'credentials_missing', last_error = 'Zugangsdaten nach Schluesselwechsel neu eingeben.' WHERE secret_ciphertext IS NOT NULL");
+        $bootstrap->pdo->prepare('DELETE FROM operational_settings WHERE setting_key = :key')->execute(['key' => \App\Infrastructure\Security\SecretBox::FINGERPRINT_SETTING]);
+        $bootstrap->pdo->exec('COMMIT');
+        echo "Zugangsdaten verworfen: {$count} Verbindung(en). Bitte die Passwoerter unter Einstellungen -> Kontaktbuecher neu eingeben.\n";
+        exit(0);
+    }
+
+    if ($command === 'carddav:check') {
+        // Prüft eine gespeicherte Verbindung wie „Verbindung testen“ (nur bei aktivem Modul, nicht pausiert).
+        $id = (string) ($argv[2] ?? '');
+        $service = $bootstrap->cardDavConnections($root);
+        $actor = ['id' => '', 'role' => 'admin'];
+        if ($id === '') {
+            foreach ($service->overview($actor)['connections'] as $connection) {
+                echo "{$connection['id']}  {$connection['name']}  ({$connection['state']})\n";
+            }
+            exit(0);
+        }
+        $result = $service->test($id, $actor);
+        echo $result['message'] . "\n";
+        foreach ($result['connection']['books'] as $book) {
+            echo "  - {$book['name']} [{$book['access']}] {$book['url']}\n";
+        }
+        exit($result['ok'] ? 0 : 1);
+    }
+
     echo "Verfuegbare Befehle:\n";
     echo "  migrate\n";
     echo "  contacts:backup                       Sicherung vor der Kontaktmigration\n";
@@ -169,6 +232,10 @@ try {
     echo "  contacts:migrate --discard --confirm  uebernommene Kontakte verwerfen (nur vor der Umschaltung)\n";
     echo "  contacts:status\n";
     echo "  storage:check\n";
+    echo "  secrets:generate-key [--file=<Pfad>]   Schluessel fuer Zugangsdaten erzeugen (nie ueberschreiben)\n";
+    echo "  secrets:status                        Schluesselzustand pruefen\n";
+    echo "  secrets:reset --confirm               nach Schluesselverlust gespeicherte Passwoerter verwerfen\n";
+    echo "  carddav:check [<Verbindungs-ID>]      CardDAV-Verbindungen auflisten bzw. pruefen (Modul aktiv)\n";
     echo "  user:create <benutzername> \"<Anzeigename>\" [admin|office|technician]\n";
     exit($command === 'help' ? 0 : 1);
 } catch (Throwable $exception) {

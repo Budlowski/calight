@@ -29,6 +29,7 @@ final readonly class ContactController
         private ?OrderService $orders = null,
         private ?PurchaseOrderService $purchaseOrders = null,
         private ?\App\Application\ContactPickerService $picker = null,
+        private ?\App\Application\CardDav\CardDavConnectionService $cardDav = null,
     ) {
     }
 
@@ -144,6 +145,23 @@ final readonly class ContactController
             $this->books->remove($p['id'], $this->actor());
             return $this->books->all($this->actor());
         }));
+
+        // CardDAV-Verbindungen (Modul carddav, Phase 4.4.1). Schreibende Aufrufe sperrt bei
+        // deaktiviertem Modul ModuleService zentral (außer Entfernen); der Dienst prüft zusätzlich.
+        if ($this->cardDav !== null) {
+            $dav = $this->cardDav;
+            $router->add('GET', '/api/carddav/connections', fn (): Response => $this->api(fn () => Response::json(['data' => $dav->overview($this->actor())])));
+            $router->add('POST', '/api/carddav/connections', fn (Request $r): Response => $this->mutation($r, fn (array $d) => $dav->create($d, $this->actor()), 201));
+            $router->add('POST', '/api/carddav/connections/test', fn (Request $r): Response => $this->mutation($r, fn (array $d) => $dav->testInput($d, $this->actor())));
+            $router->add('PUT', '/api/carddav/connections/{id}', fn (Request $r, array $p): Response => $this->mutation($r, fn (array $d) => $dav->update($p['id'], $d, $this->actor())));
+            $router->add('POST', '/api/carddav/connections/{id}/test', fn (Request $r, array $p): Response => $this->mutation($r, fn () => $dav->test($p['id'], $this->actor())));
+            $router->add('POST', '/api/carddav/connections/{id}/pause', fn (Request $r, array $p): Response => $this->mutation($r, fn () => $dav->setPaused($p['id'], true, $this->actor())));
+            $router->add('POST', '/api/carddav/connections/{id}/resume', fn (Request $r, array $p): Response => $this->mutation($r, fn () => $dav->setPaused($p['id'], false, $this->actor())));
+            $router->add('POST', '/api/carddav/connections/{id}/remove', fn (Request $r, array $p): Response => $this->mutation($r, function () use ($dav, $p): array {
+                $dav->remove($p['id'], $this->actor());
+                return ['removed' => true];
+            }));
+        }
     }
 
     /**
