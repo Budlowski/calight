@@ -1,12 +1,13 @@
 # CardDAV-Anbindung – Einrichtung und Betrieb
 
-Stand: Phase 4.4.1 (Verbindungen, Verbindungstest, Adressbuchermittlung). Kontakte werden in dieser Ausbaustufe **noch nicht** abgeglichen, importiert oder auf dem Server verändert. Fachliche Grundlage: [CONTACTS_CONCEPT.md](CONTACTS_CONCEPT.md) (Abschnitte 6, 7.5, 15, 15.1, 23).
+Stand: Phase 4.4.2 (Verbindungen, Adressbuchermittlung, Einbinden ganzer Adressbücher und **lesender** Abgleich). Calight verändert auf dem Server nichts – keine Anlage, Änderung, Verschiebung oder Löschung. Fachliche Grundlage: [CONTACTS_CONCEPT.md](CONTACTS_CONCEPT.md) (Abschnitte 6, 7.5, 11.1, 15, 15.1, 23, 24).
 
 ## Überblick
 
 - Modul **„CardDAV-Anbindung“** unter *Einstellungen → Module*, standardmäßig **aus**, nur Administratoren schalten es.
 - Ohne aktives Modul sendet Calight keine Anfrage an einen CardDAV-Server – weder aus der Oberfläche noch aus der Konsole. Gespeicherte Verbindungen bleiben erhalten; Entfernen ist jederzeit möglich.
-- Verbindungen verwalten Administratoren unter *Einstellungen → Kontaktbücher → CardDAV-Verbindungen*.
+- Verbindungen verwalten Administratoren unter *Einstellungen → Kontakte → CardDAV-Verbindungen*; eingebundene Adressbücher erscheinen zusammen mit den lokalen unter *Einstellungen → Kontakte → Kontaktbücher*.
+- Der Server ist führend; Calight hält einen Lesecache. Externe Kontakte sind in Calight schreibgeschützt (vCard), Kunden- und Lieferantenrollen, Ansprechpartner und Dokumentverknüpfungen bleiben bearbeitbar.
 - Lokale Kontakte, Kunden, Lieferanten und alle Geschäftsvorgänge sind unabhängig vom Modul, vom Schlüssel und von der Erreichbarkeit eines Servers.
 
 ## Voraussetzungen im Container
@@ -90,18 +91,75 @@ Calight verweigert eine Schlüsseldatei in einem Datenverzeichnis (`APP_DATABASE
    - über ein gemeinsames Docker-Netz und den Containernamen, z. B. `http://radicale:5232/` (beide Container im selben Compose-Netz oder `docker network connect <netz> kalkulationssoftware`).
    Test aus dem Container: `docker exec kalkulationssoftware curl -sS -o /dev/null -w '%{http_code}\n' http://192.168.178.10:5232/` (erwartet z. B. `401` oder `200`).
 2. **Modul aktivieren:** *Einstellungen → Module → CardDAV-Anbindung* einschalten.
-3. **Schlüssel prüfen:** unter *Einstellungen → Kontaktbücher* erscheint kein Schlüsselhinweis (sonst Abschnitt „Schlüssel“).
+3. **Schlüssel prüfen:** unter *Einstellungen → Kontakte → CardDAV-Verbindungen* erscheint kein Schlüsselhinweis (sonst Abschnitt „Schlüssel“).
 4. **Verbindung hinzufügen:**
    - Bezeichnung: z. B. „Radicale Büro“
    - Serveradresse: `http://192.168.178.10:5232/` (oder direkt ein Adressbuch, z. B. `http://192.168.178.10:5232/anna/kontakte/`)
    - Benutzername und Passwort des Radicale-Kontos
    - „Server im lokalen Netz“ anhaken (Hinweis lesen)
-5. **„Verbindung testen“** – Calight ermittelt Principal und Adressbücher und zeigt sie mit Rechten („Lesen und schreiben“ / „Nur lesen“). Dann speichern.
+5. **„Verbindung testen“** – Calight ermittelt Principal und Adressbücher und zeigt sie mit Rechten („Lesen und schreiben“ / „Nur lesen“). Dann speichern: Ein erfolgreicher Test mit unveränderten Angaben wird übernommen (Status „Verbunden“, Adressbücher sichtbar), ein erneuter Test ist nicht nötig.
 6. Optional aus der Konsole: `docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/console carddav:check` (Liste) bzw. `… carddav:check <ID>`.
 
 Typische Meldungen: „Anmeldung abgelehnt (401)“ → Benutzername/Passwort; „Der Server liegt im lokalen Netz …“ → Freigabe anhaken; „Port … ist nicht freigegeben“ → `APP_DAV_PORTS`; „Server nicht erreichbar“ → Netzwerk/Docker-Netz; „kein CardDAV-Dienst gefunden“ → Adresse des Adressbuchs direkt eintragen.
 
 Nextcloud: Serveradresse `https://cloud.example.de/` genügt (Ermittlung über `/.well-known/carddav`); als Passwort ein App-Passwort verwenden.
+
+## Erster Abgleich (Adressbuch einbinden)
+
+1. In der Verbindungskarte zeigt die Tabelle alle ermittelten Adressbücher mit Server-Recht und Status „Nicht eingebunden“. Fehlt ein Adressbuch, „Verbindung testen“ wählen.
+2. **„Einbinden“** beim gewünschten Adressbuch (z. B. „Geschäftlich Kontakte“):
+   - *Name in Calight* ist mit dem Servernamen vorbelegt und kann später unabhängig geändert werden,
+   - *Recht der Rolle Büro*: „Lesen“ oder „Kein Zugriff“ (externe Bücher sind in Calight nie beschreibbar),
+   - das Server-Recht wird nur angezeigt; Calight nutzt ausschließlich lesende Anfragen.
+3. **„Einbinden und abgleichen“** – das Buch wird angelegt und sofort vollständig geladen. Die Meldung fasst zusammen: neu, aktualisiert, entfernt, „Quelle fehlt“, fehlerhaft.
+4. Unter *Einstellungen → Kontakte → Kontaktbücher* stehen Quelle, Kontaktzahl, Büro-Recht, Abgleichstatus, letzter erfolgreicher Abgleich und Aktionen (*Jetzt aktualisieren*, *Bearbeiten*, *Pausieren/Fortsetzen*, *In lokales Buch umwandeln*, *Entfernen*).
+5. In *Kontakte* erscheinen die externen Kontakte mit gemeinsamer Suche; bei mehreren lesbaren Büchern stehen Buchfilter und Buchname zur Verfügung. Die Detailansicht zeigt Herkunft, letzten Abgleich und ggf. Prüfhinweise.
+
+Ein Adressbuch kann je Verbindung nur einmal eingebunden werden. Danach gleicht Calight inkrementell ab (`sync-collection` mit Token; ohne Unterstützung ctag bzw. PROPFIND mit ETag-Vergleich) und lädt nur neue oder geänderte vCards.
+
+## Laufender Abgleich
+
+- **Bei Bedarf:** Öffnen der Kontaktliste oder einer Kunden-/Lieferantenauswahl stößt im Hintergrund einen Abgleich der lesbaren Bücher an, deren letzter Versuch länger als 15 Minuten zurückliegt (Zeitbudget ca. 10 Sekunden; die Seite wartet nicht darauf). Das Intervall ist über die Einstellung `carddav.sync_interval_minutes` in `operational_settings` änderbar (1–1440).
+- **Manuell:** *Jetzt aktualisieren* je Buch (Administratoren).
+- **Zeitplan (optional):** `contacts:sync` per Systemd-Timer oder Cron auf dem OMV-Host (siehe unten). Es läuft kein Dauerdienst.
+- Je Buch läuft höchstens ein Abgleich gleichzeitig; ein langsamer oder nicht erreichbarer Server blockiert die übrige Arbeit nicht.
+- **Pausen:** Modul aus, Verbindung pausiert oder Buch pausiert bedeuten jeweils: keine Serveranfrage, lokale Daten bleiben lesbar und Kunden/Lieferanten nutzbar. Nach dem Fortsetzen oder einer Modulaktivierung startet der Abgleich erst wieder nach einem manuellen *Jetzt aktualisieren* („Abgleich ausstehend“). Bewusste Pausen bleiben über eine Modulaktivierung hinweg bestehen.
+- **Löschungen auf dem Server:** Kontakte mit Rollen, Beziehungen, Dokumenten oder Vorgängen bleiben mit letztem Stand als „Quelle fehlt“ erhalten; unverknüpfte werden aus dem Cache entfernt. Taucht ein Kontakt (gleiche UID) wieder auf, wird er derselben Calight-Identität zugeordnet. Unvollständige Antworten, Abbrüche oder Rechtefehler führen nie zu Löschungen.
+- **Konflikte:** ungültige vCards, doppelte UIDs und ein Wechsel Person ↔ Organisation bei bestehenden Rollen/Beziehungen werden nicht übernommen, gezählt und am Kontakt als Prüfhinweis angezeigt. Es wird nie automatisch zusammengeführt.
+- **Anschriften:** Ändert sich eine in einem Angebot gewählte Anschrift extern, zeigt der Angebotskopf einen Hinweis; ausgegebene Dokumente bleiben unverändert.
+
+## Umwandeln und Entfernen
+
+- **In lokales Buch umwandeln** (Administratoren, in jedem Modulzustand, ohne Serverzugriff): Vorschau, Bestätigung durch Eingabe des Buchnamens. IDs, vCards, Rollen, Beziehungen, Dokumente und Rechte bleiben; „Quelle fehlt“ wird wieder aktiv; die Serverzuordnung entfällt. Nicht umkehrbar.
+- **Entfernen** eines externen Buchs ist nur möglich, wenn kein Kontakt verwendet wird; der Cache wird gelöscht, das Buch archiviert. Eine Verbindung lässt sich erst entfernen, wenn keine eingebundenen Bücher mehr daran hängen.
+
+## Regelmäßiger Abgleich auf dem OMV-Host (optional)
+
+Systemd-Timer (empfohlen), als root auf dem OMV-Host:
+
+```bash
+cat > /etc/systemd/system/calight-contacts-sync.service <<'UNIT'
+[Unit]
+Description=Calight: externe Kontaktbücher abgleichen
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/console contacts:sync
+UNIT
+cat > /etc/systemd/system/calight-contacts-sync.timer <<'UNIT'
+[Unit]
+Description=Calight: Kontaktabgleich alle 15 Minuten
+[Timer]
+OnCalendar=*:0/15
+RandomizedDelaySec=60
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload && systemctl enable --now calight-contacts-sync.timer
+systemctl list-timers calight-contacts-sync.timer
+```
+
+Alternativ in OMV unter *System → Geplante Aufgaben* (Benutzer root, alle 15 Minuten) den Befehl `docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/console contacts:sync` eintragen. Ohne Optionen gleicht der Befehl nur fällige, aktive Bücher ab; pausierte Bücher und „Abgleich ausstehend“ werden übersprungen.
 
 ## Konsolenbefehle
 
@@ -111,3 +169,6 @@ Nextcloud: Serveradresse `https://cloud.example.de/` genügt (Ermittlung über `
 | `php bin/console secrets:status` | Zustand und Fingerabdruck des Schlüssels |
 | `php bin/console secrets:reset --confirm` | nach Schlüsselverlust gespeicherte Passwörter verwerfen |
 | `php bin/console carddav:check [<ID>]` | Verbindungen auflisten bzw. prüfen (nur bei aktivem Modul, nicht pausiert) |
+| `php bin/console contacts:sync` | fällige externe Kontaktbücher lesend abgleichen (Zeitplan) |
+| `php bin/console contacts:sync --force` | alle aktiven externen Bücher sofort abgleichen |
+| `php bin/console contacts:sync --book=<ID> [--force]` | ein Buch abgleichen; mit `--force` auch im Zustand „Abgleich ausstehend“ |
