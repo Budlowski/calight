@@ -373,7 +373,8 @@ final readonly class BusinessRoleService
     {
         $card->setFormattedName($formattedName ?? (string) $data['name']);
         $card->setOrganization((string) $data['name']);
-        $card->replaceAddresses(self::address($data), [], 'work');
+        // Lieferantenanschrift ist eine Geschäftsanschrift (TYPE=work), keine Rechnungsadresse.
+        $card->replaceAddresses(self::address($data), [], 'work', '');
     }
 
     /**

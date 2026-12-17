@@ -77,7 +77,7 @@ final readonly class ContactPickerService
         [$type, $role] = $this->purpose($purpose, $actor);
         $partner = $this->partners->role($type, $roleId) ?? throw new ContactValidationException([($type === 'supplier' ? 'Lieferant' : 'Kunde') . ' wurde nicht gefunden.']);
         $addresses = $this->partners->addresses($partner['contact_id']);
-        $suggested = BusinessPartnerInfo::chooseAddress($addresses, '', $type === 'supplier' ? [] : ['invoice']);
+        $suggested = BusinessPartnerInfo::chooseAddress($addresses, '', $type === 'supplier' ? ['work'] : ['billing']);
         $bookId = $this->bookOf($partner['contact_id']);
         $capabilities = $this->capabilities($role);
         $canRelate = RolePermissions::allows($role, 'contacts.roles') && $bookId !== null && $this->access->canWrite($role, $bookId) && $partner['active'];

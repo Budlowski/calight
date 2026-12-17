@@ -204,6 +204,10 @@ Nach jedem Schreiben lädt Calight die tatsächlich gespeicherte Fassung (Normal
 
 **Nicht enthalten:** Verschieben zwischen zwei externen Büchern (bitte zuerst in ein lokales Buch übernehmen), Bearbeitung externer Kontakte über die bisherigen Kunden-/Lieferantenformulare, Schnellanlagen direkt in externe Bücher.
 
+## Typen von Telefon, E-Mail und Anschriften
+
+Abbildung auf vCard-TYPE-Werte (kombiniert, z. B. `WORK,CELL`; Rechnungs-/Lieferadresse in vCard 4.0 nach RFC 9554, in 3.0 über `X-CALIGHT-PURPOSE`): siehe `docs/CONTACTS_CONCEPT.md` Abschnitt 28. Bestehende Kontakte werden dadurch nicht verändert; geschrieben wird nur bei einer Typänderung.
+
 ## Anzeige abgeglichener Kontakte
 
 Abgeglichene vCards werden unverändert gespeichert. Doppelte Telefonnummern oder E-Mail-Adressen aus der Quelle (z. B. gleiche Nummer mit `HOME` und `HOME,VOICE`) fasst Calight nur in der Anzeige zusammen; bevorzugte Werte folgen `PREF` (siehe `docs/CONTACTS_CONCEPT.md`, Abschnitt 25). Die Verbindungsübersicht unterscheidet „Letzter Verbindungstest“ (Erreichbarkeit und Rechte) vom „Letzten Kontaktabgleich“ (Kontaktdaten); Adressbuchadressen erscheinen in den technischen Details ohne erneute Serveradresse.

@@ -1426,7 +1426,7 @@ final readonly class PurchaseOrderService
     private function snapshot(array $supplier, ?string $personId = null, string $addressKey = ''): string
     {
         $partners = new BusinessPartnerInfo($this->pdo);
-        $address = isset($supplier['contact_id']) ? BusinessPartnerInfo::chooseAddress($partners->addresses((string) $supplier['contact_id']), $addressKey, []) : null;
+        $address = isset($supplier['contact_id']) ? BusinessPartnerInfo::chooseAddress($partners->addresses((string) $supplier['contact_id']), $addressKey, ['work']) : null;
         $person = $personId !== null && $personId !== '' ? $partners->person($personId, isset($supplier['contact_id']) ? (string) $supplier['contact_id'] : null) : null;
         $value = static fn (string $key, string $legacy): string => (string) ($address !== null ? ($address[$key] ?? '') : ($supplier[$legacy] ?? ''));
         return json_encode([

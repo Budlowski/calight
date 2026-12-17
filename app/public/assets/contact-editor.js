@@ -8,7 +8,7 @@
   if (!root) return;
 
   const { api, esc } = Calight;
-  const { PHONE_TYPES, EMAIL_TYPES, ADDRESS_PURPOSES, cardPayload, suggestedName } = CalightContacts;
+  const { PHONE_TYPES, EMAIL_TYPES, addressTypeOptions, cardPayload, suggestedName } = CalightContacts;
   const contact = JSON.parse(root.dataset.contact || "null");
   const form = root.querySelector("[data-contact-form]");
   const errorBox = root.querySelector("[data-form-error]");
@@ -51,7 +51,7 @@
       const field = (name, label, attrs = "") => `<label class="contact-field-${name}"><span class="field-label">${label}</span><input name="${name}" maxlength="200" value="${esc(row[name] || "")}"${attrs}></label>`;
       return `
       <div class="contact-address-grid">
-        <label class="contact-field-purpose"><span class="field-label">Zweck</span><select name="purpose">${options(ADDRESS_PURPOSES, row.purpose || "invoice")}</select></label>
+        <label class="contact-field-purpose"><span class="field-label">Adresstyp</span><select name="purpose">${options(addressTypeOptions(row.purpose), row.purpose === "invoice" ? "billing" : (row.purpose || "work"))}</select></label>
         ${field("label", "Bezeichnung (optional)", ' placeholder="z. B. Lager Nord"')}
         ${field("extension", "Adresszusatz (optional)", ' placeholder="z. B. c/o, Gebäude, Etage" autocomplete="address-line2"')}
         ${field("street", "Straße", ' autocomplete="address-line1"')}

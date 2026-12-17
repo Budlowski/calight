@@ -107,4 +107,66 @@ final class VCardDocumentTest extends TestCase
         $this->assertTrue(!str_contains($serialized, 'alt@example.com') && stripos($serialized, 'X-ABLabel:Alt') === false, 'Gelöschter Wert ohne verwaiste Bezeichnung.');
         $this->assertTrue(stripos($serialized, 'item2.X-ABLabel:Neu') !== false && stripos($serialized, 'neu@example.com') !== false && stripos($serialized, 'X-CUSTOM:bleibt') !== false, 'Andere Gruppen und eigene Felder bleiben.');
     }
+
+    public function testAddressTypesMapHomeWorkAndLegacyPurposes(): void
+    {
+        $source = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:adr-1\r\nN:Klein;Eva;;;\r\nFN:Eva Klein\r\n"
+            . "ADR;TYPE=WORK,PREF:;;Hauptstr. 1;Ort;;11111;\r\n"
+            . "item1.ADR;TYPE=HOME:;;Heimweg 2;Ort;;22222;\r\nitem1.X-ABLabel:Zuhause\r\n"
+            . "ADR;X-CALIGHT-PURPOSE=invoice:;;Rechnungsweg 3;Ort;;33333;\r\n"
+            . "ADR;X-CALIGHT-PURPOSE=site:;;Baustelle 4;Ort;;44444;\r\n"
+            . "ADR;TYPE=X-LAGER:;;Lager 5;Ort;;55555;\r\nEND:VCARD\r\n";
+        $card = VCardDocument::parse($source);
+        $types = array_map(static fn (array $a): string => $a['purpose'], $card->editable()['addresses']);
+        $this->assertSame(['work', 'home', 'billing', 'site', 'other'], $types, 'HOME=Privat, WORK=Geschäftlich, Altwert invoice=Rechnung, Baustelle bleibt.');
+        $this->assertTrue($card->editable()['addresses'][0]['main'], 'Hauptanschrift über PREF, unabhängig vom Typ.');
+        $unchanged = VCardDocument::parse($source);
+        $unchanged->applyEditable($unchanged->editable());
+        $this->assertSame(VCardDocument::parse($source)->serialize(), $unchanged->serialize(), 'Speichern ohne Typänderung verändert fremde Anschriften nicht.');
+    }
+
+    public function testBillingAndDeliveryWrittenPerVersion(): void
+    {
+        $v3 = VCardDocument::parse("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:adr-2\r\nFN:Firma\r\nORG:Firma\r\n"
+            . "item1.ADR;TYPE=WORK,PREF,X-EIGEN:;;Weg 1;Ort;;11111;\r\nitem1.X-ABLabel:Zentrale\r\nEND:VCARD\r\n");
+        $data = $v3->editable();
+        $data['addresses'][0]['purpose'] = 'billing';
+        $v3->applyEditable($data);
+        $out = $v3->serialize();
+        $this->assertTrue(stripos($out, 'X-CALIGHT-PURPOSE=billing') !== false && stripos($out, 'WORK') === false, 'vCard 3.0: Rechnungsadresse über Calight-Parameter, WORK entfällt.');
+        $this->assertTrue(stripos($out, 'PREF') !== false && stripos($out, 'X-EIGEN') !== false && stripos($out, 'item1.X-ABLabel:Zentrale') !== false, 'PREF, unbekannte Typen und Gruppen bleiben.');
+        $this->assertSame('billing', VCardDocument::parse($out)->editable()['addresses'][0]['purpose']);
+
+        $v4 = VCardDocument::create('2b1f0c1e-0000-4000-8000-000000000009', VCardDocument::KIND_ORG);
+        $v4->setFormattedName('Firma');
+        $v4->applyEditable(['addresses' => [
+            ['purpose' => 'delivery', 'street' => 'Liefer', 'house_number' => '1', 'postal_code' => '1', 'city' => 'O', 'country' => '', 'main' => true],
+            ['purpose' => 'work', 'street' => 'Büro', 'house_number' => '2', 'postal_code' => '2', 'city' => 'O', 'country' => ''],
+        ]] + $v4->editable());
+        $out4 = $v4->serialize();
+        $this->assertTrue(stripos($out4, 'TYPE=delivery') !== false && stripos($out4, 'X-CALIGHT-PURPOSE') === false, 'vCard 4.0: Lieferadresse nach RFC 9554 als TYPE.');
+        $this->assertSame(['delivery', 'work'], array_map(static fn (array $a): string => $a['purpose'], VCardDocument::parse($out4)->editable()['addresses']));
+    }
+
+    public function testCombinedPhoneTypesStayCompatible(): void
+    {
+        $source = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:tel-1\r\nFN:Eva Klein\r\n"
+            . "TEL;TYPE=WORK,CELL,PREF:0170 1\r\nTEL;TYPE=HOME,VOICE:0711 2\r\nitem1.TEL;TYPE=IPHONE:0170 3\r\nitem1.X-ABLabel:Dienst\r\n"
+            . "TEL;TYPE=WORK,FAX:0711 4\r\nTEL;TYPE=HOME,FAX:0711 5\r\nTEL;TYPE=X-EIGEN:0711 6\r\nEND:VCARD\r\n";
+        $card = VCardDocument::parse($source);
+        $types = array_map(static fn (array $p): string => $p['type'], $card->editable()['phones']);
+        $this->assertSame(['work_cell', 'home', 'cell', 'work_fax', 'home_fax', 'other'], $types);
+        $before = $card->serialize();
+        $card->applyEditable($card->editable());
+        $this->assertSame($before, $card->serialize(), 'Ohne Typwechsel keine Änderung.');
+        $data = $card->editable();
+        $data['phones'][1]['type'] = 'home_cell';
+        $data['phones'][2]['type'] = 'work';
+        $card->applyEditable($data);
+        $out = $card->serialize();
+        $this->assertTrue(stripos($out, 'TYPE=VOICE,HOME,CELL:0711 2') !== false, 'VOICE bleibt, HOME,CELL ergänzt: ' . $out);
+        $this->assertTrue(stripos($out, 'item1.TEL;TYPE=WORK:0170 3') !== false && stripos($out, 'item1.X-ABLabel:Dienst') !== false, 'Label bleibt.');
+        $this->assertTrue(stripos($out, 'TYPE=WORK,CELL,PREF:0170 1') !== false, 'Unveränderte Werte mit PREF bleiben.');
+        $this->assertSame('Geschäftlich mobil', VCardDocument::TYPE_LABELS[VCardDocument::phoneType(['work', 'cell'])]);
+    }
 }
