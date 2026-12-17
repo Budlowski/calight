@@ -17,7 +17,6 @@ foreach ($books as $book) { if ($book['isDefault'] && !$book['canWrite']) { $blo
 $singleBook = count($writableBooks) === 1 && $readOnlyExternal === [] && $blockedDefault === null ? $writableBooks[0] : null;
 // Phase 4.4.3: externe Bücher ohne Schreibmöglichkeit sichtbar, aber nicht wählbar.
 $readOnlyExternal = array_values(array_filter($books, static fn (array $book): bool => !$book['canWrite'] && $book['kind'] === 'carddav'));
-$externalEdit = !$isNew && ($contact['book']['kind'] ?? 'local') === 'carddav';
 $canRoles = Session::can('contacts.roles');
 $backUrl = $isNew ? ($relateTo !== null ? '/contacts/' . rawurlencode($relateTo['id']) . '#relations' : '/contacts') : '/contacts/' . rawurlencode($contact['id']);
 ?>
@@ -34,9 +33,7 @@ $backUrl = $isNew ? ($relateTo !== null ? '/contacts/' . rawurlencode($relateTo[
     </nav>
 
     <form class="contact-editor-form" data-contact-form novalidate>
-        <?php if ($externalEdit): ?>
-            <p class="notice contact-target-notice contact-editor-wide" data-icon="refresh-cw">Speicherziel: externes Kontaktbuch „<?= $escape((string) $contact['book']['name']) ?>“. Änderungen werden direkt auf dem CardDAV-Server gespeichert; „Abbrechen“ überträgt nichts.</p>
-        <?php elseif ($isNew): ?>
+        <?php if ($isNew): ?>
             <?php if ($blockedDefault !== null): ?>
                 <p class="notice notice-warning contact-editor-wide" data-icon="info">Das Standardkontaktbuch „<?= $escape($blockedDefault['name']) ?>“ ist derzeit nicht beschreibbar<?= ($blockedDefault['readOnlyReason'] ?? '') !== '' ? ' (' . $escape($blockedDefault['readOnlyReason']) . ')' : '' ?>. Bitte unten ein anderes Kontaktbuch wählen.</p>
             <?php endif; ?>
