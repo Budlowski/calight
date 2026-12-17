@@ -34,51 +34,67 @@ $backUrl = $isNew ? ($relateTo !== null ? '/contacts/' . rawurlencode($relateTo[
             <div class="section-heading">
                 <h1><?= $isNew ? ($relateTo !== null ? 'Neue Person für ' . $escape($relateTo['displayName']) : $escape($newLabel)) : $escape($contact['displayName']) . ' bearbeiten' ?></h1>
             </div>
-            <div class="segmented contact-kind-switch" role="radiogroup" aria-label="Art des Kontakts">
-                <label><input type="radio" name="kind" value="individual"> <span data-icon="user">Person</span></label>
-                <label><input type="radio" name="kind" value="org"<?= $relateTo !== null ? ' disabled' : '' ?>> <span data-icon="building">Organisation</span></label>
-            </div>
-            <div class="form-grid contact-name-grid" data-person-fields>
-                <label><span class="field-label">Anrede / Titel</span><input name="prefix" maxlength="200" autocomplete="honorific-prefix"></label>
-                <span aria-hidden="true"></span>
-                <label><span class="field-label">Vorname</span><input name="given_name" maxlength="200" autocomplete="given-name"></label>
-                <label><span class="field-label">Nachname</span><input name="family_name" maxlength="200" autocomplete="family-name"></label>
-                <label><span class="field-label">Organisation</span><input name="organization_person" maxlength="200" autocomplete="organization"></label>
-                <label><span class="field-label">Funktion / Position</span><input name="title" maxlength="200" autocomplete="organization-title"></label>
-            </div>
-            <div class="form-grid" data-org-fields hidden>
-                <label class="form-grid-wide"><span class="field-label">Name der Organisation <span aria-hidden="true">*</span></span><input name="organization_org" maxlength="200" autocomplete="organization"></label>
-            </div>
-            <details class="contact-optional" data-display-name-details>
-                <summary>Anzeigename anpassen</summary>
-                <label><span class="field-label">Anzeigename</span><input name="formatted_name" maxlength="200" data-formatted-name><small class="muted">Leer lassen: wird aus Name bzw. Organisation gebildet.</small></label>
-            </details>
-        </section>
-
-        <section class="card form-stack contact-photo-editor">
-            <h2>Kontaktbild</h2>
-            <div class="contact-photo-row">
-                <span class="contact-photo" data-photo-preview aria-hidden="true"></span>
-                <div class="contact-section-actions">
-                    <button class="button button-light button-small" type="button" data-photo-pick data-icon="image-plus">Bild wählen</button>
-                    <button class="button button-light button-small" type="button" data-photo-clear data-icon="image-off" hidden>Bild entfernen</button>
+            <div class="contact-master">
+                <div class="contact-photo-editor">
+                    <span class="field-label">Kontaktbild</span>
+                    <div class="contact-photo-row">
+                        <span class="contact-photo" data-photo-preview aria-hidden="true"></span>
+                        <div class="contact-section-actions">
+                            <button class="button button-light button-small" type="button" data-photo-pick data-icon="image-plus">Bild wählen</button>
+                            <button class="button button-light button-small" type="button" data-photo-clear data-icon="image-off" hidden>Bild entfernen</button>
+                        </div>
+                        <input type="file" accept="image/jpeg,image/png,image/gif" data-photo-file hidden>
+                    </div>
+                    <small class="muted" data-photo-hint>JPEG, PNG oder GIF, höchstens 10 MiB. Wird mit „<?= $isNew ? 'Anlegen' : 'Speichern' ?>“ übernommen; „Abbrechen“ verwirft die Änderung.</small>
                 </div>
-                <input type="file" accept="image/jpeg,image/png,image/gif" data-photo-file hidden>
+                <div class="contact-master-fields form-stack">
+                    <div class="segmented contact-kind-switch" role="radiogroup" aria-label="Art des Kontakts">
+                        <label><input type="radio" name="kind" value="individual"> <span data-icon="user">Person</span></label>
+                        <label><input type="radio" name="kind" value="org"<?= $relateTo !== null ? ' disabled' : '' ?>> <span data-icon="building">Organisation</span></label>
+                    </div>
+                    <div class="form-grid contact-name-grid" data-person-fields>
+                        <label><span class="field-label">Anrede / Titel</span><input name="prefix" maxlength="200" autocomplete="honorific-prefix"></label>
+                        <span aria-hidden="true"></span>
+                        <label><span class="field-label">Vorname</span><input name="given_name" maxlength="200" autocomplete="given-name"></label>
+                        <label><span class="field-label">Nachname</span><input name="family_name" maxlength="200" autocomplete="family-name"></label>
+                        <label><span class="field-label">Organisation</span><input name="organization_person" maxlength="200" autocomplete="organization"></label>
+                        <label><span class="field-label">Funktion / Position</span><input name="title" maxlength="200" autocomplete="organization-title"></label>
+                    </div>
+                    <div class="form-grid" data-org-fields hidden>
+                        <label class="form-grid-wide"><span class="field-label">Name der Organisation <span aria-hidden="true">*</span></span><input name="organization_org" maxlength="200" autocomplete="organization"></label>
+                    </div>
+                    <details class="contact-optional" data-display-name-details>
+                        <summary>Anzeigename anpassen</summary>
+                        <label><span class="field-label">Anzeigename</span><input name="formatted_name" maxlength="200" data-formatted-name><small class="muted">Leer lassen: wird aus Name bzw. Organisation gebildet.</small></label>
+                    </details>
+                </div>
             </div>
-            <small class="muted" data-photo-hint>JPEG, PNG oder GIF, höchstens 10 MiB. Wird mit „<?= $isNew ? 'Anlegen' : 'Speichern' ?>“ übernommen; „Abbrechen“ verwirft die Änderung.</small>
         </section>
 
-        <section class="card form-stack">
-            <h2>Telefon</h2>
-            <div class="contact-multi" data-list="phones"></div>
-            <button class="button button-light button-small" type="button" data-add="phones" data-icon="plus">Telefonnummer hinzufügen</button>
-        </section>
-
-        <section class="card form-stack">
-            <h2>E-Mail</h2>
-            <div class="contact-multi" data-list="emails"></div>
-            <button class="button button-light button-small" type="button" data-add="emails" data-icon="plus">E-Mail-Adresse hinzufügen</button>
-        </section>
+        <div class="contact-editor-columns contact-editor-wide">
+            <div class="contact-editor-column">
+                <section class="card form-stack">
+                    <h2>Telefon</h2>
+                    <div class="contact-multi" data-list="phones"></div>
+                    <button class="button button-light button-small" type="button" data-add="phones" data-icon="plus">Telefonnummer hinzufügen</button>
+                </section>
+                <section class="card form-stack">
+                    <h2>E-Mail</h2>
+                    <div class="contact-multi" data-list="emails"></div>
+                    <button class="button button-light button-small" type="button" data-add="emails" data-icon="plus">E-Mail-Adresse hinzufügen</button>
+                </section>
+            </div>
+            <div class="contact-editor-column">
+                <section class="card form-stack">
+                    <h2>Weitere Angaben</h2>
+                    <div class="contact-multi" data-list="websites"></div>
+                    <button class="button button-light button-small" type="button" data-add="websites" data-icon="plus">Website hinzufügen</button>
+                    <label><span class="field-label">Kategorien</span><input name="categories" maxlength="1000" placeholder="z. B. Architekt, Stammkunde"><small class="muted">Mehrere Kategorien mit Komma trennen.</small></label>
+                    <label><span class="field-label">Notiz</span><textarea name="note" rows="4" maxlength="5000"></textarea></label>
+                    <p class="muted contact-hint" data-other-properties hidden data-icon="info"></p>
+                </section>
+            </div>
+        </div>
 
         <section class="card form-stack contact-editor-wide">
             <h2>Anschriften</h2>
@@ -86,17 +102,8 @@ $backUrl = $isNew ? ($relateTo !== null ? '/contacts/' . rawurlencode($relateTo[
             <button class="button button-light button-small" type="button" data-add="addresses" data-icon="plus">Anschrift hinzufügen</button>
         </section>
 
-        <section class="card form-stack">
-            <h2>Weitere Angaben</h2>
-            <div class="contact-multi" data-list="websites"></div>
-            <button class="button button-light button-small" type="button" data-add="websites" data-icon="plus">Website hinzufügen</button>
-            <label><span class="field-label">Kategorien</span><input name="categories" maxlength="1000" placeholder="z. B. Architekt, Stammkunde"><small class="muted">Mehrere Kategorien mit Komma trennen.</small></label>
-            <label><span class="field-label">Notiz</span><textarea name="note" rows="4" maxlength="5000"></textarea></label>
-            <p class="muted contact-hint" data-other-properties hidden data-icon="info"></p>
-        </section>
-
         <?php if ($isNew): ?>
-            <section class="card form-stack">
+            <section class="card form-stack contact-editor-wide">
                 <h2>Zuordnung</h2>
                 <?php if (count($writableBooks) > 1 || ($writableBooks !== [] && $readOnlyExternal !== [])): ?>
                     <label><span class="field-label">Kontaktbuch</span><select name="book_id" data-book-select>
