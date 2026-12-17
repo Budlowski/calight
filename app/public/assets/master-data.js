@@ -341,7 +341,8 @@
           }
         }, 200);
       });
-      Calight.searchableSelect(form.elements.supplierId, { placeholder: "Lieferant suchen …" });
+      // Phase 4.3: einheitliche Lieferantenauswahl (serverseitige Suche, nur aktive Lieferanten).
+      CalightPartnerPicker.attach(form.elements.supplierId, { purpose: "articles", placeholder: "Kein Lieferant – Lieferantennummer oder Name …" });
       editDialog({
         title: item ? "Stammartikel bearbeiten" : "Stammartikel anlegen", form, isNew: !item, initialFocus: '[name="name"]',
         save: async () => {

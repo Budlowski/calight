@@ -147,13 +147,15 @@
       ["Gewünschter Liefertermin", order.expectedDeliveryDate ? format.date(order.expectedDeliveryDate) : muted("–")],
       ["Lieferanschrift", order.deliveryAddress ? esc(order.deliveryAddress).replace(/\n/g, "<br>") : muted("Firmenanschrift")],
     ];
-    if (address || snapshot.customerNumber) facts.push(["Lieferant wie bestellt", `${esc(address || "–")}${snapshot.customerNumber ? ` <small>Unsere Kundennr. ${esc(snapshot.customerNumber)}</small>` : ""}`]);
+    if (snapshot.contactPerson?.name) facts.push(["Ansprechpartner wie bestellt", esc([snapshot.contactPerson.name, snapshot.contactPerson.function].filter(Boolean).join(" · "))]);
+    if (address || snapshot.customerNumber) facts.push(["Lieferant wie bestellt", `${esc([snapshot.extension, address].filter(Boolean).join(", ") || "–")}${snapshot.customerNumber ? ` <small>Unsere Kundennr. ${esc(snapshot.customerNumber)}</small>` : ""}`]);
     if (order.notes) facts.push(["Bemerkung", esc(order.notes).replace(/\n/g, "<br>")]);
     const requests = order.materialRequests.length
       ? `<p class="muted purchase-request-links">Aus früheren Materialanforderungen übernommen: ${order.materialRequests.map((request) => esc(request.description)).join(" · ")}</p>` : "";
     root.querySelector("[data-order-view]").innerHTML = `<dl class="project-facts purchase-order-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl>${itemsTable(order.items)}${requests}`;
   }
 
+  let partnerDetails = null;
   function fillGeneral() {
     const f = general.elements;
     const supplierKnown = reference.suppliers.some((supplier) => supplier.id === order.supplierId);
@@ -162,6 +164,9 @@
     // Gemeinsames Feld „Auftrag / Kostenstelle“ (Wert: Typ und ID).
     f.orderId.innerHTML = Calight.costTargetOptions(reference.costTargets, { orderId: order.orderId || "", costCenterId: order.costCenterId || "" });
     f.supplierId.value = order.supplierId;
+    // Bestehende Auswahl vorbelegen; die Vorschläge lädt CalightPartnerPicker.details.
+    f.contactPersonId.innerHTML = `<option value="">Kein Ansprechpartner</option>${order.contactPersonId ? `<option value="${esc(order.contactPersonId)}" selected>${esc(order.supplierSnapshot?.contactPerson?.name || "Bisheriger Ansprechpartner")}</option>` : ""}`;
+    f.supplierAddressKey.innerHTML = `<option value="">Standardanschrift</option>${order.supplierAddressKey ? `<option value="${esc(order.supplierAddressKey)}" selected>Bisherige Anschrift</option>` : ""}`;
     f.orderId.value = order.orderId ? `order:${order.orderId}` : order.costCenterId ? `cost_center:${order.costCenterId}` : "";
     f.title.value = order.title || "";
     f.externalReference.value = order.externalReference || "";
@@ -174,6 +179,8 @@
     // Lieferant und Lieferanschrift gehören zum Bestellinhalt: nur im Entwurf änderbar.
     f.supplierId.disabled = !draft;
     f.deliveryAddress.disabled = !draft;
+    f.contactPersonId.disabled = !draft;
+    f.supplierAddressKey.disabled = !draft;
     // Bestelldatum: bei internen Bestellungen setzt „Bestellen“ das Datum.
     f.orderDate.disabled = order.origin === "internal";
     const expected = root.querySelector("[data-expected-field]");
@@ -187,8 +194,12 @@
     if (!general.dataset.enhanced) {
       general.dataset.enhanced = "1";
       shared.supplierPicker(f.supplierId, reference.suppliers);
+      partnerDetails = CalightPartnerPicker.details(f.supplierId, { purpose: "purchases", person: f.contactPersonId, address: f.supplierAddressKey });
       Calight.searchableSelect(f.orderId, { placeholder: "Auftrag oder Kostenstelle: Nummer oder Bezeichnung …" });
+    } else {
+      partnerDetails?.reload();
     }
+    f.supplierId._partnerPicker?.refresh();
     for (const select of [f.supplierId, f.orderId]) {
       const box = select.nextElementSibling;
       if (!box?.classList.contains("suggest-select")) continue;
@@ -326,6 +337,8 @@
       orderDate: f.orderDate.value, expectedDeliveryDate: f.expectedDeliveryDate.value, ...Calight.parseCostTarget(f.orderId.value),
       deliveryAddress: f.deliveryAddress.value.trim(), notes: f.notes.value.trim(),
     };
+    // Phase 4.3: Ansprechpartner und Anschrift des Lieferanten gehören zum Bestellinhalt (nur Entwurf).
+    if (order.status === "draft") Object.assign(body, { contactPersonId: f.contactPersonId.value, supplierAddressKey: f.supplierAddressKey.value });
     if (costs() && !f.expectedNetTotal.disabled) body.expectedNetTotal = decimal(f.expectedNetTotal.value);
     if (can("editItems")) {
       body.items = items.map((item) => ({

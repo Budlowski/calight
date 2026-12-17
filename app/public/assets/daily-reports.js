@@ -68,7 +68,8 @@
     };
     form.elements.costTarget.addEventListener("change", sync);
     sync();
-    Calight.searchableSelect(form.elements.customerId, { placeholder: "Kundennummer oder Name eingeben …" });
+    // Phase 4.3: Kunde weiterhin optional; serverseitige Suche über aktive Kunden.
+    CalightPartnerPicker.attach(form.elements.customerId, { purpose: "daily", placeholder: "Ohne Kunde – Kundennummer oder Name eingeben …" });
     Calight.searchableSelect(form.elements.projectId, { placeholder: "Objektnummer oder Bezeichnung eingeben …" });
     Calight.createDialog({
       title: "Tagesbericht anlegen",

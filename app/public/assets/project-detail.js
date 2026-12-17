@@ -7,21 +7,11 @@
   const template = root?.querySelector("[data-offer-template]");
   if (!root || !template) return;
 
-  const message = root.querySelector("[data-message]");
-
-  root.querySelector("[data-new-offer]")?.addEventListener("click", async () => {
-    let customers;
-    try {
-      customers = (await Calight.api("/api/customer-projects")).customers.filter((customer) => customer.active);
-    } catch (exception) {
-      Calight.notify(message, exception.message);
-      return;
-    }
+  root.querySelector("[data-new-offer]")?.addEventListener("click", () => {
     const form = template.content.firstElementChild.cloneNode(true);
-    form.elements.customerId.insertAdjacentHTML("beforeend", customers
-      .map((customer) => `<option value="${Calight.esc(customer.id)}">${Calight.esc(customer.customerNumber || "Ohne Nr.")} · ${Calight.esc(customer.displayName)}</option>`)
-      .join(""));
-    Calight.searchableSelect(form.elements.customerId, { placeholder: "Kundennummer oder Name eingeben …" });
+    // Phase 4.3: serverseitige Kundensuche (nur aktive Kunden) mit Ansprechpartner und Anschrift.
+    CalightPartnerPicker.attach(form.elements.customerId, { purpose: "offers" });
+    CalightPartnerPicker.details(form.elements.customerId, { purpose: "offers", person: form.elements.contactPersonId, address: form.elements.addressKey });
     Calight.createDialog({
       title: "Angebot anlegen",
       form,
@@ -34,6 +24,8 @@
           body: {
             projectId: root.dataset.projectId,
             customerId: form.elements.customerId.value,
+            contactPersonId: form.elements.contactPersonId.value,
+            addressKey: form.elements.addressKey.value,
             title: form.elements.title.value,
           },
         });

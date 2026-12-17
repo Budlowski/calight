@@ -14,8 +14,8 @@
    * Legt einen Entwurf an und öffnet ihn; die Erfassung erfolgt auf der Detailseite.
    * Pflicht ist der Kunde; ein Auftrag ist optional (eigenständiger Rapport).
    */
-  async function create({ customerId = "", orderId = "" }) {
-    const report = await api("/api/work-reports", { method: "POST", body: { customerId, orderId } });
+  async function create({ customerId = "", orderId = "", contactPersonId = "" }) {
+    const report = await api("/api/work-reports", { method: "POST", body: { customerId, orderId, contactPersonId } });
     location.assign(href(report));
   }
   const createForOrder = (orderId) => create({ orderId });
@@ -46,6 +46,8 @@
     form.innerHTML = `
       <label><span class="field-label">Kunde <span aria-hidden="true">*</span></span>
         <select name="customerId" required><option value="">Kunde auswählen …</option>${customers.map((customer) => customerOption(customer, preselectedCustomer)).join("")}</select></label>
+      <label><span class="field-label">Ansprechpartner (optional)</span>
+        <select name="contactPersonId" disabled><option value="">Kein Ansprechpartner</option></select></label>
       <label><span class="field-label">Auftrag (optional)</span>
         <select name="orderId"><option value="">Ohne Auftrag</option></select></label>
       <p class="muted">Ein Rapport kann auch ohne Auftrag angelegt werden. Das Büro kann ihn später einem Auftrag des Kunden zuordnen.</p>
@@ -60,14 +62,16 @@
     };
     form.elements.customerId.addEventListener("change", syncOrders);
     syncOrders();
-    Calight.searchableSelect(form.elements.customerId, { placeholder: "Kundennummer oder Name eingeben …" });
+    // Phase 4.3: serverseitige Kundensuche (nur aktive Kunden) und Ansprechpartner des Kunden.
+    CalightPartnerPicker.attach(form.elements.customerId, { purpose: "workreports" });
+    CalightPartnerPicker.details(form.elements.customerId, { purpose: "workreports", person: form.elements.contactPersonId });
     Calight.createDialog({
       title: "Rapport anlegen",
       form,
       submitLabel: "Anlegen",
       discardMessage: "Das Anlegen abbrechen?",
       initialFocus: ".suggest-select input",
-      submit: () => create({ customerId: form.elements.customerId.value, orderId: form.elements.orderId.value }),
+      submit: () => create({ customerId: form.elements.customerId.value, orderId: form.elements.orderId.value, contactPersonId: form.elements.contactPersonId.value }),
     });
   }
 

@@ -99,6 +99,25 @@ $openMaterial=count($materialRequests??[]);
             <?php endif; ?>
         </dl>
     </section>
+    <?php // Phase 4.3: Ansprechpartner des Auftrags (mehrere, höchstens ein Hauptansprechpartner). Bearbeitung mit orders.write. ?>
+    <section class="card order-contacts-card" data-order-contacts data-order-id="<?= $escape($order['id']) ?>" data-customer-id="<?= $escape((string)$order['customerId']) ?>"
+        data-contacts="<?= $escape(json_encode($order['contacts'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>"<?= $canWriteOrders ? ' data-editable="1"' : '' ?>>
+        <div class="section-heading"><div><h2>Ansprechpartner (<?= count($order['contacts']) ?>)</h2><span class="muted">Personen des Kunden für diesen Auftrag</span></div></div>
+        <div class="notice" data-contacts-message role="status" hidden></div>
+        <ul class="order-contact-list" data-contacts-list>
+            <?php foreach ($order['contacts'] as $contact): ?>
+                <li><span><strong><?= $escape($contact['name']) ?></strong><?php if ($contact['function'] !== ''): ?> <span class="muted">· <?= $escape($contact['function']) ?></span><?php endif; ?><?php if ($contact['primary']): ?> <span class="status-badge status-active">Hauptansprechpartner</span><?php endif; ?><?php if ($contact['inactive']): ?> <span class="status-badge status-archived">nicht mehr zugeordnet</span><?php endif; ?></span>
+                    <span class="order-contact-links"><?php foreach (array_filter([$contact['mobile'], $contact['phone']]) as $phone): ?><a href="tel:<?= $escape(preg_replace('/[^0-9+]/', '', $phone)) ?>" data-icon="phone"><?= $escape($phone) ?></a><?php endforeach; ?><?php if ($contact['email'] !== ''): ?><a href="mailto:<?= $escape($contact['email']) ?>" data-icon="mail"><?= $escape($contact['email']) ?></a><?php endif; ?></span></li>
+            <?php endforeach; ?>
+            <?php if ($order['contacts'] === []): ?><li class="muted">Keine Ansprechpartner zugeordnet.</li><?php endif; ?>
+        </ul>
+        <?php if ($canWriteOrders): ?>
+            <form class="order-contact-add" data-contacts-add novalidate>
+                <label><span class="visually-hidden">Ansprechpartner hinzufügen</span><select name="personId"><option value="">Ansprechpartner hinzufügen …</option></select></label>
+                <button class="button button-light" type="submit" data-icon="plus">Zuordnen</button>
+            </form>
+        <?php endif; ?>
+    </section>
     <?php if ($canWriteOrders): // Sichtbarkeit für Monteure: Zuordnung nur über die Mitarbeiter-ID (Büro, orders.write). ?>
     <section class="card order-employees-card" data-order-employees data-order-id="<?= $escape($order['id']) ?>">
         <div class="section-heading"><div><h2>Zugeordnete Mitarbeiter</h2><span class="muted">Bestimmt, welche Monteure diesen Auftrag sehen (Einstellungen → Auftragsabwicklung). Monteure sehen Aufträge erst ab „In Bearbeitung“.</span></div></div>
@@ -229,4 +248,5 @@ $openMaterial=count($materialRequests??[]);
 <script src="/assets/measurements.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/measurements.js')) ?>" defer></script>
 <script src="/assets/work-reports.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/work-reports.js')) ?>" defer></script>
 <script src="/assets/order-employees.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/order-employees.js')) ?>" defer></script>
+<script src="/assets/order-contacts.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-contacts.js')) ?>" defer></script>
 <script src="/assets/order-detail.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-detail.js')) ?>" defer></script>

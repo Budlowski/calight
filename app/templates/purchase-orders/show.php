@@ -36,6 +36,8 @@
             <form class="form-stack" data-general novalidate>
                 <div class="form-grid purchase-head-grid">
                     <label><span class="field-label">Lieferant <span aria-hidden="true">*</span></span><select name="supplierId" required></select></label>
+                    <label><span class="field-label">Ansprechpartner (optional)</span><select name="contactPersonId"><option value="">Kein Ansprechpartner</option></select></label>
+                    <label><span class="field-label">Lieferantenanschrift</span><select name="supplierAddressKey"><option value="">Standardanschrift</option></select></label>
                     <label><span class="field-label">Bezeichnung (optional)</span><input name="title" maxlength="200" autocomplete="off" placeholder="z. B. Material Baustelle Werk 2"></label>
                     <label><span class="field-label">Externe Bestellnummer (optional)</span><input name="externalReference" maxlength="100" autocomplete="off"></label>
                     <label><span class="field-label">Bestelldatum</span><input name="orderDate" type="date"></label>
