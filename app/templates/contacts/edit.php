@@ -57,7 +57,7 @@ $backUrl = $isNew ? ($relateTo !== null ? '/contacts/' . rawurlencode($relateTo[
                         </div>
                         <input type="file" accept="image/jpeg,image/png,image/gif" data-photo-file hidden>
                     </div>
-                    <small class="muted" data-photo-hint>JPEG, PNG oder GIF, höchstens 10 MiB. Wird mit „<?= $isNew ? 'Anlegen' : 'Speichern' ?>“ übernommen; „Abbrechen“ verwirft die Änderung.</small>
+                    <small class="muted" data-photo-hint>JPEG, PNG oder GIF, höchstens 10 MiB.</small>
                 </div>
                 <div class="contact-master-fields form-stack">
                     <div class="segmented contact-kind-switch" role="radiogroup" aria-label="Art des Kontakts">
