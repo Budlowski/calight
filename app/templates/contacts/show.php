@@ -15,8 +15,11 @@ $contactUrl = '/contacts/' . rawurlencode($contact['id']);
 $customer = $contact['customer'];
 $supplier = $contact['supplier'];
 $isOrg = $contact['kind'] === 'org';
-$phoneTypes = ['work' => 'Geschäftlich', 'home' => 'Privat', 'cell' => 'Mobil', 'fax' => 'Fax', 'other' => 'Telefon'];
-$emailTypes = ['work' => 'Geschäftlich', 'home' => 'Privat', 'other' => 'E-Mail'];
+// Kommunikationsdaten zentral aus VCardDocument::communication(): Dubletten zusammengefasst, bevorzugte zuerst.
+$typeLabels = ['work' => 'Geschäftlich', 'home' => 'Privat', 'cell' => 'Mobil', 'fax' => 'Fax', 'car' => 'Auto', 'pager' => 'Pager', 'video' => 'Video', 'text' => 'SMS'];
+$communication = $contact['communication'];
+$valueLabel = static fn (array $item, string $fallback): string => $item['label'] !== '' ? $item['label']
+    : ($item['types'] !== [] ? implode(' / ', array_map(static fn (string $t): string => $typeLabels[$t] ?? $t, $item['types'])) : $fallback);
 $purposes = ['invoice' => 'Rechnungsadresse', 'site' => 'Baustelle', 'other' => 'Adresse'];
 $offerStatusLabels = ['draft' => 'Entwurf', 'submitted' => 'Abgegeben', 'commissioned' => 'Angenommen', 'rejected' => 'Abgelehnt'];
 $orderStatusLabels = ['open' => 'Offen', 'in_progress' => 'In Bearbeitung', 'completed' => 'Abgeschlossen', 'invoiced' => 'Abgerechnet'];
@@ -28,10 +31,9 @@ $addressLine = static fn (array $a): string => implode(', ', array_filter([
 $mapHref = static fn (array $a): string => 'https://www.openstreetmap.org/search?query=' . rawurlencode(implode(', ', array_filter([
     trim($a['street'] . ' ' . $a['house_number']), trim($a['postal_code'] . ' ' . $a['city']), $a['country'],
 ])));
-$mainPhone = $card['phones'][0] ?? null;
-foreach ($card['phones'] as $phone) { if ($phone['pref']) { $mainPhone = $phone; break; } }
-$mainEmail = $card['emails'][0] ?? null;
-foreach ($card['emails'] as $email) { if ($email['pref']) { $mainEmail = $email; break; } }
+$mainPhone = null;
+foreach ($communication['phones'] as $phone) { if (!$phone['fax']) { $mainPhone = $phone; break; } }
+$mainEmail = $communication['emails'][0] ?? null;
 $mainAddress = $card['addresses'][0] ?? null;
 foreach ($card['addresses'] as $address) { if ($address['main']) { $mainAddress = $address; break; } }
 $copyButton = static fn (string $value, string $label): string => '<button class="icon-button contact-copy" type="button" data-icon="copy" data-copy="'
@@ -100,18 +102,14 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 <div class="document-status-line">
                     <?= $roleBadge('Kunde', $customer) ?><?= $roleBadge('Lieferant', $supplier) ?>
                     <?php if ($archived): ?><span class="status-badge status-archived">Archiviert</span><?php endif; ?>
-                    <?php if ($contact['status'] === 'source_missing'): ?><span class="status-badge status-in_progress" title="Auf dem CardDAV-Server gelöscht oder nicht mehr freigegeben; angezeigt wird der letzte bekannte Stand.">Quelle fehlt</span><?php endif; ?>
-                    <?php if ($contact['book']['name'] !== ''): ?><span class="status-badge contact-book-badge" data-icon="contact" title="Gespeichert im Kontaktbuch „<?= $escape($contact['book']['name']) ?>“">Kontaktbuch: <?= $escape($contact['book']['name']) ?></span><?php endif; ?>
+                    <?php $remote = $contact['remote'] ?? null; if ($contact['status'] === 'source_missing'): ?><span class="status-badge status-in_progress" title="Auf dem CardDAV-Server gelöscht oder nicht mehr freigegeben; angezeigt wird der letzte bekannte Stand.">Quelle fehlt</span><?php endif; ?>
+                    <?php if ($contact['book']['name'] !== ''): ?><span class="status-badge contact-book-badge" data-icon="contact" title="Kontaktbuch"><?= $escape($contact['book']['name']) ?></span><?php endif; ?>
+                    <?php if (($remote = $contact['remote'] ?? null) !== null): ?>
+                        <span class="status-badge contact-source-badge" data-icon="refresh-cw" title="Extern über CardDAV, Kontaktdaten schreibgeschützt">CardDAV · schreibgeschützt</span>
+                        <?php if ($remote['issue'] !== ''): ?><span class="status-badge status-in_progress" title="<?= $escape($remote['issue']) ?>">Prüfhinweis</span><?php endif; ?>
+                        <?php if ($remote['bookPaused']): ?><span class="status-badge status-archived">Abgleich pausiert</span><?php endif; ?>
+                    <?php endif; ?>
                 </div>
-                <?php if (($remote = $contact['remote'] ?? null) !== null): ?>
-                    <p class="contact-remote-info muted" data-icon="refresh-cw">
-                        Extern (CardDAV<?= $remote['connectionName'] !== '' ? ' · ' . $escape($remote['connectionName']) : '' ?>) – Kontaktdaten sind schreibgeschützt und werden vom Server übernommen.
-                        <?php if ($remote['lastSyncSuccessAt'] !== null): ?>Letzter Abgleich: <?= $escape((new DateTimeImmutable((string) $remote['lastSyncSuccessAt']))->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('d.m.Y H:i')) ?>.<?php else: ?>Noch nicht abgeglichen.<?php endif; ?>
-                        <?php if ($remote['bookPaused']): ?>Abgleich pausiert.<?php endif; ?>
-                        Kunden- und Lieferantenrollen sowie Ansprechpartner bleiben in Calight bearbeitbar.
-                    </p>
-                    <?php if ($remote['issue'] !== ''): ?><p class="notice notice-warning">Prüfhinweis: <?= $escape($remote['issue']) ?></p><?php endif; ?>
-                <?php endif; ?>
                 <?php if ($mainPhone !== null || $mainEmail !== null || $mainAddress !== null): ?>
                     <div class="contact-quick-actions" aria-label="Schnellaktionen">
                         <?php if ($mainPhone !== null): ?><a class="button button-light button-small" data-icon="phone" href="<?= $escape($telHref($mainPhone['value'])) ?>" title="<?= $escape($mainPhone['value']) ?>">Anrufen</a><?php endif; ?>
@@ -151,18 +149,30 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <section class="card">
             <div class="contact-overview-grid">
                 <div>
-                    <h2>Kommunikation</h2>
-                    <?php if ($card['phones'] === [] && $card['emails'] === [] && $card['websites'] === []): ?><p class="muted">Keine Kommunikationsdaten hinterlegt.</p><?php endif; ?>
-                    <dl class="contact-value-list">
-                        <?php foreach ($card['phones'] as $phone): ?><div data-phone><dt><?= $escape($phoneTypes[$phone['type']] ?? 'Telefon') ?><?= $phone['pref'] ? ' · bevorzugt' : '' ?></dt><dd><a href="<?= $escape($telHref($phone['value'])) ?>"><?= $escape($phone['value']) ?></a><?= $copyButton($phone['value'], 'Telefonnummer') ?></dd></div><?php endforeach; ?>
-                        <?php foreach ($card['emails'] as $email): ?><div data-email><dt><?= $escape($emailTypes[$email['type']] ?? 'E-Mail') ?><?= $email['pref'] ? ' · bevorzugt' : '' ?></dt><dd><a href="mailto:<?= $escape($email['value']) ?>"><?= $escape($email['value']) ?></a><?= $copyButton($email['value'], 'E-Mail-Adresse') ?></dd></div><?php endforeach; ?>
-                        <?php foreach ($card['websites'] as $website): $href = $websiteHref($website['value']); ?><div><dt>Website</dt><dd><?php if ($href !== null): ?><a href="<?= $escape($href) ?>" target="_blank" rel="noopener noreferrer"><?= $escape($website['value']) ?></a><?php else: ?><?= $escape($website['value']) ?><?php endif; ?></dd></div><?php endforeach; ?>
-                    </dl>
+                    <?php if ($communication['phones'] !== []): ?>
+                        <h2>Telefon</h2>
+                        <dl class="contact-value-list contact-value-compact">
+                            <?php foreach ($communication['phones'] as $phone): ?><div data-phone><dt><?= $escape($valueLabel($phone, 'Telefon')) ?></dt><dd><a href="<?= $escape($telHref($phone['value'])) ?>"><?= $escape($phone['value']) ?></a><?php if ($phone['pref']): ?><span class="contact-pref" title="Bevorzugt" aria-label="bevorzugt">★</span><?php endif; ?><?= $copyButton($phone['value'], 'Telefonnummer') ?></dd></div><?php endforeach; ?>
+                        </dl>
+                    <?php endif; ?>
+                    <?php if ($communication['emails'] !== []): ?>
+                        <h2>E-Mail</h2>
+                        <dl class="contact-value-list contact-value-compact">
+                            <?php foreach ($communication['emails'] as $email): ?><div data-email><dt><?= $escape($valueLabel($email, 'E-Mail')) ?></dt><dd><a href="mailto:<?= $escape($email['value']) ?>"><?= $escape($email['value']) ?></a><?php if ($email['pref'] && count($communication['emails']) > 1): ?><span class="contact-pref" title="Bevorzugt" aria-label="bevorzugt">★</span><?php endif; ?><?= $copyButton($email['value'], 'E-Mail-Adresse') ?></dd></div><?php endforeach; ?>
+                        </dl>
+                    <?php endif; ?>
+                    <?php if ($card['websites'] !== []): ?>
+                        <h2>Website</h2>
+                        <dl class="contact-value-list contact-value-compact">
+                            <?php foreach ($card['websites'] as $website): $href = $websiteHref($website['value']); ?><div><dt>Website</dt><dd><?php if ($href !== null): ?><a href="<?= $escape($href) ?>" target="_blank" rel="noopener noreferrer"><?= $escape($website['value']) ?></a><?php else: ?><?= $escape($website['value']) ?><?php endif; ?></dd></div><?php endforeach; ?>
+                        </dl>
+                    <?php endif; ?>
+                    <?php if ($communication['phones'] === [] && $communication['emails'] === [] && $card['websites'] === []): ?><h2>Kommunikation</h2><p class="muted">Keine Kommunikationsdaten hinterlegt.</p><?php endif; ?>
                 </div>
                 <div>
                     <h2>Anschriften</h2>
                     <?php if ($card['addresses'] === []): ?><p class="muted">Keine Anschrift hinterlegt.</p><?php endif; ?>
-                    <dl class="contact-value-list">
+                    <dl class="contact-value-list contact-value-compact">
                         <?php foreach ($card['addresses'] as $address): ?>
                             <div data-address><dt><?= $escape(trim(($purposes[$address['purpose']] ?? 'Adresse') . ($address['label'] !== '' ? ' · ' . $address['label'] : '') . ($address['main'] ? ' · Hauptanschrift' : ''))) ?></dt>
                                 <dd><a href="<?= $escape($mapHref($address)) ?>" target="_blank" rel="noopener noreferrer" data-icon="map-pin" title="In Karte öffnen"><?= $escape($addressLine($address) ?: '–') ?></a><?= $copyButton(implode("\n", array_filter([$isOrg ? $contact['displayName'] : trim($contact['displayName'] . ($card['organization'] !== '' ? "\n" . $card['organization'] : '')), $address['extension'] ?? '', trim($address['street'] . ' ' . $address['house_number']), trim($address['postal_code'] . ' ' . $address['city']), $address['country'] !== 'Deutschland' ? $address['country'] : ''])), 'Anschrift') ?></dd></div>
@@ -177,7 +187,17 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 </dl>
                 <?php if ($card['note'] !== ''): ?><p class="order-description contact-note"><strong>Notiz:</strong> <?= nl2br($escape($card['note'])) ?></p><?php endif; ?>
             <?php endif; ?>
-            <?php if ($card['other_properties'] !== []): ?><p class="muted contact-hint" data-icon="info">Weitere vCard-Angaben bleiben unverändert erhalten (<?= $escape(implode(', ', $card['other_properties'])) ?>).</p><?php endif; ?>
+            <?php if ($remote !== null): ?>
+                <details class="contact-source-details">
+                    <summary>Herkunft und Abgleich</summary>
+                    <dl class="project-facts">
+                        <div><dt>Quelle</dt><dd>CardDAV<?= $remote['connectionName'] !== '' ? ' · ' . $escape($remote['connectionName']) : '' ?><?= $remote['remoteName'] !== '' ? ' · ' . $escape($remote['remoteName']) : '' ?></dd></div>
+                        <div><dt>Letzter Abgleich</dt><dd><?= $remote['lastSyncSuccessAt'] !== null ? $escape((new DateTimeImmutable((string) $remote['lastSyncSuccessAt']))->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('d.m.Y H:i')) : 'noch nicht' ?></dd></div>
+                        <?php if ($remote['issue'] !== ''): ?><div><dt>Prüfhinweis</dt><dd><?= $escape($remote['issue']) ?></dd></div><?php endif; ?>
+                    </dl>
+                    <p class="muted">Kontaktdaten werden vom Server übernommen und sind hier schreibgeschützt. Geschäftsrollen und Ansprechpartner bleiben in Calight bearbeitbar.</p>
+                </details>
+            <?php endif; ?>
         </section>
     </div>
 

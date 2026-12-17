@@ -273,7 +273,7 @@ final class CardDavConnectionService
             default => (string) $row['health'],
         };
         $books = json_decode((string) ($row['discovery_json'] ?? '[]'), true);
-        $integrated = $this->pdo->prepare('SELECT id, name, remote_url FROM contact_books WHERE connection_id = :id ORDER BY name COLLATE NOCASE');
+        $integrated = $this->pdo->prepare('SELECT id, name, remote_url, last_sync_success_at FROM contact_books WHERE connection_id = :id ORDER BY name COLLATE NOCASE');
         $integrated->execute(['id' => $row['id']]);
         return [
             'id' => $row['id'], 'name' => $row['name'], 'baseUrl' => $row['base_url'], 'username' => $row['username'],
@@ -282,7 +282,7 @@ final class CardDavConnectionService
             'pausedAt' => $row['paused_at'], 'resumedAt' => $row['resumed_at'], 'health' => $row['health'], 'state' => $state,
             'lastError' => (string) $row['last_error'], 'lastCheckedAt' => $row['last_checked_at'] ?? null,
             'books' => is_array($books) ? $books : [], 'bookCount' => (int) ($row['book_count'] ?? 0),
-            'integrated' => array_map(static fn (array $book): array => ['id' => $book['id'], 'name' => $book['name'], 'url' => $book['remote_url']],
+            'integrated' => array_map(static fn (array $book): array => ['id' => $book['id'], 'name' => $book['name'], 'url' => $book['remote_url'], 'lastSyncSuccessAt' => $book['last_sync_success_at']],
                 $integrated->fetchAll(PDO::FETCH_ASSOC)),
             'createdAt' => $row['created_at'], 'updatedAt' => $row['updated_at'],
         ];

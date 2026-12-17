@@ -106,6 +106,8 @@ final readonly class Bootstrap
         if ($storageProblems !== []) {
             throw new \RuntimeException('Unsichere Speicherkonfiguration: ' . implode(' ', $storageProblems));
         }
+        // Abgeleitete Kontaktspalten nach geänderten Ableitungsregeln einmalig neu berechnen (vCards bleiben unverändert).
+        (new ContactIndexRefresher($this->pdo))->refreshIfOutdated();
         $projects = new ProjectRepository($this->pdo);
         $offers = new OfferRepository($this->pdo);
         $store = new OfferJsonStore($this->config->offersPath, new OfferValidator());

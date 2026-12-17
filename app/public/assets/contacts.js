@@ -130,18 +130,19 @@
     }
   };
 
-  const communication = (item) => [
-    item.phone ? `<a href="${esc(telHref(item.phone))}" data-stop-row>${esc(item.phone)}</a>` : "",
-    item.email ? `<a href="mailto:${esc(item.email)}" data-stop-row>${esc(item.email)}</a>` : "",
-  ].filter(Boolean).join("<br>") || "–";
+  // Kommunikation: bevorzugte Telefonnummer und E-Mail (zentral serverseitig ermittelt), je eigene Zeile.
+  const phoneLink = (item) => (item.phone ? `<a class="contact-comm-line" href="${esc(telHref(item.phone))}" data-stop-row data-icon="phone">${esc(item.phone)}</a>` : "");
+  const mailLink = (item) => (item.email ? `<a class="contact-comm-line" href="mailto:${esc(item.email)}" data-stop-row data-icon="mail">${esc(item.email)}</a>` : "");
+  const communication = (item) => [phoneLink(item), mailLink(item)].filter(Boolean).join("") || '<span class="muted">–</span>';
 
   // Bei Personen die verknüpfte Organisation (Beziehung), sonst die Organisation aus der vCard.
   const personOrg = (item) => (item.kind === "individual" ? item.linkedOrganization || item.organization || "" : "");
 
-  // Kontaktbuch nur anzeigen, wenn mehrere Bücher lesbar sind (Buchfilter sichtbar).
-  const bookSuffix = (item) => (item.bookName && root.querySelector("#contact-book-filter:not([hidden])") ? ` · ${esc(item.bookName)}` : "");
+  // Kontaktbuch nur anzeigen, wenn mehrere Bücher lesbar sind (Buchfilter sichtbar) – mit Adressbuch-Icon.
+  const showBooks = () => Boolean(root.querySelector("#contact-book-filter:not([hidden])"));
+  const bookBadge = (item) => (item.bookName && showBooks() ? `<span class="contact-book-tag" data-icon="contact" title="Kontaktbuch">${esc(item.bookName)}</span>` : "");
   const nameCell = (item) => `<span class="contact-name-cell">${avatar(item)}<span><strong>${esc(item.displayName)}</strong>`
-    + `<small><span data-icon="${kindIcon(item.kind)}" aria-hidden="true"></span>${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}${bookSuffix(item)}</small></span></span>`;
+    + `<small><span data-icon="${kindIcon(item.kind)}" aria-hidden="true"></span>${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}</small>${bookBadge(item)}</span></span>`;
   const sourceBadge = (item) => (item.status === "source_missing" ? '<span class="status-badge status-in_progress" title="Auf dem CardDAV-Server nicht mehr vorhanden; letzter bekannter Stand">Quelle fehlt</span>' : "");
 
   const rowClass = (item) => (item.status === "archived" ? ' class="archived-row"' : "");
@@ -150,8 +151,8 @@
     syncTabs();
     return `
     <thead><tr>
-      ${header("name", "Name", "cell-title")}<th class="cell-text">Rollen</th><th class="cell-text">Kommunikation</th>
-      ${header("city", "Ort", "cell-text")}${header("updated", "Geändert", "cell-date")}
+      ${header("name", "Name", "cell-title contact-col-name")}<th class="cell-text contact-col-roles">Rollen</th><th class="cell-text contact-col-comm">Kommunikation</th>
+      ${header("city", "Ort", "cell-text contact-col-place")}${header("updated", "Geändert", "cell-date")}
     </tr></thead>
     <tbody>${items.map((item) => `
       <tr tabindex="0" data-href="${contactHref(item.id)}"${rowClass(item)}>
@@ -165,16 +166,17 @@
 
   const contactCard = (item) => {
     syncTabs();
+    const badges = `${roleBadges(item)}${item.status === "archived" ? '<span class="status-badge status-archived">Archiviert</span>' : ""}${sourceBadge(item)}`;
+    const place = placeLine(item);
+    const body = [place ? `<span class="contact-comm-line" data-icon="map-pin">${esc(place)}</span>` : "", phoneLink(item), mailLink(item)].filter(Boolean).join("");
+    const book = bookBadge(item);
     return `
     <article class="overview-card contact-card${item.status === "archived" ? " archived-row" : ""}" tabindex="0" data-href="${contactHref(item.id)}">
-      <div class="contact-card-head">${avatar(item)}<div><div class="overview-card-title" title="${esc(item.displayName)}">${esc(item.displayName)}</div>
-        <small class="muted">${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}${bookSuffix(item)}</small></div></div>
-      <div class="contact-badges">${roleBadges(item)}${item.status === "archived" ? '<span class="status-badge status-archived">Archiviert</span>' : ""}${sourceBadge(item)}</div>
-      <div class="overview-card-meta">
-        <span>${esc(placeLine(item) || "Kein Ort")}</span>
-        ${item.phone ? `<a href="${esc(telHref(item.phone))}" data-stop-row>${esc(item.phone)}</a>` : ""}
-        ${item.email ? `<a href="mailto:${esc(item.email)}" data-stop-row>${esc(item.email)}</a>` : ""}
-      </div>
+      <div class="contact-card-head">${avatar(item)}<div class="contact-card-title"><div class="overview-card-title" title="${esc(item.displayName)}">${esc(item.displayName)}</div>
+        <small class="muted">${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}</small></div>
+        ${badges ? `<div class="contact-badges contact-card-badges">${badges}</div>` : ""}</div>
+      ${body ? `<div class="contact-card-body">${body}</div>` : ""}
+      ${book ? `<div class="contact-card-foot">${book}</div>` : ""}
     </article>`;
   };
 

@@ -15,7 +15,7 @@ $contentClass = 'content-wide';
     </div>
     <div class="notice" data-message role="status" hidden></div>
     <div class="table-wrap"><table class="contact-book-table">
-        <thead><tr><th>Name</th><th>Quelle</th><th class="cell-count">Kontakte</th><th>Büro</th><th>Abgleich</th><th class="cell-actions">Aktionen</th></tr></thead>
+        <thead><tr><th>Name</th><th>Quelle</th><th class="cell-count">Kontakte</th><th>Bürozugriff</th><th>Abgleich</th><th class="cell-actions">Aktionen</th></tr></thead>
         <tbody data-books><tr><td colspan="6" class="muted">Kontaktbücher werden geladen …</td></tr></tbody>
     </table></div>
 </div>
