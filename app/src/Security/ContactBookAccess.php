@@ -100,64 +100,6 @@ final readonly class ContactBookAccess
         return $this->externalBlocker === null ? 'Externe Kontaktbücher sind hier nur lesbar.' : ($this->externalBlocker)($book);
     }
 
-    /**
-     * Kompatibilitätsschicht der bisherigen Kunden-/Lieferantenpflege (`/customers…`,
-     * `/api/customers…`, `/api/master-data/suppliers…`, Lieferanten-Schnellanlage): Sie ändert
-     * vollständige Kontakte und unterliegt deshalb denselben Buchrechten wie die Kontaktverwaltung.
-     * Ohne Rolle (Anlage) zählt das Standardbuch. Rollen ohne Kontaktzugriff bleiben unberührt
-     * (Übergangsphase bis Phase 5). true = erlaubt.
-     */
-    public function legacyPartner(string $role, string $type, ?string $roleId, bool $write): bool
-    {
-        if (!RolePermissions::allows($role, 'contacts.read') && !self::isAdministrator($role)) {
-            return true;
-        }
-        if ($roleId === null) {
-            $book = $this->pdo->query('SELECT id FROM contact_books WHERE is_default = 1 LIMIT 1')->fetchColumn();
-        } else {
-            $table = $type === 'supplier' ? 'suppliers' : 'customers';
-            $statement = $this->pdo->prepare("SELECT c.book_id FROM {$table} r JOIN contacts c ON c.id = r.contact_id WHERE r.id = :id");
-            $statement->execute(['id' => $roleId]);
-            $book = $statement->fetchColumn();
-            if ($book === false) {
-                return true; // Nicht vorhandene Rolle: der Fachdienst meldet „nicht gefunden“.
-            }
-        }
-        return is_string($book) && ($write ? $this->canWrite($role, $book) : $this->canRead($role, $book));
-    }
-
-    /** Wie legacyPartner(), verweigert mit 403. Rückgabe null für Ausdrücke wie `guard ?? operation`. */
-    public function requireLegacyPartner(string $role, string $type, ?string $roleId, bool $write): null
-    {
-        if (!$this->legacyPartner($role, $type, $roleId, $write)) {
-            throw new \App\Http\AccessDeniedException('contacts.' . ($write ? 'write' : 'read'));
-        }
-        return null;
-    }
-
-    /**
-     * Lieferantenimport (Stammdaten-JSON): vorhandene Lieferanten brauchen Schreibrecht in ihrem Buch,
-     * neue das Schreibrecht im Standardbuch. Ohne Kontaktzugriff wie legacyPartner() unverändert.
-     *
-     * @param list<string> $supplierIds
-     */
-    public function requireSupplierImport(string $role, array $supplierIds): void
-    {
-        $needsDefault = false;
-        $lookup = $this->pdo->prepare('SELECT 1 FROM suppliers WHERE id = :id');
-        foreach (array_unique($supplierIds) as $id) {
-            $lookup->execute(['id' => $id]);
-            if ($lookup->fetchColumn() === false) {
-                $needsDefault = true;
-                continue;
-            }
-            $this->requireLegacyPartner($role, 'supplier', $id, true);
-        }
-        if ($needsDefault) {
-            $this->requireLegacyPartner($role, 'supplier', null, true);
-        }
-    }
-
     private static function isAdministrator(string $role): bool
     {
         return RolePermissions::allows($role, 'contact_books.manage');

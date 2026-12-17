@@ -13,8 +13,8 @@ final class RolePermissions
         // Datenbank wird die alte Rolle beim Migrieren zu admin uebernommen.
         'employee' => ['*'],
         'office' => [
-            'dashboard.read', 'customers.read', 'customers.write', 'projects.read', 'projects.write',
-            // Kontaktverwaltung (Phase 4.1): zusätzlich Buchrechte je Kontaktbuch (ContactBookAccess);
+            'dashboard.read', 'projects.read', 'projects.write',
+            // Kontaktverwaltung (Phase 4.1; seit 4.5 auch für Kunden, früher customers.*): zusätzlich Buchrechte je Kontaktbuch (ContactBookAccess);
             // Kontaktbücher verwalten (contact_books.manage) nur Administratoren.
             'contacts.read', 'contacts.write', 'contacts.roles',
             'offers.read', 'offers.write', 'orders.read', 'orders.write', 'master_data.read',
@@ -52,7 +52,6 @@ final class RolePermissions
             'documents.read' => 'Dokumentenübersicht und Anhänge',
         ],
         'Kunden, Objekte und Aufträge' => [
-            'customers.read' => 'Kunden ansehen', 'customers.write' => 'Kunden bearbeiten',
             'contacts.read' => 'Kontakte ansehen (je Kontaktbuch freigegeben)', 'contacts.write' => 'Kontakte bearbeiten (je Kontaktbuch freigegeben)',
             'contacts.roles' => 'Kunden- und Lieferantenrollen vergeben, Ansprechpartner zuordnen',
             'contact_books.manage' => 'Kontaktbücher und ihre Rechte verwalten (nur Administratoren)',

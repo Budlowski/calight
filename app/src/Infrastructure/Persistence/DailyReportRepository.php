@@ -224,8 +224,8 @@ final readonly class DailyReportRepository
     /** Aktive Kunden nur mit Nummer und Name (Auswahl auch für Monteure). @return list<array{id:string,customer_number:?string,name:string}> */
     public function activeCustomers(): array
     {
-        return $this->pdo->query("SELECT id, customer_number, (SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = customers.contact_id) AS name
-            FROM customers WHERE active = 1 ORDER BY name COLLATE NOCASE, id")->fetchAll();
+        return $this->pdo->query("SELECT cu.id, cu.customer_number, k.display_name AS name FROM customers cu JOIN contacts k ON k.id = cu.contact_id
+            WHERE " . \App\Application\BusinessPartnerInfo::activeRole('cu', 'k') . " ORDER BY name COLLATE NOCASE, cu.id")->fetchAll();
     }
 
     /** Aktive Objekte, kundenunabhängig (nur Nummer und Name). @return list<array<string,mixed>> */
@@ -245,7 +245,8 @@ final readonly class DailyReportRepository
 
     public function customerIsActive(string $id): bool
     {
-        $statement = $this->pdo->prepare('SELECT 1 FROM customers WHERE id = :id AND active = 1');
+        $statement = $this->pdo->prepare("SELECT 1 FROM customers cu JOIN contacts k ON k.id = cu.contact_id
+            WHERE cu.id = :id AND " . \App\Application\BusinessPartnerInfo::activeRole('cu', 'k'));
         $statement->execute(['id' => $id]);
         return $statement->fetchColumn() !== false;
     }

@@ -33,6 +33,16 @@ final readonly class ContactService
     }
 
     /**
+     * Wirksames Standardbuch für Neuanlagen (Kontaktverwaltung und Partnerauswahl): ein ausdrücklich
+     * gewähltes externes Buch, sonst das lokale Standardbuch. Ob es gerade beschreibbar ist
+     * (Schreibfreigabe, Modul, Verbindung, Buchrecht), prüft ContactBookAccess::canWrite().
+     */
+    public function newContactBookId(): string
+    {
+        return $this->contacts->newContactBookId();
+    }
+
+    /**
      * Legt einen Kontakt mit der vorgegebenen ID an (die ID steckt bereits in der UID der vCard).
      *
      * @param array<string,mixed> $eventDetails

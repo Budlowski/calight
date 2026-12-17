@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence;
 
-use App\Application\BusinessPartnerInfo;
 use App\Support\ListQuery;
 use PDO;
 
@@ -18,68 +17,6 @@ final readonly class CustomerProjectRepository
     {
         return $this->pdo;
     }
-
-    /** @return list<array<string,mixed>> */
-    public function customers(): array
-    {
-        // Kontaktdaten liefert BusinessPartnerInfo; hier nur Rolle, Reihenfolge und Zähler.
-        return $this->pdo->query('SELECT c.id,
-            ' . self::CUSTOMER_OBJECT_COUNT . ' AS project_count,
-            (SELECT COUNT(*) FROM offers o WHERE o.customer_id=c.id) AS offer_count
-            FROM customers c
-            ORDER BY c.active DESC, c.customer_number COLLATE NOCASE, ' . BusinessPartnerInfo::customerName('c') . ' COLLATE NOCASE')->fetchAll();
-    }
-
-    /** Sortierbare Spalten der Kundenübersicht mit natürlicher Richtung. */
-    public const CUSTOMER_SORTS = ['updated' => 'desc', 'number' => 'asc', 'name' => 'asc', 'city' => 'asc', 'type' => 'asc'];
-    public const CUSTOMER_FILTERS = ['type', 'archived'];
-    // Kontaktdaten kommen aus dem Kontakt der Kundenrolle (Phase 4.1, BusinessPartnerInfo).
-    /**
-     * Objekte eines Kunden ergeben sich ausschließlich aus seinen Angeboten und Aufträgen
-     * (Objekte selbst sind kundenunabhängig).
-     */
-    private const CUSTOMER_OBJECT_COUNT = '(SELECT COUNT(*) FROM (SELECT o.project_id FROM offers o WHERE o.customer_id=c.id AND o.project_id IS NOT NULL
-        UNION SELECT r.project_id FROM orders r WHERE r.customer_id=c.id AND r.project_id IS NOT NULL))';
-
-    /** @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string} */
-    public function customerPage(ListQuery $query): array
-    {
-        $name = BusinessPartnerInfo::customerName('c');
-        $type = BusinessPartnerInfo::customerType('c');
-        $city = BusinessPartnerInfo::city('c');
-        $page = (new Paginator($this->pdo))
-            ->search($query, ['c.customer_number', BusinessPartnerInfo::searchText('c'), BusinessPartnerInfo::contactPersonNames('c')]);
-        if ($query->filter('archived') !== '1') {
-            $page->where('c.active = 1');
-        }
-        if (in_array($query->filter('type'), ['company', 'private'], true)) {
-            $page->where("{$type} = :customer_type", ['customer_type' => (string) $query->filter('type')]);
-        }
-
-        return $page->fetch(
-            "c.id, c.customer_number, {$type} AS customer_type, " . BusinessPartnerInfo::postalCode('c') . " AS postal_code, {$city} AS city,
-             c.active, c.updated_at, {$name} AS display_name,
-             " . BusinessPartnerInfo::contactPersonCount('c') . " AS contact_count,
-             " . self::CUSTOMER_OBJECT_COUNT . " AS project_count,
-             (SELECT COUNT(DISTINCT COALESCE(o.revision_root_id, o.id)) FROM offers o WHERE o.customer_id=c.id) AS offer_count",
-            'customers c',
-            [
-                'updated' => 'c.updated_at',
-                'number' => 'c.customer_number COLLATE NOCASE',
-                'name' => "{$name} COLLATE NOCASE",
-                'city' => "NULLIF({$city}, '') COLLATE NOCASE",
-                'type' => $type,
-            ],
-            'c.id',
-            $query,
-        );
-    }
-
-    /** Sortierbare Spalten der Objektübersicht mit natürlicher Richtung. */
-    public const PROJECT_SORTS = ['updated' => 'desc', 'number' => 'asc', 'name' => 'asc', 'type' => 'asc', 'status' => 'asc', 'city' => 'asc'];
-    public const PROJECT_FILTERS = ['status', 'type'];
-    /** Objekttypen (projects.object_type); dienen nur der Organisation und Filterung. */
-    public const OBJECT_TYPES = ['building', 'site', 'facility', 'project', 'other'];
 
     /** @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string} */
     public function projectPage(ListQuery $query): array
@@ -109,11 +46,6 @@ final readonly class CustomerProjectRepository
             'p.id',
             $query,
         );
-    }
-
-    public function setCustomerNumber(string $id, string $number): void
-    {
-        $this->execute('UPDATE customers SET customer_number=:number WHERE id=:id', ['number' => $number, 'id' => $id]);
     }
 
     /** @return list<array<string,mixed>> */

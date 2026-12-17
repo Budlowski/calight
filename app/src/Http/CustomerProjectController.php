@@ -9,12 +9,11 @@ use App\Application\CustomerProjectService;
 use App\Application\OfferService;
 use App\Application\OrderService;
 use App\Domain\Customer\CustomerProjectValidationException;
-use App\Security\ContactBookAccess;
 use App\View\View;
 use JsonException;
 
 /**
- * Kunden und Objekte (technisch weiterhin „projects“). Objekte sind kundenunabhängige Stammdaten;
+ * Objekte (technisch weiterhin „projects“) und Weiterleitungen der früheren Kundenseiten. Objekte sind kundenunabhängige Stammdaten;
  * ihre Übersicht zeigt Angebote und Aufträge beliebiger Kunden, jeweils nur mit dem Leserecht des
  * Fachmoduls und ohne verkaufsseitige Werte.
  */
@@ -26,47 +25,17 @@ final readonly class CustomerProjectController
         private ?OfferService $offers = null,
         private ?OrderService $orders = null,
         private ?ContactManagementService $contacts = null,
-        private ?ContactBookAccess $books = null,
     ) {
     }
 
     public function register(Router $router): void
     {
-        // Kunden werden seit Phase 4.2 unter „Kontakte“ geführt. Bisherige Links leiten für Benutzer
-        // mit Kontaktzugriff weiter; ohne Kontaktzugriff bleiben die bisherigen Seiten (Buchrechte: guardPartner).
-        $router->add('GET', '/customers', fn (): Response => $this->page(fn () => Session::can('contacts.read') && $this->contacts !== null
-            ? Response::redirect('/contacts?role=customer')
-            : $this->view->render('customers/index')));
+        // Kunden werden seit Phase 4.2 unter „Kontakte“ geführt; seit Phase 4.5 gibt es keine eigene
+        // Kundenseite mehr. Bisherige Links (Lesezeichen, Mails, Dokumente) leiten weiter.
+        $router->add('GET', '/customers', fn (): Response => $this->page(fn () => Response::redirect('/contacts?role=customer')));
         $router->add('GET', '/projects', fn (): Response => $this->page(fn () => $this->view->render('projects/index')));
-        // Kunden: schreibgeschützte Detailansicht, Bearbeitung auf eigener Seite (wie bei Objekten).
-        $router->add('GET', '/customers/{id}', fn (Request $r, array $p): Response => $this->page(function () use ($p): Response {
-            $contactId = $this->contacts?->contactForRole('customer', $p['id'], Session::user() ?? []);
-            if ($contactId !== null) {
-                return Response::redirect('/contacts/' . rawurlencode($contactId));
-            }
-            // Ohne Buchleserecht keine vollständige Kundenansicht über die bisherige Seite.
-            $this->guardPartner('customer', $p['id'], false);
-            try {
-                $data = $this->customerOverview($p['id']);
-            } catch (CustomerProjectValidationException) {
-                return new Response('Kunde nicht gefunden.', 404);
-            }
-            return $this->view->render('customers/show', $data);
-        }));
-        $router->add('GET', '/customers/{id}/edit', fn (Request $r, array $p): Response => $this->page(function () use ($p): Response {
-            // Mit Kontaktzugriff wird im Kontakteditor bearbeitet (verlustfrei, mit Versionsprüfung).
-            $contactId = $this->contacts?->contactForRole('customer', $p['id'], Session::user() ?? []);
-            if ($contactId !== null) {
-                return Response::redirect('/contacts/' . rawurlencode($contactId) . '/edit');
-            }
-            $this->guardPartner('customer', $p['id'], true);
-            try {
-                $customer = $this->service->customer($p['id']);
-            } catch (CustomerProjectValidationException) {
-                return new Response('Kunde nicht gefunden.', 404);
-            }
-            return $this->view->render('customers/edit', ['customer' => $customer]);
-        }));
+        $router->add('GET', '/customers/{id}', fn (Request $r, array $p): Response => $this->page(fn () => $this->customerRedirect($p['id'], '')));
+        $router->add('GET', '/customers/{id}/edit', fn (Request $r, array $p): Response => $this->page(fn () => $this->customerRedirect($p['id'], '/edit')));
         $router->add('GET', '/projects/{id}', fn (Request $r, array $p): Response => $this->page(function () use ($p): Response {
             try {
                 $data = $this->overview($p['id']);
@@ -76,13 +45,12 @@ final readonly class CustomerProjectController
             return $this->view->render('projects/show', $data);
         }));
         $router->add('GET','/projects/{id}/edit',fn(Request $r,array $p):Response=>$this->page(fn()=>$this->view->render('projects/edit',['project'=>$this->service->project($p['id'])])));
-        $router->add('GET', '/api/customers', fn (Request $r): Response => $this->api(fn () => Response::json(['data' => $this->service->customerPage($r->query)])));
         $router->add('GET', '/api/projects', fn (Request $r): Response => $this->api(fn () => Response::json(['data' => $this->service->projectPage($r->query)])));
         $router->add('GET', '/api/customer-projects', fn (): Response => $this->api(fn () => Response::json($this->service->overview())));
-        $router->add('POST', '/api/customers', fn (Request $r): Response => $this->mutation($r, fn ($d) => $this->guardPartner('customer', null, true) ?? $this->service->createCustomer($d), 201));
-        $router->add('PUT', '/api/customers/{id}', fn (Request $r, array $p): Response => $this->mutation($r, fn ($d) => $this->guardPartner('customer', $p['id'], true) ?? $this->service->updateCustomer($p['id'], $d, true)));
-        $router->add('POST', '/api/customers/{id}/copy', fn (Request $r, array $p): Response => $this->mutation($r, fn () => $this->guardPartner('customer', $p['id'], true) ?? $this->guardPartner('customer', null, true) ?? $this->service->copyCustomer($p['id']), 201));
-        $router->add('POST', '/api/customers/{id}/archive', fn (Request $r, array $p): Response => $this->mutation($r, fn ($d) => $this->guardPartner('customer', $p['id'], true) ?? $this->service->setCustomerArchived($p['id'], (bool)($d['archived']??true))));
+        // Frühere Kunden-Schreib-API (Phase 4.5 entfernt): verständliche Ablehnung statt 404.
+        foreach ([['POST', '/api/customers'], ['PUT', '/api/customers/{id}'], ['POST', '/api/customers/{id}/copy'], ['POST', '/api/customers/{id}/archive']] as [$method, $path]) {
+            $router->add($method, $path, fn (): Response => $this->api(fn () => self::removed()));
+        }
         $router->add('POST', '/api/projects', fn (Request $r): Response => $this->mutation($r, fn ($d) => $this->service->createProject($d), 201));
         $router->add('PUT', '/api/projects/{id}', fn (Request $r, array $p): Response => $this->mutation($r, fn ($d) => $this->service->updateProject($p['id'], $d)));
     }
@@ -101,25 +69,19 @@ final readonly class CustomerProjectController
         return ['project' => $project, 'offers' => $offers, 'orders' => $orders];
     }
 
-    /**
-     * Kundendetailansicht: Stammdaten sowie Angebote und Aufträge ausschließlich über ihren Kunden
-     * (nie über gemeinsam genutzte Objekte). Angebote nur mit offers.read, Aufträge nur mit
-     * orders.read und nach OrderVisibility; keine verkaufsseitigen Werte.
-     *
-     * @return array<string,mixed>
-     */
-    private function customerOverview(string $id): array
+    /** Weiterleitung einer Kundenrolle auf ihren Kontakt (nur mit Leserecht im Kontaktbuch). */
+    private function customerRedirect(string $roleId, string $suffix): Response
     {
-        $customer = $this->service->customer($id);
-        $offers = $this->offers !== null && Session::can('offers.read') ? $this->offers->overview(null, $id) : [];
-        $orders = $this->orders !== null && Session::can('orders.read') ? $this->orders->forCustomer($id, Session::user() ?? []) : [];
-        return ['customer' => $customer, 'offers' => $offers, 'orders' => $orders];
+        $contactId = $this->contacts?->contactForRole('customer', $roleId, Session::user() ?? []);
+        return $contactId === null
+            ? new Response('Kunde nicht gefunden oder keine Berechtigung für das Kontaktbuch.', 404)
+            : Response::redirect('/contacts/' . rawurlencode($contactId) . $suffix);
     }
 
-    /** Buchrechte der bisherigen Kunden-/Lieferantenpflege (ContactBookAccess::legacyPartner). */
-    private function guardPartner(string $type, ?string $roleId, bool $write): null
+    /** Antwort der entfernten Kunden-Schreibwege. */
+    public static function removed(): Response
     {
-        return $this->books?->requireLegacyPartner((string) (Session::user()['role'] ?? ''), $type, $roleId, $write);
+        return Response::json(['error' => 'Kunden werden in der Kontaktverwaltung gepflegt (Kontakt bearbeiten, Rolle „Kunde“). Diese Schnittstelle wurde entfernt.'], 410);
     }
 
     private function page(callable $handler): Response { return Session::user()===null?Response::redirect('/login'):$handler(); }

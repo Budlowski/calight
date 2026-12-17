@@ -22,7 +22,7 @@ final readonly class OrderService
 {
  public function __construct(private PDO $pdo,private OrderRepository $orders,private OfferRepository $offers,private OfferService $offerService,private NumberRangeRepository $numbers){}
  /** @return list<array<string,mixed>> */ public function overview(bool $releasedOnly=false):array{$items=array_map($this->map(...),$this->orders->all());return$releasedOnly?array_values(array_filter($items,static fn(array $order):bool=>$order['status']!=='open')):$items;}
- /** @return array<string,list<array<string,mixed>>> */ public function referenceData():array{return['customers'=>$this->pdo->query("SELECT id,customer_number,(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = customers.contact_id) name FROM customers WHERE active=1 ORDER BY name")->fetchAll(),'projects'=>$this->pdo->query("SELECT id,project_number,name FROM projects WHERE status='active' ORDER BY name COLLATE NOCASE,id")->fetchAll()];}
+ /** @return array<string,list<array<string,mixed>>> */ public function referenceData():array{return['customers'=>$this->pdo->query("SELECT cu.id,cu.customer_number,k.display_name name FROM customers cu JOIN contacts k ON k.id=cu.contact_id WHERE ".BusinessPartnerInfo::activeRole('cu','k')." ORDER BY name")->fetchAll(),'projects'=>$this->pdo->query("SELECT id,project_number,name FROM projects WHERE status='active' ORDER BY name COLLATE NOCASE,id")->fetchAll()];}
  /**
   * Objektauswahl der Auftragsbearbeitung: alle aktiven Objekte (kundenunabhängig) und das aktuelle
   * Objekt, auch wenn es inzwischen archiviert ist.

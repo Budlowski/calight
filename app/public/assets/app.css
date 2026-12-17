@@ -210,10 +210,10 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: l
 .service-number-heading > label:first-child { display: block; font-weight: 600; }
 .service-number-field .check-inline { font-size: 12px; }
 .auto-number-option { white-space: nowrap; }
-.customer-toolbar, .project-toolbar { grid-template-columns: minmax(260px, 1fr) minmax(180px, .3fr) auto; }
+.project-toolbar { grid-template-columns: minmax(260px, 1fr) minmax(180px, .3fr) auto; }
 .management-toolbar { grid-template-columns: minmax(260px, 1fr) minmax(150px, .32fr) minmax(150px, .32fr) auto auto auto; align-items: center; }
 .management-result-count { color: var(--muted); font-size: var(--font-small); font-weight: 650; white-space: nowrap; }
-.management-split, .customer-project-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.management-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .management-list { align-content: start; }
 .management-list .service-list-item { transition: border-color .15s ease, background-color .15s ease; }
 .management-list .service-list-item:hover { border-color: #a7bac6; background: #fbfdfe; }
@@ -304,21 +304,15 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: l
 .management-editor .editor-heading > div { display: grid; gap: 2px; }
 .management-editor .editor-heading p { margin: 0; font-size: var(--font-small); }
 .management-editor h3 { padding-bottom: var(--space-1); border-bottom: 1px solid var(--border); color: #385d76; }
-.management-editor .customer-head-grid, .management-editor .project-head-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
 .management-editor .service-number-field { gap: var(--space-1); }
 .management-editor .service-number-heading { min-height: 20px; height: 20px; }
 .management-editor .auto-number-option { align-self: center; font-size: 12px; }
 .management-editor .auto-number-option input { width: 16px; min-height: 16px; height: 16px; margin: 0; }
 .management-editor input:not([type="checkbox"]), .management-editor select { min-height: var(--control-height); height: var(--control-height); }
-.management-editor .contact-grid, .management-editor .address-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .address-grid { display: grid; grid-template-columns: minmax(180px, 1.4fr) minmax(100px, .45fr) minmax(90px, .45fr) minmax(160px, 1fr) minmax(140px, .7fr); gap: var(--space-2); }
 .inline-toolbar { padding: 0 14px 10px; }
-.inline-record-list { display: grid; gap: var(--space-2); padding: 0 10px 10px; }
-.inline-record { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: #f8fafb; }
-.inline-record-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
-.contact-grid { display: grid; grid-template-columns: .55fr 1fr 1fr 1fr 1.3fr 1fr 1fr; gap: 8px; }
-.contact-grid label, .address-grid label { font-size: 12px; }
-.contact-grid input, .address-grid input, .address-grid select { padding: 7px 8px; }
+.address-grid label { font-size: 12px; }
+.address-grid input, .address-grid select { padding: 7px 8px; }
 .inline-empty { margin: 0; padding: 0 14px 14px; }
 .offer-toolbar { grid-template-columns: minmax(280px, 1fr) repeat(3, minmax(135px, .32fr)) auto auto auto; }
 .offer-editor-header { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-5); }
@@ -844,7 +838,7 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: l
     .offer-position-editor .component-save-action { grid-column: 1; }
     .component-controls-actions { justify-content: flex-start; }
     .component-add-row { grid-template-columns: 1fr; }
-    .customer-toolbar, .project-toolbar, .customer-head-grid, .project-head-grid, .address-grid, .contact-grid { grid-template-columns: 1fr; }
+    .project-toolbar, .project-head-grid, .address-grid { grid-template-columns: 1fr; }
     .order-value-summary { grid-template-columns: 1fr; }
     .order-detail-heading { display: flex; align-items: stretch; flex-direction: column; }
     .order-detail-actions { flex-wrap: wrap; }
@@ -857,7 +851,6 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: l
     .order-status-entry time { grid-column: 1 / -1; }
     .management-card-head { align-items: flex-start; }
     .management-card-facts span { width: 100%; white-space: normal; }
-    .management-editor .customer-head-grid, .management-editor .project-head-grid, .management-editor .address-grid, .management-editor .contact-grid { grid-template-columns: 1fr; }
     .offer-position-grid, .offer-template-row, .manual-price-row { grid-template-columns: 1fr; }
     .offer-editor-header { display: block; }
     .offer-save-area { justify-content: space-between; }
@@ -881,7 +874,7 @@ th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: l
 }
 
 @media (min-width: 801px) and (max-width: 1350px) {
-    .management-split, .customer-project-split { grid-template-columns: 1fr; }
+    .management-split { grid-template-columns: 1fr; }
     .service-editor { position: static; }
 }
 

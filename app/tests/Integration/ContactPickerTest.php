@@ -204,7 +204,7 @@ final class ContactPickerTest extends TestCase
         });
     }
 
-    public function testLegacyPartnerRoutesRespectContactBookRights(): void
+    public function testLegacyPartnerRoutesRedirectRespectBooksAndNeverWrite(): void
     {
         $this->withApplication(function (Application $app, PDO $pdo): void {
             $this->login('office');
@@ -213,60 +213,82 @@ final class ContactPickerTest extends TestCase
             $edit = $app->handle($this->get('/customers/' . $setup['customer'] . '/edit'));
             $this->assertSame('/contacts/' . $setup['customerContact'] . '/edit', $edit->headers['Location'] ?? null);
 
-            // Kunde und Lieferant in einem Buch ohne Rechte für Büro.
+            // Kunde und Lieferant in einem Buch ohne Rechte für Büro: keine Weiterleitung, keine Daten.
             $pdo->exec("INSERT INTO contact_books(id, kind, name, created_at, updated_at) VALUES('book-private', 'local', 'Privat', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')");
             $move = $pdo->prepare("UPDATE contacts SET book_id = 'book-private' WHERE id = :id");
             $move->execute(['id' => $setup['customerContact']]);
             $move->execute(['id' => $setup['supplierContact']]);
-            $this->assertSame(403, $app->handle($this->get('/customers/' . $setup['customer']))->status, 'Keine vollständige Kundenansicht ohne Buchrecht.');
-            $this->assertSame(403, $app->handle($this->get('/customers/' . $setup['customer'] . '/edit'))->status);
-            $this->assertSame(403, $this->send($app, 'PUT', '/api/customers/' . $setup['customer'], ['customerType' => 'company', 'companyName' => 'Fremd'])->status);
-            $this->assertSame(403, $this->post($app, '/api/customers/' . $setup['customer'] . '/archive', ['archived' => true])->status);
-            $this->assertSame(403, $this->post($app, '/api/customers/' . $setup['customer'] . '/copy', [])->status);
-            $this->assertSame(403, $this->post($app, '/api/master-data/suppliers/' . $setup['supplier'] . '/archive', ['archived' => true])->status);
-            $this->assertSame(1, (int) $pdo->query('SELECT active FROM suppliers WHERE id = ' . $pdo->quote($setup['supplier']))->fetchColumn(), 'Lieferant unverändert.');
+            $this->assertSame(404, $app->handle($this->get('/customers/' . $setup['customer']))->status, 'Keine Kundenansicht ohne Buchrecht.');
+            $this->assertSame(404, $app->handle($this->get('/customers/' . $setup['customer'] . '/edit'))->status);
             // Geschäftspartnerinformation in Vorgängen bleibt unabhängig vom Buch (Konzept 7.3/7.4).
             $found = $this->data($app->handle($this->get('/api/contact-picker', ['purpose' => 'offers', 'q' => 'muster'])));
             $this->assertSame([$setup['customer']], array_column($found['items'], 'id'));
 
-            // Ohne Schreibrecht im Standardbuch keine Anlage über die alte Schnellanlage.
-            $pdo->exec("UPDATE contact_book_permissions SET access = 'read' WHERE role = 'office'");
-            $this->assertSame(403, $this->post($app, '/api/purchase-orders/suppliers', ['name' => 'Schnell GmbH'])->status);
-            $this->assertSame(403, $this->post($app, '/api/customers', ['customerType' => 'company', 'companyName' => 'Alt GmbH'])->status);
+            // Entfernte Schreibwege (Phase 4.5): verständliche Ablehnung, keine Änderung – auch mit Buchrecht.
+            $move->execute(['id' => $setup['customerContact']]);
+            $pdo->exec("UPDATE contacts SET book_id = (SELECT id FROM contact_books WHERE is_default = 1) WHERE book_id = 'book-private'");
+            $before = (string) $pdo->query("SELECT group_concat(id || version, ',') FROM contacts")->fetchColumn();
+            $roles = (string) $pdo->query("SELECT (SELECT group_concat(id || active, ',') FROM customers) || '/' || (SELECT group_concat(id || active, ',') FROM suppliers)")->fetchColumn();
+            foreach ([['PUT', '/api/customers/' . $setup['customer'], ['customerType' => 'company', 'companyName' => 'Fremd']],
+                ['POST', '/api/customers/' . $setup['customer'] . '/archive', ['archived' => true]], ['POST', '/api/customers/' . $setup['customer'] . '/copy', []],
+                ['POST', '/api/customers', ['customerType' => 'company', 'companyName' => 'Alt GmbH']],
+                ['POST', '/api/master-data/suppliers', ['name' => 'Alt KG']], ['PUT', '/api/master-data/suppliers/' . $setup['supplier'], ['name' => 'Überschrieben']],
+                ['POST', '/api/master-data/suppliers/' . $setup['supplier'] . '/archive', ['archived' => true]],
+                ['POST', '/api/purchase-orders/suppliers', ['name' => 'Schnell GmbH']]] as [$method, $path, $body]) {
+                $this->assertSame(410, $this->send($app, $method, $path, $body)->status, $method . ' ' . $path);
+            }
+            $this->assertSame($before, (string) $pdo->query("SELECT group_concat(id || version, ',') FROM contacts")->fetchColumn(), 'Keine Kontaktänderung.');
+            $this->assertSame($roles, (string) $pdo->query("SELECT (SELECT group_concat(id || active, ',') FROM customers) || '/' || (SELECT group_concat(id || active, ',') FROM suppliers)")->fetchColumn(), 'Keine Rollenänderung.');
         });
     }
 
-    public function testLegacyWritesNeedCurrentVersionAndSupplierImportRespectsBooks(): void
+    public function testSupplierImportIsRejectedExportAndArticleReferencesRemain(): void
     {
         $this->withApplication(function (Application $app, PDO $pdo): void {
             $this->login('office');
             $setup = $this->setupPartners($app);
-            // Alte Kundenpflege: ohne bzw. mit veralteter Version keine verlorenen Änderungen.
-            $customers = json_decode($app->handle($this->get('/api/customer-projects'))->body, true)['customers'];
-            $customer = array_values(array_filter($customers, static fn (array $c): bool => $c['id'] === $setup['customer']))[0];
-            $without = $customer;
-            unset($without['contactVersion']);
-            $this->assertSame(409, $this->send($app, 'PUT', '/api/customers/' . $setup['customer'], $without)->status, 'Version ist Pflicht.');
-            $this->assertSame(409, $this->send($app, 'PUT', '/api/customers/' . $setup['customer'], ['contactVersion' => $customer['contactVersion'] - 1] + $customer)->status, 'Veraltete Version.');
-            $this->assertSame(200, $this->send($app, 'PUT', '/api/customers/' . $setup['customer'], ['phone' => '0711 999'] + $customer)->status);
-            $this->assertSame(409, $this->send($app, 'PUT', '/api/customers/' . $setup['customer'], ['phone' => '0711 000'] + $customer)->status, 'Zweiter Stand auf alter Grundlage.');
+            $vcard = (string) $pdo->query('SELECT vcard FROM contacts WHERE id = ' . $pdo->quote($setup['supplierContact']))->fetchColumn();
+            $document = static fn (string $scope, array $items): array => ['format' => 'calight-master-data', 'schemaVersion' => 1, 'scope' => $scope, 'items' => $items];
+            // Lieferanten-JSON-Import (verlustbehaftet, ohne Versionsprüfung) ist entfernt: verständliche Ablehnung.
+            $rejected = $this->post($app, '/api/master-data/import/suppliers', $document('suppliers', [['id' => $setup['supplier'], 'name' => 'Überschrieben', 'active' => true]]));
+            $this->assertSame(422, $rejected->status, $rejected->body);
+            $this->assertTrue(str_contains($rejected->body, 'Kontaktverwaltung'), 'Hinweis auf die Kontaktverwaltung.');
+            $this->assertSame(422, $this->post($app, '/api/master-data/import/suppliers', $document('suppliers', [['id' => \App\Support\Uuid::v4(), 'name' => 'Neu KG', 'active' => true]]))->status);
+            $this->assertSame($vcard, (string) $pdo->query('SELECT vcard FROM contacts WHERE id = ' . $pdo->quote($setup['supplierContact']))->fetchColumn(), 'Lieferant unverändert.');
+            $this->assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM contacts WHERE display_name = 'Neu KG'")->fetchColumn(), 'Kein neuer Kontakt.');
 
-            // Alte Lieferantenpflege ebenso.
-            $suppliers = json_decode($app->handle($this->get('/api/master-data'))->body, true)['suppliers'];
-            $supplier = array_values(array_filter($suppliers, static fn (array $row): bool => $row['id'] === $setup['supplier']))[0];
-            $this->assertSame(200, $this->send($app, 'PUT', '/api/master-data/suppliers/' . $setup['supplier'], ['city' => 'Reutlingen'] + $supplier)->status);
-            $this->assertSame(409, $this->send($app, 'PUT', '/api/master-data/suppliers/' . $setup['supplier'], ['city' => 'Ulm'] + $supplier)->status);
+            // Export bleibt (Nummer, Name, Anschrift der Rolle).
+            $export = $app->handle($this->get('/api/master-data/export/suppliers'));
+            $this->assertSame(200, $export->status);
+            $items = json_decode($export->body, true, flags: JSON_THROW_ON_ERROR)['items'];
+            $exported = array_values(array_filter($items, static fn (array $item): bool => $item['id'] === $setup['supplier']))[0] ?? null;
+            $this->assertSame(['Lieferwerk KG', 'Tübingen'], [$exported['name'] ?? null, $exported['city'] ?? null]);
 
-            // Lieferantenimport: vorhandene Lieferanten im fremden Buch und neue ohne Standardbuch-Schreibrecht abgelehnt.
-            $document = static fn (array $items): array => ['format' => 'calight-master-data', 'schemaVersion' => 1, 'scope' => 'suppliers', 'items' => $items];
-            $pdo->exec("INSERT INTO contact_books(id, kind, name, created_at, updated_at) VALUES('book-private', 'local', 'Privat', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')");
-            $pdo->prepare("UPDATE contacts SET book_id = 'book-private' WHERE id = :id")->execute(['id' => $setup['supplierContact']]);
-            $this->assertSame(403, $this->post($app, '/api/master-data/import/suppliers', $document([['id' => $setup['supplier'], 'name' => 'Überschrieben', 'active' => true]]))->status);
-            $this->assertSame('Lieferwerk KG', (string) $pdo->query('SELECT display_name FROM contacts WHERE id = ' . $pdo->quote($setup['supplierContact']))->fetchColumn());
-            $pdo->exec("UPDATE contact_book_permissions SET access = 'read' WHERE role = 'office'");
-            $this->assertSame(403, $this->post($app, '/api/master-data/import/suppliers', $document([['id' => \App\Support\Uuid::v4(), 'name' => 'Neu KG', 'active' => true]]))->status);
-            $pdo->exec("UPDATE contact_book_permissions SET access = 'write' WHERE role = 'office'");
-            $this->assertSame(200, $this->post($app, '/api/master-data/import/suppliers', $document([['id' => \App\Support\Uuid::v4(), 'name' => 'Neu KG', 'active' => true]]))->status, 'Mit Schreibrecht im Standardbuch.');
+            // Artikelimport mit vorhandener Lieferantenreferenz bleibt möglich.
+            $article = ['id' => \App\Support\Uuid::v4(), 'articleNumber' => 'A-1', 'name' => 'Kabel', 'calculationType' => 'material', 'unit' => 'm', 'costPrice' => '1.00',
+                'markupPercent' => '10.00', 'supplierId' => $setup['supplier'], 'supplierArticleNumber' => 'L-77', 'active' => true];
+            $imported = $this->post($app, '/api/master-data/import/cost-items', $document('cost-items', [$article]));
+            $this->assertSame(200, $imported->status, $imported->body);
+            $this->assertSame($setup['supplier'], (string) $pdo->query('SELECT supplier_id FROM cost_items WHERE id = ' . $pdo->quote($article['id']))->fetchColumn());
+        });
+    }
+
+    public function testQuickCreateFromContactPersonPreselectsOnlyUnambiguousOrganization(): void
+    {
+        $this->withApplication(function (Application $app, PDO $pdo): void {
+            $this->login('office');
+            $setup = $this->setupPartners($app);
+            // Erika ist Ansprechpartnerin genau einer Organisation mit aktiver Kundenrolle.
+            $html = $app->handle($this->get('/contacts/' . $setup['person']))->body;
+            $expected = htmlspecialchars('/offers?' . http_build_query(['new' => '1', 'partner' => $setup['customer']]), ENT_QUOTES);
+            $this->assertTrue(str_contains($html, $expected) && str_contains($html, htmlspecialchars('person=' . $setup['person'], ENT_QUOTES)), 'Organisation und Ansprechpartner vorausgewählt.');
+            $this->assertTrue(!str_contains($html, '/purchase-orders?new=1'), 'Keine Bestellung ohne Lieferantenrolle der Organisation.');
+
+            // Zweite Organisation mit Kundenrolle: mehrdeutig, keine Vermutung.
+            $second = $this->data($this->post($app, '/api/contacts', ['card' => ['kind' => 'org', 'organization' => 'Zweite Bau AG'], 'customer_role' => true]))['id'];
+            $this->assertSame(201, $this->post($app, '/api/contacts/' . $second . '/relations', ['person_id' => $setup['person'], 'function' => 'Bauleitung'])->status);
+            $html = $app->handle($this->get('/contacts/' . $setup['person']))->body;
+            $this->assertTrue(!str_contains($html, '/offers?new=1') && !str_contains($html, '/orders?new=1'), 'Mehrdeutig: keine Schnellanlage mit Vorauswahl.');
         });
     }
 

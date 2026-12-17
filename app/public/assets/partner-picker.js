@@ -320,9 +320,9 @@
    * Suchfeld für Geschäftspartner auf einem vorhandenen <select>.
    *
    * @param {HTMLSelectElement} select Wert = Rollen-ID (customerId/supplierId)
-   * @param {{purpose:string, placeholder?:string, fallbackCreate?:Function}} options
+   * @param {{purpose:string, placeholder?:string}} options
    */
-  function attach(select, { purpose, placeholder, fallbackCreate = null } = {}) {
+  function attach(select, { purpose, placeholder } = {}) {
     if (select.dataset.partnerPicker) return select._partnerPicker;
     const type = TYPES[purpose];
     if (!type) throw new Error(`Unbekannter Auswahlzweck: ${purpose}`);
@@ -395,13 +395,11 @@
     capabilities(purpose).then((caps) => {
       const buttons = [];
       if (caps.create) buttons.push(`<button class="button button-light button-small" type="button" data-partner-create data-icon="plus">${noun.one} anlegen</button>`);
-      else if (fallbackCreate) buttons.push(`<button class="button button-light button-small" type="button" data-partner-fallback data-icon="plus">${noun.one} anlegen</button>`);
       if (caps.assign) buttons.push(`<button class="button button-light button-small" type="button" data-partner-assign data-icon="user-check">Vorhandenen Kontakt als ${noun.one} führen</button>`);
       actions.innerHTML = buttons.join("");
       actions.hidden = buttons.length === 0 || select.disabled;
       actions.querySelector("[data-partner-create]")?.addEventListener("click", () => run(() => createPartnerDialog(type, select.value ? "" : input.value.trim(), caps)));
       actions.querySelector("[data-partner-assign]")?.addEventListener("click", () => run(() => assignRoleDialog(type)));
-      actions.querySelector("[data-partner-fallback]")?.addEventListener("click", () => fallbackCreate(choose));
     });
 
     show();

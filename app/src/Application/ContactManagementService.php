@@ -199,11 +199,17 @@ final readonly class ContactManagementService
                 $hidden += $relation['ended_at'] === null ? 1 : 0;
                 continue;
             }
+            $other = ['id' => $relation['other_id'], 'kind' => $relation['other_kind'], 'displayName' => $relation['other_name'],
+                'status' => $relation['other_status'], 'email' => $relation['other_email'], 'phone' => $relation['other_phone']];
+            // Geschäftsrollen der Organisation eines Ansprechpartners (Vorauswahl der Schnellanlage).
+            if ($relation['direction'] === 'contact_person_for' && $relation['ended_at'] === null) {
+                $otherRoles = $this->roles->rolesOf((string) $relation['other_id']);
+                $other += ['customer' => $this->roleSummary($otherRoles['customer'], 'customer_number'),
+                    'supplier' => $this->roleSummary($otherRoles['supplier'], 'supplier_number')];
+            }
             $relations[] = [
                 'id' => $relation['id'], 'direction' => $relation['direction'], 'function' => $relation['function'],
-                'primary' => (int) $relation['is_primary'] === 1, 'endedAt' => $relation['ended_at'],
-                'other' => ['id' => $relation['other_id'], 'kind' => $relation['other_kind'], 'displayName' => $relation['other_name'],
-                    'status' => $relation['other_status'], 'email' => $relation['other_email'], 'phone' => $relation['other_phone']],
+                'primary' => (int) $relation['is_primary'] === 1, 'endedAt' => $relation['ended_at'], 'other' => $other,
             ];
         }
 
@@ -940,13 +946,18 @@ final readonly class ContactManagementService
         return $max + 1;
     }
 
+    /** @param array<string,mixed>|null $role @return array{id:string,number:?string,state:string}|null */
+    private function roleSummary(?array $role, string $numberColumn): ?array
+    {
+        return $role === null ? null : ['id' => (string) $role['id'], 'number' => $role[$numberColumn], 'state' => BusinessRoleService::state($role)];
+    }
+
     /** @param array<string,mixed>|null $role @return array<string,mixed>|null */
     private function customerShape(?array $role): ?array
     {
         return $role === null ? null : ['id' => $role['id'], 'number' => $role['customer_number'], 'state' => BusinessRoleService::state($role),
             'endedAt' => $role['role_ended_at'], 'vatId' => (string) $role['vat_id'], 'notes' => (string) $role['notes'],
-            'invoiceEmail' => (string) ($role['invoice_email'] ?? ''), 'ourSupplierNumber' => (string) ($role['our_supplier_number'] ?? ''),
-            'customerType' => $role['customer_type'] ?? null];
+            'invoiceEmail' => (string) ($role['invoice_email'] ?? ''), 'ourSupplierNumber' => (string) ($role['our_supplier_number'] ?? '')];
     }
 
     /** @param array<string,mixed>|null $role @return array<string,mixed>|null */

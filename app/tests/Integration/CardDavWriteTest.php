@@ -265,6 +265,50 @@ final class CardDavWriteTest extends TestCase
         });
     }
 
+    /**
+     * Phase 4.5: Partnerauswahl und Kontaktanlage verwenden dasselbe wirksame Standardbuch und dieselbe
+     * Schreibprüfung. Bei abgeschaltetem Modul keine stille lokale Neuanlage und kein Serverzugriff;
+     * das externe Standardbuch bleibt für die Reaktivierung gespeichert.
+     */
+    public function testExternalDefaultBookIsSharedByPickerAndCreationAndKeptWhileModuleIsOff(): void
+    {
+        $this->withWriter(function (array $env, array &$server): void {
+            $bookId = $env['bookId'];
+            $pdo = $env['pdo'];
+            $localBook = $this->localBook($pdo);
+            $access = new ContactBookAccess($pdo, $env['sync']->writeBlocker(...));
+            $picker = new \App\Application\ContactPickerService($pdo, new BusinessPartnerInfo($pdo), $access,
+                new ContactService(new ContactRepository($pdo), new ContactBookAccess($pdo)));
+            $pdo->exec("INSERT INTO operational_settings (setting_key, setting_value, updated_by_user_id, updated_at) VALUES ('contacts.new_contact_book', '{$bookId}', 'u-admin', '2026-12-01T00:00:00Z')");
+
+            // Beschreibbares externes Standardbuch: Schnellanlage angeboten, Anlage landet extern.
+            $this->assertSame(true, $picker->search('offers', '', self::OFFICE)['capabilities']['create']);
+            $id = $env['contacts']->create(['client_id' => self::ID_A, 'customer_role' => true, 'card' => ['kind' => 'org', 'organization' => 'Standard AG']], self::OFFICE);
+            $this->assertSame($bookId, $this->row($pdo, $id)['book_id']);
+            $this->assertSame(1, count($this->writes($server, 'PUT')), 'Eine Ressource angelegt.');
+            $vcard = $server['cards'][$this->mapping($pdo, $id)['href']] ?? '';
+            $this->assertTrue(is_string($vcard) && !str_contains($vcard, (string) $pdo->query("SELECT customer_number FROM customers WHERE contact_id = '{$id}'")->fetchColumn()), 'Kundennummer bleibt lokal.');
+
+            // Modul aus: keine Schnellanlage, Anlage ohne Buchwahl wird abgelehnt (nichts lokal, nichts extern).
+            $env['modules']->setEnabled('carddav', false, true, self::ADMIN);
+            $server['writes'] = [];
+            $contacts = (int) $pdo->query('SELECT COUNT(*) FROM contacts')->fetchColumn();
+            $this->assertSame(false, $picker->search('offers', '', self::OFFICE)['capabilities']['create'], 'Partnerauswahl bietet keine Anlage an.');
+            $this->assertThrows(ContactConflictException::class, fn () => $env['contacts']->create(['client_id' => self::ID_B, 'card' => ['kind' => 'org', 'organization' => 'Still Lokal']], self::OFFICE));
+            $this->assertSame([$contacts, []], [(int) $pdo->query('SELECT COUNT(*) FROM contacts')->fetchColumn(), $server['writes']], 'Keine Anlage, kein Serverzugriff.');
+            // Bewusste Wahl eines beschreibbaren lokalen Buchs bleibt möglich.
+            $local = $env['contacts']->create(['book_id' => $localBook, 'client_id' => self::ID_B, 'card' => ['kind' => 'org', 'organization' => 'Bewusst Lokal']], self::OFFICE);
+            $this->assertSame([$localBook, []], [$this->row($pdo, $local)['book_id'], $server['writes']]);
+            $books = array_column($env['contacts']->books(self::OFFICE), null, 'id');
+            $this->assertSame([true, false, true], [$books[$bookId]['isDefault'], $books[$bookId]['canWrite'], $books[$localBook]['canWrite']], 'Externes Standardbuch sichtbar, aber nicht beschreibbar.');
+            $this->assertSame($bookId, (string) $pdo->query("SELECT setting_value FROM operational_settings WHERE setting_key = 'contacts.new_contact_book'")->fetchColumn(), 'Einstellung bleibt für die Reaktivierung.');
+
+            // Modul wieder an: externes Standardbuch wieder wirksam.
+            $env['modules']->setEnabled('carddav', true, true, self::ADMIN);
+            $this->assertSame(true, $picker->search('offers', '', self::OFFICE)['capabilities']['create']);
+        });
+    }
+
     public function testDeleteMoveAndTakeOverKeepIdentityRolesAndHistory(): void
     {
         $this->withWriter(function (array $env, array &$server): void {

@@ -54,49 +54,6 @@ final class ListViewTest extends TestCase
         $this->assertSame(['KNX', 'Müller'], $named->searchTerms());
     }
 
-    public function testCustomerPagesSearchFiltersAndStableSorting(): void
-    {
-        $this->withDatabase(function (PDO $pdo): void {
-            $service = new CustomerProjectService(new CustomerProjectRepository($pdo), new NumberRangeRepository($pdo));
-            // 30 gleichzeitig geänderte Kunden: die Reihenfolge muss trotzdem stabil sein.
-            for ($index = 1; $index <= 30; $index++) {
-                $this->customer($pdo, sprintf('K%03d', $index), $index === 7 ? 'Elektro Müller GmbH' : 'Firma ' . $index, '2026-11-01T10:00:00Z', $index !== 30);
-            }
-            $this->customer($pdo, 'P001', '', '2026-11-02T10:00:00Z', true, 'private');
-
-            $first = $service->customerPage([]);
-            $this->assertSame(30, $first['total'], 'Archivierte Kunden sind standardmäßig ausgeblendet.');
-            $this->assertSame(2, $first['pageCount']);
-            $this->assertSame(25, count($first['items']));
-            $this->assertSame('P001', $first['items'][0]['customerNumber'], 'Standard: zuletzt geändert zuerst.');
-
-            $last = $service->customerPage(['page' => '2']);
-            $this->assertSame(5, count($last['items']));
-            $allIds = array_merge(array_column($first['items'], 'id'), array_column($last['items'], 'id'));
-            $this->assertSame(30, count(array_unique($allIds)), 'Seiten überschneiden sich nicht und lassen nichts aus.');
-            $this->assertSame($first['items'], $service->customerPage([])['items'], 'Gleiche Werte werden deterministisch sortiert.');
-
-            $beyond = $service->customerPage(['page' => '99', 'per_page' => '10']);
-            $this->assertSame(3, $beyond['page'], 'Seiten hinter dem Ende werden auf die letzte Seite begrenzt.');
-            $this->assertSame(10, $beyond['perPage']);
-
-            $byNumber = $service->customerPage(['sort' => 'number', 'dir' => 'desc', 'per_page' => '10']);
-            $this->assertSame('P001', $byNumber['items'][0]['customerNumber']);
-            $this->assertSame('K029', $byNumber['items'][1]['customerNumber']);
-            $ascending = $service->customerPage(['sort' => 'number', 'dir' => 'asc', 'per_page' => '10']);
-            $this->assertSame('K001', $ascending['items'][0]['customerNumber']);
-
-            $search = $service->customerPage(['q' => 'MÜLLER elektro']);
-            $this->assertSame(1, $search['total'], 'Suche ignoriert Groß-/Kleinschreibung auch bei Umlauten.');
-            $this->assertSame('Elektro Müller GmbH', $search['items'][0]['displayName']);
-
-            $this->assertSame(0, $service->customerPage(['q' => '100%_'])['total'], 'LIKE-Platzhalter in der Suche werden maskiert.');
-            $this->assertSame([], $service->customerPage(['q' => 'gibt es nicht'])['items']);
-            $this->assertSame(1, $service->customerPage(['type' => 'private'])['total']);
-            $this->assertSame(31, $service->customerPage(['archived' => '1'])['total']);
-        });
-    }
-
     public function testOffersListOnlyLatestRevisionWithCachedTitlesAndTotals(): void
     {
         $this->withDatabase(function (PDO $pdo, string $tmp): void {

@@ -52,58 +52,9 @@
   /**
    * Lieferantenauswahl (Phase 4.3: einheitliche Geschäftspartnerauswahl CalightPartnerPicker mit
    * serverseitiger Suche, Neuanlage als Kontakt mit Lieferantenrolle und Dublettenhinweis).
-   * Ohne Kontaktrechte bleibt die bisherige Schnellanlage über /api/purchase-orders/suppliers
-   * erhalten (Name Pflicht, Rest optional). Vorhandene Lieferanten werden nie geändert.
+   * Die frühere Schnellanlage ohne Kontaktmodell ist seit Phase 4.5 entfernt.
    */
   function supplierPicker(select, suppliers, { onCreated = null } = {}) {
-    const label = select.closest("label");
-    const legacyCreate = (choose) => {
-      const form = document.createElement("form");
-      form.className = "form-stack";
-      form.noValidate = true;
-      const typed = label?.querySelector(".suggest-select input")?.value.trim() || "";
-      form.innerHTML = `
-        <div class="dialog-form-grid">
-          <label class="span-all"><span class="field-label">Name <span aria-hidden="true">*</span></span><input name="name" maxlength="200" required autocomplete="off" value="${esc(select.value ? "" : typed)}"></label>
-          <label><span class="field-label">Straße</span><input name="street" maxlength="200" autocomplete="off"></label>
-          <label><span class="field-label">Hausnummer</span><input name="houseNumber" maxlength="30" autocomplete="off"></label>
-          <label><span class="field-label">PLZ</span><input name="postalCode" maxlength="20" autocomplete="off"></label>
-          <label><span class="field-label">Ort</span><input name="city" maxlength="120" autocomplete="off"></label>
-          <label><span class="field-label">Land</span><input name="country" maxlength="100" autocomplete="off"></label>
-          <label><span class="field-label">Unsere Kundennummer</span><input name="customerNumber" maxlength="100" autocomplete="off"></label>
-          <label class="span-all"><span class="field-label">Kontakt (optional)</span><input name="contact" maxlength="2000" autocomplete="off" placeholder="Telefon, E-Mail, Ansprechpartner"></label>
-        </div>
-        <p class="field-error" data-supplier-error hidden></p>`;
-      const error = form.querySelector("[data-supplier-error]");
-      CalightModal.openOver({
-        title: "Lieferant anlegen",
-        content: form,
-        initialFocus: '[name="name"]',
-        actions: [
-          { label: "Abbrechen", value: null },
-          {
-            label: "Anlegen",
-            primary: true,
-            validate: true,
-            onClick: async () => {
-              const body = Object.fromEntries([...new FormData(form).entries()].map(([key, value]) => [key, String(value).trim()]));
-              try {
-                const supplier = await api("/api/purchase-orders/suppliers", { method: "POST", body });
-                const entry = { id: supplier.id, number: supplier.supplierNumber, name: supplier.name };
-                suppliers.push(entry);
-                choose(entry);
-                onCreated?.(entry);
-                return true;
-              } catch (exception) {
-                error.textContent = exception.message;
-                error.hidden = false;
-                return false;
-              }
-            },
-          },
-        ],
-      });
-    };
     // Neu angelegte oder zugewiesene Lieferanten auch in die Referenzliste (z. B. Lieferantenfilter).
     select.addEventListener("change", () => {
       const option = select.selectedOptions[0];
@@ -113,7 +64,7 @@
       suppliers.push(entry);
       onCreated?.(entry);
     });
-    return CalightPartnerPicker.attach(select, { purpose: "purchases", fallbackCreate: legacyCreate });
+    return CalightPartnerPicker.attach(select, { purpose: "purchases" });
   }
 
   globalThis.CalightPurchaseOrders = Object.freeze({ href, badge, originBadge, statusBadges, listStatus, jobLabel, money, today, supplierLabel, postForm, supplierPicker });
