@@ -117,9 +117,11 @@ final readonly class PurchaseOrderPdfService
     {
         $street = trim((string) ($supplier['street'] ?? '') . ' ' . (string) ($supplier['houseNumber'] ?? ''));
         $place = trim((string) ($supplier['postalCode'] ?? '') . ' ' . (string) ($supplier['city'] ?? ''));
+        // Phase 4.3: Ansprechpartner und Adresszusatz aus dem festgehaltenen Datenstand.
+        $person = is_array($supplier['contactPerson'] ?? null) && ($supplier['contactPerson']['name'] ?? '') !== '' ? 'z. Hd. ' . $supplier['contactPerson']['name'] : '';
         $lines = $street !== '' || $place !== ''
-            ? [(string) $supplier['name'], $street, $place, (string) ($supplier['country'] ?? '')]
-            : [(string) $supplier['name'], ...(preg_split('/\R/u', (string) ($supplier['contact'] ?? '')) ?: [])];
+            ? [(string) $supplier['name'], $person, (string) ($supplier['extension'] ?? ''), $street, $place, (string) ($supplier['country'] ?? '')]
+            : [(string) $supplier['name'], $person, ...(preg_split('/\R/u', (string) ($supplier['contact'] ?? '')) ?: [])];
         return array_values(array_filter($lines, static fn (string $line): bool => trim($line) !== ''));
     }
 

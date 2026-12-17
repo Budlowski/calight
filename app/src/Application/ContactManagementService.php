@@ -172,7 +172,7 @@ final readonly class ContactManagementService
             'permissions' => [
                 'write' => $canWrite, 'roles' => $canRoles,
                 'move' => $canWrite && count(array_filter($this->books($actor), static fn (array $b): bool => $b['canWrite'])) > 1,
-                'delete' => $canWrite && $references['roles'] + $references['relations'] + $references['documents'] + $references['migrated'] === 0,
+                'delete' => $canWrite && $references['roles'] + $references['relations'] + $references['documents'] + $references['migrated'] + $references['processes'] === 0,
                 'photo' => $canWrite && ContactPhotoService::available(),
             ],
         ];
@@ -312,6 +312,7 @@ final readonly class ContactManagementService
                 $references['roles'] > 0 ? 'Geschäftsrollen (Kunde/Lieferant)' : null,
                 $references['relations'] > 0 ? 'Beziehungen zu anderen Kontakten' : null,
                 $references['documents'] > 0 ? 'verknüpfte Dokumente' : null,
+                $references['processes'] > 0 ? 'Ansprechpartner in Geschäftsvorgängen' : null,
                 $references['migrated'] > 0 ? 'Übernahmenachweis aus den bisherigen Kunden- und Lieferantendaten' : null,
             ]);
             if ($reasons !== []) {

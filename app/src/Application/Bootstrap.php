@@ -158,7 +158,8 @@ final readonly class Bootstrap
                     $this->config->backupsPath !== '' ? $this->config->backupsPath : dirname($this->config->databasePath, 2) . '/backups'))),
             new NumberRangeController($view, new NumberRangeService($this->pdo, $numberRanges)),
             new \App\Security\LoginThrottle($this->pdo, $this->config->trustedProxies),
-            new \App\Http\ContactController($view, $contactManagement, new ContactBookService($contactRepository), $offerService, $orderService, $purchaseOrderService),
+            new \App\Http\ContactController($view, $contactManagement, new ContactBookService($contactRepository), $offerService, $orderService, $purchaseOrderService,
+                new ContactPickerService($this->pdo, new BusinessPartnerInfo($this->pdo), $contactBookAccess, $contactService)),
         );
     }
 }

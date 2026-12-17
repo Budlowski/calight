@@ -222,6 +222,31 @@ final class VCardDocument
         return $result;
     }
 
+    /**
+     * Alle Anschriften mit stabilem Schlüssel für die Auswahl in Geschäftsvorgängen (Phase 4.3):
+     * X-CALIGHT-ID, sonst ein Inhaltsschlüssel (bleibt gleich, solange die Anschrift unverändert ist).
+     *
+     * @return list<array{key:string,purpose:string,label:string,main:bool,extension:string,street:string,house_number:string,postal_code:string,city:string,country:string}>
+     */
+    public function addressList(): array
+    {
+        $result = [];
+        foreach ($this->card->select('ADR') as $address) {
+            $parts = $this->parts($address, 7);
+            $id = $this->parameter($address, 'X-CALIGHT-ID');
+            $purpose = strtolower($this->parameter($address, 'X-CALIGHT-PURPOSE'));
+            $main = $this->isPreferred($address);
+            $result[] = [
+                'key' => $id !== '' ? $id : 'adr-' . substr(hash('sha256', implode("\x1f", $parts)), 0, 16),
+                'purpose' => in_array($purpose, self::ADDRESS_PURPOSES, true) ? $purpose : ($main ? 'invoice' : 'other'),
+                'label' => $this->parameter($address, 'X-CALIGHT-LABEL'),
+                'main' => $main,
+                'extension' => $parts[1],
+            ] + $this->addressValues($address);
+        }
+        return $result;
+    }
+
     /** @return list<string> */
     public function categories(): array
     {

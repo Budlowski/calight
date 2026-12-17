@@ -156,6 +156,10 @@ final readonly class WorkReportService
         if ($original === null && !$this->customerIsActive($customerId)) {
             throw new OrderValidationException(['Bitte einen aktiven Kunden auswählen.']);
         }
+        // Phase 4.3: optionaler Ansprechpartner aus den Beziehungen des Kunden; der Name wird als
+        // Text übernommen (festgeschrieben mit der Einreichung), die Person bleibt verknüpft.
+        $personId = $original !== null ? ($original['contact_person_id'] ?? null) : $this->newContactPerson($customerId, $input, null);
+        $personName = $original === null && $personId !== null ? ((new BusinessPartnerInfo($this->pdo))->person($personId)['name'] ?? '') : '';
         $date = trim((string) ($input['workDate'] ?? '')) ?: date('Y-m-d');
         $this->validDate($date, 'Leistungsdatum');
         $id = Uuid::v4();
@@ -170,7 +174,7 @@ final readonly class WorkReportService
                 'project_id' => $projectId,
                 'work_date' => $original['work_date'] ?? $date,
                 'work_date_to' => $original['work_date_to'] ?? null,
-                'contact_person' => $original['contact_person'] ?? '',
+                'contact_person' => $original['contact_person'] ?? $personName,
                 'work_location' => $original['work_location'] ?? '',
                 'description' => $original['description'] ?? '',
                 'notes' => $original['notes'] ?? '',
@@ -186,6 +190,7 @@ final readonly class WorkReportService
                     $this->copyRows($this->reports->labor((string) $original['id']), $id));
                 $this->reports->replaceProof($id, $labor, $this->copyRows($this->reports->materials((string) $original['id']), $id));
             }
+            $this->setContactPerson($id, $personId);
             $this->pdo->commit();
         } catch (Throwable $exception) {
             if ($this->pdo->inTransaction()) {
@@ -205,6 +210,7 @@ final readonly class WorkReportService
         $result = $this->summary($row, $actor);
         $result += [
             'contactPerson' => $row['contact_person'],
+            'contactPersonId' => $row['contact_person_id'] ?? null,
             'workLocation' => (string) ($row['work_location'] ?? ''),
             'description' => $row['description'],
             'notes' => $row['notes'],
@@ -261,11 +267,15 @@ final readonly class WorkReportService
         $labor = $this->validateLabor($input['labor'] ?? [], $id, (string) $current['work_date'], $this->reports->laborIds($id));
         $header = $this->validateHeader($input) + self::laborPeriod($labor, (string) $current['work_date']);
         $materials = $this->validateMaterials($input['materials'] ?? [], $id);
+        $personId = array_key_exists('contactPersonId', $input)
+            ? $this->newContactPerson((string) $current['customer_id'], $input, $current['contact_person_id'] ?? null)
+            : ($current['contact_person_id'] ?? null);
         $this->pdo->exec('BEGIN IMMEDIATE');
         try {
             if (!$this->reports->updateDraft($id, $this->version($input), [...$header, 'updated_at' => Clock::now()])) {
                 throw new OrderValidationException(['Der Rapport wurde zwischenzeitlich geändert oder eingereicht. Bitte neu laden.']);
             }
+            $this->setContactPerson($id, $header['contact_person'] === '' ? null : $personId);
             $this->reports->replaceProof($id, $labor, $materials);
             (new ReportTimeBookings($this->pdo))->syncWorkReport($id, (string) $actor['id'], Clock::now());
             $this->pdo->commit();
@@ -1023,6 +1033,31 @@ final readonly class WorkReportService
             'type' => (string) $row['calculation_type'], 'quantity' => '1.000',
             'costPrice' => (string) $row['cost_price'], 'markupPercent' => (string) $row['markup_percent'],
         ]])['positionTotal'];
+    }
+
+    /**
+     * Gewählter Ansprechpartner (contactPersonId): neue Personen müssen aktive Ansprechpartner des
+     * Kunden sein; die bisherige Zuordnung bleibt ohne erneute Prüfung gültig.
+     *
+     * @param array<string,mixed> $input
+     */
+    private function newContactPerson(string $customerId, array $input, ?string $current): ?string
+    {
+        $personId = trim((string) ($input['contactPersonId'] ?? ''));
+        if ($personId === '' || $personId === $current) {
+            return $personId === '' ? null : $personId;
+        }
+        $error = (new BusinessPartnerInfo($this->pdo))->selectionError('customer', $customerId, $personId, null, false);
+        if ($error !== null) {
+            throw new OrderValidationException([$error]);
+        }
+        return $personId;
+    }
+
+    private function setContactPerson(string $id, ?string $personId): void
+    {
+        $this->pdo->prepare("UPDATE work_reports SET contact_person_id = :person WHERE id = :id AND status = 'draft'")
+            ->execute(['person' => $personId, 'id' => $id]);
     }
 
     private function customerIsActive(string $customerId): bool
