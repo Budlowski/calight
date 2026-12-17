@@ -131,8 +131,8 @@
   };
 
   // Kommunikation: bevorzugte Telefonnummer und E-Mail (zentral serverseitig ermittelt), je eigene Zeile.
-  const phoneLink = (item) => (item.phone ? `<a class="contact-comm-line" href="${esc(telHref(item.phone))}" data-stop-row data-icon="phone">${esc(item.phone)}</a>` : "");
-  const mailLink = (item) => (item.email ? `<a class="contact-comm-line" href="mailto:${esc(item.email)}" data-stop-row data-icon="mail">${esc(item.email)}</a>` : "");
+  const phoneLink = (item) => (item.phone ? `<a class="contact-comm-line" href="${esc(telHref(item.phone))}" data-stop-row data-icon="phone"><span class="contact-comm-text">${esc(item.phone)}</span></a>` : "");
+  const mailLink = (item) => (item.email ? `<a class="contact-comm-line" href="mailto:${esc(item.email)}" data-stop-row data-icon="mail" title="${esc(item.email)}"><span class="contact-comm-text">${esc(item.email)}</span></a>` : "");
   const communication = (item) => [phoneLink(item), mailLink(item)].filter(Boolean).join("") || '<span class="muted">–</span>';
 
   // Bei Personen die verknüpfte Organisation (Beziehung), sonst die Organisation aus der vCard.
@@ -142,7 +142,7 @@
   const showBooks = () => Boolean(root.querySelector("#contact-book-filter:not([hidden])"));
   const bookBadge = (item) => (item.bookName && showBooks() ? `<span class="contact-book-tag" data-icon="contact" title="Kontaktbuch">${esc(item.bookName)}</span>` : "");
   const nameCell = (item) => `<span class="contact-name-cell">${avatar(item)}<span><strong>${esc(item.displayName)}</strong>`
-    + `<small><span data-icon="${kindIcon(item.kind)}" aria-hidden="true"></span>${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}</small>${bookBadge(item)}</span></span>`;
+    + `<small><span data-icon="${kindIcon(item.kind)}" aria-hidden="true"></span>${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}${bookBadge(item)}</small></span></span>`;
   const sourceBadge = (item) => (item.status === "source_missing" ? '<span class="status-badge status-in_progress" title="Auf dem CardDAV-Server nicht mehr vorhanden; letzter bekannter Stand">Quelle fehlt</span>' : "");
 
   const rowClass = (item) => (item.status === "archived" ? ' class="archived-row"' : "");
@@ -152,13 +152,13 @@
     return `
     <thead><tr>
       ${header("name", "Name", "cell-title contact-col-name")}<th class="cell-text contact-col-roles">Rollen</th><th class="cell-text contact-col-comm">Kommunikation</th>
-      ${header("city", "Ort", "cell-text contact-col-place")}${header("updated", "Geändert", "cell-date")}
+      ${header("city", "Ort", "cell-text contact-col-place")}${header("updated", "Geändert", "cell-date contact-col-date")}
     </tr></thead>
     <tbody>${items.map((item) => `
       <tr tabindex="0" data-href="${contactHref(item.id)}"${rowClass(item)}>
         <td class="cell-title">${nameCell(item)}</td>
         <td class="cell-text"><span class="contact-badges">${roleBadges(item) || '<span class="muted">–</span>'}${item.status === "archived" ? '<span class="status-badge status-archived">Archiviert</span>' : ""}${sourceBadge(item)}</span></td>
-        <td class="cell-text contact-communication">${communication(item)}</td>
+        <td class="cell-text"><div class="contact-communication">${communication(item)}</div></td>
         <td class="cell-text">${esc(placeLine(item) || "–")}</td>
         <td class="cell-date">${format.date(item.updatedAt)}</td>
       </tr>`).join("")}</tbody>`;
@@ -168,15 +168,14 @@
     syncTabs();
     const badges = `${roleBadges(item)}${item.status === "archived" ? '<span class="status-badge status-archived">Archiviert</span>' : ""}${sourceBadge(item)}`;
     const place = placeLine(item);
-    const body = [place ? `<span class="contact-comm-line" data-icon="map-pin">${esc(place)}</span>` : "", phoneLink(item), mailLink(item)].filter(Boolean).join("");
+    const body = [phoneLink(item), mailLink(item), place ? `<span class="contact-comm-line" data-icon="map-pin"><span class="contact-comm-text">${esc(place)}</span></span>` : ""].filter(Boolean).join("");
     const book = bookBadge(item);
     return `
     <article class="overview-card contact-card${item.status === "archived" ? " archived-row" : ""}" tabindex="0" data-href="${contactHref(item.id)}">
       <div class="contact-card-head">${avatar(item)}<div class="contact-card-title"><div class="overview-card-title" title="${esc(item.displayName)}">${esc(item.displayName)}</div>
-        <small class="muted">${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}</small></div>
+        <small class="muted">${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}</small>${book}</div>
         ${badges ? `<div class="contact-badges contact-card-badges">${badges}</div>` : ""}</div>
       ${body ? `<div class="contact-card-body">${body}</div>` : ""}
-      ${book ? `<div class="contact-card-foot">${book}</div>` : ""}
     </article>`;
   };
 
