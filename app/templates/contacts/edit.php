@@ -42,7 +42,7 @@ $backUrl = $isNew ? ($relateTo !== null ? '/contacts/' . rawurlencode($relateTo[
             <?php endif; ?>
             <p class="notice contact-target-notice contact-editor-wide" data-icon="refresh-cw" data-book-target<?= ($singleBook['kind'] ?? '') === 'carddav' ? '' : ' hidden' ?>>Speicherziel: externes Kontaktbuch „<span data-book-target-name><?= $escape((string) ($singleBook['name'] ?? '')) ?></span>“. Der Kontakt wird direkt auf dem CardDAV-Server angelegt; Geschäftsrollen und interne Angaben bleiben nur in Calight.</p>
         <?php endif; ?>
-        <section class="card form-stack">
+        <section class="card form-stack contact-editor-wide">
             <div class="section-heading">
                 <h1><?= $isNew ? ($relateTo !== null ? 'Neue Person für ' . $escape($relateTo['displayName']) : $escape($newLabel)) : $escape($contact['displayName']) . ' bearbeiten' ?></h1>
             </div>
