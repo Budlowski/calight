@@ -224,13 +224,17 @@ final class CardDavWriteTest extends TestCase
                 'version' => (int) $this->row($env['pdo'], $contact['id'])['version']], $actor);
             $server['writes'] = [];
 
-            // Büro mit Buchrecht „Lesen“: schreibgeschützt.
+            // Büro mit Buchrecht „Lesen“, Schreibfreigabe erteilt: Administratoren schreiben, das Büro nicht.
             $env['pdo']->exec("UPDATE contact_book_permissions SET access = 'read' WHERE book_id = '{$bookId}'");
             $this->assertSame(false, $env['contacts']->detail($contact['id'], self::OFFICE)['permissions']['write']);
+            $this->assertSame(true, $env['contacts']->detail($contact['id'], self::ADMIN)['permissions']['write'], 'Administrator schreibt trotz Büro-Leserecht.');
             $this->assertThrows(AccessDeniedException::class, fn () => $edit(self::OFFICE));
-            // Ohne ausdrückliche Schreibfreigabe auch für Administratoren schreibgeschützt.
+            // Ohne Schreibfreigabe des Buchs auch für Administratoren schreibgeschützt.
+            $env['pdo']->exec("UPDATE contact_books SET write_enabled = 0 WHERE id = '{$bookId}'");
             $this->assertThrows(AccessDeniedException::class, fn () => $edit(self::ADMIN));
             $this->assertThrows(AccessDeniedException::class, fn () => $env['contacts']->create(['book_id' => $bookId, 'card' => ['kind' => 'org', 'organization' => 'X']], self::ADMIN));
+            $this->assertSame('Schreiben auf dem Server ist für dieses Kontaktbuch nicht freigegeben.', $env['contacts']->detail($contact['id'], self::ADMIN)['permissions']['readOnlyReason']);
+            $env['pdo']->exec("UPDATE contact_books SET write_enabled = 1 WHERE id = '{$bookId}'");
             $env['pdo']->exec("UPDATE contact_book_permissions SET access = 'write' WHERE book_id = '{$bookId}'");
 
             // Server erlaubt nur Lesen, Buch pausiert, Modul aus, Abgleich ausstehend: schreibgeschützt mit Grund.
@@ -310,6 +314,24 @@ final class CardDavWriteTest extends TestCase
             $this->assertTrue(is_string($notice) && str_contains($notice, 'unklar'), 'Hinweis bei unklarem Ausgang.');
             $this->assertSame($localBook, $this->row($env['pdo'], $kunde)['book_id']);
             $this->assertSame(1, (int) $env['pdo']->query("SELECT COUNT(*) FROM contact_events WHERE contact_id = '{$kunde}' AND event_type = 'needs_review'")->fetchColumn());
+            // Ressource noch auf dem Server (lesend geprüft): vorgemerkt, der Abgleich legt keine Dublette an.
+            $this->assertSame(1, (int) $env['pdo']->query("SELECT COUNT(*) FROM carddav_tombstones WHERE contact_id = '{$kunde}'")->fetchColumn());
+            $before = $this->count($env['pdo'], $bookId);
+            $server['changes'][$href] = ++$server['version'];
+            $result = $env['sync']->syncManually($bookId, self::ADMIN);
+            $this->assertSame([0, 1], [$result['summary']['created'], $result['summary']['failed']], 'Gemeldet statt neu angelegt.');
+            $this->assertSame($before, $this->count($env['pdo'], $bookId));
+            // Auf dem Server gelöscht: Vormerkung erledigt.
+            unset($server['cards'][$href]);
+            $server['changes'][$href] = ++$server['version'];
+            $env['sync']->syncManually($bookId, self::ADMIN);
+            $this->assertSame(0, (int) $env['pdo']->query('SELECT COUNT(*) FROM carddav_tombstones')->fetchColumn());
+
+            // Kopieren: neue ID und UID, Quelle und Server unverändert, keine Rollen.
+            $server['writes'] = [];
+            $copy = $env['contacts']->copy($kunde, $localBook, self::ADMIN);
+            $this->assertTrue($copy !== $kunde && $this->row($env['pdo'], $copy)['uid'] !== $this->row($env['pdo'], $kunde)['uid'], 'Eigenständige Kopie.');
+            $this->assertSame([[], 0], [$server['writes'], (int) $env['pdo']->query("SELECT COUNT(*) FROM customers WHERE contact_id = '{$copy}'")->fetchColumn()]);
             $this->assertIntegrity($env['pdo']);
         });
     }
@@ -486,6 +508,7 @@ final class CardDavWriteTest extends TestCase
             $this->assertTrue($integrated['sync']['ok'], $integrated['sync']['message']);
             // Ausdrückliche Schreibfreigabe (wie Kontaktbuchverwaltung „Lesen und schreiben“).
             $pdo->prepare("UPDATE contact_book_permissions SET access = 'write' WHERE book_id = :id")->execute(['id' => $integrated['bookId']]);
+            $pdo->prepare('UPDATE contact_books SET write_enabled = 1 WHERE id = :id')->execute(['id' => $integrated['bookId']]);
             $server['writes'] = [];
             $test(['pdo' => $pdo, 'modules' => $modules, 'sync' => $sync, 'contacts' => $management, 'bookId' => $integrated['bookId']], $server);
             $this->assertTrue(!str_contains(json_encode($server['writes'], JSON_INVALID_UTF8_SUBSTITUTE) ?: '', 'geheim'), 'Kein Passwort im Inhalt.');

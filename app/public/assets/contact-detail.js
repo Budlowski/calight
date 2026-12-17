@@ -307,34 +307,59 @@
     });
   });
 
+  const bookLabel = (book) => `${book.name}${book.kind === "carddav" ? " (CardDAV)" : ""}`;
+  const bookSelect = (list) => `<select name="book_id" required>${list.map((book) => `<option value="${esc(book.id)}" data-kind="${esc(book.kind)}">${esc(bookLabel(book))}</option>`).join("")}</select>`;
+
+  // Verschieben: gleiche Kontakt-ID, Rollen, Beziehungen und Dokumente. Extern → lokal löscht den
+  // Kontakt danach auf dem Server; das steht ausdrücklich im Dialog und auf der Schaltfläche.
   root.querySelector("[data-move]")?.addEventListener("click", () => {
     closeMenu();
-    const label = (book) => `${book.name}${book.kind === "carddav" ? " (CardDAV)" : ""}`;
+    const targets = books.filter((book) => book.id !== contact.book.id && (!external || book.kind === "local"));
     const form = dialogForm(`
-      <p class="muted">Aktuell: ${esc(contact.book.name)}${external ? " (CardDAV)" : ""}. Kontakt-ID, Rollen, Beziehungen und Dokumente bleiben unverändert.</p>
-      ${field("Ziel-Kontaktbuch", `<select name="book_id" required>${books.map((book) => `<option value="${esc(book.id)}" data-kind="${esc(book.kind)}">${esc(label(book))}</option>`).join("")}</select>`)}
-      <p class="muted" data-move-hint></p>`);
+      <p class="muted">Aktuell: ${esc(bookLabel(contact.book))}. Kontakt-ID, Geschäftsrollen, Beziehungen und Dokumente bleiben erhalten.</p>
+      ${field("Ziel-Kontaktbuch", bookSelect(targets))}
+      <p class="notice notice-warning" data-move-hint hidden></p>`);
     const hint = form.querySelector("[data-move-hint]");
     const select = form.elements.book_id;
     const updateHint = () => {
       const kind = select.selectedOptions[0]?.dataset.kind;
       hint.textContent = external
-        ? "Der Kontakt wird in das lokale Kontaktbuch übernommen und anschließend auf dem CardDAV-Server gelöscht (auch auf anderen Geräten). Scheitert die Löschung eindeutig, bleibt alles unverändert."
+        ? `Danach wird „${contact.displayName}“ aus dem Adressbuch „${contact.book.name}“ auf dem CardDAV-Server gelöscht – auch auf allen Geräten, die dieses Adressbuch nutzen. Soll der Server unverändert bleiben, stattdessen „Lokale Kopie anlegen“ wählen.`
         : kind === "carddav"
           ? "Der Kontakt wird auf dem CardDAV-Server angelegt und ist danach auch auf anderen Geräten sichtbar. Geschäftsrollen und interne Angaben bleiben nur in Calight."
           : "";
+      hint.hidden = hint.textContent === "";
     };
     select.addEventListener("change", updateHint);
     updateHint();
     Calight.createDialog({
-      title: external ? "In lokales Kontaktbuch übernehmen" : "In anderes Kontaktbuch verschieben",
+      title: external ? "In lokales Kontaktbuch verschieben" : "In anderes Kontaktbuch verschieben",
       form,
-      submitLabel: external ? "Übernehmen" : "Verschieben",
+      submitLabel: external ? "Verschieben und auf dem Server löschen" : "Verschieben",
       discardMessage: "Auswahl verwerfen?",
       submit: async () => {
         const result = await api(`${base}/move`, { method: "POST", body: { book_id: value(form, "book_id"), version: contact.version } });
         if (result?.notice) sessionStorage.setItem("calight-contact-notice", result.notice);
         reload();
+      },
+    });
+  });
+
+  // Kopieren: neue, unabhängige Kontaktkarte ohne Rollen und Verlauf; die Quelle bleibt unverändert.
+  root.querySelector("[data-copy]")?.addEventListener("click", () => {
+    closeMenu();
+    const targets = external ? books.filter((book) => book.kind === "local") : books;
+    const form = dialogForm(`
+      <p class="muted">Es entsteht ein eigenständiger Kontakt mit denselben Kontaktdaten. Geschäftsrollen, Beziehungen, Dokumente und Verlauf werden nicht übernommen.${external ? " Auf dem CardDAV-Server ändert sich nichts." : ""}</p>
+      ${field("Ziel-Kontaktbuch", bookSelect(targets))}`);
+    Calight.createDialog({
+      title: external ? "Lokale Kopie anlegen" : "Kontakt kopieren",
+      form,
+      submitLabel: "Kopie anlegen",
+      discardMessage: "Auswahl verwerfen?",
+      submit: async () => {
+        const result = await api(`${base}/copy`, { method: "POST", body: { book_id: value(form, "book_id") } });
+        location.href = `/contacts/${encodeURIComponent(result.id)}`;
       },
     });
   });

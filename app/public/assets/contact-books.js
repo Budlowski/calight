@@ -21,6 +21,18 @@
     return parts.length ? parts.join(", ") : "keine Änderungen";
   }
 
+  /**
+   * Rechte in einer Zeile: bei externen Büchern Schreibfreigabe (Server) und Bürozugriff getrennt.
+   * Administratoren schreiben in externe Bücher, sobald die Schreibfreigabe erteilt ist.
+   */
+  function accessText(book) {
+    const office = `Büro: ${ACCESS_LABELS[book.officeAccess] || ACCESS_LABELS.none}`;
+    if (book.kind !== "carddav") return office;
+    const server = book.external?.remoteAccess;
+    if (["read", "none"].includes(server)) return `Server nur lesend · ${office}`;
+    return `${book.writeEnabled ? "Schreiben freigegeben" : "Nur lesen"} · ${office}`;
+  }
+
   /** Zeile eines Buchs (DOM-frei, für Tests exportiert). */
   function bookRow(book, esc, dateTime = (value) => value || "–") {
     const removed = Boolean(book.archivedAt);
@@ -47,6 +59,7 @@
         `<button class="icon-button" type="button" data-sync-book="${esc(book.id)}" data-icon="refresh-cw" title="Jetzt aktualisieren" aria-label="Jetzt aktualisieren"${syncable ? "" : " disabled"}></button>`,
         `<button class="icon-button" type="button" data-edit-book="${esc(book.id)}" data-icon="square-pen" title="Bearbeiten" aria-label="Bearbeiten"></button>`,
         menu([
+          book.isDefault || !book.writeEnabled ? "" : `<button type="button" data-default-book="${esc(book.id)}" data-icon="user-check">Als Standard festlegen</button>`,
           `<button type="button" data-${paused ? "resume" : "pause"}-book="${esc(book.id)}" data-icon="${paused ? "play" : "pause"}">${paused ? "Abgleich fortsetzen" : "Abgleich pausieren"}</button>`,
           `<button type="button" data-convert-book="${esc(book.id)}" data-icon="folder-input">In lokales Kontaktbuch umwandeln</button>`,
           `<button type="button" class="danger" data-remove-book="${esc(book.id)}" data-icon="trash">Entfernen</button>`,
@@ -66,13 +79,13 @@
       <td class="contact-book-source">${source}</td>
       <td class="cell-count">${removed || !Number(book.contactCount) ? Number(book.contactCount) || 0
         : `<a href="/contacts?book=${encodeURIComponent(book.id)}&amp;status=all" title="Kontakte dieses Buchs anzeigen">${Number(book.contactCount)}</a>`}</td>
-      <td>${esc(ACCESS_LABELS[book.officeAccess] || ACCESS_LABELS.none)}</td>
+      <td>${esc(accessText(book))}</td>
       <td class="contact-book-sync">${sync}</td>
       <td class="cell-actions"><span class="contact-book-actions">${actions}</span></td>
     </tr>`;
   }
 
-  globalThis.CalightContactBooks = Object.freeze({ ACCESS_LABELS, bookRow, summaryText });
+  globalThis.CalightContactBooks = Object.freeze({ ACCESS_LABELS, accessText, bookRow, summaryText });
 
   const root = typeof document === "undefined" ? null : document.querySelector("#contact-books-app");
   if (!root) return;
@@ -98,14 +111,17 @@
     const form = document.createElement("form");
     form.className = "form-stack";
     form.noValidate = true;
-    const serverReadOnly = book?.kind === "carddav" && ["read", "none"].includes(book.external?.remoteAccess);
+    const external = book?.kind === "carddav";
+    const serverReadOnly = external && ["read", "none"].includes(book.external?.remoteAccess);
     form.innerHTML = `
-      <label><span class="field-label">Name <span aria-hidden="true">*</span></span><input name="name" maxlength="100" required value="${esc(book?.name || "")}"></label>
+      <label><span class="field-label">Name <span aria-hidden="true">*</span></span><input name="name" maxlength="100" required value="${esc(book?.name || "")}">
+        ${external ? '<small class="muted">Unabhängig vom Namen auf dem Server.</small>' : ""}</label>
+      ${external ? `<label class="check-inline"><input type="checkbox" name="write_enabled"${book.writeEnabled ? " checked" : ""}${serverReadOnly ? " disabled" : ""}> Schreiben auf dem Server freigeben</label>
+        <small class="muted">${serverReadOnly ? "Der CardDAV-Server erlaubt für dieses Adressbuch nur das Lesen."
+          : "Ohne Freigabe ist das Buch in Calight schreibgeschützt. Mit Freigabe können Administratoren Kontakte anlegen, ändern und löschen – direkt auf dem Server."}</small>` : ""}
       <label><span class="field-label">Bürozugriff</span><select name="office_access">
-        ${Object.entries(ACCESS_LABELS).map(([key, label]) => `<option value="${key}"${key === (book?.officeAccess || "write") ? " selected" : ""}${key === "write" && serverReadOnly ? " disabled" : ""}>${esc(label)}${key === "write" && serverReadOnly ? " (Server erlaubt nur Lesen)" : ""}</option>`).join("")}
-      </select>${book?.kind === "carddav" ? `<small class="muted">${serverReadOnly
-        ? "Der CardDAV-Server erlaubt für dieses Adressbuch nur das Lesen."
-        : "„Lesen und schreiben“ ändert Kontakte direkt auf dem CardDAV-Server (nur bei aktiver Verbindung und abgeglichenem Buch)."} Der Name in Calight ist unabhängig vom Servernamen.</small>` : ""}</label>
+        ${Object.entries(ACCESS_LABELS).map(([key, label]) => `<option value="${key}"${key === (book?.officeAccess || "write") ? " selected" : ""}>${esc(label)}</option>`).join("")}
+      </select>${external ? '<small class="muted">„Lesen und schreiben“ setzt die Schreibfreigabe voraus.</small>' : ""}</label>
       <p class="field-error" data-dialog-error hidden></p>`;
     Calight.createDialog({
       title: book ? "Kontaktbuch bearbeiten" : "Kontaktbuch anlegen",
@@ -114,6 +130,10 @@
       discardMessage: "Eingaben verwerfen?",
       submit: async () => {
         const payload = { name: form.elements.name.value.trim(), office_access: form.elements.office_access.value };
+        if (external) {
+          payload.write_enabled = form.elements.write_enabled.checked;
+          if (payload.office_access === "write" && !payload.write_enabled) throw new Error("Für „Lesen und schreiben“ bitte zuerst das Schreiben auf dem Server freigeben.");
+        }
         if (!payload.name) throw new Error("Bitte einen Namen angeben.");
         await api(book ? `/api/contact-books/${encodeURIComponent(book.id)}` : "/api/contact-books", { method: book ? "PUT" : "POST", body: payload });
         notify(message, book ? "Kontaktbuch gespeichert." : "Kontaktbuch angelegt.", "success");
@@ -167,7 +187,7 @@
     if (edit) return editor(edit);
     const makeDefault = find("data-default-book");
     if (makeDefault) {
-      const ok = await CalightModal.confirm({ title: "Standardbuch ändern?", html: `<p>Neue Kontakte werden künftig in „${esc(makeDefault.name)}“ angelegt.</p>`, confirmLabel: "Als Standard festlegen" });
+      const ok = await CalightModal.confirm({ title: "Standardbuch ändern?", html: `<p>Neue Kontakte werden künftig in „${esc(makeDefault.name)}“ angelegt.${makeDefault.kind === "carddav" ? " Sie werden dabei direkt auf dem CardDAV-Server gespeichert. Ist das Buch nicht erreichbar, meldet Calight das, statt lokal zu speichern." : ""}</p>`, confirmLabel: "Als Standard festlegen" });
       if (!ok) return;
       return api(`/api/contact-books/${encodeURIComponent(makeDefault.id)}/default`, { method: "POST", body: {} }).then(load, (error) => notify(message, error.message, "error"));
     }

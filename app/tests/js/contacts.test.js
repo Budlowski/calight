@@ -72,4 +72,10 @@ const pausedRow = bookRow({ id: "b6", name: "P", kind: "carddav", contactCount: 
   external: { state: "paused", stateLabel: "Pausiert", pausedAt: "2026-12-17" } }, esc);
 assert(/data-sync-book="b6"[^>]*disabled/.test(pausedRow) && pausedRow.includes('data-resume-book="b6"'), "paused book");
 
+// Schreibfreigabe getrennt vom Bürozugriff.
+const { accessText } = globalThis.CalightContactBooks;
+same(accessText({ kind: "carddav", writeEnabled: false, officeAccess: "read", external: { remoteAccess: "write" } }), "Nur lesen · Büro: Lesen", "external not released");
+assert(accessText({ kind: "carddav", writeEnabled: true, officeAccess: "read", external: { remoteAccess: "write" } }).startsWith("Schreiben freigegeben · Büro: "), "external released");
+assert(accessText({ kind: "carddav", writeEnabled: true, officeAccess: "read", external: { remoteAccess: "read" } }).startsWith("Server nur lesend"), "server read only");
+
 console.log("contacts.test.js: ok");

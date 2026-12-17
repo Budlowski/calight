@@ -124,13 +124,14 @@ final readonly class ContactManagementService
     {
         $role = $this->requirePermission($actor, 'contacts.read');
         $result = [];
+        $default = $this->repository->newContactBookId();
         foreach ($this->repository->books() as $book) {
             if ($book['archived_at'] !== null || !$this->access->canRead($role, (string) $book['id'])) {
                 continue;
             }
             $canWrite = RolePermissions::allows($role, 'contacts.write') && $this->access->canWrite($role, (string) $book['id']);
             $result[] = ['id' => (string) $book['id'], 'name' => (string) $book['name'], 'kind' => (string) $book['kind'],
-                'isDefault' => (int) $book['is_default'] === 1, 'canWrite' => $canWrite,
+                'isDefault' => $book['id'] === $default, 'canWrite' => $canWrite,
                 'readOnlyReason' => $canWrite ? null : $this->readOnlyReason($book, $role)];
         }
         return $result;
@@ -191,6 +192,7 @@ final readonly class ContactManagementService
                 // Extern → extern ist nicht vorgesehen (Folgeschritt); extern → lokal = Übernahme.
                 'move' => $canWrite && ($external ? $localTargets !== [] : $writeBooks !== []),
                 'takeOver' => $canWrite && $external && $localTargets !== [],
+                'copy' => RolePermissions::allows($role, 'contacts.write') && array_filter($this->books($actor), static fn (array $b): bool => $b['canWrite']) !== [],
                 'delete' => $canWrite && !$referenced,
                 'serverDelete' => $external,
                 'photo' => $canWrite && ContactPhotoService::available(),
@@ -229,8 +231,16 @@ final readonly class ContactManagementService
     {
         $role = $this->requirePermission($actor, 'contacts.write');
         $userId = $this->userId($actor);
-        $bookId = trim((string) ($input['book_id'] ?? '')) ?: $this->contacts->defaultBookId();
+        $chosen = trim((string) ($input['book_id'] ?? ''));
+        $bookId = $chosen !== '' ? $chosen : $this->repository->newContactBookId();
         if (!$this->access->canWrite($role, $bookId)) {
+            if ($chosen === '' && $this->access->canRead($role, $bookId)) {
+                // Standardbuch derzeit nicht beschreibbar: nie still in ein anderes Buch ausweichen.
+                $default = $this->repository->book($bookId) ?? [];
+                throw new ContactConflictException('Das Standardkontaktbuch „' . ($default['name'] ?? '') . '“ ist derzeit nicht beschreibbar ('
+                    . rtrim((string) ($this->readOnlyReason($default, $role) ?? 'kein Schreibrecht'), '.') . '). '
+                    . 'Bitte den Kontakt unter „Kontakte“ anlegen und dort ein anderes Kontaktbuch wählen.');
+            }
             throw new AccessDeniedException('contacts.write');
         }
         $book = $this->repository->book($bookId) ?? throw new ContactValidationException(['Kontaktbuch wurde nicht gefunden.']);
@@ -468,6 +478,39 @@ final readonly class ContactManagementService
             $this->repository->insertEvent(Uuid::v4(), $id, $bookId, 'moved_book', ['from' => $contact['book_id'], 'to' => $bookId], $this->userId($actor), $now);
         });
         return null;
+    }
+
+    /**
+     * Kopiert die Kontaktdaten (vCard) in ein anderes Buch: neue Kontakt-ID und UID, ohne Rollen,
+     * Beziehungen, Dokumente und Verlauf. Der ursprüngliche Kontakt – auch auf dem Server – bleibt
+     * unverändert. In ein externes Buch wird die Kopie direkt auf dem Server angelegt.
+     *
+     * @param array<string,mixed> $actor
+     */
+    public function copy(string $id, string $bookId, array $actor): string
+    {
+        $role = $this->requirePermission($actor, 'contacts.write');
+        $contact = $this->contacts->readable($id, $role);
+        if (!$this->access->canWrite($role, $bookId)) {
+            throw new AccessDeniedException('contacts.write');
+        }
+        $target = $this->repository->book($bookId) ?? throw new ContactValidationException(['Kontaktbuch wurde nicht gefunden.']);
+        $copyId = Uuid::v4();
+        $card = VCardDocument::parse((string) $contact['vcard'])->copyFor($copyId);
+        $userId = $this->userId($actor);
+        if ($target['kind'] === 'carddav') {
+            if ((string) ($target['vcard_version'] ?? '') === '3.0' && $card->version() !== '3.0') {
+                $card = $card->convertedTo('3.0');
+            }
+            ($this->remote ?? throw new ContactConflictException('Externe Kontaktbücher sind hier nur lesbar.'))
+                ->create($copyId, $target, $card, $userId, ['copied_from' => $id]);
+            return $copyId;
+        }
+        $this->transactional(function () use ($copyId, $bookId, $card, $userId, $id): void {
+            $this->contacts->create($copyId, $bookId, $card, $userId, 'active', 'created', ['copied_from' => $id]);
+            $this->photos?->refresh($copyId, $card);
+        });
+        return $copyId;
     }
 
     /**
@@ -797,7 +840,10 @@ final readonly class ContactManagementService
             return 'Der Kontakt fehlt auf dem CardDAV-Server.';
         }
         if (!RolePermissions::allows($role, 'contacts.write') || !$this->access->hasWriteRight($role, (string) ($book['id'] ?? ''))) {
-            return ($book['kind'] ?? 'local') === 'carddav' ? 'Dieses externe Kontaktbuch ist nur zum Lesen freigegeben.' : 'Kein Schreibrecht für dieses Kontaktbuch.';
+            if (($book['kind'] ?? 'local') === 'carddav' && (int) ($book['write_enabled'] ?? 0) !== 1) {
+                return 'Schreiben auf dem Server ist für dieses Kontaktbuch nicht freigegeben.';
+            }
+            return 'Ihre Rolle hat für dieses Kontaktbuch nur Leserecht.';
         }
         return $this->access->externalBlocker((string) $book['id']);
     }

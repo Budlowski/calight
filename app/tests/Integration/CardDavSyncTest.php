@@ -288,7 +288,12 @@ final class CardDavSyncTest extends TestCase
             $this->assertSame(422, $this->send($app, 'PUT', '/api/contact-books/' . $bookId, ['name' => 'Extern', 'office_access' => 'write'])->status, 'Server nur lesend.');
             $env['pdo']->exec("UPDATE contact_books SET remote_access = 'unknown' WHERE id = '{$bookId}'");
             $vcard = $this->contact($env['pdo'], $bookId, 'uid-a')['vcard'];
-            $this->assertSame(200, $this->send($app, 'PUT', '/api/contact-books/' . $bookId, ['name' => 'Extern', 'office_access' => 'write'])->status, 'Ausdrückliche Schreibfreigabe.');
+            $this->assertSame(422, $this->send($app, 'PUT', '/api/contact-books/' . $bookId, ['name' => 'Extern', 'office_access' => 'write'])->status, 'Büro-Schreibrecht nur mit Schreibfreigabe.');
+            $this->assertSame(200, $this->send($app, 'PUT', '/api/contact-books/' . $bookId, ['name' => 'Extern', 'office_access' => 'read', 'write_enabled' => true])->status, 'Schreibfreigabe ohne Büro-Schreibrecht.');
+            $this->assertSame(['read', 1], [$env['pdo']->query("SELECT access FROM contact_book_permissions WHERE book_id = '{$bookId}' AND role = 'office'")->fetchColumn(),
+                (int) $env['pdo']->query("SELECT write_enabled FROM contact_books WHERE id = '{$bookId}'")->fetchColumn()], 'Getrennt gespeichert.');
+            $this->assertSame(200, $this->send($app, 'POST', '/api/contact-books/' . $bookId . '/default', [])->status, 'Beschreibbares externes Buch als Standard.');
+            $this->assertSame($bookId, (new ContactRepository($env['pdo']))->newContactBookId());
             $this->assertSame($vcard, $this->contact($env['pdo'], $bookId, 'uid-a')['vcard'], 'Rechteänderung ändert keine Kontaktdaten.');
         });
     }

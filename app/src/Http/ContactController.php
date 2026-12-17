@@ -94,6 +94,9 @@ final readonly class ContactController
             $notice = $this->contacts->move($p['id'], (string) ($d['book_id'] ?? ''), (int) ($d['version'] ?? 0), $this->actor());
             return $this->contacts->detail($p['id'], $this->actor()) + ['notice' => $notice];
         }));
+        $router->add('POST', '/api/contacts/{id}/copy', fn (Request $r, array $p): Response => $this->mutation($r, function (array $d) use ($p): array {
+            return ['id' => $this->contacts->copy($p['id'], (string) ($d['book_id'] ?? ''), $this->actor())];
+        }));
         // Phase 4.4.3: aktuellen Serverstand eines externen Kontakts laden (Konflikt, unklarer Ausgang).
         $router->add('POST', '/api/contacts/{id}/refresh', fn (Request $r, array $p): Response => $this->mutation($r, function () use ($p): array {
             $result = $this->contacts->refresh($p['id'], $this->actor());

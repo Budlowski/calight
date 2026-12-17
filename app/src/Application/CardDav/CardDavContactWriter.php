@@ -196,16 +196,13 @@ final class CardDavContactWriter
                 $response = $this->http->request('DELETE', $url, $options + ['followRedirects' => false], ['If-Match' => (string) $mapping['etag']]);
             } catch (WebDavException $exception) {
                 if (self::unclear($exception)) {
-                    $this->contacts->insertEvent(Uuid::v4(), $contactId, $targetId, 'needs_review', ['reason' => 'Löschung auf dem CardDAV-Server unklar'], $userId, Clock::now());
-                    return 'Der Kontakt ist jetzt im lokalen Kontaktbuch. Ob er auf dem Server gelöscht wurde, ist unklar (' . $exception->getMessage()
-                        . '). Erscheint er nach dem nächsten Abgleich erneut im externen Kontaktbuch, bitte dort löschen.';
+                    return $this->unclearTakeOver($contact, $contactId, $bookId, $targetId, $bookUrl, (string) $mapping['href'], $options, $userId);
                 }
                 $this->restoreMapping($contactId, $bookId, $mapping, $userId);
                 throw new ContactRemoteException('unreachable', $exception->getMessage() . ' Es wurde nichts geändert.', $contactId);
             }
             if (in_array($response->status, [502, 504], true)) {
-                $this->contacts->insertEvent(Uuid::v4(), $contactId, $targetId, 'needs_review', ['reason' => 'Löschung auf dem CardDAV-Server unklar'], $userId, Clock::now());
-                return 'Der Kontakt ist jetzt im lokalen Kontaktbuch. Ob er auf dem Server gelöscht wurde, ist unklar. Erscheint er nach dem nächsten Abgleich erneut im externen Kontaktbuch, bitte dort löschen.';
+                return $this->unclearTakeOver($contact, $contactId, $bookId, $targetId, $bookUrl, (string) $mapping['href'], $options, $userId);
             }
             if ($response->ok() || in_array($response->status, [404, 410], true)) {
                 return null;
@@ -530,6 +527,45 @@ final class CardDavContactWriter
         } catch (SecretKeyException $exception) {
             throw new ContactRemoteException('unreachable', 'Zugangsdaten nicht lesbar: ' . $exception->getMessage() . ' Es wurde nichts geändert.', $contactId);
         }
+    }
+
+    /**
+     * Unklarer Ausgang der Löschung nach einer Übernahme: Der Serverstand wird lesend geprüft (keine
+     * Wiederholung der Löschung). Ist die Ressource weg, ist alles erledigt. Sonst merkt Calight sie
+     * vor (carddav_tombstones), damit der nächste Abgleich keine Dublette anlegt, und meldet es.
+     *
+     * @param array<string,mixed> $contact
+     * @param array<string,mixed> $options
+     */
+    private function unclearTakeOver(array $contact, string $contactId, string $bookId, string $targetId, string $bookUrl, string $href, array $options, ?string $userId): ?string
+    {
+        if ($this->probe($bookUrl, $href, $options) === 'gone') {
+            return null;
+        }
+        $now = Clock::now();
+        $this->pdo->prepare('INSERT OR REPLACE INTO carddav_tombstones (book_id, href, uid, contact_id, created_at) VALUES (:book, :href, :uid, :contact, :now)')
+            ->execute(['book' => $bookId, 'href' => $href, 'uid' => (string) ($contact['uid'] ?? ''), 'contact' => $contactId, 'now' => $now]);
+        $this->contacts->insertEvent(Uuid::v4(), $contactId, $targetId, 'needs_review', ['reason' => 'Löschung auf dem CardDAV-Server unklar'], $userId, $now);
+        return 'Der Kontakt ist jetzt im lokalen Kontaktbuch. Ob er auf dem Server gelöscht wurde, ist unklar. '
+            . 'Calight legt ihn beim nächsten Abgleich nicht erneut an und meldet ihn dort zur Prüfung; bitte bei Bedarf auf dem Server löschen.';
+    }
+
+    /**
+     * Lesende Prüfung einer Ressource: gone (sicher nicht vorhanden), present oder unknown.
+     *
+     * @param array<string,mixed> $options
+     */
+    private function probe(string $bookUrl, string $href, array $options): string
+    {
+        try {
+            $result = (new CardDavSyncClient($this->http))->fetch($bookUrl, [$href], $options);
+        } catch (Throwable) {
+            return 'unknown';
+        }
+        if (isset($result['cards'][$href])) {
+            return 'present';
+        }
+        return in_array($href, $result['missing'], true) ? 'gone' : 'unknown';
     }
 
     private function markUnclear(string $contactId, string $bookId, ?string $userId): void
