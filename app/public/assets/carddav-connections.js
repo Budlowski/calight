@@ -81,6 +81,17 @@
       }).join("")}</tbody></table></div>`;
   }
 
+  /** Adresse eines Adressbuchs ohne die bereits gezeigte Serveradresse (nur der Pfad), sonst vollständig. */
+  function bookPath(url, baseUrl) {
+    try {
+      const book = new URL(url);
+      const base = new URL(baseUrl);
+      return book.origin === base.origin ? `${book.pathname}${book.search}` : url;
+    } catch {
+      return String(url || "");
+    }
+  }
+
   /** Jüngster erfolgreicher Kontaktabgleich der eingebundenen Bücher (ISO-Zeit oder null). */
   const lastSync = (books) => (books || []).map((book) => book.lastSyncSuccessAt).filter(Boolean).sort().pop() || null;
 
@@ -106,7 +117,7 @@
       <dl class="carddav-facts">
         <div><dt>Server</dt><dd>${esc(serverLabel(connection.baseUrl))}</dd></div>
         <div><dt>Benutzer</dt><dd>${esc(connection.username || "–")}</dd></div>
-        <div><dt>Verbindung geprüft</dt><dd>${esc(dateTime(connection.lastCheckedAt))}</dd></div>
+        <div><dt>Letzter Verbindungstest</dt><dd>${esc(dateTime(connection.lastCheckedAt))}</dd></div>
         ${connection.integrated?.length ? `<div><dt>Letzter Kontaktabgleich</dt><dd>${esc(dateTime(lastSync(connection.integrated)))}</dd></div>` : ""}
         <div><dt>Adressbücher</dt><dd>${books.length === 1 ? "1 Adressbuch" : `${books.length} Adressbücher`}${connection.integrated?.length ? ` · ${connection.integrated.length} eingebunden` : ""}</dd></div>
       </dl>
@@ -119,14 +130,14 @@
           <div><dt>Anmeldung</dt><dd>${esc(AUTH[connection.authScheme] || connection.authScheme)} · Passwort ${connection.secretSet ? "gespeichert" : "nicht gesetzt"}</dd></div>
           <div><dt>Netzbereich</dt><dd>${connection.networkScope === "private" ? "Lokales Netz (ausdrücklich freigegeben)" : "Internet"}</dd></div>
           <div><dt>Verschlüsselung</dt><dd>${http ? "Keine (http, unverschlüsselt)" : connection.tlsVerify ? "https, Zertifikat wird geprüft" : "https, <strong>Zertifikatsprüfung abgeschaltet</strong>"}${!http && connection.caBundlePath ? ` · eigene CA: ${esc(connection.caBundlePath)}` : ""}</dd></div>
-          ${books.map((book) => `<div><dt>${esc(book.name)}</dt><dd>${esc(book.url)}${book.vcardVersions?.length ? ` · vCard ${esc(book.vcardVersions.join(", "))}` : ""}</dd></div>`).join("")}
+          ${books.map((book) => `<div><dt>${esc(book.name)}</dt><dd>${esc(bookPath(book.url, connection.baseUrl))}${book.vcardVersions?.length ? ` · vCard ${esc(book.vcardVersions.join(", "))}` : ""}</dd></div>`).join("")}
         </dl>
       </details>
       <div class="carddav-actions">${actions}</div>
     </article>`;
   }
 
-  globalThis.CalightCardDav = Object.freeze({ STATES, ACCESS, stateLabel, serverLabel, payload, connectionCard, bookList, bookTable });
+  globalThis.CalightCardDav = Object.freeze({ STATES, ACCESS, stateLabel, serverLabel, payload, connectionCard, bookList, bookTable, bookPath });
 
   const root = typeof document === "undefined" ? null : document.querySelector("#carddav-app");
   if (!root) return;
@@ -240,7 +251,7 @@
         <small class="muted">Kann später unabhängig vom Servernamen geändert werden.</small></label>
       <label><span class="field-label">Bürozugriff</span><select name="office_access">
         <option value="read" selected>Lesen</option><option value="none">Kein Zugriff</option></select>
-        <small class="muted">Nach dem Einbinden schreibgeschützt. Schreiben auf dem Server lässt sich danach unter „Kontaktbücher → Bearbeiten“ freigeben. Rollen und Ansprechpartner bleiben in Calight bearbeitbar.</small></label>
+        <small class="muted">Nach dem Einbinden zunächst nur lesend. Schreiben auf dem Server lässt sich danach unter „Kontaktbücher → Bearbeiten“ freigeben. Rollen und Ansprechpartner bleiben in Calight bearbeitbar.</small></label>
       <dl class="project-facts"><div><dt>Recht auf dem Server</dt><dd>${esc(ACCESS[book.access] || ACCESS.unknown)}${book.access === "write" ? " (Schreiben in Calight erst nach Freigabe)" : ""}</dd></div></dl>
       <p class="notice">Nach dem Einbinden werden alle Kontakte einmal vollständig vom Server geladen. Das kann bei großen Adressbüchern etwas dauern. Das Einbinden selbst verändert auf dem Server nichts.</p>
       <p class="field-error" data-dialog-error hidden></p>`;

@@ -220,3 +220,19 @@
         target.requestSubmit();
     });
 })();
+
+// Drei-Punkte-Menüs (details.contact-more-actions): solange das Menü offen ist, keinen
+// Tooltip des Auslösers über den Einträgen anzeigen; beim Schließen wiederherstellen.
+if (typeof document !== "undefined") document.addEventListener("toggle", (event) => {
+  const menu = event.target;
+  if (!(menu instanceof HTMLDetailsElement) || !menu.classList.contains("contact-more-actions")) return;
+  const summary = menu.querySelector(":scope > summary");
+  if (!summary) return;
+  if (menu.open && summary.title) {
+    summary.dataset.title = summary.title;
+    summary.removeAttribute("title");
+  } else if (!menu.open && summary.dataset.title) {
+    summary.title = summary.dataset.title;
+    delete summary.dataset.title;
+  }
+}, true);
