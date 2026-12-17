@@ -2050,6 +2050,7 @@ small > .contact-book-tag { margin-left: 8px; font-size: inherit; }
 .contact-card { gap: 6px; padding: 10px 12px; align-content: start; }
 .contact-card .contact-avatar { width: 38px; height: 38px; flex-basis: 38px; font-size: 13px; }
 .contact-card-head { align-items: flex-start; gap: 12px; }
+.contact-card-head > .contact-avatar { order: 2; } /* Foto rechts oben, Text startet bündig links */
 .contact-name-cell { gap: 12px; }
 .contact-card-title { display: grid; flex: 1 1 auto; min-width: 0; }
 .contact-card .overview-card-title { display: -webkit-box; overflow: hidden; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; }
