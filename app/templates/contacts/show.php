@@ -163,8 +163,8 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                     <?php endif; ?>
                     <?php if ($card['websites'] !== []): ?>
                         <h2>Website</h2>
-                        <dl class="contact-value-list contact-value-compact">
-                            <?php foreach ($card['websites'] as $website): $href = $websiteHref($website['value']); ?><div><dt>Website</dt><dd><?php if ($href !== null): ?><a href="<?= $escape($href) ?>" target="_blank" rel="noopener noreferrer"><?= $escape($website['value']) ?></a><?php else: ?><?= $escape($website['value']) ?><?php endif; ?></dd></div><?php endforeach; ?>
+                        <dl class="contact-value-list contact-value-plain">
+                            <?php foreach ($card['websites'] as $website): $href = $websiteHref($website['value']); ?><div><dd><?php if ($href !== null): ?><a href="<?= $escape($href) ?>" target="_blank" rel="noopener noreferrer"><?= $escape($website['value']) ?></a><?php else: ?><?= $escape($website['value']) ?><?php endif; ?></dd></div><?php endforeach; ?>
                         </dl>
                     <?php endif; ?>
                     <?php if ($communication['phones'] === [] && $communication['emails'] === [] && $card['websites'] === []): ?><h2>Kommunikation</h2><p class="muted">Keine Kommunikationsdaten hinterlegt.</p><?php endif; ?>
@@ -172,7 +172,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 <div>
                     <h2>Anschriften</h2>
                     <?php if ($card['addresses'] === []): ?><p class="muted">Keine Anschrift hinterlegt.</p><?php endif; ?>
-                    <dl class="contact-value-list contact-value-compact">
+                    <dl class="contact-value-list">
                         <?php foreach ($card['addresses'] as $address): ?>
                             <div data-address><dt><?= $escape(trim(($purposes[$address['purpose']] ?? 'Adresse') . ($address['label'] !== '' ? ' · ' . $address['label'] : '') . ($address['main'] ? ' · Hauptanschrift' : ''))) ?></dt>
                                 <dd><a href="<?= $escape($mapHref($address)) ?>" target="_blank" rel="noopener noreferrer" data-icon="map-pin" title="In Karte öffnen"><?= $escape($addressLine($address) ?: '–') ?></a><?= $copyButton(implode("\n", array_filter([$isOrg ? $contact['displayName'] : trim($contact['displayName'] . ($card['organization'] !== '' ? "\n" . $card['organization'] : '')), $address['extension'] ?? '', trim($address['street'] . ' ' . $address['house_number']), trim($address['postal_code'] . ' ' . $address['city']), $address['country'] !== 'Deutschland' ? $address['country'] : ''])), 'Anschrift') ?></dd></div>
