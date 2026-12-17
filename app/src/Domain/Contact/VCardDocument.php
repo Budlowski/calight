@@ -20,7 +20,9 @@ use Throwable;
  * mitserialisiert. Indexwerte (Anzeigename, Suche, bevorzugte Werte) werden nur abgeleitet.
  *
  * Calight-eigene Angaben an Anschriften stehen in Parametern, die andere Programme ignorieren:
- * - X-CALIGHT-PURPOSE: invoice | site | other (Zweck einer Anschrift),
+ * - X-CALIGHT-PURPOSE: Adresstyp, nur wo der Standard ihn nicht ausdrücken kann (vCard 3.0:
+ *   billing | delivery; bisherige Baustellen: site). Ältere Werte: invoice = billing, other.
+ *   Sonst gilt TYPE: work = Geschäftlich, home = Privat, billing/delivery (RFC 9554, vCard 4.0).
  * - X-CALIGHT-LABEL: Bezeichnung einer weiteren Anschrift (z. B. „Baustelle Nord“),
  * - X-CALIGHT-ID: stabile ID einer weiteren Anschrift (bei der Übernahme die bisherige ID),
  * - X-CALIGHT-HOUSE-NUMBER: Hausnummer; die Straßenkomponente enthält „Straße Hausnummer“.
@@ -31,7 +33,11 @@ final class VCardDocument
     public const MAX_BYTES = 10_485_760;
     public const KIND_INDIVIDUAL = 'individual';
     public const KIND_ORG = 'org';
+    /** Bisherige Zweckwerte (Übernahme und Altformular, siehe additionalAddresses()). */
     public const ADDRESS_PURPOSES = ['invoice', 'site', 'other'];
+    /** Adresstypen ab Phase 4.5 (Editor, Auswahl in Vorgängen); site nur für bestehende Baustellen. */
+    public const ADDRESS_TYPES = ['work', 'home', 'billing', 'delivery', 'other'];
+    private const ADDRESS_TYPE_TOKENS = ['work', 'home', 'billing', 'delivery'];
     private const PRODID = '-//Calight//Kontakte//DE';
 
     private function __construct(private VCard $card)
@@ -279,7 +285,7 @@ final class VCardDocument
             }
             $this->mergeValue($emails, mb_strtolower($value), $value, $this->displayTypes($property, ['work', 'home']), $this->isPreferred($property), $this->groupLabel($property));
         }
-        $phones = array_map(static fn (array $phone): array => $phone + ['fax' => $phone['types'] !== [] && array_diff($phone['types'], ['fax']) === []], array_values($phones));
+        $phones = array_map(static fn (array $phone): array => $phone + ['fax' => in_array('fax', $phone['types'], true) && !in_array('cell', $phone['types'], true)], array_values($phones));
         return ['phones' => $phones, 'emails' => array_values($emails)];
     }
 
@@ -333,7 +339,7 @@ final class VCardDocument
     /** @param list<string> $known @return list<string> */
     private function displayTypes(Property $property, array $known): array
     {
-        $types = array_map(static fn (string $type): string => $type === 'mobile' ? 'cell' : $type, $this->types($property));
+        $types = array_map(static fn (string $type): string => in_array($type, ['mobile', 'iphone'], true) ? 'cell' : $type, $this->types($property));
         return array_values(array_intersect($known, $types));
     }
 
@@ -407,11 +413,10 @@ final class VCardDocument
         foreach ($this->card->select('ADR') as $address) {
             $parts = $this->parts($address, 7);
             $id = $this->parameter($address, 'X-CALIGHT-ID');
-            $purpose = strtolower($this->parameter($address, 'X-CALIGHT-PURPOSE'));
             $main = $this->isPreferred($address);
             $result[] = [
                 'key' => $id !== '' ? $id : 'adr-' . substr(hash('sha256', implode("\x1f", $parts)), 0, 16),
-                'purpose' => in_array($purpose, self::ADDRESS_PURPOSES, true) ? $purpose : ($main ? 'invoice' : 'other'),
+                'purpose' => $this->addressType($address),
                 'label' => $this->parameter($address, 'X-CALIGHT-LABEL'),
                 'main' => $main,
                 'extension' => $parts[1],
@@ -658,13 +663,14 @@ final class VCardDocument
     }
 
     /**
-     * Ersetzt alle Anschriften. Hauptanschrift mit PREF und Zweck „invoice“, weitere Anschriften
+     * Ersetzt alle Anschriften (bisherige Formulare und Übernahme). Hauptanschrift mit PREF und
+     * Zweck $mainPurpose (Kunden: „invoice“; Lieferanten: leer, also Typ aus TYPE=work), weitere Anschriften
      * mit Zweck, Bezeichnung und stabiler ID in der übergebenen Reihenfolge.
      *
      * @param array{street:string,house_number:string,postal_code:string,city:string,country:string}|null $main
      * @param list<array{id:string,address_type:string,label:string,street:string,house_number:string,postal_code:string,city:string,country:string}> $additional
      */
-    public function replaceAddresses(?array $main, array $additional, string $type): void
+    public function replaceAddresses(?array $main, array $additional, string $type, string $mainPurpose = 'invoice'): void
     {
         $this->card->remove('ADR');
         if ($main !== null && self::hasAddress($main)) {
@@ -674,7 +680,9 @@ final class VCardDocument
             } else {
                 $property['TYPE'] = [strtoupper($type), 'PREF'];
             }
-            $property['X-CALIGHT-PURPOSE'] = 'invoice';
+            if ($mainPurpose !== '') {
+                $property['X-CALIGHT-PURPOSE'] = $mainPurpose;
+            }
         }
         foreach ($additional as $address) {
             $purpose = in_array($address['address_type'], self::ADDRESS_PURPOSES, true) ? $address['address_type'] : 'other';
@@ -707,7 +715,17 @@ final class VCardDocument
     /** Von Calight bearbeitete Eigenschaften; alle übrigen bleiben im Editor unsichtbar erhalten. */
     private const EDITABLE_PROPERTIES = ['VERSION', 'PRODID', 'UID', 'KIND', 'X-ADDRESSBOOKSERVER-KIND', 'FN', 'N', 'ORG', 'TITLE', 'NOTE',
         'EMAIL', 'TEL', 'ADR', 'URL', 'CATEGORIES', 'PHOTO', 'REV'];
-    public const PHONE_TYPES = ['work', 'home', 'cell', 'fax', 'other'];
+    /**
+     * Telefontypen als Kombination aus Bereich (WORK/HOME) und Art (CELL/FAX), z. B. TYPE=WORK,CELL.
+     * Unbekannte Werte (VOICE, IPHONE, X-…) bleiben beim Speichern erhalten; geschrieben wird nur bei Typwechsel.
+     */
+    public const PHONE_TYPES = ['work', 'work_cell', 'home', 'home_cell', 'cell', 'work_fax', 'home_fax', 'fax', 'other'];
+    private const PHONE_TYPE_TOKENS = ['work', 'home', 'cell', 'mobile', 'iphone', 'fax'];
+    /** Einheitliche Bezeichnungen (Editor, Detailseite, Auswahl). */
+    public const TYPE_LABELS = [
+        'work' => 'Geschäftlich', 'work_cell' => 'Geschäftlich mobil', 'home' => 'Privat', 'home_cell' => 'Privat mobil',
+        'cell' => 'Mobil', 'work_fax' => 'Fax geschäftlich', 'home_fax' => 'Fax privat', 'fax' => 'Fax', 'other' => 'Sonstige',
+    ];
     public const EMAIL_TYPES = ['work', 'home', 'other'];
 
     /**
@@ -736,9 +754,8 @@ final class VCardDocument
         }
         $addresses = [];
         foreach (array_values($this->card->select('ADR')) as $index => $property) {
-            $purpose = strtolower($this->parameter($property, 'X-CALIGHT-PURPOSE'));
             $main = $property === $primaryAddress;
-            $addresses[] = ['ref' => 'ADR:' . $index, 'purpose' => in_array($purpose, self::ADDRESS_PURPOSES, true) ? $purpose : ($main ? 'invoice' : 'other'),
+            $addresses[] = ['ref' => 'ADR:' . $index, 'purpose' => $this->addressType($property),
                 'label' => $this->parameter($property, 'X-CALIGHT-LABEL'), 'main' => $main,
                 'extension' => $this->parts($property, 7)[1]] + $this->addressValues($property);
         }
@@ -1013,7 +1030,7 @@ final class VCardDocument
                 }
                 $isNew = false;
             } else {
-                $property = $this->addAddress($values, 'work');
+                $property = $this->addAddress($values, '');
                 $property['X-CALIGHT-ID'] = \App\Support\Uuid::v4();
                 $isNew = true;
             }
@@ -1025,12 +1042,9 @@ final class VCardDocument
                 $parts[1] = $extension;
                 $property->setParts($parts);
             }
-            // Zweck und Bezeichnung nur bei Änderung schreiben: Unveränderte Anschriften fremder
-            // vCards erhalten keine Calight-Parameter.
-            $purpose = in_array((string) ($row['purpose'] ?? ''), self::ADDRESS_PURPOSES, true) ? (string) $row['purpose'] : 'other';
-            if ($isNew || $purpose !== $this->addressPurpose($property)) {
-                $property['X-CALIGHT-PURPOSE'] = $purpose;
-            }
+            // Adresstyp und Bezeichnung nur bei Änderung schreiben: Unveränderte Anschriften fremder
+            // vCards bleiben unverändert (TYPE, Gruppen, Labels, PREF).
+            $this->setAddressType($property, (string) ($row['purpose'] ?? ''), $isNew);
             $label = $this->clean((string) ($row['label'] ?? ''));
             if ($label !== $this->parameter($property, 'X-CALIGHT-LABEL')) {
                 unset($property['X-CALIGHT-LABEL']);
@@ -1120,17 +1134,64 @@ final class VCardDocument
         return $ranked ? $this->preferredFirst($preferred)[0] : $preferred[0];
     }
 
-    /** Zweck einer Anschrift wie in der Editorsicht (Parameter, sonst aus der Kennzeichnung abgeleitet). */
-    private function addressPurpose(Property $address): string
+    /**
+     * Adresstyp einer Anschrift: ausdrücklicher Calight-Parameter (auch ältere Werte), sonst TYPE
+     * (billing/delivery nach RFC 9554, work, home), sonst „other“. Die Hauptanschrift (PREF) ist
+     * davon unabhängig; eine geschäftliche Anschrift gilt nie automatisch als Rechnungsadresse.
+     */
+    public function addressType(Property $address): string
     {
         $purpose = strtolower($this->parameter($address, 'X-CALIGHT-PURPOSE'));
-        return in_array($purpose, self::ADDRESS_PURPOSES, true) ? $purpose : ($this->isPreferred($address) ? 'invoice' : 'other');
+        if ($purpose === 'invoice' || $purpose === 'billing') {
+            return 'billing';
+        }
+        if (in_array($purpose, ['delivery', 'site', 'other', 'work', 'home'], true)) {
+            return $purpose;
+        }
+        $types = $this->types($address);
+        foreach (['billing', 'delivery', 'work', 'home'] as $type) {
+            if (in_array($type, $types, true)) {
+                return $type;
+            }
+        }
+        return 'other';
+    }
+
+    /**
+     * Setzt den Adresstyp minimal: nur die Typwerte work/home/billing/delivery werden ersetzt,
+     * unbekannte TYPE-Werte (z. B. postal, PREF in vCard 3.0) bleiben. billing/delivery stehen in
+     * vCard 4.0 im Standard-TYPE, in vCard 3.0 nur im Calight-Parameter. „Baustelle“ (site) bietet
+     * der Editor nur für bestehende Baustellenanschriften an; gespeichert wird sie als Calight-Parameter.
+     */
+    private function setAddressType(Property $property, string $type, bool $isNew): void
+    {
+        $current = $isNew ? null : $this->addressType($property);
+        $type = $type === 'invoice' ? 'billing' : $type; // älterer Wert der Programmierschnittstelle
+        if (!in_array($type, [...self::ADDRESS_TYPES, 'site'], true)) {
+            $type = 'other';
+        }
+        if ($current === $type) {
+            return;
+        }
+        $v4 = $this->version() === '4.0';
+        $types = array_values(array_filter($this->rawTypes($property), static fn (string $t): bool => !in_array(strtolower($t), self::ADDRESS_TYPE_TOKENS, true)));
+        if (in_array($type, ['work', 'home'], true) || ($v4 && in_array($type, ['billing', 'delivery'], true))) {
+            $types[] = $v4 ? $type : strtoupper($type);
+        }
+        $this->writeTypes($property, $types);
+        unset($property['X-CALIGHT-PURPOSE']);
+        if ($type === 'site' || (!$v4 && in_array($type, ['billing', 'delivery'], true))) {
+            $property['X-CALIGHT-PURPOSE'] = $type;
+        }
     }
 
     /** @param list<string> $known */
     private function knownType(Property $property, array $known): string
     {
         $types = $this->types($property);
+        if ($known === self::PHONE_TYPES) {
+            return self::phoneType($types);
+        }
         foreach ($known as $type) {
             if ($type !== 'other' && in_array($type, $types, true)) {
                 return $type;
@@ -1153,11 +1214,27 @@ final class VCardDocument
         if ($this->knownType($property, $known) === $type) {
             return;
         }
-        $types = array_values(array_filter($this->rawTypes($property), static fn (string $t): bool => !in_array(strtolower($t), [...$known, 'mobile'], true)));
-        if ($type !== 'other') {
-            $types[] = $this->version() === '4.0' ? $type : strtoupper($type);
+        $tokens = $known === self::PHONE_TYPES ? self::PHONE_TYPE_TOKENS : [...$known, 'mobile'];
+        $types = array_values(array_filter($this->rawTypes($property), static fn (string $t): bool => !in_array(strtolower($t), $tokens, true)));
+        foreach ($type === 'other' ? [] : explode('_', $type) as $token) {
+            $types[] = $this->version() === '4.0' ? $token : strtoupper($token);
         }
         $this->writeTypes($property, $types);
+    }
+
+    /**
+     * Calight-Telefontyp aus TYPE-Werten: CELL/MOBILE/IPHONE (iOS) = mobil, FAX = Fax, jeweils mit WORK/HOME.
+     *
+     * @param list<string> $types kleingeschrieben
+     */
+    public static function phoneType(array $types): string
+    {
+        $area = in_array('work', $types, true) ? 'work' : (in_array('home', $types, true) ? 'home' : '');
+        $kind = array_intersect(['cell', 'mobile', 'iphone'], $types) !== [] ? 'cell' : (in_array('fax', $types, true) ? 'fax' : '');
+        if ($kind === '') {
+            return $area !== '' ? $area : 'other';
+        }
+        return $area !== '' ? $area . '_' . $kind : $kind;
     }
 
     /** @return list<string> TYPE-Werte in Originalschreibweise */
@@ -1204,7 +1281,9 @@ final class VCardDocument
         $street = trim($this->clean($address['street']) . ($houseNumber !== '' ? ' ' . $houseNumber : ''));
         $property = $this->card->add('ADR', ['', '', $street, $this->clean($address['city']), '', $this->clean($address['postal_code']), $this->clean($address['country'])]);
         assert($property instanceof Property);
-        $property['TYPE'] = $this->version() === '4.0' ? strtolower($type) : strtoupper($type);
+        if ($type !== '') {
+            $property['TYPE'] = $this->version() === '4.0' ? strtolower($type) : strtoupper($type);
+        }
         if ($houseNumber !== '') {
             $property['X-CALIGHT-HOUSE-NUMBER'] = $houseNumber;
         }

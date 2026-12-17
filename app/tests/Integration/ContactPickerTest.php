@@ -60,7 +60,7 @@ final class ContactPickerTest extends TestCase
             $partner = $this->data($app->handle($this->get('/api/contact-picker/' . $setup['customer'], ['purpose' => 'offers'])));
             $this->assertSame([[$setup['person'], 'Bauleitung', true]], array_map(static fn (array $p): array => [$p['id'], $p['function'], $p['primary']], $partner['persons']), 'Ansprechpartner aus den Beziehungen, Hauptansprechpartner markiert.');
             $this->assertSame(['id', 'name', 'function', 'primary'], array_keys($partner['persons'][0]), 'Ansprechpartner ohne Kommunikationsdaten in der Auswahl.');
-            $invoice = array_values(array_filter($partner['addresses'], static fn (array $a): bool => $a['purpose'] === 'invoice'))[0];
+            $invoice = array_values(array_filter($partner['addresses'], static fn (array $a): bool => $a['purpose'] === 'billing'))[0];
             $site = array_values(array_filter($partner['addresses'], static fn (array $a): bool => $a['purpose'] === 'site'))[0];
             $this->assertSame($invoice['key'], $partner['suggestedAddress'], 'Rechnungsanschrift wird vorgeschlagen.');
             $this->assertSame(['c/o Bauamt', 'Bauweg 3', '70000 Stuttgart'], $site['lines'], 'Adresszusatz wird übernommen.');

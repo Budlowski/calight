@@ -327,14 +327,15 @@ final readonly class BusinessPartnerInfo
     }
 
     /**
-     * Gewählte Anschrift: Schlüssel, sonst erste Anschrift mit bevorzugtem Zweck (z. B. Rechnung),
-     * sonst Hauptanschrift, sonst erste. Ein nicht mehr vorhandener Schlüssel fällt auf den Vorschlag zurück.
+     * Gewählte Anschrift: Schlüssel, sonst erste Anschrift mit bevorzugtem Adresstyp (Angebote: billing,
+     * Bestellungen: work), sonst Hauptanschrift, sonst erste. Geschäftsanschriften gelten nie
+     * automatisch als Rechnungsadresse. Ein nicht mehr vorhandener Schlüssel fällt auf den Vorschlag zurück.
      *
      * @param list<array<string,mixed>> $addresses
      * @param list<string> $purposes
      * @return array<string,mixed>|null
      */
-    public static function chooseAddress(array $addresses, string $key, array $purposes = ['invoice']): ?array
+    public static function chooseAddress(array $addresses, string $key, array $purposes = ['billing']): ?array
     {
         if ($key !== '') {
             foreach ($addresses as $address) {

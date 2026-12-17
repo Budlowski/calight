@@ -1935,8 +1935,8 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 .contact-name-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .contact-photo-row { display: flex; align-items: center; gap: var(--space-3); }
 .contact-multi.is-single .contact-pref { display: none; }
-.contact-multi-row.contact-multi-phones, .contact-multi-row.contact-multi-emails { grid-template-columns: 140px minmax(0, 1fr) auto auto; }
-.contact-multi.is-single > .contact-multi-row.contact-multi-phones, .contact-multi.is-single > .contact-multi-row.contact-multi-emails { grid-template-columns: 140px minmax(0, 1fr) auto; }
+.contact-multi-row.contact-multi-phones, .contact-multi-row.contact-multi-emails { grid-template-columns: 190px minmax(0, 1fr) auto auto; }
+.contact-multi.is-single > .contact-multi-row.contact-multi-phones, .contact-multi.is-single > .contact-multi-row.contact-multi-emails { grid-template-columns: 190px minmax(0, 1fr) auto; }
 .contact-address-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: end; gap: var(--space-2); }
 .contact-address-grid > label { display: grid; gap: 2px; min-width: 0; grid-column: auto; }
 .contact-address-grid .contact-field-purpose, .contact-address-grid .contact-field-label, .contact-address-grid .contact-field-extension { grid-column: span 2; }

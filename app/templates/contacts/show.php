@@ -16,11 +16,23 @@ $customer = $contact['customer'];
 $supplier = $contact['supplier'];
 $isOrg = $contact['kind'] === 'org';
 // Kommunikationsdaten zentral aus VCardDocument::communication(): Dubletten zusammengefasst, bevorzugte zuerst.
-$typeLabels = ['work' => 'Geschäftlich', 'home' => 'Privat', 'cell' => 'Mobil', 'fax' => 'Fax', 'car' => 'Auto', 'pager' => 'Pager', 'video' => 'Video', 'text' => 'SMS'];
+$extraLabels = ['car' => 'Auto', 'pager' => 'Pager', 'video' => 'Video', 'text' => 'SMS'];
 $communication = $contact['communication'];
-$valueLabel = static fn (array $item, string $fallback): string => $item['label'] !== '' ? $item['label']
-    : ($item['types'] !== [] ? implode(' / ', array_map(static fn (string $t): string => $typeLabels[$t] ?? $t, $item['types'])) : $fallback);
-$purposes = ['invoice' => 'Rechnungsadresse', 'site' => 'Baustelle', 'other' => 'Adresse'];
+// Einheitliche Typbezeichnungen wie im Editor (z. B. TYPE=WORK,CELL → „Geschäftlich mobil“).
+$valueLabel = static function (array $item, string $fallback) use ($extraLabels): string {
+    if ($item['label'] !== '') {
+        return $item['label'];
+    }
+    $type = \App\Domain\Contact\VCardDocument::phoneType($item['types']);
+    $parts = $type !== 'other' ? [\App\Domain\Contact\VCardDocument::TYPE_LABELS[$type]] : [];
+    foreach ($item['types'] as $t) {
+        if (isset($extraLabels[$t])) {
+            $parts[] = $extraLabels[$t];
+        }
+    }
+    return $parts !== [] ? implode(' / ', $parts) : $fallback;
+};
+$purposes = ['work' => 'Geschäftlich', 'home' => 'Privat', 'billing' => 'Rechnungsadresse', 'invoice' => 'Rechnungsadresse', 'delivery' => 'Lieferadresse', 'site' => 'Baustelle', 'other' => 'Sonstige Adresse'];
 $offerStatusLabels = ['draft' => 'Entwurf', 'submitted' => 'Abgegeben', 'commissioned' => 'Angenommen', 'rejected' => 'Abgelehnt'];
 $orderStatusLabels = ['open' => 'Offen', 'in_progress' => 'In Bearbeitung', 'completed' => 'Abgeschlossen', 'invoiced' => 'Abgerechnet'];
 $telHref = static fn (string $phone): string => 'tel:' . preg_replace('/[^0-9+]/', '', $phone);

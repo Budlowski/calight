@@ -31,7 +31,7 @@
     customer: { one: "Kunde", acc: "Kunden", role: "customer_role", api: "customer-role", key: "customer", numberLabel: "Kundennummer" },
     supplier: { one: "Lieferant", acc: "Lieferanten", role: "supplier_role", api: "supplier-role", key: "supplier", numberLabel: "Lieferantennummer" },
   };
-  const PURPOSE_LABELS = { invoice: "Rechnungsadresse", site: "Baustelle", other: "Adresse" };
+  const PURPOSE_LABELS = { work: "Geschäftlich", home: "Privat", billing: "Rechnungsadresse", invoice: "Rechnungsadresse", delivery: "Lieferadresse", site: "Baustelle", other: "Sonstige Adresse" };
 
   /** Anzeige eines Geschäftspartners: „Nummer · Name“. */
   const label = (item) => (item.number ? `${item.number} · ${item.name}` : item.name);

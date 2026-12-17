@@ -7,9 +7,15 @@
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 
   const ROLE_LABELS = { customer: "Kunde", supplier: "Lieferant" };
-  const PHONE_TYPES = { work: "Geschäftlich", home: "Privat", cell: "Mobil", fax: "Fax", other: "Sonstige" };
+  const PHONE_TYPES = { work: "Geschäftlich", work_cell: "Geschäftlich mobil", home: "Privat", home_cell: "Privat mobil", cell: "Mobil", work_fax: "Fax geschäftlich", home_fax: "Fax privat", fax: "Fax", other: "Sonstige" };
   const EMAIL_TYPES = { work: "Geschäftlich", home: "Privat", other: "Sonstige" };
-  const ADDRESS_PURPOSES = { invoice: "Rechnungsadresse", site: "Baustelle", other: "Sonstige Adresse" };
+  /** Adresstypen für neue Anschriften; „site“ (Baustelle) nur noch für bestehende Einträge. */
+  const ADDRESS_PURPOSES = { work: "Geschäftlich", home: "Privat", billing: "Rechnungsadresse", delivery: "Lieferadresse", other: "Sonstige Adresse" };
+  const ADDRESS_TYPE_LABELS = { ...ADDRESS_PURPOSES, site: "Baustelle", invoice: "Rechnungsadresse" };
+  /** Auswahl für eine Anschriftenzeile: bestehende Baustellen bleiben wählbar. */
+  function addressTypeOptions(current) {
+    return current === "site" ? { ...ADDRESS_PURPOSES, site: ADDRESS_TYPE_LABELS.site } : ADDRESS_PURPOSES;
+  }
 
   const contactHref = (id) => `/contacts/${encodeURIComponent(id)}`;
 
@@ -96,7 +102,7 @@
     : [card.given_name, card.family_name].map((part) => String(part ?? "").trim()).filter(Boolean).join(" ") || String(card.organization ?? "").trim());
 
   globalThis.CalightContacts = Object.freeze({
-    PHONE_TYPES, EMAIL_TYPES, ADDRESS_PURPOSES, ROLE_LABELS,
+    PHONE_TYPES, EMAIL_TYPES, ADDRESS_PURPOSES, ADDRESS_TYPE_LABELS, addressTypeOptions, ROLE_LABELS,
     contactHref, telHref, mapHref, placeLine, roleBadges, kindIcon, kindLabel, initials, avatar, cardPayload, suggestedName,
   });
 

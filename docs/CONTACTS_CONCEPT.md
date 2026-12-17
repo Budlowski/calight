@@ -1216,3 +1216,42 @@ Abweichungen und Festlegungen:
 **Vorgänge.** Schnellanlage aus dem Kontakt (Angebot, Regieauftrag, Bestellung) über die bestehenden Anlegedialoge der Übersichten (`?new=1&partner=…`, `CalightPartnerPicker.takeNewIntent`/`preselect`); nur mit Schreibrecht, aktiver Rolle und aktivem Modul, der Server prüft die Auswahl erneut. Personen zeigen zusätzlich Vorgänge, in denen sie Ansprechpartner sind (Angebote und Bestellungen über `contact_person_id`, Aufträge über `order_contacts`), nur mit Leserecht des Moduls und Aufträge nach `OrderVisibility`; je Art höchstens 25.
 
 **Bewusst offen.** Verschieben zwischen zwei externen Büchern; Schnellanlage von Rapporten (bestehender Ablauf ohne Vorauswahl); Vorauswahl eines Ansprechpartners bei der Schnellanlage aus einem Personenkontakt.
+
+## 28. Typisierung von Telefon, E-Mail und Anschriften
+
+Ziel ist größtmögliche Kompatibilität mit vCard 3.0/4.0, Radicale, Thunderbird und iOS. Keine Migration: Typen werden beim Lesen abgebildet und nur bei einer Typänderung im Editor geschrieben; unveränderte Werte bleiben bytegleich.
+
+**Telefon** (`VCardDocument::PHONE_TYPES`, Bezeichnungen `TYPE_LABELS`, im Editor, auf der Detailseite und in der Auswahl identisch):
+
+| Calight | Anzeige | TYPE |
+|---|---|---|
+| `work` | Geschäftlich | WORK |
+| `work_cell` | Geschäftlich mobil | WORK,CELL |
+| `home` | Privat | HOME |
+| `home_cell` | Privat mobil | HOME,CELL |
+| `cell` | Mobil | CELL (gelesen auch MOBILE, IPHONE) |
+| `work_fax` | Fax geschäftlich | WORK,FAX |
+| `home_fax` | Fax privat | HOME,FAX |
+| `fax` | Fax | FAX |
+| `other` | Sonstige | keiner der obigen |
+
+Beim Typwechsel werden nur WORK/HOME/CELL/MOBILE/IPHONE/FAX ersetzt; PREF, VOICE, eigene `X-…`-Typen, Gruppen und `X-ABLabel` bleiben. Kombinierte Werte mit Fax und Mobil gelten als mobil. Reine Fax-Nummern (auch WORK,FAX) werden nicht als Telefon für Schnellaktionen verwendet.
+
+**E-Mail:** Geschäftlich (WORK), Privat (HOME), Sonstige; Behandlung wie bisher.
+
+**Anschriften** („Adresstyp“, bisher „Zweck“): Geschäftlich (WORK), Privat (HOME), Rechnungsadresse, Lieferadresse, Sonstige Adresse. Die Hauptanschrift wird unabhängig vom Typ über „Bevorzugt“ (PREF) festgelegt; die optionale Bezeichnung (`X-CALIGHT-LABEL`) bleibt.
+
+- vCard 4.0: Rechnungs-/Lieferadresse als `TYPE=billing` / `TYPE=delivery` (RFC 9554).
+- vCard 3.0: diese Typen existieren dort nicht; Calight speichert sie als `X-CALIGHT-PURPOSE=billing|delivery`, fremde Clients sehen eine untypisierte Anschrift.
+- Lesereihenfolge: `X-CALIGHT-PURPOSE` (Altwert `invoice` = Rechnungsadresse, `site` = Baustelle), dann TYPE (billing, delivery, work, home), sonst Sonstige.
+- Eine Geschäftsanschrift gilt nie automatisch als Rechnungsadresse. Früher wurde eine Hauptanschrift ohne Calight-Parameter als Rechnungsadresse gelesen; das entfällt.
+- Migrierte Kundenanschriften behalten `X-CALIGHT-PURPOSE=invoice` und erscheinen als Rechnungsadresse.
+- Baustellen (`site`) bleiben lesbar und bearbeitbar; der Typ wird nur in bestehenden Zeilen angeboten, nicht bei Neuanlage.
+- Neue Anschriften erhalten keinen festen TYPE mehr (bisher immer WORK), sondern den gewählten Adresstyp (Vorgabe Geschäftlich).
+- Lieferantenanschriften aus dem alten Stammdatenpfad werden als Geschäftlich, nicht als Rechnungsadresse geschrieben.
+
+**Vorschlag in Vorgängen** (`BusinessPartnerInfo::chooseAddress`): Angebote bevorzugen eine Rechnungsadresse, Bestellungen eine Geschäftsanschrift, sonst die Hauptanschrift, sonst die erste. Eine manuell gewählte Anschrift (Schlüssel) hat Vorrang. Abgegebene Angebote (Archiv-PDF) und ausgelöste Bestellungen (`supplier_snapshot`) bleiben unverändert.
+
+Hinweis: Ein Entwurf ohne gespeicherte Anschriftenwahl kann nach dem Update eine andere Anschrift vorschlagen, wenn der Kontakt neben einer untypisierten Hauptanschrift eine als Rechnungsadresse markierte Nebenanschrift hat.
+
+Tests: `VCardDocumentTest` (Typen, kombinierte TYPE-Werte, Byte-Stabilität), `AddressSelectionTest`, `ContactPickerTest`.
