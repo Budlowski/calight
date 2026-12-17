@@ -1136,3 +1136,21 @@ Empfehlungen (nicht umgesetzt, Grundsatz- oder Folgeentscheidungen):
 5. **Suche:** Picker und Übersicht suchen per `LIKE` über `search_text` (Tabellenscan, Grenze 20 bzw. Seitengröße). Für einige tausend Kontakte ausreichend; bei Bedarf FTS5 in Phase 5.
 
 Einschätzung: Datenmodell, Rechte und vCard-Verarbeitung sind für Phase 4.4 tragfähig.
+
+## 23. Umsetzungsstand Phase 4.4.1 (CardDAV-Grundlage)
+
+Vor Beginn behoben (Review §22, Empfehlungen 1 und 2): Die alte Kunden- und Lieferantenpflege (`PUT /api/customers/{id}`, `PUT /api/master-data/suppliers/{id}`) verlangt die Kontaktversion `contactVersion` (409 bei fehlender oder veralteter Version); der Lieferantenimport (Stammdaten-JSON) prüft Schreibrechte im Buch vorhandener Lieferanten bzw. im Standardbuch (`ContactBookAccess::requireSupplierImport`).
+
+Umgesetzt (Migration `0060`: `carddav_connections.last_checked_at`, `discovery_json`):
+
+- **Modul** `carddav` implementiert, Standardwert **aus** (`DEFINITIONS[...]['default']`), `ROUTES['carddav'] = ['/api/carddav']` (zentrale 409-Sperre schreibender Aufrufe, Entfernen ausgenommen), `openItems('carddav')`. `CardDavConnectionService` prüft Modul und Pause zusätzlich selbst (auch für `carddav:check` in der Konsole).
+- **Gemeinsame Infrastruktur** (ohne Fachbezug, für CalDAV wiederverwendbar): `Infrastructure\Security\SecretBox` (15.1, Fingerabdruck `secrets.key_fingerprint`), `Infrastructure\WebDav\WebDavClient` (SSRF-Schutz, IP-Pinning, Weiterleitungen nur gleicher Host, Zeit- und Größenlimits, kein Proxy), `AddressPolicy`, `MultiStatus` (ohne DTD/Entitäten).
+- **CardDAV:** `Application\CardDav\CardDavClient` (direkte Adressbuch-URL, `current-user-principal`, `/.well-known/carddav`, `addressbook-home-set`, sonst Principal als Home-Set wie bei Radicale; Rechte aus `current-user-privilege-set`, vCard-Versionen), `CardDavConnectionService`, Routen unter `/api/carddav/connections` (`contact_books.manage`).
+- **Oberfläche:** Abschnitt „CardDAV-Verbindungen“ unter Einstellungen → Kontaktbücher (`carddav-connections.js`), Dialog mit „Verbindung testen“ (speichert nichts), Status, letzte Prüfung, Adressbücher mit Rechten, technische Details aufklappbar.
+- **Konsole:** `secrets:generate-key`, `secrets:status`, `secrets:reset --confirm`, `carddav:check`.
+
+Abweichungen und Festlegungen:
+- Freigabe privater Netze je Verbindung (`network_scope = private`) mit ausdrücklicher Bestätigung; sie gilt praktisch nur für den Host dieser Verbindung, da Weiterleitungen auf andere Hosts nie verfolgt werden. `http` nur zu privaten Adressen.
+- Erlaubte Ports über `APP_DAV_PORTS` (Standard 80, 443, 5232, 8443) statt je Verbindung.
+- Schlüsselrotation (`secrets:rotate-key`) ist noch nicht umgesetzt; nach Schlüsselverlust `secrets:reset --confirm` und Passwörter neu eingeben.
+- Ermittelte Adressbücher werden nur angezeigt (`discovery_json`); `contact_books`-Einträge vom Typ `carddav`, Rechte je Buch und der Abgleich folgen mit Phase 4.4.2.
