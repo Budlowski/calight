@@ -150,18 +150,18 @@ Keine zweite Nummernlogik in einem Controller oder Frontend anlegen.
 - Stammartikel enthalten Kosten-/Einkaufspreis, Zuschlag und daraus berechneten Verkaufspreis; Lieferant und Lieferantenartikelnummer sind optional.
 - Der Positionsstamm (`service_templates`) enthält wiederverwendbare Leistungspositionen mit beliebig vielen Kalkulationsbausteinen.
 - Kategorien sind hierarchisch; Zyklen und ungültige Referenzen müssen verhindert werden.
-- Lieferanten und Schlepptexte sind eigenständige Stammdaten.
+- Schlepptexte sind eigenständige Stammdaten. Lieferanten sind seit Phase 4.5 ausschließlich Rollen auf Kontakten (Pflege in der Kontaktverwaltung); Artikel referenzieren sie weiter über `supplier_id`.
 - `priceMode=master` bedeutet: Preis stammt aus Artikelstamm, wird aber nur durch eine ausdrücklich ausgelöste Aktualisierung übernommen.
 - `priceMode=manual` bedeutet eigener, vom Artikelstamm unabhängiger Kostenpreis/Aufschlag. Legacy `locked` wird als `manual` normalisiert.
 - Eine Stammdatenreferenz darf gespeicherte Dokumente niemals beim Öffnen unbemerkt verändern.
-- Vollständiger JSON-Austausch erfolgt je Bereich (`categories`, `suppliers`, `cost-items`, `trailing-texts`, `services`), transaktional und ohne implizites Löschen fehlender Datensätze. Reihenfolge bei Systemübertragung gemäß `docs/master-data-json.md` beachten.
+- Vollständiger JSON-Austausch erfolgt je Bereich (`categories`, `suppliers` nur Export, `cost-items`, `trailing-texts`, `services`; ein Lieferantenimport wird seit Phase 4.5 mit HTTP 422 abgelehnt), transaktional und ohne implizites Löschen fehlender Datensätze. Reihenfolge bei Systemübertragung gemäß `docs/master-data-json.md` beachten.
 
 ### 4.4 Kunden und Objekte
 
-- Kunden sind zentrale Geschäftspartner in SQLite. Automatische oder manuelle Kundennummern sind zulässig.
-- Privatpersonen und Unternehmen, Hauptdaten, Kontakte und mehrere Adressen werden unterstützt.
+- Kunden sind Rollen auf Kontakten (siehe Abschnitt 2 und `docs/CONTACTS_CONCEPT.md`). Automatische oder manuelle Kundennummern sind zulässig.
+- Privatpersonen und Organisationen, Ansprechpartner und mehrere Anschriften werden über die Kontaktverwaltung gepflegt.
 - Referenzierte Kunden dürfen nicht physisch gelöscht werden; Archivierung erhält Beziehungen und Nummern.
-- Kunden und Objekte haben dasselbe Bedienkonzept: `/customers/{id}` ist eine schreibgeschützte Detailansicht (Stammdaten, Ansprechpartner, weitere Adressen, Angebote, Aufträge, Dokumente); bearbeitet wird unter `/customers/{id}/edit` (`customers.read` + `customers.write`). Speichern und Abbrechen führen zur Detailansicht zurück, neu angelegte und kopierte Kunden öffnen direkt im Formular. Angebote und Aufträge der Detailansicht kommen ausschließlich über ihren Kunden (`OfferService::overview(null, $customerId)`, `OrderService::forCustomer` mit `OrderVisibility`), nie über gemeinsam genutzte Objekte, und ohne Beträge.
+- Seit Phase 4.5 gibt es keine eigene Kundenverwaltung mehr: `/customers` leitet auf `/contacts?role=customer`, `/customers/{id}` und `/customers/{id}/edit` auf den Kontakt weiter (ohne Buchrecht 404); die alten Schreib-APIs (`POST/PUT /api/customers…`, Lieferanten-Routen der Stammdaten und Bestellungen) antworten mit 410, `GET /api/customers` existiert nicht mehr. Rechte sind `contacts.read`/`contacts.write`; `customers.*` entfällt. Angebote und Aufträge der Kontaktdetailansicht kommen ausschließlich über ihren Kunden (`OfferService::overview(null, $customerId)`, `OrderService::forCustomer` mit `OrderVisibility`), nie über gemeinsam genutzte Objekte, und ohne Beträge.
 - **Objekte (Migration `0055`)** ersetzen die frühere Projektverwaltung. Ein Objekt (Gebäude, Standort, Anlage, Bauvorhaben …) ist ein eigenständiger, **kundenunabhängiger** Stammdatensatz: Objektnummer (Nummernkreis `project`), Bezeichnung, optionaler Objekttyp (`building`, `site`, `facility`, `project`, `other`; nur Organisation/Filter, keine Fachlogik), Objektadresse, Beschreibung/interne Notizen und Archivierungsstatus (`active`/`archived`). Keine Objekthierarchie, keine zweite Projektverwaltung.
 - Technische Bezeichner bleiben `project` (Tabelle `projects`, Spalten `project_id`, JSON `projectId`, Routen `/projects` und `/api/projects`, Rechte `projects.read`/`projects.write`, Bereinigungsbereich `projects`); sichtbar heißt es überall „Objekt“. Nicht umbenennen.
 - Ein Objekt gehört keinem Kunden. `projects.customer_id`, `contact_id` und `customer_name` sind seit `0055` leer und per Trigger (`calight_object_model`) gesperrt; Status nur `active`/`archived`. Der Kundenbezug ergibt sich ausschließlich aus Angeboten und Aufträgen; an einem Objekt dürfen Vorgänge verschiedener Kunden hängen. Frühere Kundenbezüge und Projektstatus stehen unveränderlich in `project_legacy_customers` (nur Nachweis, kein Fremdschlüssel auf Kunden).
@@ -354,7 +354,7 @@ Folgende Punkte sind Zielbild, soweit nicht durch aktuelle Migrationen/Code impl
 `Security\RolePermissions` definiert feste Gruppen:
 
 - `admin`: alle Rechte (`*`);
-- `office`: Kunden, Objekte, Angebote, Aufträge, Stammdaten, Kosten, Einstellungen, Mitarbeiter und Berichte gemäß Matrix;
+- `office`: Kontakte (Kunden/Lieferanten), Objekte, Angebote, Aufträge, Stammdaten, Kosten, Einstellungen, Mitarbeiter und Berichte gemäß Matrix;
 - `technician`: Dashboard, freigegebene Aufträge und Berichte; keine vertraulichen Kosten und keine verkaufsseitigen Werte (`commercial.read`).
 
 Die historische Rolle `employee` wird nur für bereits bestehende PHP-Sessions als Vollzugriff toleriert; Datenbankrollen sind `admin`, `office`, `technician`. Migration `0020` hat bestehende Benutzer zu Administratoren übernommen, um Rechteverlust zu verhindern.

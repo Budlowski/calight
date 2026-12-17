@@ -520,7 +520,7 @@ Daneben gibt es nur technische Gesundheitswerte (`health`, `sync_health`), die C
 | `contacts.roles` | Kunden- und Lieferantenrollen vergeben/beenden, Beziehungen pflegen | ✓ | ✓ | – |
 | `contact_books.manage` | Kontaktbücher verwalten, Rechte setzen, Bücher umwandeln; CardDAV-Verbindungen zusätzlich nur bei aktivem Modul `carddav` | ✓ | – | – |
 
-`customers.read`/`customers.write` bleiben während der Übergangsphase als Aliase bestehen (Routen der Kundenansicht) und werden in Phase 5 auf `contacts.*` abgebildet. Bestehende Rechte werden nicht entzogen.
+`customers.read`/`customers.write` bleiben während der Übergangsphase als Aliase bestehen (Routen der Kundenansicht) und werden in Phase 4.5 auf `contacts.*` abgebildet (umgesetzt, Abschnitt 29). Bestehende Rechte werden nicht entzogen.
 
 ### 7.2 Durchsetzung
 
@@ -824,7 +824,7 @@ Alle Elemente nach `docs/ui-guidelines.md`: Übersichtsseiten mit serverseitiger
 ### 12.1 Navigation
 
 - Hauptnavigation „Allgemein“: **„Kontakte“** ersetzt „Kunden“ (`/contacts`). `/customers…` leitet in der Übergangsphase auf die entsprechenden Kontaktseiten um (bestehende Lesezeichen).
-- Stammdaten → Lieferanten: zunächst Verweis „Lieferanten werden unter Kontakte verwaltet“ mit Filterlink; Entfernung in Phase 5.
+- Stammdaten → Lieferanten: zunächst Verweis „Lieferanten werden unter Kontakte verwaltet“ mit Filterlink; Entfernung in Phase 4.5 (umgesetzt).
 - Einstellungen → **Kontakte → Kontaktbücher** (nur Administratoren).
 
 ### 12.2 Kontaktübersicht
@@ -890,7 +890,7 @@ Einheitliche Antwortform `{data}` bzw. `{error, details}` (Systemaudit F-09). Al
 
 Alle CardDAV-Routen liegen unter dem Präfix `/api/carddav` bzw. `/settings/carddav` und werden über `ModuleService::ROUTES` zentral gesperrt (schreibend, 409); lesende CardDAV-Routen bleiben wie bei allen Modulen erlaubt. Schreibende Aufrufe auf CardDAV-Kontakte über `/api/contacts…` sperrt der Fachdienst (6.6).
 
-Bestehende Routen `/api/customers…` bleiben in der Übergangszeit als Kompatibilitätsschicht (lesen über Kontakt + Rolle) und werden in Phase 5 entfernt.
+Bestehende Routen `/api/customers…` bleiben in der Übergangszeit als Kompatibilitätsschicht (lesen über Kontakt + Rolle) und werden in Phase 4.5 entfernt (umgesetzt).
 
 ---
 
@@ -1011,7 +1011,7 @@ Ebenfalls festgelegt: neue Kontakt-UUIDs mit Zuordnungstabelle (10.4), vollstän
 | Nr. | Frage | Phase |
 |---|---|---|
 | E5 | Ansprechpartner ausdrücklich Angeboten/Aufträgen zuordnen oder bei der Organisation belassen (Monteurssicht, Dokumente) | Phase 3 |
-| E8 | Anonymisierung personenbezogener Kontakte mit Geschäftsbezug (DSGVO) | Phase 5 |
+| E8 | Anonymisierung personenbezogener Kontakte mit Geschäftsbezug (DSGVO) | nach Phase 4.5 (offen) |
 
 ### 17.4 Technisch zu verifizieren (keine fachliche Entscheidung)
 
@@ -1052,7 +1052,7 @@ Die vorgeschlagene Reihenfolge weicht bewusst von der Ausgangsskizze ab: **CardD
 - Test-Fake-Server (zählt Anfragen), manuelle Tests gegen Radicale.
 - Der Kalender (eigenes Modul) nutzt später nur `WebDavClient` und `SecretBox`.
 
-### Phase 5 – Konsolidierung
+### Phase 4.5 – Konsolidierung
 - Alte Kunden-/Lieferanten-Oberflächen und `/api/customers…` entfernen; Rechte `customers.*` auf `contacts.*` abbilden.
 - Anonymisierung (E8). Zusammenführen entfällt (Abschnitt 27).
 - Optionale Konsolidierungsmigration: eingefrorene Altspalten und `customer_contacts`/`customer_addresses` entfernen (nur nach Produktivbewährung und Sicherung; `contact_migration_map` bleibt als Herkunftsnachweis).
@@ -1255,3 +1255,19 @@ Beim Typwechsel werden nur WORK/HOME/CELL/MOBILE/IPHONE/FAX ersetzt; PREF, VOICE
 Hinweis: Ein Entwurf ohne gespeicherte Anschriftenwahl kann nach dem Update eine andere Anschrift vorschlagen, wenn der Kontakt neben einer untypisierten Hauptanschrift eine als Rechnungsadresse markierte Nebenanschrift hat.
 
 Tests: `VCardDocumentTest` (Typen, kombinierte TYPE-Werte, Byte-Stabilität), `AddressSelectionTest`, `ContactPickerTest`.
+
+## 29. Umsetzungsstand Phase 4.5 (technische Konsolidierung)
+
+**Entfernt:** Kundenseiten (`templates/customers/*`), Kunden-Schreib-APIs (`POST/PUT /api/customers…`, `/copy`, `/archive` → 410), `GET /api/customers` (404), Lieferanten-Schreibrouten der Stammdaten und die Lieferanten-Schnellanlage der Bestellungen (→ 410), die verlustbehafteten Pflegewege `BusinessRoleService::create/updateCustomer`, `create/update/upsertSupplier`, Ansprechpartnerabgleich, Kundenfunktionen in `CustomerProjectService`/`-Repository`, `ContactBookAccess::legacyPartner`, Lieferantenimport (422), Rechte `customers.*` (Routen verlangen `contacts.*`; office/admin hatten beide, keine Rechteänderung).
+
+**Weiterleitungen:** `/customers` → `/contacts?role=customer`; `/customers/{id}` und `/edit` → Kontakt (ohne Buchrecht 404). Bestehende Dokumentlinks bleiben gültig.
+
+**Vereinheitlicht:** Aktivität einer Rolle zentral über `BusinessPartnerInfo::activeRole` (Rolle aktiv, nicht beendet, Kontakt nicht archiviert) in Tagesberichten, Rapporten, Aufträgen, Objekten, Bestellungen und Auswahl. Auswahl und Anlage nutzen dasselbe Standardbuch (`ContactService::newContactBookId`) und dieselbe Schreibprüfung inklusive CardDAV-Sperre. Faxnummern zählen nicht mehr als Telefon/Mobil. Schnellanlage von Vorgängen ist auch an einem Ansprechpartner möglich, wenn genau eine aktive Organisation mit passender Rolle eindeutig ist. Rechnungs- und Bestell-E-Mail bleiben lokale Rollenfelder; kein Modul versendet E-Mails.
+
+**Bewusst erhalten (Altstrukturen):**
+- Altspalten in `customers`/`suppliers`, Tabellen `customer_contacts`/`customer_addresses` und die Schutz-Trigger: Nachweis der Übernahme; Entfernen erst per eigener Migration nach Produktivbewährung und Sicherung.
+- `ContactMigrationService`, `LegacyContactMapping` und `contacts:backup|migrate|status`: Aktualisierung von Installationen vor `0057`.
+- `customers.customer_type` wird geschrieben (`NOT NULL`), aber nicht mehr gelesen; maßgeblich ist `contacts.kind`.
+- Lieferantenexport (nur API) und `supplierId` in Artikeln.
+- Historische Schnappschüsse in Vorgängen bleiben unverändert.
+- Technische Bezeichner (`customers`, `customer_id`, Routen `/customers` als Weiterleitung).

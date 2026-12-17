@@ -211,3 +211,7 @@ Abbildung auf vCard-TYPE-Werte (kombiniert, z. B. `WORK,CELL`; Rechnungs-/Liefer
 ## Anzeige abgeglichener Kontakte
 
 Abgeglichene vCards werden unverändert gespeichert. Doppelte Telefonnummern oder E-Mail-Adressen aus der Quelle (z. B. gleiche Nummer mit `HOME` und `HOME,VOICE`) fasst Calight nur in der Anzeige zusammen; bevorzugte Werte folgen `PREF` (siehe `docs/CONTACTS_CONCEPT.md`, Abschnitt 25). Die Verbindungsübersicht unterscheidet „Letzter Verbindungstest“ (Erreichbarkeit und Rechte) vom „Letzten Kontaktabgleich“ (Kontaktdaten); Adressbuchadressen erscheinen in den technischen Details ohne erneute Serveradresse.
+
+## Standardbuch und abgeschaltetes Modul (Phase 4.5)
+
+Kontaktanlage und Partnerauswahl (Schnellanlage in Vorgängen) verwenden dasselbe Zielbuch: die Einstellung `contacts.new_contact_book`, sonst das lokale Standardbuch, und dieselbe Schreibprüfung. Ist das Modul abgeschaltet oder das gewählte externe Buch nicht beschreibbar, bietet die Auswahl keine Neuanlage an und eine Anlage ohne ausdrückliche Buchwahl wird abgelehnt – es wird nie stillschweigend lokal gespeichert. Ein lokales Buch kann weiterhin bewusst gewählt werden. Die Einstellung des externen Standardbuchs bleibt erhalten und gilt wieder, sobald das Modul eingeschaltet ist.
