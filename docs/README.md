@@ -116,7 +116,7 @@ Die folgenden Funktionen sind geplant und teilweise noch nicht implementiert.
 | 4.1 | Einheitliche Kontaktverwaltung: vCard-basierte Kontakte, lokale Kontaktbücher, Kunden- und Lieferantenrollen (Basissystem) | Geplant |
 | 4.2 | Kontaktoberfläche mit Ansprechpartnern als eigenständigen Kontakten | Geplant |
 | 4.3 | Einheitliche Kontaktauswahl in Geschäftsvorgängen | Geplant |
-| 4.4 | Optionales Modul „CardDAV-Anbindung“: externe Kontaktbücher synchronisieren und bearbeiten | Geplant |
+| 4.4 | Optionales Modul „CardDAV-Anbindung“: externe Kontaktbücher synchronisieren und bearbeiten | 4.4.1–4.4.2 implementiert (Verbindungen, Einbinden, lesender Abgleich); Schreiben geplant |
 | 4.5 | Konsolidierung der bisherigen Kunden- und Lieferantenverwaltung | Geplant |
 
 Die Reihenfolge und der Funktionsumfang können sich während der Entwicklung ändern.
@@ -168,7 +168,7 @@ docker compose exec calight php bin/console migrate
 docker compose exec calight php bin/console user:create admin "Administrator"
 ```
 
-Die Anwendung ist anschließend standardmäßig unter `http://localhost:8085` erreichbar. Anwendungsdaten liegen im benannten Docker-Volume `calight-data`. Vor Updates sollte dieses Volume gesichert werden. Wer stattdessen ein Host-Verzeichnis einbindet, muss es **außerhalb des Projektordners** anlegen; Aufbau, Prüfung (`php bin/console storage:check`) und Umzug beschreibt [storage.md](storage.md). Regeln für eine einheitliche Oberfläche stehen in [ui-guidelines.md](ui-guidelines.md). Die optionale CardDAV-Anbindung (Schlüsseldatei, Compose-Ergänzung, erste Verbindung mit Radicale) beschreibt [carddav.md](carddav.md).
+Die Anwendung ist anschließend standardmäßig unter `http://localhost:8085` erreichbar. Anwendungsdaten liegen im benannten Docker-Volume `calight-data`. Vor Updates sollte dieses Volume gesichert werden. Wer stattdessen ein Host-Verzeichnis einbindet, muss es **außerhalb des Projektordners** anlegen; Aufbau, Prüfung (`php bin/console storage:check`) und Umzug beschreibt [storage.md](storage.md). Regeln für eine einheitliche Oberfläche stehen in [ui-guidelines.md](ui-guidelines.md). Die optionale CardDAV-Anbindung (Schlüsseldatei, Compose-Ergänzung, erste Verbindung mit Radicale) (einschließlich erstem Abgleich und optionalem Zeitplan `contacts:sync`) beschreibt [carddav.md](carddav.md).
 
 Für den Betrieb hinter HTTPS muss `APP_SECURE_COOKIES=1` in der lokalen, von Git ignorierten `.env` gesetzt werden. Dort kann bei Bedarf auch der Host-Port über `CALIGHT_PORT` geändert werden. Zugangsdaten gehören nicht in Compose-Dateien oder das Git-Repository.
 

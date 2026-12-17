@@ -1154,3 +1154,23 @@ Abweichungen und Festlegungen:
 - Erlaubte Ports über `APP_DAV_PORTS` (Standard 80, 443, 5232, 8443) statt je Verbindung.
 - Schlüsselrotation (`secrets:rotate-key`) ist noch nicht umgesetzt; nach Schlüsselverlust `secrets:reset --confirm` und Passwörter neu eingeben.
 - Ermittelte Adressbücher werden nur angezeigt (`discovery_json`); `contact_books`-Einträge vom Typ `carddav`, Rechte je Buch und der Abgleich folgen mit Phase 4.4.2.
+
+## 24. Umsetzungsstand Phase 4.4.2 (Einbinden und lesender Abgleich)
+
+Umgesetzt (Migration `0061`: Tabelle `contact_remote` mit Triggern „nur CardDAV-Bücher“, „gleiches Buch wie der Kontakt“, unveränderliche Zuordnung, kein Buchwechsel zugeordneter Kontakte; `contact_books.remote_name`, `remote_access`, `last_sync_summary_json`):
+
+- **Einbinden** (`CardDavBookService::integrate`, `POST /api/carddav/connections/{id}/books`): nur Adressbücher aus der letzten Ermittlung der Verbindung, je Verbindung einmal; lokaler Name frei wählbar, Büro-Recht „Lesen“ oder „Kein Zugriff“; danach sofort erster vollständiger Abgleich.
+- **Abgleich** (`CardDavSyncService`, `CardDavSyncClient`): wirksamer Zustand nach 6.6 einschließlich „Abgleich ausstehend“ (nur manueller Start), atomare Sperre `sync_locked_until`, `sync-collection` mit Token (Erstabgleich mit leerem Token), bei ungültigem Token kontrollierter Neuabgleich, ohne Unterstützung getctag und PROPFIND mit ETag-Vergleich; `addressbook-multiget` in Blöcken zu 50 mit GET als Rückfall. Alle Serveradressen müssen im Adressbuch liegen (gleicher Ursprung, direkte Mitglieder) und laufen über `WebDavClient`. Die Original-vCard wird unverändert gespeichert (`contact_remote.raw_sha256`), Fotos nur eingebettet (keine URL-Abrufe). Token/ctag werden erst nach vollständiger Verarbeitung fortgeschrieben; Löschungen nur nach vollständiger Auflistung bzw. ausdrücklicher Löschmeldung. Zusammenfassung je Lauf (neu, aktualisiert, wieder vorhanden, entfernt, Quelle fehlt, fehlerhaft) ohne Inhalte.
+- **Identität:** Zuordnung über `href`, sonst UID im Buch (verschobene oder wieder aufgetauchte Ressourcen behalten die Kontakt-ID). Doppelte UID, ungültige vCard und Artwechsel bei Rollen/Beziehungen → nicht übernommen, Prüfhinweis `contact_remote.issue`, Ereignis `needs_review`.
+- **Auslöser:** manuell (Administratoren, `POST /api/contact-books/{id}/sync`), bei Bedarf aus Kontaktliste und Partnerauswahl (`POST /api/contacts/sync-due`, `contacts.read`, nur lesbare Bücher, Intervall `carddav.sync_interval_minutes`, Standard 15, Zeitbudget 10 s, Sitzung wird vorher freigegeben), Konsole `contacts:sync`.
+- **Geschäftsdaten an externen Kontakten:** Rollen und Beziehungen verlangen bei CardDAV-Büchern `contacts.roles` und Leserecht im Buch (7.4); die vCard bleibt schreibgeschützt; Archivieren, Verschieben und Löschen bleiben gesperrt. Der Abgleich vergibt nie Rollen.
+- **Pausen, Umwandeln, Entfernen** (`/api/contact-books/{id}/pause|resume|convert|remove`): ohne Serverzugriff in jedem Modulzustand. Umwandeln nach 11.1 (Bestätigung durch Buchnamen, `book_converted`). Entfernen nur ohne verwendete Kontakte: Cache löschen, Buch als lokales Buch archivieren; danach ist die Verbindung entfernbar (keine verwaisten Daten).
+- **Oberfläche:** Einstellungen → Kontakte getrennt in „Kontaktbücher“ (gemeinsame Übersicht mit Quelle, Abgleichstatus, letzter Erfolg, Aktionen) und „CardDAV-Verbindungen“ (umrandete Karten, Adressbuchtabelle mit „Einbinden“ bzw. Verweis, volle URLs nur in den technischen Details, Warnung bei http). Ein erfolgreicher Formulartest wird beim Speichern unveränderter Angaben übernommen (serverseitig per HMAC in der Sitzung, ohne Passwortspeicherung).
+- **Bereinigung:** `contact_remote` gehört zum Bereich „Kontakte“.
+
+Abweichungen und Festlegungen:
+- Multiget-Blockgröße 50 statt 100 (Antwortlimit 48 MiB je Anfrage für eingebettete Fotos).
+- Manueller Abgleich nur für Administratoren; Benutzer mit Leserecht lösen nur den Abgleich bei Bedarf aus.
+- Bei Zeitüberschreitung bleibt ein konsistenter Teilstand ohne Tokenfortschreibung; der nächste Lauf setzt ohne Duplikate fort.
+- Geänderte Anschriften: Angebote zeigen einen Hinweis, wenn die gewählte Anschrift nicht mehr eindeutig vorhanden ist; die Auswahl wird nicht still umgestellt (gespeicherter Schlüssel bleibt).
+- Schreiben auf den Server (ETags, If-Match) bleibt Phase 4.4.3 vorbehalten.
