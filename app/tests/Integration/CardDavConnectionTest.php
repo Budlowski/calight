@@ -34,7 +34,7 @@ final class CardDavConnectionTest extends TestCase
 
     public function testModuleIsOffByDefaultAndOnlyAdministratorsManageConnections(): void
     {
-        $this->withApplication(function (Application $app, PDO $pdo): void {
+        $this->withApplication(function (Application $app, PDO $pdo, string $tmp): void {
             $modules = new ModuleService($pdo);
             $this->assertTrue(!$modules->isEnabled('carddav'), 'Standardmäßig deaktiviert.');
             $this->assertTrue($modules->isEnabled('work_tracking') && $modules->isEnabled('procurement'), 'Bestehende Module bleiben aktiv.');
@@ -54,6 +54,7 @@ final class CardDavConnectionTest extends TestCase
             $this->assertSame(409, $this->send($app, 'POST', '/api/carddav/connections/test', $payload)->status, 'Kein Verbindungstest bei deaktiviertem Modul.');
 
             $this->assertSame(true, $modules->setEnabled('carddav', true, false, ['id' => 'u-admin', 'role' => 'admin'])['saved']);
+            $app = $this->application($pdo, $tmp); // neue Anfrage = neuer Modulzustand (wie im Betrieb)
             $created = $this->send($app, 'POST', '/api/carddav/connections', $payload);
             $this->assertSame(201, $created->status, $created->body);
             $connection = $this->data($created);
@@ -70,6 +71,7 @@ final class CardDavConnectionTest extends TestCase
 
             // Entfernen bleibt bei deaktiviertem Modul möglich, Pausieren nicht.
             $modules->setEnabled('carddav', false, true, ['id' => 'u-admin', 'role' => 'admin']);
+            $app = $this->application($pdo, $tmp);
             $this->assertSame('disabled', $this->data($app->handle($this->get('/api/carddav/connections')))['connections'][0]['state'], 'Daten bleiben erhalten.');
             $this->assertSame(409, $this->send($app, 'POST', '/api/carddav/connections/' . $connection['id'] . '/pause', [])->status);
             $this->assertSame(200, $this->send($app, 'POST', '/api/carddav/connections/' . $connection['id'] . '/remove', [])->status);
