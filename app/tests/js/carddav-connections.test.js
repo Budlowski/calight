@@ -44,9 +44,14 @@ const withBooks = connectionCard({
 assert(withBooks.includes("Geschäftskontakte") && withBooks.includes("Eingebunden") && withBooks.includes('data-integrate="http://radicale:5232/anna/abcd/"'), "integration state");
 assert(!withBooks.includes('data-integrate="http://radicale:5232/anna/0f1e-uuid/"'), "no double integration");
 assert(withBooks.includes("Unverschlüsselte Verbindung (http)") && !withBooks.includes("Zertifikat wird geprüft"), "http warning");
-assert(withBooks.includes('data-icon="pause"') && withBooks.includes("Verbindung geprüft"), "pause icon and check label");
+assert(withBooks.includes('data-icon="pause"') && withBooks.includes("Letzter Verbindungstest"), "pause icon and check label");
 assert(withBooks.split("0f1e-uuid").length - 1 === 1 && withBooks.indexOf("0f1e-uuid") > withBooks.indexOf("Technische Details"), "full URL only in details");
 const pausedCard = connectionCard({ id: "c4", name: "P", baseUrl: "https://x/", state: "paused", pausedAt: "2026-12-17", books: [{ name: "B", access: "read", url: "https://x/b/" }], tlsVerify: true }, { esc, dateTime, moduleEnabled: true });
 assert(/data-integrate="https:\/\/x\/b\/"[^>]*disabled/.test(pausedCard) && pausedCard.includes('data-resume="c4"'), "paused: no integration");
+
+// Phase 4.4.4: Adressbuchadressen ohne doppelte Serveradresse.
+const { bookPath } = globalThis.CalightCardDav;
+same(bookPath("https://dav.test/user/kontakte/", "https://dav.test/"), "/user/kontakte/", "book path relative to server");
+same(bookPath("https://other.test/a/", "https://dav.test/"), "https://other.test/a/", "foreign host stays complete");
 
 console.log("carddav-connections ok");

@@ -118,7 +118,7 @@
         ${external ? '<small class="muted">Unabhängig vom Namen auf dem Server.</small>' : ""}</label>
       ${external ? `<label class="check-inline"><input type="checkbox" name="write_enabled"${book.writeEnabled ? " checked" : ""}${serverReadOnly ? " disabled" : ""}> Schreiben auf dem Server freigeben</label>
         <small class="muted">${serverReadOnly ? "Der CardDAV-Server erlaubt für dieses Adressbuch nur das Lesen."
-          : "Ohne Freigabe ist das Buch in Calight schreibgeschützt. Mit Freigabe können Administratoren Kontakte anlegen, ändern und löschen – direkt auf dem Server."}</small>` : ""}
+          : "Ohne Freigabe liest Calight das Buch nur. Mit Freigabe können Administratoren Kontakte anlegen, ändern und löschen – direkt auf dem Server."}</small>` : ""}
       <label><span class="field-label">Bürozugriff</span><select name="office_access">
         ${Object.entries(ACCESS_LABELS).map(([key, label]) => `<option value="${key}"${key === (book?.officeAccess || "write") ? " selected" : ""}>${esc(label)}</option>`).join("")}
       </select>${external ? '<small class="muted">„Lesen und schreiben“ setzt die Schreibfreigabe voraus.</small>' : ""}</label>
