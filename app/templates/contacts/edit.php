@@ -70,7 +70,7 @@ $backUrl = $isNew ? ($relateTo !== null ? '/contacts/' . rawurlencode($relateTo[
                 </div>
             </section>
             <section class="card contact-photo-editor">
-                <span class="field-label">Kontaktbild</span>
+                <h2>Kontaktbild</h2>
                 <div class="contact-photo-row">
                     <span class="contact-photo" data-photo-preview aria-hidden="true"></span>
                     <div class="contact-section-actions">
