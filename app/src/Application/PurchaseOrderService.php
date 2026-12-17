@@ -261,12 +261,13 @@ final readonly class PurchaseOrderService
     public function createInternal(array $input, array $actor): array
     {
         $this->require($actor, 'purchases.write');
-        $supplier = $this->supplier($input['supplierId'] ?? '');
+        $supplier = $this->newSupplier($input['supplierId'] ?? '');
+        [$personId, $addressKey] = $this->partnerSelection($input, (string) $supplier['id'], null);
         $orderId = $this->optionalOrder($input['orderId'] ?? '');
         $costCenterId = $this->costCenter($input['costCenterId'] ?? '', $orderId, null);
         $id = Uuid::v4();
         $now = Clock::now();
-        $this->transaction(function () use ($id, $now, $supplier, $orderId, $costCenterId, $input, $actor): void {
+        $this->transaction(function () use ($id, $now, $supplier, $orderId, $costCenterId, $input, $actor, $personId, $addressKey): void {
             $number = $this->numbers->allocate('purchase_order', 'purchase_order', $id, Uuid::v4(), new DateTimeImmutable($now));
             $this->orders->insert([
                 'id' => $id, 'order_number' => $number, 'origin' => 'internal', 'status' => 'draft',
@@ -276,6 +277,8 @@ final readonly class PurchaseOrderService
                 'notes' => $this->text($input['notes'] ?? '', 5000, 'Bemerkung'),
                 'created_by_user_id' => (string) $actor['id'], 'created_at' => $now, 'updated_at' => $now,
             ]);
+            $this->pdo->prepare('UPDATE purchase_orders SET contact_person_id = :person, supplier_address_key = :address WHERE id = :id')
+                ->execute(['person' => $personId, 'address' => $addressKey, 'id' => $id]);
             $this->orders->addHistory($id, Uuid::v4(), 'status', null, 'draft', '', (string) $actor['id'], $now);
         });
         return $this->detail($id, $actor);
@@ -291,7 +294,8 @@ final readonly class PurchaseOrderService
     public function createExternal(array $input, array $actor): array
     {
         $this->require($actor, 'purchases.write');
-        $supplier = $this->supplier($input['supplierId'] ?? '');
+        $supplier = $this->newSupplier($input['supplierId'] ?? '');
+        [$personId, $addressKey] = $this->partnerSelection($input, (string) $supplier['id'], null);
         $orderId = $this->optionalOrder($input['orderId'] ?? '');
         $costCenterId = $this->costCenter($input['costCenterId'] ?? '', $orderId, null);
         $orderDate = $this->date($input['orderDate'] ?? '', 'Bestelldatum') ?? $this->today();
@@ -303,13 +307,15 @@ final readonly class PurchaseOrderService
             $number = $this->numbers->allocate('purchase_order', 'purchase_order', $id, Uuid::v4(), new DateTimeImmutable($now));
             $this->orders->insert([
                 'id' => $id, 'order_number' => $number, 'origin' => 'external', 'status' => 'ordered',
-                'supplier_id' => $supplier['id'], 'supplier_snapshot' => $this->snapshot($supplier), 'order_id' => $orderId, 'cost_center_id' => $costCenterId,
+                'supplier_id' => $supplier['id'], 'supplier_snapshot' => $this->snapshot($supplier, $personId, $addressKey), 'order_id' => $orderId, 'cost_center_id' => $costCenterId,
                 'external_reference' => $this->text($input['externalReference'] ?? '', 100, 'Externe Bestellnummer'),
                 'title' => $this->text($input['title'] ?? '', 200, 'Bezeichnung'),
                 'notes' => $this->text($input['notes'] ?? '', 5000, 'Bemerkung'),
                 'order_date' => $orderDate, 'expected_net_total' => $expected,
                 'created_by_user_id' => (string) $actor['id'], 'created_at' => $now, 'updated_at' => $now,
             ]);
+            $this->pdo->prepare('UPDATE purchase_orders SET contact_person_id = :person, supplier_address_key = :address WHERE id = :id')
+                ->execute(['person' => $personId, 'address' => $addressKey, 'id' => $id]);
             $this->orders->addHistory($id, Uuid::v4(), 'status', null, 'ordered', 'Externe Bestellung erfasst.', (string) $actor['id'], $now);
             $this->pdo->commit();
         } catch (Throwable $exception) {
@@ -348,7 +354,9 @@ final readonly class PurchaseOrderService
         ];
         if ($draft) {
             // Inhalt der Bestellung gegenüber dem Lieferanten: nur vor dem (erneuten) Bestellen.
-            $fields['supplier_id'] = $this->supplier($input['supplierId'] ?? $row['supplier_id'])['id'];
+            $fields['supplier_id'] = $this->newSupplier($input['supplierId'] ?? $row['supplier_id'], (string) $row['supplier_id'])['id'];
+            // Ansprechpartner und Anschrift des Lieferanten (Phase 4.3); bei Lieferantenwechsel zurückgesetzt.
+            [$fields['contact_person_id'], $fields['supplier_address_key']] = $this->partnerSelection($input, (string) $fields['supplier_id'], $row);
             $fields['delivery_address'] = $this->text($input['deliveryAddress'] ?? $row['delivery_address'], 1000, 'Lieferanschrift');
         } elseif ($row['origin'] === 'external') {
             $fields['order_date'] = array_key_exists('orderDate', $input) ? ($this->date($input['orderDate'], 'Bestelldatum') ?? $row['order_date']) : $row['order_date'];
@@ -450,7 +458,7 @@ final readonly class PurchaseOrderService
         $now = Clock::now();
         $revision = (int) $row['revision'] + 1;
         $orderDate = $this->date($input['orderDate'] ?? '', 'Bestelldatum') ?? $this->today();
-        $issued = [...$row, 'supplier_snapshot' => $this->snapshot($supplier), 'revision' => $revision, 'order_date' => $orderDate,
+        $issued = [...$row, 'supplier_snapshot' => $this->snapshot($supplier, $row['contact_person_id'] ?? null, (string) ($row['supplier_address_key'] ?? '')), 'revision' => $revision, 'order_date' => $orderDate,
             'order_reference' => $this->jobReference($row),
             'items_total' => $this->itemsTotal($items)];
         $pdf = $this->pdf->render($issued, $items, false);
@@ -774,7 +782,7 @@ final readonly class PurchaseOrderService
         }
         if ($row['status'] === 'draft') {
             $items = $this->orders->items($id);
-            $preview = [...$row, 'supplier_snapshot' => $this->snapshot($this->supplier($row['supplier_id'])), 'revision' => (int) $row['revision'] + 1,
+            $preview = [...$row, 'supplier_snapshot' => $this->snapshot($this->supplier($row['supplier_id']), $row['contact_person_id'] ?? null, (string) ($row['supplier_address_key'] ?? '')), 'revision' => (int) $row['revision'] + 1,
                 'order_date' => $row['order_date'] ?? $this->today(),
                 'order_reference' => $this->jobReference($row),
                 'items_total' => $this->itemsTotal($items)];
@@ -1048,6 +1056,8 @@ final readonly class PurchaseOrderService
             'paymentStatus' => $row['payment_status'],
             'paymentLabel' => self::PAYMENT_LABELS[$row['payment_status']] ?? $row['payment_status'],
             'supplierId' => $row['supplier_id'],
+            'contactPersonId' => $row['contact_person_id'] ?? null,
+            'supplierAddressKey' => (string) ($row['supplier_address_key'] ?? ''),
             // Ausgegebene Bestellungen zeigen den Lieferanten wie bestellt.
             'supplierName' => is_array($snapshot) ? (string) $snapshot['name'] : (string) $row['supplier_name'],
             'supplierNumber' => is_array($snapshot) ? (string) ($snapshot['number'] ?? '') : (string) ($row['supplier_number'] ?? ''),
@@ -1260,6 +1270,7 @@ final readonly class PurchaseOrderService
         $labels = [
             'title' => 'Bezeichnung', 'external_reference' => 'Externe Bestellnummer', 'expected_delivery_date' => 'Liefertermin',
             'order_id' => 'Auftrag', 'cost_center_id' => 'Kostenstelle', 'notes' => 'Bemerkung', 'supplier_id' => 'Lieferant', 'delivery_address' => 'Lieferanschrift',
+            'contact_person_id' => 'Ansprechpartner', 'supplier_address_key' => 'Lieferantenanschrift',
             'order_date' => 'Bestelldatum', 'expected_net_total' => 'Bestellwert',
         ];
         $changed = [];
@@ -1406,16 +1417,63 @@ final readonly class PurchaseOrderService
         return $this->orders->supplier($id) ?? throw new OrderValidationException(['Der Lieferant wurde nicht gefunden.']);
     }
 
-    /** Lieferanten- und Adressdaten zum Zeitpunkt der Bestellung. @param array<string,mixed> $supplier */
-    private function snapshot(array $supplier): string
+    /**
+     * Lieferanten- und Adressdaten zum Zeitpunkt der Bestellung (festgehaltener Datenstand). Seit
+     * Phase 4.3 mit gewählter Anschrift samt Adresszusatz und optionalem Ansprechpartner.
+     *
+     * @param array<string,mixed> $supplier
+     */
+    private function snapshot(array $supplier, ?string $personId = null, string $addressKey = ''): string
     {
+        $partners = new BusinessPartnerInfo($this->pdo);
+        $address = isset($supplier['contact_id']) ? BusinessPartnerInfo::chooseAddress($partners->addresses((string) $supplier['contact_id']), $addressKey, []) : null;
+        $person = $personId !== null && $personId !== '' ? $partners->person($personId, isset($supplier['contact_id']) ? (string) $supplier['contact_id'] : null) : null;
+        $value = static fn (string $key, string $legacy): string => (string) ($address !== null ? ($address[$key] ?? '') : ($supplier[$legacy] ?? ''));
         return json_encode([
             'id' => $supplier['id'], 'number' => (string) ($supplier['supplier_number'] ?? ''), 'name' => (string) $supplier['name'],
             'contact' => (string) ($supplier['contact'] ?? ''),
-            'street' => (string) ($supplier['street'] ?? ''), 'houseNumber' => (string) ($supplier['house_number'] ?? ''),
-            'postalCode' => (string) ($supplier['postal_code'] ?? ''), 'city' => (string) ($supplier['city'] ?? ''),
-            'country' => (string) ($supplier['country'] ?? ''), 'customerNumber' => (string) ($supplier['customer_number'] ?? ''),
+            'extension' => $value('extension', 'extension'),
+            'street' => $value('street', 'street'), 'houseNumber' => $value('house_number', 'house_number'),
+            'postalCode' => $value('postal_code', 'postal_code'), 'city' => $value('city', 'city'),
+            'country' => $value('country', 'country'), 'customerNumber' => (string) ($supplier['customer_number'] ?? ''),
+            'contactPerson' => $person !== null ? ['id' => $person['id'], 'name' => $person['name'], 'function' => $person['function'],
+                'phone' => $person['phone'] !== '' ? $person['phone'] : $person['mobile'], 'email' => $person['email']] : null,
         ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    }
+
+    /** Neue Lieferantenzuordnung nur zu aktiven Lieferanten; die bisherige bleibt gültig. @return array<string,mixed> */
+    private function newSupplier(mixed $id, ?string $current = null): array
+    {
+        $supplier = $this->supplier($id);
+        if ((string) $supplier['id'] !== $current) {
+            $error = (new BusinessPartnerInfo($this->pdo))->selectionError('supplier', (string) $supplier['id']);
+            if ($error !== null) {
+                throw new OrderValidationException([$error]);
+            }
+        }
+        return $supplier;
+    }
+
+    /**
+     * Ansprechpartner und Anschrift des Lieferanten. Nicht übermittelte Werte bleiben, solange der
+     * Lieferant gleich bleibt; neue Werte werden gegen die Kontaktbeziehungen geprüft.
+     *
+     * @param array<string,mixed> $input
+     * @param array<string,mixed>|null $row
+     * @return array{0:?string,1:string}
+     */
+    private function partnerSelection(array $input, string $supplierId, ?array $row): array
+    {
+        $same = $row !== null && (string) $row['supplier_id'] === $supplierId;
+        $person = array_key_exists('contactPersonId', $input) ? trim((string) $input['contactPersonId']) : ($same ? (string) ($row['contact_person_id'] ?? '') : '');
+        $address = array_key_exists('supplierAddressKey', $input) ? trim((string) $input['supplierAddressKey']) : ($same ? (string) ($row['supplier_address_key'] ?? '') : '');
+        $error = (new BusinessPartnerInfo($this->pdo))->selectionError('supplier', $supplierId,
+            $person !== '' && !($same && $person === (string) ($row['contact_person_id'] ?? '')) ? $person : null,
+            $address !== '' && !($same && $address === (string) ($row['supplier_address_key'] ?? '')) ? $address : null, false);
+        if ($error !== null) {
+            throw new OrderValidationException([$error]);
+        }
+        return [$person !== '' ? $person : null, $address];
     }
 
     /** Kostenstelle als Kostenziel (gemeinsame Regel in CostTargets). */

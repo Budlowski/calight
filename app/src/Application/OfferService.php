@@ -41,7 +41,7 @@ final readonly class OfferService
         // Objekte sind kundenunabhängig: Der Kunde stammt immer aus der Eingabe, nie aus dem Objekt.
         $this->assertProject($projectId,true);
         $customerId=(string)$customerId;
-        if($customerId===''||!$this->customerExists($customerId))throw new OfferValidationException(['Ein gültiger Kunde ist erforderlich.']);
+        $this->assertCustomer($customerId,true);
         $storageKey=$projectId??$customerId;
 
         $offerId = Uuid::v4();
@@ -86,6 +86,8 @@ final readonly class OfferService
             'createdAt'=>Clock::now(),'updatedAt'=>Clock::now(),'nodes'=>[]];
         $etag=$this->store->saveDraft($storageKey,$offerId,$offer,null);
         $this->offers->create($offerId,$projectId,$customerId,$storageKey,$this->store->relativeDraftPath($storageKey,$offerId),$etag,'change_order',$orderId);
+        // Nachtrag: Hauptansprechpartner des Auftrags übernehmen (danach unabhängig änderbar).
+        $this->pdo->prepare('UPDATE offers SET contact_person_id=(SELECT contact_id FROM order_contacts WHERE order_id=:order AND is_primary=1) WHERE id=:id')->execute(['order'=>$orderId,'id'=>$offerId]);
         return$offerId;
     }
 
@@ -96,7 +98,59 @@ final readonly class OfferService
         $this->assignNewNodeIds($source['nodes']);
 
         // Die Kopie behält das Objekt der Vorlage, auch wenn es inzwischen archiviert ist.
-        return $this->importNew($source['projectId']!==null?(string)$source['projectId']:null,$source,(string)($source['customerId']??''),(string)($source['documentType']??'offer'),$source['orderId']??null,false);
+        $copy=$this->importNew($source['projectId']!==null?(string)$source['projectId']:null,$source,(string)($source['customerId']??''),(string)($source['documentType']??'offer'),$source['orderId']??null,false);
+        $this->copyPartnerDetails($offerId,$copy);
+        return $copy;
+    }
+
+    /**
+     * Ansprechpartner und Anschrift eines Angebotsentwurfs (Phase 4.3). Nur Entwürfe; neue Werte
+     * müssen zum Kunden gehören, unveränderte Bestandswerte bleiben auch nach Beziehungsende gültig.
+     */
+    public function setPartnerDetails(string $offerId,?string $personId,string $addressKey): void
+    {
+        $offer=$this->offers->find($offerId)??throw new OfferValidationException(['Angebot wurde nicht gefunden.']);
+        if((string)$offer['status']!=='draft')throw new OfferConflictException('Ansprechpartner und Anschrift sind nur im Entwurf änderbar; ausgegebene Stände bleiben unverändert.');
+        $personId=trim((string)$personId);$personId=$personId!==''?$personId:null;$addressKey=trim($addressKey);
+        $error=(new BusinessPartnerInfo($this->pdo))->selectionError('customer',(string)$offer['customer_id'],
+            $personId!==null&&$personId!==($offer['contact_person_id']??null)?$personId:null,
+            $addressKey!==''&&$addressKey!==(string)($offer['customer_address_key']??'')?$addressKey:null,false);
+        if($error!==null)throw new OfferValidationException([$error]);
+        $this->pdo->prepare('UPDATE offers SET contact_person_id=:person,customer_address_key=:address,updated_at=:now WHERE id=:id')
+            ->execute(['person'=>$personId,'address'=>$addressKey,'now'=>Clock::now(),'id'=>$offerId]);
+    }
+
+    /**
+     * Anzeige von Ansprechpartner und Empfängeranschrift auf der Angebotsseite (nur Geschäftspartner-
+     * information, kein Buchrecht nötig).
+     *
+     * @return array<string,mixed>
+     */
+    public function partnerSelection(string $offerId): array
+    {
+        $offer=$this->offers->find($offerId)??throw new OfferValidationException(['Angebot wurde nicht gefunden.']);
+        $partners=new BusinessPartnerInfo($this->pdo);
+        $role=$partners->role('customer',(string)$offer['customer_id']);
+        $person=$offer['contact_person_id']!==null?$partners->person((string)$offer['contact_person_id'],$role['contact_id']??null):null;
+        $address=$role!==null?BusinessPartnerInfo::chooseAddress($partners->addresses($role['contact_id']),(string)$offer['customer_address_key']):null;
+        return ['customerId'=>(string)$offer['customer_id'],'customerName'=>$role['name']??'','customerNumber'=>$role['number']??'','customerActive'=>$role['active']??false,
+            'personId'=>$offer['contact_person_id'],'personName'=>$person!==null?$person['name']:'','personFunction'=>$person['function']??'',
+            'personInactive'=>$person!==null&&(!$person['related']||$person['archived']),
+            'addressKey'=>(string)$offer['customer_address_key'],'addressLines'=>$address!==null?BusinessPartnerInfo::addressLines($address):[],
+            'draft'=>(string)$offer['status']==='draft'];
+    }
+
+    private function copyPartnerDetails(string $sourceId,string $targetId): void
+    {
+        $this->pdo->prepare('UPDATE offers SET contact_person_id=(SELECT contact_person_id FROM offers WHERE id=:source),
+            customer_address_key=(SELECT customer_address_key FROM offers WHERE id=:source2) WHERE id=:target')
+            ->execute(['source'=>$sourceId,'source2'=>$sourceId,'target'=>$targetId]);
+    }
+
+    private function assertCustomer(string $customerId,bool $requireActive): void
+    {
+        $error=$customerId===''?'Ein gültiger Kunde ist erforderlich.':(new BusinessPartnerInfo($this->pdo))->selectionError('customer',$customerId,null,null,$requireActive);
+        if($error!==null)throw new OfferValidationException([$error==='Kunde wurde nicht gefunden.'?'Ein gültiger Kunde ist erforderlich.':$error]);
     }
 
     /** @return array{deleted:true,projectId:string} */
@@ -313,6 +367,7 @@ final readonly class OfferService
             $source=(new OfferNormalizer())->normalize($source);(new OfferValidator())->validate($source);$this->calculator->calculate($source);
             $etag=$this->store->saveDraft($storageKey,$newId,$source,null);
             $this->offers->createRevision($newId,$projectId,$customerId,$storageKey,$this->store->relativeDraftPath($storageKey,$newId),$etag,$rootId,$revision,(string)$latest['id'],$documentType,$orderId);
+            $this->copyPartnerDetails((string)$latest['id'],$newId);
             $this->pdo->commit();return['id'=>$newId,'url'=>'/offers/'.rawurlencode($newId),'created'=>true,'revision'=>$revision];
         }catch(Throwable $exception){
             if($this->pdo->inTransaction())$this->pdo->rollBack();
@@ -468,7 +523,8 @@ final readonly class OfferService
     public function importNew(?string $projectId,array $imported,?string $customerId=null,string $documentType='offer',?string $orderId=null,bool $requireActiveProject=true): string
     {
         $this->assertProject($projectId,$requireActiveProject);
-        $customerId=(string)$customerId;if($customerId===''||!$this->customerExists($customerId))throw new OfferValidationException(['Ein gültiger Kunde ist erforderlich.']);
+        // Neue Angebote nur für aktive Kunden; Kopien bestehender Angebote behalten ihren Kunden.
+        $customerId=(string)$customerId;$this->assertCustomer($customerId,$requireActiveProject);
         $storageKey=$projectId??$customerId;
         $id = Uuid::v4();
         if(!in_array($documentType,['offer','change_order'],true)||($documentType==='change_order'&&$orderId===null))throw new OfferValidationException(['Ungültige Dokumentart oder Auftragszuordnung.']);
@@ -511,7 +567,6 @@ final readonly class OfferService
         if($requireActive&&(string)$project['status']==='archived')throw new OfferValidationException(['Das Objekt ist archiviert. Bitte ein aktives Objekt auswählen.']);
     }
 
-    private function customerExists(string $id):bool{return $this->customer($id)!==null;}
     /** @return array<string,mixed>|null */
     private function customer(string $id):?array{return (new BusinessPartnerInfo($this->pdo))->customer($id);}
 

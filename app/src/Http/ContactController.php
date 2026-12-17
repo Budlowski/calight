@@ -28,6 +28,7 @@ final readonly class ContactController
         private ?OfferService $offers = null,
         private ?OrderService $orders = null,
         private ?PurchaseOrderService $purchaseOrders = null,
+        private ?\App\Application\ContactPickerService $picker = null,
     ) {
     }
 
@@ -63,6 +64,11 @@ final readonly class ContactController
         }));
         $router->add('GET', '/settings/contact-books', fn (): Response => $this->page(fn () => $this->view->render('settings/contact-books')));
 
+        // Einheitliche Geschäftspartnerauswahl (Phase 4.3): Recht des Vorgangs prüft ContactPickerService.
+        $router->add('GET', '/api/contact-picker', fn (Request $r): Response => $this->api(fn () => Response::json(['data' => $this->pickerService()->search(
+            (string) ($r->query['purpose'] ?? ''), (string) ($r->query['q'] ?? ''), $this->actor())])));
+        $router->add('GET', '/api/contact-picker/{id}', fn (Request $r, array $p): Response => $this->api(fn () => Response::json(['data' => $this->pickerService()->partner(
+            (string) ($r->query['purpose'] ?? ''), $p['id'], $this->actor())])));
         $router->add('GET', '/api/contacts', fn (Request $r): Response => $this->api(fn () => Response::json(['data' => $this->contacts->page($r->query, $this->actor())])));
         $router->add('GET', '/api/contacts/search', fn (Request $r): Response => $this->api(fn () => Response::json(['data' => $this->contacts->search(
             (string) ($r->query['q'] ?? ''), isset($r->query['kind']) ? (string) $r->query['kind'] : null, $this->actor())])));
@@ -187,6 +193,11 @@ final readonly class ContactController
             $this->contacts->role($id, $type, $action, $d, $this->actor());
             return $this->contacts->detail($id, $this->actor());
         }, $action === 'assign' ? 201 : 200);
+    }
+
+    private function pickerService(): \App\Application\ContactPickerService
+    {
+        return $this->picker ?? throw new \RuntimeException('Die Kontaktauswahl ist nicht eingerichtet.');
     }
 
     /** @return array<string,mixed> */

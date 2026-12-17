@@ -261,13 +261,21 @@ final readonly class Application
             $projectId=trim((string)($data['projectId']??''))?:null;$customerId=trim((string)($data['customerId']??''));$title=trim((string)($data['title']??''));
             if($customerId===''||$title==='')return Response::json(['error'=>'Kunde und Angebotsbezeichnung sind erforderlich.'],422);
             $id=$this->offerService->createDraft($projectId,$title,$customerId);
+            // Phase 4.3: optionaler Ansprechpartner und gewählte Anschrift (serverseitig geprüft).
+            if(trim((string)($data['contactPersonId']??''))!==''||trim((string)($data['addressKey']??''))!=='')$this->offerService->setPartnerDetails($id,(string)($data['contactPersonId']??''),(string)($data['addressKey']??''));
             return Response::json(['id'=>$id,'url'=>'/offers/'.rawurlencode($id)],201);
+        }));
+        $this->router->add('PUT','/api/offers/{id}/partner',fn(Request $request,array $parameters):Response=>$this->protected(function()use($request,$parameters):Response{
+            $this->requireCsrf($request,$request->headers['x-csrf-token']??null);$data=$this->jsonBody($request);
+            $this->offerService->setPartnerDetails($parameters['id'],(string)($data['contactPersonId']??''),(string)($data['addressKey']??''));
+            return Response::json(['data'=>['saved'=>true]]);
         }));
 
         $this->router->add('GET', '/offers/{id}', fn (Request $request, array $parameters): Response => $this->protected(function () use ($parameters): Response {
             $draft = $this->offerService->loadDraft($parameters['id']);
             if(!Session::can('costs.read'))$draft['offer']=ConfidentialDataFilter::offer($draft['offer']);
             $draft['revisionHistory']=$this->offerService->revisionHistory($parameters['id']);
+            $draft['partnerSelection']=$this->offerService->partnerSelection($parameters['id']);
             $draft['breadcrumbProject']=$draft['metadata']['project_id']!==null
                 ? $this->projects->find((string)$draft['metadata']['project_id'])
                 : null;

@@ -198,11 +198,14 @@ final readonly class ContactRepository
             (SELECT COUNT(*) FROM customers WHERE contact_id = :a) + (SELECT COUNT(*) FROM suppliers WHERE contact_id = :b) AS roles,
             (SELECT COUNT(*) FROM contact_relations WHERE person_contact_id = :c OR target_contact_id = :d) AS relations,
             (SELECT COUNT(*) FROM attachment_links WHERE target_type = \'contact\' AND target_id = :e) AS documents,
-            (SELECT COUNT(*) FROM contact_migration_map WHERE contact_id = :f) AS migrated');
-        $statement->execute(['a' => $contactId, 'b' => $contactId, 'c' => $contactId, 'd' => $contactId, 'e' => $contactId, 'f' => $contactId]);
+            (SELECT COUNT(*) FROM contact_migration_map WHERE contact_id = :f) AS migrated,
+            (SELECT COUNT(*) FROM offers WHERE contact_person_id = :g) + (SELECT COUNT(*) FROM work_reports WHERE contact_person_id = :h)
+              + (SELECT COUNT(*) FROM purchase_orders WHERE contact_person_id = :i) + (SELECT COUNT(*) FROM order_contacts WHERE contact_id = :j) AS processes');
+        $statement->execute(['a' => $contactId, 'b' => $contactId, 'c' => $contactId, 'd' => $contactId, 'e' => $contactId, 'f' => $contactId,
+            'g' => $contactId, 'h' => $contactId, 'i' => $contactId, 'j' => $contactId]);
         $row = $statement->fetch(PDO::FETCH_ASSOC) ?: [];
         return ['roles' => (int) ($row['roles'] ?? 0), 'relations' => (int) ($row['relations'] ?? 0),
-            'documents' => (int) ($row['documents'] ?? 0), 'migrated' => (int) ($row['migrated'] ?? 0)];
+            'documents' => (int) ($row['documents'] ?? 0), 'migrated' => (int) ($row['migrated'] ?? 0), 'processes' => (int) ($row['processes'] ?? 0)];
     }
 
     /** Physisches Löschen eines unverknüpften Kontakts samt Protokoll und Vorschaubild. */

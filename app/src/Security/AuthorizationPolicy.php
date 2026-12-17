@@ -72,6 +72,9 @@ final class AuthorizationPolicy
         if (str_starts_with($path, '/purchase-orders') || str_starts_with($path, '/api/purchase-orders')) return [$write ? 'purchases.write' : 'purchases.read'];
         if (preg_match('#^/api/offers/[^/]+/order$#', $path) === 1) return ['offers.read', 'orders.write'];
         if (preg_match('#^/api/change-orders/[^/]+/accept$#', $path) === 1) return ['offers.write', 'orders.write'];
+        // Geschäftspartnerauswahl in Vorgängen (Phase 4.3): Grundrecht hier, das Schreibrecht des
+        // jeweiligen Vorgangs (Zweck) prüft ContactPickerService. Monteure nutzen sie für Rapporte und Berichte.
+        if ($path === '/api/contact-picker' || str_starts_with($path, '/api/contact-picker/')) return ['dashboard.read'];
         // Kontaktbücher (Einstellungen → Kontakte → Kontaktbücher): nur Administratoren.
         if ($path === '/settings/contact-books' || str_starts_with($path, '/api/contact-books')) return ['contact_books.manage'];
         // Kontaktverwaltung (Phase 4.2): Rollenrecht hier, Buchrechte prüft ContactManagementService je Kontakt.

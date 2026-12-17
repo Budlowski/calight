@@ -70,6 +70,10 @@ final readonly class OrderRepository
         );
     }
 
+ /** Ansprechpartner eines Auftrags (Phase 4.3), Hauptansprechpartner zuerst. @return list<array<string,mixed>> */
+ public function contacts(string $orderId):array{$s=$this->pdo->prepare('SELECT contact_id,is_primary,sort_order FROM order_contacts WHERE order_id=:id ORDER BY is_primary DESC,sort_order,created_at');$s->execute(['id'=>$orderId]);return$s->fetchAll(PDO::FETCH_ASSOC);}
+ /** @param list<array{id:string,primary:bool}> $rows */
+ public function replaceContacts(string $orderId,array $rows,string $now):void{$this->pdo->prepare('DELETE FROM order_contacts WHERE order_id=:id')->execute(['id'=>$orderId]);$s=$this->pdo->prepare('INSERT INTO order_contacts(order_id,contact_id,is_primary,sort_order,created_at) VALUES(:order,:contact,:primary,:sort,:now)');foreach(array_values($rows) as $index=>$row)$s->execute(['order'=>$orderId,'contact'=>$row['id'],'primary'=>$row['primary']?1:0,'sort'=>$index,'now'=>$now]);}
  /** @param array<string,mixed> $d */ public function insert(array $d):void{$s=$this->pdo->prepare('INSERT INTO orders(id,order_number,customer_id,project_id,source_offer_id,order_type,title,description,order_date,status,basis_json,basis_sha256,original_net_total,created_at,updated_at) VALUES(:id,:order_number,:customer_id,:project_id,:source_offer_id,:order_type,:title,:description,:order_date,:status,:basis_json,:basis_sha256,:original_net_total,:created_at,:updated_at)');$s->execute($d);}
  public function updateDetails(string $id,string $expectedUpdatedAt,string $title,string $description,?string $projectId,string $updatedAt):bool{$s=$this->pdo->prepare('UPDATE orders SET title=:title,description=:description,project_id=:project_id,updated_at=:updated_at WHERE id=:id AND updated_at=:expected_updated_at');$s->execute(['title'=>$title,'description'=>$description,'project_id'=>$projectId,'updated_at'=>$updatedAt,'id'=>$id,'expected_updated_at'=>$expectedUpdatedAt]);return$s->rowCount()===1;}
  public function addProjectHistory(string $orderId,?string $previousProjectId,?string $newProjectId,string $userId,string $at):void{$s=$this->pdo->prepare('INSERT INTO order_project_history(id,order_id,previous_project_id,new_project_id,changed_by_user_id,changed_at) VALUES(:id,:order,:previous,:new,:user,:at)');$s->execute(['id'=>\App\Support\Uuid::v4(),'order'=>$orderId,'previous'=>$previousProjectId,'new'=>$newProjectId,'user'=>$userId,'at'=>$at]);}
@@ -130,8 +134,31 @@ final readonly class OrderRepository
                 'street' => $row['street'], 'houseNumber' => $row['house_number'], 'postalCode' => $row['postal_code'],
                 'city' => $row['city'], 'country' => $row['country'], 'phone' => $row['phone'], 'email' => $row['email'],
             ],
-            'contacts' => $partners->contactPersons((string) $row['customer_id'], 5),
+            'contacts' => $this->mobileContacts($orderId, $partners) ?: $partners->contactPersons((string) $row['customer_id'], 5),
         ];
+    }
+
+    /**
+     * Ausdrücklich zugeordnete Ansprechpartner (Phase 4.3) in der Form von contactPersons();
+     * ohne Zuordnung zeigt die mobile Ansicht wie bisher die Ansprechpartner des Kunden.
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function mobileContacts(string $orderId, BusinessPartnerInfo $partners): array
+    {
+        $statement = $this->pdo->prepare('SELECT oc.contact_id, cu.contact_id AS customer_contact_id FROM order_contacts oc
+            JOIN orders o ON o.id = oc.order_id JOIN customers cu ON cu.id = o.customer_id
+            WHERE oc.order_id = :id ORDER BY oc.is_primary DESC, oc.sort_order');
+        $statement->execute(['id' => $orderId]);
+        $result = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $person = $partners->person((string) $row['contact_id'], (string) $row['customer_contact_id']);
+            if ($person !== null) {
+                $result[] = ['first_name' => $person['name'], 'last_name' => '', 'function' => $person['function'],
+                    'phone' => $person['phone'], 'mobile' => $person['mobile'], 'email' => $person['email']];
+            }
+        }
+        return $result;
     }
 
     /** Auftrag für den Benutzer sichtbar (OrderVisibility)? @param array<string,mixed> $actor */

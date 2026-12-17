@@ -47,11 +47,11 @@ final readonly class OfferPdfService
  /** @param array<string,mixed> $offer */
  public function render(array $offer):string
  {
-  $this->validator->validate($offer);$offer=$this->calculator->calculate($offer);$project=$this->project($offer['projectId']!==null?(string)$offer['projectId']:null,(string)($offer['customerId']??''));$settings=$this->settings->get();$terms=$this->terms($offer,$settings);
+  $this->validator->validate($offer);$offer=$this->calculator->calculate($offer);$project=$this->project($offer['projectId']!==null?(string)$offer['projectId']:null,(string)($offer['customerId']??''),(string)($offer['id']??''));$settings=$this->settings->get();$terms=$this->terms($offer,$settings);
   $pdf=new SimplePdf(($offer['status']??'draft')==='draft'?'ENTWURF':null);$numbers=new PdfNumberFormatter();$accent=$this->color((string)($settings['accentColor']??'#155a8a'));$left=(float)($settings['marginLeft']??45);$right=595-(float)($settings['marginRight']??45);$top=842-(float)($settings['marginTop']??42)-25;$bottom=(float)($settings['marginBottom']??82);$font=(float)($settings['baseFontSize']??8);
   $footer=function()use($pdf,$settings,$left,$right):void{if(!($settings['showFooter']??true))return;$pdf->line($left,72,$right,72);$columns=[[$this->company($settings),trim(($settings['street']??'').' '.($settings['houseNumber']??'')),trim(($settings['postalCode']??'').' '.($settings['city']??''))],array_filter([(string)($settings['phone']??'')!==''?'Telefon '.$settings['phone']:'',(string)($settings['email']??''),(string)($settings['website']??'')]),array_filter([(string)($settings['taxNumber']??'')!==''?'Steuernummer '.$settings['taxNumber']:'',(string)($settings['vatId']??'')!==''?'USt-ID '.$settings['vatId']:'']),array_filter([(string)($settings['bankName']??''),(string)($settings['iban']??'')!==''?'IBAN '.$settings['iban']:'',(string)($settings['bic']??'')!==''?'BIC '.$settings['bic']:''])];$width=($right-$left)/4;foreach($columns as $index=>$lines){$fy=58;foreach(array_filter($lines,static fn($v)=>trim((string)$v)!=='') as $line){$pdf->text($left+$index*$width,$fy,6.5,(string)$line,$fy===58);$fy-=10;}}if(trim((string)($settings['footerText']??''))!=='')$pdf->text($left,18,6.5,(string)$settings['footerText']);};
   $newPage=function(bool $first=false)use($pdf,$footer,$settings,$left,$right,$accent):void{if(!$first)$pdf->page();$footer();if($settings['showHeader']??true){$company=$this->company($settings);$companyX=$first&&($settings['logoPosition']??'right')==='left'&&is_string($settings['logoData']??null)?$left+(float)($settings['logoWidth']??180)+12:$left;$pdf->text($companyX,800,14,$company?:'Calight',true,$accent);if($first)$this->logo($pdf,$settings,$left,$right);}};$newPage(true);
-  $company=$this->company($settings);$addressY=($settings['addressMode']??'standard')==='window'?690:680;$sender=implode(' · ',array_filter([$company,trim(($settings['street']??'').' '.($settings['houseNumber']??'')),trim(($settings['postalCode']??'').' '.($settings['city']??''))]));if($sender!==''){$pdf->text($left,$addressY+18,6.5,$sender,false,'.35 .4 .45');$pdf->line($left,$addressY+12,$left+270,$addressY+12);}$recipient=(string)($project['customer_display']??'');$pdf->text($left,$addressY-7,10,$recipient?:'Kein Kunde zugeordnet',true);$pdf->text($left,$addressY-22,9,trim(($project['customer_street']??'').' '.($project['customer_house_number']??'')));$pdf->text($left,$addressY-36,9,trim(($project['customer_postal_code']??'').' '.($project['customer_city']??'')));
+  $company=$this->company($settings);$addressY=($settings['addressMode']??'standard')==='window'?690:680;$sender=implode(' · ',array_filter([$company,trim(($settings['street']??'').' '.($settings['houseNumber']??'')),trim(($settings['postalCode']??'').' '.($settings['city']??''))]));if($sender!==''){$pdf->text($left,$addressY+18,6.5,$sender,false,'.35 .4 .45');$pdf->line($left,$addressY+12,$left+270,$addressY+12);}$recipient=(string)($project['customer_display']??'');$pdf->text($left,$addressY-7,10,$recipient?:'Kein Kunde zugeordnet',true);foreach(array_slice($project['recipient_lines']??[],0,4) as $line=>$text)$pdf->text($left,$addressY-21-$line*13,9,$text);
   $isDraft=($offer['status']??'draft')==='draft';$documentDate=(string)($offer['documentDate']??date('Y-m-d'));$formattedDate=(new DateTimeImmutable($documentDate))->format('d.m.Y');
   $revision=(int)($offer['revision']??0);$documentIdentifier=(string)($offer['offerNumber']??'').($revision>0?' / Rev. '.$revision:'');
   if($settings['showProjectInfo']??true){$meta=[['Belegnummer',$isDraft&&$documentIdentifier===''?'folgt bei verbindlicher Ausgabe':$documentIdentifier],['Datum',$formattedDate],['Objektnummer',(string)($project['project_number']??'')],['Objekt',(string)($project['name']??'')]];$my=$addressY-7;foreach($meta as [$label,$value]){if(trim($value)==='')continue;$pdf->text($right-200,$my,$font,$label,false,'.35 .4 .45');$pdf->text($right-115,$my,$font,$value,true);$my-=15;}}
@@ -135,10 +135,19 @@ final readonly class OfferPdfService
   *
   * @return array<string,mixed>
   */
- private function project(?string $id,string $customerId):array
+ private function project(?string $id,string $customerId,string $offerId=''):array
  {
-  $customer=(new BusinessPartnerInfo($this->pdo))->customer($customerId);if($customer===null)throw new RuntimeException('Kunde wurde nicht gefunden.');
-  $row=['customer_display'=>$customer['display_name'],'customer_street'=>$customer['street'],'customer_house_number'=>$customer['house_number'],'customer_postal_code'=>$customer['postal_code'],'customer_city'=>$customer['city']];
+  $partners=new BusinessPartnerInfo($this->pdo);
+  $customer=$partners->customer($customerId);if($customer===null)throw new RuntimeException('Kunde wurde nicht gefunden.');
+  // Phase 4.3: gewählte Anschrift (Schlüssel, sonst Rechnungs- bzw. Hauptanschrift) samt Adresszusatz
+  // und optionalem Ansprechpartner. Abgegebene Angebote drucken aus dem archivierten PDF.
+  $selection=['contact_person_id'=>null,'customer_address_key'=>''];
+  if($offerId!==''){$s=$this->pdo->prepare('SELECT contact_person_id,customer_address_key FROM offers WHERE id=:id');$s->execute(['id'=>$offerId]);$selection=$s->fetch()?:$selection;}
+  $address=BusinessPartnerInfo::chooseAddress($partners->addresses((string)$customer['contact_id']),(string)$selection['customer_address_key']);
+  $person=$selection['contact_person_id']!==null?$partners->person((string)$selection['contact_person_id']):null;
+  $lines=$address!==null?BusinessPartnerInfo::addressLines($address):[];
+  if($person!==null&&$person['name']!=='')array_unshift($lines,'z. Hd. '.$person['name']);
+  $row=['customer_display'=>$customer['display_name'],'recipient_lines'=>$lines,'customer_street'=>(string)($address['street']??''),'customer_house_number'=>(string)($address['house_number']??''),'customer_postal_code'=>(string)($address['postal_code']??''),'customer_city'=>(string)($address['city']??'')];
   $row['project_number']='';$row['name']='';
   if($id!==null){
    $p=$this->pdo->prepare('SELECT project_number,name FROM projects WHERE id=:id');$p->execute(['id'=>$id]);$object=$p->fetch();

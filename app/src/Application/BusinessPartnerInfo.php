@@ -229,6 +229,180 @@ final readonly class BusinessPartnerInfo
         ] + $main;
     }
 
+    // ---------------------------------------------------------------------
+    // Phase 4.3: Ansprechpartner und Anschriften für Geschäftsvorgänge
+    // ---------------------------------------------------------------------
+
+    /**
+     * Rollenzeile mit Kontaktbezug (ohne vCard). Typ customer oder supplier.
+     *
+     * @return array{id:string,contact_id:string,number:string,name:string,active:bool,contact_status:string,city:string}|null
+     */
+    public function role(string $type, string $roleId): ?array
+    {
+        $table = $type === 'supplier' ? 'suppliers' : 'customers';
+        $number = $type === 'supplier' ? 'supplier_number' : 'customer_number';
+        $statement = $this->pdo->prepare("SELECT r.id, r.contact_id, COALESCE(r.{$number}, '') AS number, r.active, r.role_ended_at,
+            k.display_name, k.status AS contact_status, COALESCE(k.primary_city, '') AS city
+            FROM {$table} r JOIN contacts k ON k.id = r.contact_id WHERE r.id = :id");
+        $statement->execute(['id' => $roleId]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row)) {
+            return null;
+        }
+        return ['id' => (string) $row['id'], 'contact_id' => (string) $row['contact_id'], 'number' => (string) $row['number'],
+            'name' => (string) $row['display_name'], 'contact_status' => (string) $row['contact_status'], 'city' => (string) $row['city'],
+            'active' => (int) $row['active'] === 1 && $row['role_ended_at'] === null && $row['contact_status'] !== 'archived'];
+    }
+
+    /**
+     * Ansprechpartner eines Bezugskontakts (Beziehungen „Person ist Ansprechpartner für“).
+     * Nur aktive Beziehungen zu nicht archivierten Personen; Hauptansprechpartner zuerst.
+     * Kommunikationsdaten nur auf ausdrücklichen Wunsch (Auftragsansicht).
+     *
+     * @return list<array{id:string,name:string,function:string,primary:bool,phone?:string,mobile?:string,email?:string}>
+     */
+    public function persons(string $contactId, bool $withCommunication = false): array
+    {
+        $statement = $this->pdo->prepare("SELECT p.id, p.display_name, p.vcard, rel.function, rel.is_primary
+            FROM contact_relations rel JOIN contacts p ON p.id = rel.person_contact_id
+            WHERE rel.target_contact_id = :id AND rel.ended_at IS NULL AND p.status <> 'archived'
+            ORDER BY rel.is_primary DESC, rel.sort_order, p.sort_name COLLATE NOCASE, rel.id");
+        $statement->execute(['id' => $contactId]);
+        $result = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $person = ['id' => (string) $row['id'], 'name' => (string) $row['display_name'], 'function' => (string) $row['function'],
+                'primary' => (int) $row['is_primary'] === 1];
+            if ($withCommunication) {
+                $card = self::document((string) $row['vcard']);
+                $person += ['phone' => $card?->phone() ?? '', 'mobile' => $card?->mobile() ?? '', 'email' => $card?->email() ?? ''];
+            }
+            $result[] = $person;
+        }
+        return $result;
+    }
+
+    /**
+     * Ein zugeordneter Ansprechpartner (auch archiviert oder mit beendeter Beziehung: bestehende
+     * Vorgänge bleiben nachvollziehbar). Funktion aus der Beziehung zum Bezugskontakt, falls vorhanden.
+     *
+     * @return array{id:string,name:string,function:string,phone:string,mobile:string,email:string,archived:bool,related:bool}|null
+     */
+    public function person(string $personId, ?string $targetContactId = null): ?array
+    {
+        $statement = $this->pdo->prepare('SELECT p.id, p.display_name, p.vcard, p.status, rel.function, rel.ended_at, rel.id AS relation_id
+            FROM contacts p LEFT JOIN contact_relations rel ON rel.person_contact_id = p.id AND rel.target_contact_id = :target
+            WHERE p.id = :id');
+        $statement->execute(['id' => $personId, 'target' => (string) $targetContactId]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row)) {
+            return null;
+        }
+        $card = self::document((string) $row['vcard']);
+        return ['id' => (string) $row['id'], 'name' => (string) $row['display_name'], 'function' => (string) ($row['function'] ?? ''),
+            'phone' => $card?->phone() ?? '', 'mobile' => $card?->mobile() ?? '', 'email' => $card?->email() ?? '',
+            'archived' => $row['status'] === 'archived', 'related' => $row['relation_id'] !== null && $row['ended_at'] === null];
+    }
+
+    /** Neue Zuordnung: Person muss aktiver, nicht archivierter Ansprechpartner des Bezugskontakts sein. */
+    public function isActivePerson(string $personId, string $targetContactId): bool
+    {
+        $statement = $this->pdo->prepare("SELECT 1 FROM contact_relations rel JOIN contacts p ON p.id = rel.person_contact_id
+            WHERE rel.person_contact_id = :person AND rel.target_contact_id = :target AND rel.ended_at IS NULL AND p.status <> 'archived'");
+        $statement->execute(['person' => $personId, 'target' => $targetContactId]);
+        return $statement->fetchColumn() !== false;
+    }
+
+    /**
+     * Anschriften eines Kontakts mit Auswahlschlüssel (inklusive Adresszusatz).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function addresses(string $contactId): array
+    {
+        $statement = $this->pdo->prepare('SELECT vcard FROM contacts WHERE id = :id');
+        $statement->execute(['id' => $contactId]);
+        $vcard = $statement->fetchColumn();
+        return is_string($vcard) ? (self::document($vcard)?->addressList() ?? []) : [];
+    }
+
+    /**
+     * Gewählte Anschrift: Schlüssel, sonst erste Anschrift mit bevorzugtem Zweck (z. B. Rechnung),
+     * sonst Hauptanschrift, sonst erste. Ein nicht mehr vorhandener Schlüssel fällt auf den Vorschlag zurück.
+     *
+     * @param list<array<string,mixed>> $addresses
+     * @param list<string> $purposes
+     * @return array<string,mixed>|null
+     */
+    public static function chooseAddress(array $addresses, string $key, array $purposes = ['invoice']): ?array
+    {
+        if ($key !== '') {
+            foreach ($addresses as $address) {
+                if ($address['key'] === $key) {
+                    return $address;
+                }
+            }
+        }
+        foreach ($purposes as $purpose) {
+            foreach ($addresses as $address) {
+                if ($address['purpose'] === $purpose && $address['main']) {
+                    return $address;
+                }
+            }
+            foreach ($addresses as $address) {
+                if ($address['purpose'] === $purpose) {
+                    return $address;
+                }
+            }
+        }
+        foreach ($addresses as $address) {
+            if ($address['main']) {
+                return $address;
+            }
+        }
+        return $addresses[0] ?? null;
+    }
+
+    /**
+     * Druckzeilen einer Anschrift (Adresszusatz, Straße, Ort, Land außer Deutschland).
+     *
+     * @param array<string,mixed> $address
+     * @return list<string>
+     */
+    public static function addressLines(array $address): array
+    {
+        $country = trim((string) ($address['country'] ?? ''));
+        return array_values(array_filter([
+            trim((string) ($address['extension'] ?? '')),
+            trim(($address['street'] ?? '') . ' ' . ($address['house_number'] ?? '')),
+            trim(($address['postal_code'] ?? '') . ' ' . ($address['city'] ?? '')),
+            in_array(mb_strtolower($country), ['', 'deutschland', 'germany', 'de'], true) ? '' : $country,
+        ], static fn (string $line): bool => $line !== ''));
+    }
+
+    /**
+     * Prüfung einer neuen Zuordnung in einem Vorgang (Konzept 8.3). Liefert eine Fehlermeldung
+     * oder null. $requireActive = false für unveränderte Bestandszuordnungen.
+     */
+    public function selectionError(string $type, string $roleId, ?string $personId = null, ?string $addressKey = null, bool $requireActive = true): ?string
+    {
+        $label = $type === 'supplier' ? 'Lieferant' : 'Kunde';
+        $role = $roleId !== '' ? $this->role($type, $roleId) : null;
+        if ($role === null) {
+            return "{$label} wurde nicht gefunden.";
+        }
+        if ($requireActive && !$role['active']) {
+            return "Bitte einen aktiven {$label}n auswählen (Rolle beendet oder Kontakt archiviert).";
+        }
+        if ($personId !== null && $personId !== '' && !$this->isActivePerson($personId, $role['contact_id'])) {
+            return "Der Ansprechpartner gehört nicht (mehr) zum ausgewählten {$label}n.";
+        }
+        if ($addressKey !== null && $addressKey !== '' && !in_array($addressKey, array_column($this->addresses($role['contact_id']), 'key'), true)) {
+            return 'Die gewählte Anschrift ist beim Kontakt nicht mehr vorhanden.';
+        }
+        return null;
+    }
+
     /**
      * Eine beschädigte vCard darf einen Vorgang nie unlesbar machen: Dann bleiben nur Name und
      * Index (Anzeige aus der letzten bekannten Fassung).
