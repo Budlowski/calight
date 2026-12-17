@@ -7,7 +7,7 @@ $canWrite = \App\Http\Session::can('contacts.write');
 $writableBooks = array_values(array_filter($books, static fn (array $book): bool => $book['canWrite']));
 $tabs = ['' => 'Alle Kontakte', 'customer' => 'Kunden', 'supplier' => 'Lieferanten', 'none' => 'Ohne Geschäftsrolle'];
 ?>
-<div id="contacts-app" class="overview-page contacts-page" data-can-write="<?= $canWrite && $writableBooks !== [] ? '1' : '0' ?>">
+<div id="contacts-app" class="overview-page contacts-page" data-can-write="<?= $canWrite && $writableBooks !== [] ? '1' : '0' ?>" data-external-books="<?= array_filter($books, static fn (array $book): bool => ($book['kind'] ?? 'local') === 'carddav') !== [] ? '1' : '0' ?>">
     <div class="page-heading">
         <div><h1>Kontakte</h1></div>
         <?php if ($canWrite && $writableBooks !== []): ?>

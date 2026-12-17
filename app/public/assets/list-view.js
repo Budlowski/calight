@@ -173,6 +173,8 @@
           const wrapper = document.createElement("label");
           wrapper.className = "overview-filter-field";
           wrapper.innerHTML = `<span class="field-label">${escapeHtml(filterLabel(element))}</span>`;
+          // Ausgeblendete Filter (z. B. nur ein Kontaktbuch) samt Beschriftung ausblenden.
+          wrapper.hidden = element.hidden;
           wrapper.append(element);
           filterPanel.append(wrapper);
         }

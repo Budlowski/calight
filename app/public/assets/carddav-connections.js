@@ -1,5 +1,5 @@
-// CardDAV-Verbindungen (Einstellungen → Kontaktbücher, nur Administratoren, Modul „CardDAV-Anbindung“).
-// Phase 4.4.1: Verbindungen anlegen, prüfen, pausieren und entfernen; Adressbücher anzeigen.
+// CardDAV-Verbindungen (Einstellungen → Kontakte → CardDAV-Verbindungen, nur Administratoren, Modul
+// „CardDAV-Anbindung“): Verbindungen anlegen, prüfen, pausieren und entfernen; Adressbücher einbinden.
 // Passwörter werden nie geladen – der Server meldet nur, ob eines gespeichert ist.
 (() => {
   "use strict";
@@ -48,6 +48,7 @@
     return data;
   }
 
+  /** Ermittelte Adressbücher (Testergebnis im Formular). */
   function bookList(books, esc) {
     if (!books?.length) return '<p class="muted">Keine Adressbücher gefunden.</p>';
     return `<ul class="carddav-books">${books.map((book) => `<li>
@@ -57,31 +58,64 @@
     </li>`).join("")}</ul>`;
   }
 
+  const isHttp = (url) => /^http:\/\//i.test(String(url || ""));
+
+  /**
+   * Tabelle der ermittelten Adressbücher mit Einbindungsstatus: „Einbinden“ oder Verweis auf das
+   * bereits eingebundene Kontaktbuch. Vollständige Adressen nur in den technischen Details.
+   */
+  function bookTable(connection, { esc, moduleEnabled }) {
+    const books = connection.books || [];
+    if (!books.length) return '<p class="muted">Noch keine Adressbücher ermittelt. „Verbindung testen“ sucht die Adressbücher.</p>';
+    const integrated = new Map((connection.integrated || []).map((book) => [book.url, book]));
+    const canIntegrate = moduleEnabled && !connection.pausedAt;
+    return `<div class="table-wrap"><table class="carddav-book-table">
+      <thead><tr><th>Adressbuch</th><th>Recht auf dem Server</th><th>In Calight</th><th class="cell-actions"><span class="visually-hidden">Aktion</span></th></tr></thead>
+      <tbody>${books.map((book) => {
+        const local = integrated.get(book.url);
+        const status = local ? `<a href="/settings/contact-books" data-icon="contact">${esc(local.name)}</a>` : '<span class="muted">Nicht eingebunden</span>';
+        const action = local ? '<span class="status-badge status-active">Eingebunden</span>'
+          : `<button class="button button-light button-small" type="button" data-integrate="${esc(book.url)}" data-icon="plus"${canIntegrate && book.access !== "none" ? "" : " disabled"}>Einbinden</button>`;
+        return `<tr><td><strong>${esc(book.name)}</strong>${book.description ? `<small class="muted carddav-book-description">${esc(book.description)}</small>` : ""}</td>
+          <td><span class="status-badge ${book.access === "write" ? "status-active" : "status-draft"}">${esc(ACCESS[book.access] || ACCESS.unknown)}</span></td>
+          <td>${status}</td><td class="cell-actions">${action}</td></tr>`;
+      }).join("")}</tbody></table></div>`;
+  }
+
   /** Karte einer Verbindung (DOM-frei, für Tests exportiert). */
   function connectionCard(connection, { esc, dateTime, moduleEnabled }) {
     const [label, badge] = STATES[connection.state] || STATES.unknown;
     const paused = Boolean(connection.pausedAt);
     const actions = [
       `<button class="button button-light button-small" type="button" data-test="${esc(connection.id)}" data-icon="refresh-cw"${!moduleEnabled || paused ? " disabled" : ""}>Verbindung testen</button>`,
+      `<span class="carddav-icon-actions">`,
       `<button class="icon-button" type="button" data-edit="${esc(connection.id)}" data-icon="square-pen" title="Bearbeiten" aria-label="Bearbeiten"${moduleEnabled ? "" : " disabled"}></button>`,
-      moduleEnabled ? `<button class="icon-button" type="button" data-${paused ? "resume" : "pause"}="${esc(connection.id)}" data-icon="${paused ? "redo-2" : "circle-stop"}" title="${paused ? "Fortsetzen" : "Vorübergehend pausieren"}" aria-label="${paused ? "Fortsetzen" : "Vorübergehend pausieren"}"></button>` : "",
+      moduleEnabled ? `<button class="icon-button" type="button" data-${paused ? "resume" : "pause"}="${esc(connection.id)}" data-icon="${paused ? "redo-2" : "circle-stop"}" title="${paused ? "Fortsetzen" : "Pausieren (keine Serverzugriffe)"}" aria-label="${paused ? "Fortsetzen" : "Pausieren"}"></button>` : "",
       `<button class="icon-button icon-button-danger" type="button" data-remove="${esc(connection.id)}" data-icon="trash" title="Entfernen" aria-label="Entfernen"></button>`,
+      `</span>`,
     ].join("");
     const books = connection.books || [];
+    const http = isHttp(connection.baseUrl);
     return `<article class="management-card carddav-card" data-connection="${esc(connection.id)}">
       <div class="management-card-head">
-        <div><h3>${esc(connection.name)}</h3><p class="muted">${esc(serverLabel(connection.baseUrl))}${connection.username ? ` · ${esc(connection.username)}` : ""}</p></div>
+        <div><h3>${esc(connection.name)}</h3></div>
         <span class="status-badge ${badge}">${esc(label)}</span>
       </div>
+      <dl class="carddav-facts">
+        <div><dt>Server</dt><dd>${esc(serverLabel(connection.baseUrl))}</dd></div>
+        <div><dt>Benutzer</dt><dd>${esc(connection.username || "–")}</dd></div>
+        <div><dt>Letzte Prüfung</dt><dd>${esc(dateTime(connection.lastCheckedAt))}</dd></div>
+        <div><dt>Adressbücher</dt><dd>${books.length === 1 ? "1 Adressbuch" : `${books.length} Adressbücher`}${connection.integrated?.length ? ` · ${connection.integrated.length} eingebunden` : ""}</dd></div>
+      </dl>
       ${connection.lastError && connection.state !== "ok" ? `<p class="notice notice-error">${esc(connection.lastError)}</p>` : ""}
-      <p class="muted carddav-meta">Letzte Prüfung: ${esc(dateTime(connection.lastCheckedAt))} · ${books.length === 1 ? "1 Adressbuch" : `${books.length} Adressbücher`}${connection.networkScope === "private" ? " · lokales Netz freigegeben" : ""}${connection.tlsVerify ? "" : ' · <strong>Zertifikatsprüfung aus</strong>'}</p>
-      ${books.length ? bookList(books, esc) : ""}
+      ${http ? '<p class="notice notice-warning carddav-http">Unverschlüsselte Verbindung (http): Passwort und Kontaktdaten werden im lokalen Netz im Klartext übertragen.</p>' : ""}
+      ${bookTable(connection, { esc, moduleEnabled })}
       <details class="carddav-technical"><summary>Technische Details</summary>
         <dl class="project-facts">
           <div><dt>Serveradresse</dt><dd>${esc(connection.baseUrl)}</dd></div>
           <div><dt>Anmeldung</dt><dd>${esc(AUTH[connection.authScheme] || connection.authScheme)} · Passwort ${connection.secretSet ? "gespeichert" : "nicht gesetzt"}</dd></div>
           <div><dt>Netzbereich</dt><dd>${connection.networkScope === "private" ? "Lokales Netz (ausdrücklich freigegeben)" : "Internet"}</dd></div>
-          <div><dt>Zertifikat</dt><dd>${connection.tlsVerify ? "wird geprüft" : "Prüfung abgeschaltet"}${connection.caBundlePath ? ` · eigene CA: ${esc(connection.caBundlePath)}` : ""}</dd></div>
+          <div><dt>Verschlüsselung</dt><dd>${http ? "Keine (http, unverschlüsselt)" : connection.tlsVerify ? "https, Zertifikat wird geprüft" : "https, <strong>Zertifikatsprüfung abgeschaltet</strong>"}${!http && connection.caBundlePath ? ` · eigene CA: ${esc(connection.caBundlePath)}` : ""}</dd></div>
           ${books.map((book) => `<div><dt>${esc(book.name)}</dt><dd>${esc(book.url)}${book.vcardVersions?.length ? ` · vCard ${esc(book.vcardVersions.join(", "))}` : ""}</dd></div>`).join("")}
         </dl>
       </details>
@@ -89,7 +123,7 @@
     </article>`;
   }
 
-  globalThis.CalightCardDav = Object.freeze({ STATES, ACCESS, stateLabel, serverLabel, payload, connectionCard, bookList });
+  globalThis.CalightCardDav = Object.freeze({ STATES, ACCESS, stateLabel, serverLabel, payload, connectionCard, bookList, bookTable });
 
   const root = typeof document === "undefined" ? null : document.querySelector("#carddav-app");
   if (!root) return;
@@ -100,7 +134,6 @@
   let state = { moduleEnabled: false, key: null, connections: [] };
 
   const render = () => {
-    root.hidden = false;
     root.querySelector("[data-dav-module]").hidden = state.moduleEnabled;
     const key = root.querySelector("[data-dav-key]");
     key.hidden = !state.moduleEnabled || state.key?.state === "ok";
@@ -146,6 +179,14 @@
     const privateBox = form.elements.privateNetwork;
     const hint = form.querySelector("[data-private-hint]");
     const syncHint = () => { hint.hidden = !privateBox.checked; };
+    // Bei http ist eine Zertifikatsprüfung gegenstandslos; stattdessen Hinweis auf die unverschlüsselte Übertragung.
+    const httpHint = document.createElement("p");
+    httpHint.className = "notice notice-warning";
+    httpHint.textContent = "Unverschlüsselte Verbindung (http): Passwort und Kontaktdaten werden im Klartext übertragen. Nur im eigenen lokalen Netz verwenden.";
+    form.elements.baseUrl.closest("label").after(httpHint);
+    const syncHttp = () => { httpHint.hidden = !isHttp(form.elements.baseUrl.value.trim()); };
+    form.elements.baseUrl.addEventListener("input", syncHttp);
+    syncHttp();
     privateBox.addEventListener("change", syncHint);
     syncHint();
     const values = () => Object.fromEntries([...form.elements].filter((element) => element.name).map((element) => [element.name, element.type === "checkbox" ? element.checked : element.value]));
@@ -175,8 +216,44 @@
       submit: async () => {
         const data = payload(values(), connection);
         if (!data.name || !data.baseUrl) throw new Error("Bitte Bezeichnung und Serveradresse angeben.");
-        await api(connection ? `/api/carddav/connections/${encodeURIComponent(connection.id)}` : "/api/carddav/connections", { method: connection ? "PUT" : "POST", body: data });
-        notify(message, connection ? "Verbindung gespeichert." : "Verbindung gespeichert. Jetzt „Verbindung testen“ wählen, um die Adressbücher zu ermitteln.", "success");
+        const saved = await api(connection ? `/api/carddav/connections/${encodeURIComponent(connection.id)}` : "/api/carddav/connections", { method: connection ? "PUT" : "POST", body: data });
+        // Ein erfolgreicher Test mit unveränderten Angaben wird serverseitig übernommen (health „ok“).
+        const tested = saved?.health === "ok";
+        notify(message, tested ? `Verbindung gespeichert und geprüft: ${(saved.books || []).length === 1 ? "1 Adressbuch" : `${(saved.books || []).length} Adressbücher`} gefunden.`
+          : connection ? "Verbindung gespeichert." : "Verbindung gespeichert. Jetzt „Verbindung testen“ wählen, um die Adressbücher zu ermitteln.", "success");
+        await load();
+      },
+    });
+  }
+
+  /** Adressbuch einbinden: lokaler Name, Büro-Recht, Hinweis auf Server-Recht, danach erster Abgleich. */
+  function integrate(connection, book) {
+    const form = document.createElement("form");
+    form.className = "form-stack";
+    form.noValidate = true;
+    form.innerHTML = `
+      <p>Adressbuch „<strong>${esc(book.name)}</strong>“ der Verbindung „${esc(connection.name)}“ in Calight einbinden.</p>
+      <label><span class="field-label">Name in Calight <span aria-hidden="true">*</span></span><input name="name" maxlength="100" required value="${esc(book.name)}">
+        <small class="muted">Kann später unabhängig vom Servernamen geändert werden.</small></label>
+      <label><span class="field-label">Recht der Rolle Büro</span><select name="office_access">
+        <option value="read" selected>Lesen</option><option value="none">Kein Zugriff</option></select>
+        <small class="muted">Externe Kontakte sind in Calight schreibgeschützt. Kunden- und Lieferantenrollen sowie Ansprechpartner bleiben bearbeitbar.</small></label>
+      <dl class="project-facts"><div><dt>Recht auf dem Server</dt><dd>${esc(ACCESS[book.access] || ACCESS.unknown)}${book.access === "write" ? " (Calight nutzt nur das Leserecht)" : ""}</dd></div></dl>
+      <p class="notice">Nach dem Einbinden werden alle Kontakte einmal vollständig vom Server geladen. Das kann bei großen Adressbüchern etwas dauern. Auf dem Server wird nichts verändert.</p>
+      <p class="field-error" data-dialog-error hidden></p>`;
+    Calight.createDialog({
+      title: "Adressbuch einbinden",
+      form,
+      submitLabel: "Einbinden und abgleichen",
+      discardMessage: "Einbinden abbrechen?",
+      initialFocus: '[name="name"]',
+      submit: async () => {
+        const name = form.elements.name.value.trim();
+        if (!name) throw new Error("Bitte einen Namen angeben.");
+        const outcome = await api(`/api/carddav/connections/${encodeURIComponent(connection.id)}/books`, {
+          method: "POST", body: { url: book.url, name, office_access: form.elements.office_access.value },
+        });
+        notify(message, `„${name}“ eingebunden. ${outcome.sync?.message || ""}`, outcome.sync?.ok === false ? "error" : "success");
         await load();
       },
     });
@@ -186,6 +263,12 @@
   list.addEventListener("click", async (event) => {
     const button = event.target.closest("button");
     if (!button) return;
+    if (button.dataset.integrate) {
+      const owner = state.connections.find((item) => item.id === button.closest("[data-connection]")?.dataset.connection);
+      const book = owner?.books?.find((item) => item.url === button.dataset.integrate);
+      if (owner && book) integrate(owner, book);
+      return;
+    }
     const id = ["test", "edit", "pause", "resume", "remove"].map((key) => [key, button.dataset[key]]).find(([, value]) => value);
     if (!id) return;
     const [action, connectionId] = id;

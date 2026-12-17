@@ -138,8 +138,11 @@
   // Bei Personen die verknüpfte Organisation (Beziehung), sonst die Organisation aus der vCard.
   const personOrg = (item) => (item.kind === "individual" ? item.linkedOrganization || item.organization || "" : "");
 
+  // Kontaktbuch nur anzeigen, wenn mehrere Bücher lesbar sind (Buchfilter sichtbar).
+  const bookSuffix = (item) => (item.bookName && root.querySelector("#contact-book-filter:not([hidden])") ? ` · ${esc(item.bookName)}` : "");
   const nameCell = (item) => `<span class="contact-name-cell">${avatar(item)}<span><strong>${esc(item.displayName)}</strong>`
-    + `<small><span data-icon="${kindIcon(item.kind)}" aria-hidden="true"></span>${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}</small></span></span>`;
+    + `<small><span data-icon="${kindIcon(item.kind)}" aria-hidden="true"></span>${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}${bookSuffix(item)}</small></span></span>`;
+  const sourceBadge = (item) => (item.status === "source_missing" ? '<span class="status-badge status-in_progress" title="Auf dem CardDAV-Server nicht mehr vorhanden; letzter bekannter Stand">Quelle fehlt</span>' : "");
 
   const rowClass = (item) => (item.status === "archived" ? ' class="archived-row"' : "");
 
@@ -153,7 +156,7 @@
     <tbody>${items.map((item) => `
       <tr tabindex="0" data-href="${contactHref(item.id)}"${rowClass(item)}>
         <td class="cell-title">${nameCell(item)}</td>
-        <td class="cell-text"><span class="contact-badges">${roleBadges(item) || '<span class="muted">–</span>'}${item.status === "archived" ? '<span class="status-badge status-archived">Archiviert</span>' : ""}</span></td>
+        <td class="cell-text"><span class="contact-badges">${roleBadges(item) || '<span class="muted">–</span>'}${item.status === "archived" ? '<span class="status-badge status-archived">Archiviert</span>' : ""}${sourceBadge(item)}</span></td>
         <td class="cell-text contact-communication">${communication(item)}</td>
         <td class="cell-text">${esc(placeLine(item) || "–")}</td>
         <td class="cell-date">${format.date(item.updatedAt)}</td>
@@ -165,8 +168,8 @@
     return `
     <article class="overview-card contact-card${item.status === "archived" ? " archived-row" : ""}" tabindex="0" data-href="${contactHref(item.id)}">
       <div class="contact-card-head">${avatar(item)}<div><div class="overview-card-title" title="${esc(item.displayName)}">${esc(item.displayName)}</div>
-        <small class="muted">${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}${item.bookName && root.querySelector("#contact-book-filter:not([hidden])") ? ` · ${esc(item.bookName)}` : ""}</small></div></div>
-      <div class="contact-badges">${roleBadges(item)}${item.status === "archived" ? '<span class="status-badge status-archived">Archiviert</span>' : ""}</div>
+        <small class="muted">${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}${bookSuffix(item)}</small></div></div>
+      <div class="contact-badges">${roleBadges(item)}${item.status === "archived" ? '<span class="status-badge status-archived">Archiviert</span>' : ""}${sourceBadge(item)}</div>
       <div class="overview-card-meta">
         <span>${esc(placeLine(item) || "Kein Ort")}</span>
         ${item.phone ? `<a href="${esc(telHref(item.phone))}" data-stop-row>${esc(item.phone)}</a>` : ""}
@@ -219,4 +222,11 @@
   addEventListener("popstate", syncTabs);
   syncTabs();
   list.start();
+  // Externe Kontaktbücher bei Bedarf im Hintergrund abgleichen; bei Änderungen die Liste neu laden.
+  if (root.dataset.externalBooks === "1") {
+    Calight.syncContactsDue().then((result) => {
+      const changed = (result?.books || []).some((book) => ["created", "updated", "removed", "missing", "restored"].some((key) => Number(book.summary?.[key]) > 0));
+      if (changed) list.reload?.();
+    });
+  }
 })();

@@ -100,9 +100,18 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 <div class="document-status-line">
                     <?= $roleBadge('Kunde', $customer) ?><?= $roleBadge('Lieferant', $supplier) ?>
                     <?php if ($archived): ?><span class="status-badge status-archived">Archiviert</span><?php endif; ?>
-                    <?php if ($contact['status'] === 'source_missing'): ?><span class="status-badge status-archived">Quelle nicht verfügbar</span><?php endif; ?>
+                    <?php if ($contact['status'] === 'source_missing'): ?><span class="status-badge status-in_progress" title="Auf dem CardDAV-Server gelöscht oder nicht mehr freigegeben; angezeigt wird der letzte bekannte Stand.">Quelle fehlt</span><?php endif; ?>
                     <?php if ($contact['book']['name'] !== ''): ?><span class="status-badge contact-book-badge" data-icon="contact" title="Gespeichert im Kontaktbuch „<?= $escape($contact['book']['name']) ?>“">Kontaktbuch: <?= $escape($contact['book']['name']) ?></span><?php endif; ?>
                 </div>
+                <?php if (($remote = $contact['remote'] ?? null) !== null): ?>
+                    <p class="contact-remote-info muted" data-icon="refresh-cw">
+                        Extern (CardDAV<?= $remote['connectionName'] !== '' ? ' · ' . $escape($remote['connectionName']) : '' ?>) – Kontaktdaten sind schreibgeschützt und werden vom Server übernommen.
+                        <?php if ($remote['lastSyncSuccessAt'] !== null): ?>Letzter Abgleich: <?= $escape((new DateTimeImmutable((string) $remote['lastSyncSuccessAt']))->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('d.m.Y H:i')) ?>.<?php else: ?>Noch nicht abgeglichen.<?php endif; ?>
+                        <?php if ($remote['bookPaused']): ?>Abgleich pausiert.<?php endif; ?>
+                        Kunden- und Lieferantenrollen sowie Ansprechpartner bleiben in Calight bearbeitbar.
+                    </p>
+                    <?php if ($remote['issue'] !== ''): ?><p class="notice notice-warning">Prüfhinweis: <?= $escape($remote['issue']) ?></p><?php endif; ?>
+                <?php endif; ?>
                 <?php if ($mainPhone !== null || $mainEmail !== null || $mainAddress !== null): ?>
                     <div class="contact-quick-actions" aria-label="Schnellaktionen">
                         <?php if ($mainPhone !== null): ?><a class="button button-light button-small" data-icon="phone" href="<?= $escape($telHref($mainPhone['value'])) ?>" title="<?= $escape($mainPhone['value']) ?>">Anrufen</a><?php endif; ?>
@@ -115,7 +124,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 <?php if ($permissions['write'] && !$archived): ?>
                     <a class="button button-light" data-icon="square-pen" href="<?= $escape($contactUrl) ?>/edit">Bearbeiten</a>
                 <?php endif; ?>
-                <?php if ($permissions['write']): ?>
+                <?php if ($permissions['write'] || ($canManage && ($roleState($customer) !== 'active' || $roleState($supplier) !== 'active'))): ?>
                     <details class="contact-more-actions">
                         <summary class="icon-button" data-icon="ellipsis" title="Weitere Aktionen" aria-label="Weitere Aktionen"></summary>
                         <div class="contact-more-menu">
@@ -124,7 +133,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                             <?php if ($permissions['photo'] && !$archived): ?><button type="button" data-photo-upload data-icon="image-plus"><?= $contact['card']['has_photo'] ? 'Foto ersetzen' : 'Foto hinzufügen' ?></button><?php endif; ?>
                             <?php if ($permissions['write'] && !$archived && $contact['card']['has_photo']): ?><button type="button" data-photo-remove data-icon="image-off">Foto entfernen</button><?php endif; ?>
                             <?php if ($permissions['move']): ?><button type="button" data-move data-icon="folder-input">In anderes Kontaktbuch verschieben</button><?php endif; ?>
-                            <button type="button" data-archive="<?= $archived ? '0' : '1' ?>" data-icon="<?= $archived ? 'refresh-cw' : 'archive' ?>"><?= $archived ? 'Kontakt reaktivieren' : 'Kontakt archivieren' ?></button>
+                            <?php if ($permissions['write']): ?><button type="button" data-archive="<?= $archived ? '0' : '1' ?>" data-icon="<?= $archived ? 'refresh-cw' : 'archive' ?>"><?= $archived ? 'Kontakt reaktivieren' : 'Kontakt archivieren' ?></button><?php endif; ?>
                             <?php if ($permissions['delete']): ?><button type="button" class="danger" data-delete data-icon="trash-2">Kontakt löschen</button><?php endif; ?>
                         </div>
                     </details>

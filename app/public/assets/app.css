@@ -2001,3 +2001,18 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 .carddav-advanced { display: grid; gap: var(--space-3); }
 .carddav-test-result:empty { display: none; }
 .status-badge.status-dav-error { background: #faecea; color: #711d14; }
+
+/* Phase 4.4.2: Externe Kontaktbücher (Verbindungskarten, Adressbuchtabelle, Abgleichstatus). */
+.carddav-card { padding: var(--space-3, 16px); border: 1px solid var(--border); border-radius: var(--radius); background: white; gap: var(--space-3, 16px); }
+.carddav-facts { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 0; font-size: var(--font-small); }
+.carddav-facts div { display: grid; gap: 1px; }
+.carddav-facts dt { color: var(--muted); }
+.carddav-facts dd { margin: 0; overflow-wrap: anywhere; }
+.carddav-card .notice { margin: 0; }
+.carddav-book-table { width: 100%; }
+.carddav-book-table td, .carddav-book-table th { vertical-align: middle; }
+.carddav-book-description, .contact-book-source small, .contact-book-sync small { display: block; }
+.carddav-icon-actions { display: inline-flex; gap: 4px; margin-left: auto; }
+.contact-book-sync .status-badge { margin-bottom: 2px; }
+.contact-book-convert-facts { margin: 0; padding-left: 1.2em; }
+.contact-remote-info { margin: 4px 0 0; font-size: var(--font-small); }

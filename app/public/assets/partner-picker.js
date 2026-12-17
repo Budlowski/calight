@@ -53,6 +53,7 @@
   const capabilityCache = new Map();
   function capabilities(purpose) {
     if (!capabilityCache.has(purpose)) {
+      Calight.syncContactsDue?.();
       capabilityCache.set(purpose, Calight.api(`/api/contact-picker?purpose=${encodeURIComponent(purpose)}&q=`)
         .then((result) => result.capabilities || {}).catch(() => ({})));
     }

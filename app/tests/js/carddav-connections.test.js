@@ -32,4 +32,19 @@ assert(card.includes("Passwort gespeichert") && !card.includes("geheim"), "no pa
 assert(card.includes('data-pause="c1"') && !card.includes('data-test="c1" data-icon="refresh-cw" disabled'), "active actions");
 const off = connectionCard({ id: "c2", name: "Aus", baseUrl: "https://x/", state: "disabled", books: [], pausedAt: null, tlsVerify: true }, { esc, dateTime, moduleEnabled: false });
 assert(off.includes("disabled>Verbindung testen") && !off.includes("data-pause") && off.includes('data-remove="c2"'), "module off: only remove");
+
+// Phase 4.4.2: Adressbuchtabelle mit „Einbinden“ bzw. Verweis, http-Warnung statt Zertifikatsangabe.
+const withBooks = connectionCard({
+  id: "c3", name: "Radicale", baseUrl: "http://radicale:5232/", username: "anna", state: "ok", lastCheckedAt: "2026-12-17T10:00:00Z",
+  networkScope: "private", tlsVerify: true, secretSet: true, authScheme: "basic", pausedAt: null,
+  books: [{ name: "Geschäftlich", access: "write", url: "http://radicale:5232/anna/0f1e-uuid/" }, { name: "Privat", access: "read", url: "http://radicale:5232/anna/abcd/" }],
+  integrated: [{ id: "b9", name: "Geschäftskontakte", url: "http://radicale:5232/anna/0f1e-uuid/" }],
+}, { esc, dateTime, moduleEnabled: true });
+assert(withBooks.includes("Geschäftskontakte") && withBooks.includes("Eingebunden") && withBooks.includes('data-integrate="http://radicale:5232/anna/abcd/"'), "integration state");
+assert(!withBooks.includes('data-integrate="http://radicale:5232/anna/0f1e-uuid/"'), "no double integration");
+assert(withBooks.includes("Unverschlüsselte Verbindung (http)") && !withBooks.includes("Zertifikat wird geprüft"), "http warning");
+assert(withBooks.split("0f1e-uuid").length - 1 === 1 && withBooks.indexOf("0f1e-uuid") > withBooks.indexOf("Technische Details"), "full URL only in details");
+const pausedCard = connectionCard({ id: "c4", name: "P", baseUrl: "https://x/", state: "paused", pausedAt: "2026-12-17", books: [{ name: "B", access: "read", url: "https://x/b/" }], tlsVerify: true }, { esc, dateTime, moduleEnabled: true });
+assert(/data-integrate="https:\/\/x\/b\/"[^>]*disabled/.test(pausedCard) && pausedCard.includes('data-resume="c4"'), "paused: no integration");
+
 console.log("carddav-connections ok");
