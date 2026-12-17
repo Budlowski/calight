@@ -26,13 +26,12 @@ use App\Infrastructure\Persistence\OrderRepository;
 use App\Infrastructure\Persistence\ProjectRepository;
 use App\Security\AuthorizationPolicy;
 use App\Tests\TestCase;
-use App\View\View;
 use PDO;
 
 /**
- * Kundendetailansicht (/customers/{id}) getrennt von der Bearbeitung (/customers/{id}/edit),
- * Aufbau wie die Objektübersicht. Angebote und Aufträge ausschließlich über ihren Kunden,
- * auch wenn mehrere Kunden dasselbe Objekt verwenden.
+ * Frühere Kundenlinks (/customers/{id}, /customers/{id}/edit) leiten auf die Kontaktseite; dort
+ * Angebote und Aufträge ausschließlich über ihren Kunden, auch wenn mehrere Kunden dasselbe Objekt
+ * verwenden. Seit Phase 4.5 keine eigene Kundenseite und keine Kunden-Schreib-API mehr.
  */
 final class CustomerDetailViewTest extends TestCase
 {
@@ -89,56 +88,41 @@ final class CustomerDetailViewTest extends TestCase
         });
     }
 
-    public function testPermissionsSavingAndExistingCustomerFunctionsRemain(): void
+    public function testLegacyCustomerRoutesRedirectOrRejectWithoutWriting(): void
     {
         $this->withApplication(function (Application $application, PDO $pdo, string $tmp): void {
-            ['customer' => $customer, 'service' => $service, 'orderService' => $orderService, 'orders' => $orders] = $this->scenario($pdo, $tmp);
+            ['customer' => $customer, 'orderService' => $orderService, 'orders' => $orders] = $this->scenario($pdo, $tmp);
 
-            // Default-Deny-Matrix: Detail nur lesen, Bearbeitungsseite und Änderungen nur mit Schreibrecht.
-            $this->assertSame(['customers.read'], AuthorizationPolicy::required($this->get('/customers/x')));
-            $this->assertSame(['customers.read', 'customers.write'], AuthorizationPolicy::required($this->get('/customers/x/edit')));
-            $this->assertSame(['customers.write'], AuthorizationPolicy::required(new Request('PUT', '/api/customers/x', [], [], [], '{}')));
+            // Default-Deny-Matrix (Phase 4.5): frühere Kundenrouten unterliegen den Kontaktrechten.
+            $this->assertSame(['contacts.read'], AuthorizationPolicy::required($this->get('/customers/x')));
+            $this->assertSame(['contacts.read', 'contacts.write'], AuthorizationPolicy::required($this->get('/customers/x/edit')));
+            $this->assertSame(['contacts.read', 'contacts.write'], AuthorizationPolicy::required(new Request('PUT', '/api/customers/x', [], [], [], '{}')));
             $this->login('technician');
-            foreach (['/customers/' . $customer['id'], '/customers/' . $customer['id'] . '/edit'] as $path) {
+            foreach (['/customers', '/customers/' . $customer['id'], '/customers/' . $customer['id'] . '/edit'] as $path) {
                 $this->assertSame(403, $application->handle($this->get($path))->status, 'Monteur: ' . $path);
             }
-
-            // Ohne Schreib-, Angebots- und Kundenrechte (Rolle technician) zeigt die Ansicht weder „Bearbeiten“
-            // noch Angebote; Aufträge nur nach OrderVisibility (hier keiner sichtbar).
-            $html = (new View(dirname(__DIR__, 2) . '/templates'))->render('customers/show', [
-                'customer' => $service->customer($customer['id']), 'offers' => [],
-                'orders' => $orderService->forCustomer($customer['id'], ['id' => 'u-technician', 'role' => 'technician']),
-            ])->body;
-            $this->assertTrue(!str_contains($html, '/edit"') && !str_contains($html, '<h2>Angebote</h2>'), 'Keine Bearbeitung und keine Angebote ohne Rechte.');
-            $this->assertTrue(str_contains($html, 'Noch keine Aufträge für diesen Kunden.') && !str_contains($html, '/orders/' . $orders['own']), 'Aufträge nur nach OrderVisibility.');
+            $this->assertSame(403, $application->handle(new Request('PUT', '/api/customers/' . $customer['id'], [], [], ['x-csrf-token' => 'token'], '{}'))->status, 'Monteur: alte Schreib-API.');
+            // Aufträge des Kunden weiterhin nur nach OrderVisibility.
             $this->assertSame(1, count($orderService->forCustomer($customer['id'], ['id' => 'u-office', 'role' => 'office'])));
             $this->assertSame([], $orderService->forCustomer($customer['id'], ['id' => 'u-technician', 'role' => 'technician']));
 
-            // Speichern über die bestehende API (Validierung und Speicherlogik unverändert).
+            // Büro: Übersicht leitet auf die Kontaktliste, alte Schreibwege sind entfernt (410) und ändern nichts.
             $this->login('office');
-            $data = $service->customer($customer['id']);
-            $data['phone'] = '0711999';
-            $data['contacts'][] = ['firstName' => 'Neu', 'lastName' => 'Kontakt', 'email' => 'neu@muster.test'];
-            $data['addresses'][] = ['addressType' => 'site', 'label' => 'Halle 2', 'street' => 'Baustellenweg', 'houseNumber' => '8', 'postalCode' => '54321', 'city' => 'Bauort'];
-            $saved = $application->handle(new Request('PUT', '/api/customers/' . $customer['id'], [], [], ['x-csrf-token' => 'token'], json_encode($data, JSON_THROW_ON_ERROR)));
-            $this->assertSame(200, $saved->status, 'Speichern: ' . $saved->body);
-            $html = $this->follow($application, '/customers/' . $customer['id'])->body;
-            $this->assertTrue(str_contains($html, '0711999') && str_contains($html, 'Neu Kontakt') && str_contains($html, 'Baustelle · Halle 2'), 'Gespeicherte Daten in der Detailansicht.');
-            $this->assertSame(3, substr_count($html, 'class="contact-relation-row"'));
-            $invalid = $data;
-            $invalid['companyName'] = '';
-            $this->assertSame(422, $application->handle(new Request('PUT', '/api/customers/' . $customer['id'], [], [], ['x-csrf-token' => 'token'], json_encode($invalid, JSON_THROW_ON_ERROR)))->status, 'Validierung unverändert.');
-            // Abbrechen speichert nichts: ohne PUT bleibt der gespeicherte Stand.
-            $this->assertSame('0711999', $service->customer($customer['id'])['phone']);
-
-            // Kopieren und Archivieren bleiben erhalten.
-            $copy = $application->handle(new Request('POST', '/api/customers/' . $customer['id'] . '/copy', [], [], ['x-csrf-token' => 'token'], '{}'));
-            $this->assertSame(201, $copy->status);
-            $copyId = json_decode($copy->body, true, flags: JSON_THROW_ON_ERROR)['data']['id'];
-            $this->assertSame(303, $application->handle($this->get('/customers/' . $copyId . '/edit'))->status, 'Kopie öffnet im Kontakteditor.');
-            $archived = $application->handle(new Request('POST', '/api/customers/' . $customer['id'] . '/archive', [], [], ['x-csrf-token' => 'token'], '{"archived":true}'));
-            $this->assertSame(200, $archived->status);
-            $this->assertTrue(str_contains($this->follow($application, '/customers/' . $customer['id'])->body, 'Kunde 10001 · beendet'), 'Archivieren beendet die Kundenrolle.');
+            $list = $application->handle($this->get('/customers'));
+            $this->assertSame([303, '/contacts?role=customer'], [$list->status, $list->headers['Location'] ?? null]);
+            $vcard = (string) $pdo->query('SELECT k.vcard FROM customers c JOIN contacts k ON k.id = c.contact_id WHERE c.id = ' . $pdo->quote($customer['id']))->fetchColumn();
+            $counts = (string) $pdo->query('SELECT (SELECT COUNT(*) FROM customers) || \'/\' || (SELECT COUNT(*) FROM contacts)')->fetchColumn();
+            foreach ([['POST', '/api/customers', '{"customerType":"company","companyName":"Neu GmbH"}'], ['PUT', '/api/customers/' . $customer['id'], '{"phone":"0711999"}'],
+                ['POST', '/api/customers/' . $customer['id'] . '/copy', '{}'], ['POST', '/api/customers/' . $customer['id'] . '/archive', '{"archived":true}']] as [$method, $path, $body]) {
+                $response = $application->handle(new Request($method, $path, [], [], ['x-csrf-token' => 'token'], $body));
+                $this->assertSame(410, $response->status, $method . ' ' . $path);
+                $this->assertTrue(str_contains($response->body, 'Kontaktverwaltung'), 'Verständlicher Hinweis: ' . $path);
+            }
+            $this->assertSame($vcard, (string) $pdo->query('SELECT k.vcard FROM customers c JOIN contacts k ON k.id = c.contact_id WHERE c.id = ' . $pdo->quote($customer['id']))->fetchColumn(), 'vCard unverändert.');
+            $this->assertSame($counts, (string) $pdo->query('SELECT (SELECT COUNT(*) FROM customers) || \'/\' || (SELECT COUNT(*) FROM contacts)')->fetchColumn(), 'Keine neuen Kunden oder Kontakte.');
+            $this->assertSame(1, (int) $pdo->query('SELECT active FROM customers WHERE id = ' . $pdo->quote($customer['id']))->fetchColumn(), 'Rolle nicht beendet.');
+            $this->assertTrue(!is_file(dirname(__DIR__, 2) . '/templates/customers/show.php') && !is_file(dirname(__DIR__, 2) . '/templates/customers/edit.php'), 'Alte Kundenseiten entfernt.');
+            $this->assertSame(404, $application->handle($this->get('/api/customers'))->status, 'Alte Kundenliste entfernt.');
         });
     }
 
@@ -146,14 +130,13 @@ final class CustomerDetailViewTest extends TestCase
     private function scenario(PDO $pdo, string $tmp): array
     {
         $service = new CustomerProjectService(new CustomerProjectRepository($pdo), new NumberRangeRepository($pdo));
-        $customer = $service->createCustomer([
-            'customerNumber' => '10001', 'customerType' => 'company', 'companyName' => 'Muster Elektro GmbH', 'street' => 'Werkstraße', 'houseNumber' => '12',
-            'postalCode' => '71139', 'city' => 'Ehningen', 'email' => 'info@muster.test', 'phone' => '0711123', 'website' => 'https://muster.test',
-            'vatId' => 'DE123456789', 'notes' => 'Nur intern',
-            'contacts' => [['firstName' => 'Erika', 'lastName' => 'Muster', 'function' => 'Bauleitung', 'email' => 'erika@muster.test', 'phone' => '0711124'], ['firstName' => 'Max', 'lastName' => 'Muster']],
-            'addresses' => [['addressType' => 'invoice', 'label' => 'Buchhaltung', 'street' => 'Rechnungsweg', 'houseNumber' => '3', 'postalCode' => '71139', 'city' => 'Ehningen']],
-        ]);
-        $foreign = $service->createCustomer(['customerNumber' => '10002', 'customerType' => 'company', 'companyName' => 'Fremdkunde AG']);
+        $customer = ['id' => self::insertCustomer($pdo, [
+            'customer_number' => '10001', 'company_name' => 'Muster Elektro GmbH', 'street' => 'Werkstraße', 'house_number' => '12',
+            'postal_code' => '71139', 'city' => 'Ehningen', 'email' => 'info@muster.test', 'phone' => '0711123', 'website' => 'https://muster.test',
+            'vat_id' => 'DE123456789', 'notes' => 'Nur intern',
+            'addresses' => [['address_type' => 'invoice', 'label' => 'Buchhaltung', 'street' => 'Rechnungsweg', 'house_number' => '3', 'postal_code' => '71139', 'city' => 'Ehningen']],
+        ], [['first_name' => 'Erika', 'last_name' => 'Muster', 'function' => 'Bauleitung', 'email' => 'erika@muster.test', 'phone' => '0711124'], ['first_name' => 'Max', 'last_name' => 'Muster']])];
+        $foreign = ['id' => self::insertCustomer($pdo, ['customer_number' => '10002', 'company_name' => 'Fremdkunde AG'])];
         $object = $service->createProject(['projectNumber' => 'PR-1', 'name' => 'Werk Ehningen']);
 
         $validator = new OfferValidator();

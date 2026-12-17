@@ -91,8 +91,9 @@ final class AuthorizationPolicy
         if ($path === '/master-data/cost-centers') return ['master_data.read'];
         if (str_starts_with($path, '/master-data') || str_starts_with($path, '/api/master-data')) return [$write ? 'master_data.write' : 'master_data.read', 'costs.read'];
         // Kundenbearbeitung: eigene Seite neben der schreibgeschützten Detailansicht, nur mit Schreibrecht.
-        if (preg_match('#^/customers/[^/]+/edit$#', $path) === 1) return ['customers.read', 'customers.write'];
-        if (str_starts_with($path, '/customers') || str_starts_with($path, '/api/customers')) return [$write ? 'customers.write' : 'customers.read'];
+        // Frühere Kundenseiten und -API (Phase 4.5): Weiterleitung bzw. Ablehnung, Rechte der Kontaktverwaltung.
+        if (preg_match('#^/customers/[^/]+/edit$#', $path) === 1) return ['contacts.read', 'contacts.write'];
+        if (str_starts_with($path, '/customers') || str_starts_with($path, '/api/customers')) return $write ? ['contacts.read', 'contacts.write'] : ['contacts.read'];
         if (str_starts_with($path, '/projects') || str_starts_with($path, '/api/projects') || $path === '/api/customer-projects') return [$write ? 'projects.write' : 'projects.read'];
         if (str_starts_with($path, '/api/offer-calculation/save-')) return ['offers.write','master_data.write','costs.read'];
         if (str_starts_with($path, '/api/offer-calculation')) return [$write ? 'offers.write' : 'offers.read', 'costs.read'];

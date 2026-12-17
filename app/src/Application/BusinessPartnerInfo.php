@@ -38,42 +38,19 @@ final readonly class BusinessPartnerInfo
         return self::customerName($alias);
     }
 
+    /**
+     * SQL-Bedingung „auswählbare Geschäftsrolle“ (wie role()['active']): Rolle aktiv und nicht beendet,
+     * Kontakt nicht archiviert. Einheitlich für alle Auswahllisten und Prüfungen bei Neuanlagen.
+     */
+    public static function activeRole(string $roleAlias, string $contactAlias): string
+    {
+        return "({$roleAlias}.active = 1 AND {$roleAlias}.role_ended_at IS NULL AND {$contactAlias}.status <> 'archived')";
+    }
+
     /** SQL-Ausdruck: Ort der Hauptanschrift (Index des Kontakts). */
     public static function city(string $alias = 'c'): string
     {
         return "(SELECT bp_city.primary_city FROM contacts bp_city WHERE bp_city.id = {$alias}.contact_id)";
-    }
-
-    /** SQL-Ausdruck: Postleitzahl der Hauptanschrift (Index des Kontakts). */
-    public static function postalCode(string $alias = 'c'): string
-    {
-        return "(SELECT bp_zip.primary_postal_code FROM contacts bp_zip WHERE bp_zip.id = {$alias}.contact_id)";
-    }
-
-    /** SQL-Ausdruck: Kundenart wie bisher (company/private) aus der Kontaktart. */
-    public static function customerType(string $alias = 'c'): string
-    {
-        return "(SELECT CASE bp_kind.kind WHEN 'org' THEN 'company' ELSE 'private' END FROM contacts bp_kind WHERE bp_kind.id = {$alias}.contact_id)";
-    }
-
-    /** SQL-Ausdruck: Suchtext des Kontakts (Namen, E-Mail, Telefon, Orte). */
-    public static function searchText(string $alias = 'c'): string
-    {
-        return "(SELECT bp_search.search_text FROM contacts bp_search WHERE bp_search.id = {$alias}.contact_id)";
-    }
-
-    /** SQL-Ausdruck: Namen der aktiven Ansprechpartner (für die Suche). */
-    public static function contactPersonNames(string $alias = 'c'): string
-    {
-        return "(SELECT group_concat(bp_person.display_name, ' ') FROM contact_relations bp_rel
-            JOIN contacts bp_person ON bp_person.id = bp_rel.person_contact_id
-            WHERE bp_rel.target_contact_id = {$alias}.contact_id AND bp_rel.ended_at IS NULL)";
-    }
-
-    /** SQL-Ausdruck: Anzahl aktiver Ansprechpartner. */
-    public static function contactPersonCount(string $alias = 'c'): string
-    {
-        return "(SELECT COUNT(*) FROM contact_relations bp_count WHERE bp_count.target_contact_id = {$alias}.contact_id AND bp_count.ended_at IS NULL)";
     }
 
     /**
@@ -115,7 +92,7 @@ final readonly class BusinessPartnerInfo
     {
         $rows = $this->pdo->query('SELECT r.id, r.supplier_number, r.customer_number, r.order_recipient, r.active, r.role_ended_at,
             r.created_at, r.updated_at, r.contact_id, k.kind, k.vcard, k.display_name, k.status AS contact_status, k.book_id, k.version AS contact_version
-            FROM suppliers r JOIN contacts k ON k.id = r.contact_id' . ($includeInactive ? '' : ' WHERE r.active = 1')
+            FROM suppliers r JOIN contacts k ON k.id = r.contact_id' . ($includeInactive ? '' : ' WHERE ' . self::activeRole('r', 'k'))
             . ' ORDER BY k.display_name COLLATE NOCASE, r.id')->fetchAll(PDO::FETCH_ASSOC);
         return array_map(self::supplierShape(...), $rows);
     }
@@ -146,17 +123,6 @@ final readonly class BusinessPartnerInfo
             ];
         }
         return $result;
-    }
-
-    /**
-     * Weitere Anschriften eines Kunden in der bisherigen Form.
-     *
-     * @return list<array<string,mixed>>
-     */
-    public function customerAddresses(string $customerId): array
-    {
-        $customer = $this->customer($customerId);
-        return $customer === null ? [] : $customer['addresses'];
     }
 
     /**

@@ -61,23 +61,16 @@ final class PurchaseOrderTest extends TestCase
         $this->withEnvironment(function (array $env): void {
             ['service' => $service, 'masterData' => $masterData, 'office' => $office, 'pdo' => $pdo] = $env;
 
-            // Schnellanlage: nur der Name ist Pflicht.
-            $minimal = $masterData->createSupplier(['name' => 'Baumarkt Nord'], true);
-            $this->assertSame('', $minimal['street']);
-            $this->assertThrows(MasterDataValidationException::class, fn () => $masterData->createSupplier(['name' => ''], true));
-            $this->assertThrows(MasterDataValidationException::class, fn () => $masterData->createSupplier(['name' => 'baumarkt nord'], true), 'Keine Doppelanlage gleichen Namens.');
-
-            $supplier = $masterData->createSupplier([
-                'name' => 'Kabelwerk Ost GmbH', 'street' => 'Hafenstraße', 'houseNumber' => '12a', 'postalCode' => '04109',
-                'city' => 'Leipzig', 'country' => 'Deutschland', 'customerNumber' => 'KD-778899',
-            ], true);
-            $this->assertSame('KD-778899', $supplier['customerNumber']);
-            $this->assertSame('12a', $supplier['houseNumber']);
-
-            // Älterer JSON-Import ohne Anschriftsfelder leert vorhandene Werte nicht.
-            $masterData->importScope('suppliers', ['format' => 'calight-master-data', 'schemaVersion' => 1, 'scope' => 'suppliers', 'items' => [
+            // Lieferant aus der Kontaktverwaltung (Kontakt mit Anschrift + Lieferantenrolle mit Kundennummer).
+            $supplier = ['id' => self::insertSupplier($pdo, [
+                'name' => 'Kabelwerk Ost GmbH', 'street' => 'Hafenstraße', 'house_number' => '12a', 'postal_code' => '04109',
+                'city' => 'Leipzig', 'country' => 'Deutschland', 'customer_number' => 'KD-778899',
+            ])];
+            $this->assertSame(['KD-778899', '12a'], [(string) (new \App\Application\BusinessPartnerInfo($pdo))->supplier($supplier['id'])['customer_number'], (string) (new \App\Application\BusinessPartnerInfo($pdo))->supplier($supplier['id'])['house_number']]);
+            // Frühere Schnellanlage und Lieferanten-JSON-Import sind entfernt (Phase 4.5).
+            $this->assertThrows(MasterDataValidationException::class, fn () => $masterData->importScope('suppliers', ['format' => 'calight-master-data', 'schemaVersion' => 1, 'scope' => 'suppliers', 'items' => [
                 ['id' => $supplier['id'], 'name' => 'Kabelwerk Ost GmbH', 'contact' => 'Herr Krause', 'active' => true],
-            ]]);
+            ]]));
             $this->assertSame('Leipzig', (string) (new \App\Application\BusinessPartnerInfo($pdo))->supplier($supplier['id'])['city']);
 
             // Bestellung mit dem neuen Lieferanten: Anschrift und Kundennummer im Snapshot und im PDF.
@@ -89,8 +82,12 @@ final class PurchaseOrderTest extends TestCase
             $pdf = $service->pdf($issued['id'], $office)['pdf'];
             $this->assertTrue(str_contains($pdf, 'KD-778899') && str_contains($pdf, 'Leipzig'), 'Kundennummer und Anschrift stehen auf dem Bestell-PDF.');
 
-            // Spätere Stammdatenänderung ändert die ausgegebene Bestellung nicht.
-            $masterData->updateSupplier($supplier['id'], ['name' => 'Kabelwerk Ost GmbH', 'city' => 'Halle', 'customerNumber' => 'NEU']);
+            // Spätere Änderung von Kontakt (Ort) und Rolle (Kundennummer) ändert die ausgegebene Bestellung nicht.
+            self::editSupplierContact($pdo, $supplier['id'], static function (array $data): array {
+                $data['addresses'][0]['city'] = 'Halle';
+                return $data;
+            });
+            \App\Application\BusinessRoleService::forPdo($pdo)->updateSupplierRole($supplier['id'], 'NEU', '', null);
             $after = $service->detail($issued['id'], $office);
             $this->assertSame('Leipzig', $after['supplierSnapshot']['city']);
             $this->assertSame('KD-778899', $after['supplierSnapshot']['customerNumber']);
@@ -135,8 +132,11 @@ final class PurchaseOrderTest extends TestCase
             $this->assertTrue(str_starts_with($first['pdf'], '%PDF') && str_contains($first['pdf'], 'Kabelkanal 40x60') && !str_contains($first['pdf'], 'ENTWURF'));
 
             // Umbenennung über das Kontaktmodell (Name steht in der vCard des Lieferantenkontakts).
-            $current = (new \App\Application\BusinessPartnerInfo($pdo))->supplier($supplier);
-            \App\Application\BusinessRoleService::forPdo($pdo)->updateSupplier($supplier, ['name' => 'Umbenannt GmbH'] + $current);
+            self::editSupplierContact($pdo, $supplier, static function (array $data): array {
+                $data['formatted_name'] = 'Umbenannt GmbH';
+                $data['organization'] = 'Umbenannt GmbH';
+                return $data;
+            });
             $this->assertSame($first['pdf'], $service->pdf($issued['id'], $office)['pdf'], 'Ausgegebenes PDF bleibt unverändert archiviert.');
 
             $locked = $service->update($issued['id'], ['version' => $issued['version'], 'items' => [['description' => 'Anders', 'quantity' => '1']]], $office);
@@ -631,5 +631,21 @@ final class PurchaseOrderTest extends TestCase
             is_dir($child) ? $this->remove($child) : unlink($child);
         }
         rmdir($path);
+    }
+
+    /**
+     * Kontaktdaten eines Lieferanten wie in der Kontaktverwaltung ändern (verlustfrei über
+     * VCardDocument::editable()/applyEditable(), mit Versionsprüfung).
+     *
+     * @param callable(array<string,mixed>):array<string,mixed> $change
+     */
+    private static function editSupplierContact(PDO $pdo, string $supplierId, callable $change): void
+    {
+        $contacts = new \App\Application\ContactService(new \App\Infrastructure\Persistence\ContactRepository($pdo), new \App\Security\ContactBookAccess($pdo));
+        $contactId = (string) $pdo->query('SELECT contact_id FROM suppliers WHERE id = ' . $pdo->quote($supplierId))->fetchColumn();
+        $contact = $contacts->require($contactId);
+        $card = \App\Domain\Contact\VCardDocument::parse((string) $contact['vcard']);
+        $card->applyEditable($change($card->editable()));
+        $contacts->update($contactId, $card, (int) $contact['version'], null);
     }
 }

@@ -88,7 +88,6 @@
   const supplierOptions = (selected = "") => '<option value="">Kein Lieferant</option>'
     + state.suppliers.filter((supplier) => supplier.active || supplier.id === selected)
       .map((supplier) => `<option value="${esc(supplier.id)}"${supplier.id === selected ? " selected" : ""}>${esc(supplier.supplierNumber ? `${supplier.supplierNumber} · ${supplier.name}` : supplier.name)}</option>`).join("");
-  const supplierPlace = (item) => [[item.street, item.houseNumber].filter(Boolean).join(" "), [item.postalCode, item.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 
   // ---------------------------------------------------------------------------
   // Bereiche: Filter, Tabelle, Karte, Zeilenaktionen
@@ -253,30 +252,6 @@
   });
 
   const editors = {
-    supplier(item) {
-      const v = (key) => esc(item?.[key] || "");
-      const form = dialogForm(`<div class="dialog-form-grid">
-          ${field("Lieferantennummer (optional)", `<input name="supplierNumber" maxlength="80" value="${v("supplierNumber")}" autocomplete="off">`)}
-          ${field(required("Name"), `<input name="name" maxlength="200" required value="${v("name")}" autocomplete="off">`)}
-          ${field("Straße", `<input name="street" maxlength="200" value="${v("street")}">`)}
-          ${field("Hausnummer", `<input name="houseNumber" maxlength="30" value="${v("houseNumber")}">`)}
-          ${field("PLZ", `<input name="postalCode" maxlength="20" value="${v("postalCode")}">`)}
-          ${field("Ort", `<input name="city" maxlength="120" value="${v("city")}">`)}
-          ${field("Land", `<input name="country" maxlength="100" value="${v("country")}">`)}
-          ${field("Unsere Kundennummer beim Lieferanten", `<input name="customerNumber" maxlength="100" value="${v("customerNumber")}">`)}
-          ${field("Kontakt und Bemerkungen", `<textarea name="contact" rows="3" maxlength="2000">${v("contact")}</textarea>`, "span-all")}
-        </div>`);
-      editDialog({
-        title: item ? "Lieferant bearbeiten" : "Lieferant anlegen", form, isNew: !item, initialFocus: '[name="name"]',
-        save: async () => {
-          const body = Object.fromEntries(["street", "houseNumber", "postalCode", "city", "country", "customerNumber", "contact", "name"].map((key) => [key, value(form, key)]));
-          body.supplierNumber = value(form, "supplierNumber") || null;
-          if (item) body.contactVersion = item.contactVersion;
-          await mutate(item ? `/api/master-data/suppliers/${encodeURIComponent(item.id)}` : "/api/master-data/suppliers", body, item ? "Lieferant gespeichert." : "Lieferant angelegt.", item ? "PUT" : "POST");
-        },
-      });
-    },
-
     category(item) {
       const excluded = item ? descendantsOf(item.id) : new Set();
       const form = dialogForm(`<div class="dialog-form-grid">
@@ -363,9 +338,9 @@
     },
   };
 
-  const collections = { "cost-item": "costItems", service: "services", "trailing-text": "trailingTexts", category: "categories", supplier: "suppliers" };
-  const endpoints = { "cost-item": "cost-items", service: "services", "trailing-text": "trailing-texts", category: "categories", supplier: "suppliers" };
-  const nouns = { "cost-item": "Stammartikel", service: "Stammposition", "trailing-text": "Schlepptext", category: "Kategorie", supplier: "Lieferant" };
+  const collections = { "cost-item": "costItems", service: "services", "trailing-text": "trailingTexts", category: "categories" };
+  const endpoints = { "cost-item": "cost-items", service: "services", "trailing-text": "trailing-texts", category: "categories" };
+  const nouns = { "cost-item": "Stammartikel", service: "Stammposition", "trailing-text": "Schlepptext", category: "Kategorie" };
   const find = (kind, id) => state[collections[kind]].find((entry) => entry.id === id);
 
   async function action(button) {

@@ -84,6 +84,27 @@ if ($customer !== null && $roleState($customer) === 'active' && !$archived) {
 if ($supplier !== null && $roleState($supplier) === 'active' && !$archived && Session::can('purchases.write') && $moduleEnabled('procurement')) {
     $quickCreate[] = ['/purchase-orders?' . $quickParams($supplier), 'shopping-cart', 'Bestellung anlegen'];
 }
+// Ansprechpartner ohne eigene Rolle (Phase 4.5): Bei genau einer aktiven Organisation mit aktiver Rolle
+// werden Organisation und Ansprechpartner vorausgewählt; bei mehreren keine Vermutung.
+$memberPartner = static function (string $type) use ($memberships): ?array {
+    $candidates = array_values(array_filter($memberships, static fn (array $r): bool => $r['other']['status'] === 'active'
+        && ($r['other'][$type]['state'] ?? null) === 'active'));
+    return count($candidates) === 1 ? $candidates[0]['other'] : null;
+};
+$memberParams = static fn (array $organization, string $type): string => http_build_query(['new' => '1', 'partner' => $organization[$type]['id'],
+    'partner_label' => ($organization[$type]['number'] ? $organization[$type]['number'] . ' · ' : '') . $organization['displayName'],
+    'person' => $contact['id'], 'person_label' => $contact['displayName']]);
+if (!$archived && $contact['kind'] === 'individual') {
+    $organization = ($customer === null || $roleState($customer) !== 'active') ? $memberPartner('customer') : null;
+    if ($organization !== null) {
+        if (Session::can('offers.write')) { $quickCreate[] = ['/offers?' . $memberParams($organization, 'customer'), 'file-text', 'Angebot für ' . $organization['displayName'] . ' anlegen']; }
+        if (Session::can('orders.write')) { $quickCreate[] = ['/orders?' . $memberParams($organization, 'customer'), 'folder-kanban', 'Regieauftrag für ' . $organization['displayName'] . ' anlegen']; }
+    }
+    $organization = ($supplier === null || $roleState($supplier) !== 'active') ? $memberPartner('supplier') : null;
+    if ($organization !== null && Session::can('purchases.write') && $moduleEnabled('procurement')) {
+        $quickCreate[] = ['/purchase-orders?' . $memberParams($organization, 'supplier'), 'shopping-cart', 'Bestellung bei ' . $organization['displayName'] . ' anlegen'];
+    }
+}
 $purchaseStatusLabels = ['draft' => 'Entwurf', 'ordered' => 'Bestellt', 'cancelled' => 'Storniert'];
 $tabs = ['overview' => 'Übersicht', 'relations' => 'Beziehungen (' . count($activeRelations) . ')', 'roles' => 'Geschäftsrollen',
     'processes' => 'Vorgänge (' . $processCount . ')', 'documents' => 'Dokumente'];
@@ -417,7 +438,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <?php
         // Dokumente bleiben an ihren bisherigen Zielen: Kunden über die Kundenrolle, sonst am Kontakt.
         $documentTarget = $customer !== null ? ['customer', (string) $customer['id']] : ['contact', (string) $contact['id']];
-        $documentWritePermission = 'customers.write';
+        $documentWritePermission = 'contacts.write';
         $documentContacts = $customer !== null ? array_map(static fn (array $r): array => ['id' => $r['other']['id'], 'name' => $r['other']['displayName']], $persons) : [];
         if (Session::can('documents.read')) {
             require dirname(__DIR__) . '/partials/document-section.php';

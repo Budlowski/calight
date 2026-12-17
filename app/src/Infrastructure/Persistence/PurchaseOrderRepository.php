@@ -313,7 +313,7 @@ final readonly class PurchaseOrderRepository
     /** @return list<array<string,mixed>> */
     public function activeSuppliers(): array
     {
-        return $this->pdo->query('SELECT s.id, s.supplier_number, k.display_name AS name FROM suppliers s JOIN contacts k ON k.id = s.contact_id WHERE s.active = 1 ORDER BY k.display_name COLLATE NOCASE, s.id')->fetchAll();
+        return $this->pdo->query('SELECT s.id, s.supplier_number, k.display_name AS name FROM suppliers s JOIN contacts k ON k.id = s.contact_id WHERE ' . \App\Application\BusinessPartnerInfo::activeRole('s', 'k') . ' ORDER BY k.display_name COLLATE NOCASE, s.id')->fetchAll();
     }
 
     /** @return array<string,mixed>|null */

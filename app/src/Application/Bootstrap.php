@@ -129,7 +129,7 @@ final readonly class Bootstrap
         $priceCalculator=new PriceCalculator();
         $offerCalculator=new OfferCalculator($priceCalculator);
         $masterDataService=new MasterDataService(new MasterDataRepository($this->pdo),$priceCalculator,new NumberRangeRepository($this->pdo));
-        $masterData = new MasterDataController($view,$masterDataService,new \App\Security\ContactBookAccess($this->pdo));
+        $masterData = new MasterDataController($view,$masterDataService);
         $numberRanges = new NumberRangeRepository($this->pdo);
         $documentSettingsRepository=new DocumentSettingsRepository($this->pdo);
         $settingsService=new DocumentSettingsService($documentSettingsRepository);
@@ -141,8 +141,8 @@ final readonly class Bootstrap
         $contactBookAccess = new \App\Security\ContactBookAccess($this->pdo);
         $contactService = new ContactService($contactRepository, $contactBookAccess);
         $cardDavSync = $this->cardDavSync($root, $modules);
-        // Nur die Kontaktverwaltung schreibt in CardDAV-Bücher (Phase 4.4.3); alle übrigen Stellen
-        // (Kunden-/Lieferantenformulare, Bestellungen, Stammdaten) behandeln sie weiter als lesbar.
+        // Nur die Kontaktverwaltung (einschließlich der Schnellanlage der Partnerauswahl) schreibt in
+        // CardDAV-Bücher (Phase 4.4.3); ohne Prüfer gelten externe Bücher als nur lesbar.
         $contactManagementAccess = new \App\Security\ContactBookAccess($this->pdo, $cardDavSync->writeBlocker(...));
         $contactManagement = new ContactManagementService($contactRepository, $contactService,
             new BusinessRoleService(new \App\Infrastructure\Persistence\BusinessRoleRepository($this->pdo), $contactService, new BusinessPartnerInfo($this->pdo), $numberRanges),
@@ -155,7 +155,6 @@ final readonly class Bootstrap
             $offerService,
             $orderService,
             $contactManagement,
-            $contactBookAccess,
         );
         $documentLockService=new DocumentLockService($this->pdo,new DocumentLockRepository($this->pdo));
         $userRepository=new UserRepository($this->pdo);
@@ -197,7 +196,7 @@ final readonly class Bootstrap
             new MaterialRequestController($view,$materialRequestService),
             new MeasurementController($view,$measurementService,new MeasurementPdfService($measurementService,$measurementRepository,$documentSettingsRepository,$documentArchive)),
             new WorkReportController($view,$workReportService,new WorkReportPdfService($workReportService,$documentSettingsRepository,$documentArchive),$documentSettingsRepository),
-            new PurchaseOrderController($view,$purchaseOrderService,$masterDataService,new \App\Security\ContactBookAccess($this->pdo)),
+            new PurchaseOrderController($view,$purchaseOrderService),
             new DocumentController($view,$documentService),
             new TimeTrackingController($view,$timeTracking,$timeApprovals),
             new CostCenterController($view,new CostCenterService($this->pdo,new CostCenterRepository($this->pdo),dirname(__DIR__,2).'/config/cost-center-template.json')),
@@ -211,7 +210,7 @@ final readonly class Bootstrap
             new NumberRangeController($view, new NumberRangeService($this->pdo, $numberRanges)),
             new \App\Security\LoginThrottle($this->pdo, $this->config->trustedProxies),
             new \App\Http\ContactController($view, $contactManagement, new ContactBookService($contactRepository, $cardDavSync, $cardDavBooks), $offerService, $orderService, $purchaseOrderService,
-                new ContactPickerService($this->pdo, new BusinessPartnerInfo($this->pdo), $contactBookAccess, $contactService),
+                new ContactPickerService($this->pdo, new BusinessPartnerInfo($this->pdo), $contactManagementAccess, $contactService),
                 $this->cardDavConnections($root, $modules), $cardDavSync, $cardDavBooks),
         );
     }

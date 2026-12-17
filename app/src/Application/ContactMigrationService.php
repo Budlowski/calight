@@ -296,14 +296,14 @@ final class ContactMigrationService
             $card = VCardDocument::create($contactId, $company ? VCardDocument::KIND_ORG : VCardDocument::KIND_INDIVIDUAL);
             $name = $company ? self::clean($row['company_name']) : trim(self::clean($row['first_name']) . ' ' . self::clean($row['last_name']));
             $fallback = $name === '' ? (self::clean($row['customer_number'] ?? '') !== '' ? self::clean($row['customer_number']) : 'Unbenannt') : null;
-            BusinessRoleService::applyCustomer($card, $row, $this->legacyAddresses((string) $row['id']), $fallback);
+            LegacyContactMapping::applyCustomer($card, $row, $this->legacyAddresses((string) $row['id']), $fallback);
             return [$card, (int) $row['active'] === 1 ? 'active' : 'archived', $fallback !== null];
         }
         if ($table === 'suppliers') {
             $card = VCardDocument::create($contactId, VCardDocument::KIND_ORG);
             $name = self::clean($row['name']);
             $fallback = $name === '' ? (self::clean($row['supplier_number'] ?? '') !== '' ? self::clean($row['supplier_number']) : 'Unbenannt') : null;
-            BusinessRoleService::applySupplier($card, $row, $fallback);
+            LegacyContactMapping::applySupplier($card, $row, $fallback);
             // Freitext bleibt als Bestell-Empfängerzusatz der Rolle (E9, bei der Umschaltung) und zusätzlich als NOTE.
             $card->setNote((string) $row['contact']);
             return [$card, (int) $row['active'] === 1 ? 'active' : 'archived', $fallback !== null];
@@ -315,7 +315,7 @@ final class ContactMigrationService
             $function = self::clean($row['function']);
             $fallback = $function !== '' ? $function : 'Ansprechpartner von ' . $this->customerNumberOrName((string) $row['customer_id']);
         }
-        BusinessRoleService::applyPerson($card, $row, true, $fallback);
+        LegacyContactMapping::applyPerson($card, $row, true, $fallback);
         return [$card, 'active', $fallback !== null];
     }
 

@@ -29,7 +29,7 @@ final readonly class ProjectRepository
     /** @return list<array<string,mixed>> */
     public function customers(): array
     {
-        return $this->pdo->query("SELECT id,customer_number,(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = customers.contact_id) name FROM customers WHERE active=1 ORDER BY name")->fetchAll();
+        return $this->pdo->query("SELECT cu.id,cu.customer_number,k.display_name name FROM customers cu JOIN contacts k ON k.id=cu.contact_id WHERE ".\App\Application\BusinessPartnerInfo::activeRole('cu','k')." ORDER BY name")->fetchAll();
     }
 
     /** @return array<string,mixed>|null */

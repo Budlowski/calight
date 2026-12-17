@@ -16,29 +16,14 @@ use PDOException;
 
 final class CustomerProjectTest extends TestCase
 {
-    public function testCustomersAndCustomerIndependentObjects(): void
+    public function testCustomerIndependentObjects(): void
     {
         [$service,$pdo,$temporary]=$this->service();
         try {
-            $customer=$service->createCustomer([
-                'customerType'=>'company','companyName'=>'Muster Elektro GmbH','street'=>'Werkstraße','houseNumber'=>'12',
-                'postalCode'=>'12345','city'=>'Musterstadt','country'=>'Deutschland','email'=>'info@example.test',
-                'contacts'=>[
-                    ['firstName'=>'Erika','lastName'=>'Muster','function'=>'Bauleitung','email'=>'erika@example.test','phone'=>'0123'],
-                    ['firstName'=>'Max','lastName'=>'Muster','function'=>'Einkauf'],
-                ],
-                'addresses'=>[
-                    ['addressType'=>'invoice','label'=>'Buchhaltung','street'=>'Rechnungsweg','houseNumber'=>'3','postalCode'=>'12345','city'=>'Musterstadt','country'=>'Deutschland'],
-                    ['addressType'=>'site','label'=>'Halle 2','street'=>'Baustellenweg','houseNumber'=>'8','postalCode'=>'54321','city'=>'Bauort','country'=>'Deutschland'],
-                ],
-            ]);
-            $this->assertSame('10003',$customer['customerNumber']);
-            $this->assertSame(2,count($customer['contacts']),'Ansprechpartner wurden beim Anlegen nicht gespeichert.');
-            $this->assertSame(2,count($customer['addresses']),'Adressen wurden beim Anlegen nicht gespeichert.');
-
-            $manual=$service->createCustomer(['customerNumber'=>'12000','customerType'=>'private','firstName'=>'Hans','lastName'=>'Handwerk']);
-            $this->assertSame('12000',$manual['customerNumber']);
-            $this->assertThrows(CustomerProjectValidationException::class,fn()=> $service->createCustomer(['customerNumber'=>'12000','customerType'=>'company','companyName'=>'Doppelt']));
+            // Kunden entstehen seit Phase 4.5 nur in der Kontaktverwaltung (Kontakt + Kundenrolle).
+            $customerId=self::insertCustomer($pdo,['company_name'=>'Muster Elektro GmbH','customer_number'=>'10003'],[['first_name'=>'Erika','last_name'=>'Muster','function'=>'Bauleitung']]);
+            $manualId=self::insertCustomer($pdo,['customer_type'=>'private','first_name'=>'Hans','last_name'=>'Handwerk','customer_number'=>'12000']);
+            $personId=self::firstContactPerson($pdo,$customerId);
 
             // Objekte sind kundenunabhängige Stammdaten (Migration 0055).
             $project=$service->createProject([
@@ -57,29 +42,21 @@ final class CustomerProjectTest extends TestCase
             $this->assertSame(1,(int)$pdo->query("SELECT COUNT(*) FROM assigned_numbers WHERE entity_type='project' AND entity_id=".$pdo->quote($untyped['id']))->fetchColumn());
 
             // Kundenbindung, Altstatus und unbekannte Typen werden abgelehnt.
-            $this->assertThrows(CustomerProjectValidationException::class,fn()=>$service->createProject(['name'=>'Mit Kunde','customerId'=>$customer['id']]));
-            $this->assertThrows(CustomerProjectValidationException::class,fn()=>$service->createProject(['name'=>'Mit Kontakt','contactId'=>$customer['contacts'][0]['id']]));
+            $this->assertThrows(CustomerProjectValidationException::class,fn()=>$service->createProject(['name'=>'Mit Kunde','customerId'=>$customerId]));
+            $this->assertThrows(CustomerProjectValidationException::class,fn()=>$service->createProject(['name'=>'Mit Kontakt','contactId'=>$personId]));
             $this->assertThrows(CustomerProjectValidationException::class,fn()=>$service->createProject(['name'=>'Alter Status','status'=>'completed']));
             $this->assertThrows(CustomerProjectValidationException::class,fn()=>$service->createProject(['name'=>'Falscher Typ','objectType'=>'hierarchy']));
             $this->assertThrows(CustomerProjectValidationException::class,fn()=>$service->createProject(['name'=>'']));
-            $this->assertThrows(PDOException::class,fn()=>$pdo->prepare('UPDATE projects SET customer_id=:customer WHERE id=:id')->execute(['customer'=>$customer['id'],'id'=>$project['id']]));
+            $this->assertThrows(PDOException::class,fn()=>$pdo->prepare('UPDATE projects SET customer_id=:customer WHERE id=:id')->execute(['customer'=>$customerId,'id'=>$project['id']]));
             $this->assertThrows(PDOException::class,fn()=>$pdo->prepare("UPDATE projects SET status='completed' WHERE id=:id")->execute(['id'=>$project['id']]));
             $this->assertThrows(PDOException::class,fn()=>$pdo->exec("INSERT INTO projects(id,name,customer_name,status,created_at,updated_at) VALUES('x','Direkt','Kunde','active','2026-01-01','2026-01-01')"));
 
             $overview=$service->overview();
-            $customerOverview=array_values(array_filter($overview['customers'],fn($item)=>$item['id']===$customer['id']))[0];
+            $this->assertSame(['projects'],array_keys($overview),'Keine Kundenliste mehr neben den Objekten.');
             $projectOverview=array_values(array_filter($overview['projects'],fn($item)=>$item['id']===$project['id']))[0];
-            $this->assertSame(0,$customerOverview['projectCount'],'Kunde zählt Objekte ohne Vorgang.');
             $this->assertSame(0,$projectOverview['offerCount']);
             $this->assertSame(0,$projectOverview['orderCount']);
-            $this->assertTrue($customerOverview['updatedAt']!=='');
             $this->assertTrue($projectOverview['updatedAt']!=='');
-
-            $customer['companyName']='Muster Elektro & Technik GmbH';
-            $customer['contacts'][0]['phone']='0999';
-            $updated=$service->updateCustomer($customer['id'],$customer);
-            $this->assertSame('Muster Elektro & Technik GmbH',$updated['companyName']);
-            $this->assertSame('0999',$updated['contacts'][0]['phone']);
 
             $changed=$service->updateProject($project['id'],[
                 'projectNumber'=>$project['projectNumber'],'name'=>'Werkhalle Süd','description'=>'','objectType'=>'site',
@@ -87,18 +64,14 @@ final class CustomerProjectTest extends TestCase
             ]);
             $this->assertSame(['Werkhalle Süd','site','archived','Neuort',$project['projectNumber']],[$changed['name'],$changed['objectType'],$changed['status'],$changed['siteCity'],$changed['projectNumber']]);
             $this->assertSame('active',$service->updateProject($project['id'],['name'=>'Werkhalle Süd','objectType'=>'','status'=>'active'])['status']);
-            $this->assertThrows(CustomerProjectValidationException::class,fn()=>$service->updateProject($project['id'],['name'=>'Werkhalle Süd','customerId'=>$manual['id']]));
+            $this->assertThrows(CustomerProjectValidationException::class,fn()=>$service->updateProject($project['id'],['name'=>'Werkhalle Süd','customerId'=>$manualId]));
             $this->assertThrows(CustomerProjectValidationException::class,fn()=>$service->project('00000000-0000-4000-8000-000000000000'));
-            $this->assertSame(false,$service->setCustomerArchived($customer['id'],true)['active']);
 
             // Kunden ohne Vorgänge sind unabhängig von vorhandenen Objekten löschbar; Objekte bleiben erhalten.
-            $delete=$pdo->prepare('DELETE FROM customers WHERE id=:id');$delete->execute(['id'=>$manual['id']]);
+            $delete=$pdo->prepare('DELETE FROM customers WHERE id=:id');$delete->execute(['id'=>$manualId]);
             $this->assertSame(1,$delete->rowCount());
             $this->assertSame(2,(int)$pdo->query('SELECT COUNT(*) FROM projects')->fetchColumn());
 
-            $copy=$service->copyCustomer($customer['id']);
-            $this->assertSame('10004',$copy['customerNumber']);
-            $this->assertSame(2,count($copy['contacts']),'Ansprechpartner wurden beim Kopieren nicht übernommen.');
         } finally { $this->removeTree($temporary); }
     }
 

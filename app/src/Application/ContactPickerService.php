@@ -46,7 +46,7 @@ final readonly class ContactPickerService
         [$type, $role] = $this->purpose($purpose, $actor);
         $table = $type === 'supplier' ? 'suppliers' : 'customers';
         $number = $type === 'supplier' ? 'supplier_number' : 'customer_number';
-        $conditions = ['r.active = 1', 'r.role_ended_at IS NULL', "k.status <> 'archived'"];
+        $conditions = [BusinessPartnerInfo::activeRole('r', 'k')];
         $parameters = [];
         foreach (array_slice(preg_split('/\s+/u', trim($term), -1, PREG_SPLIT_NO_EMPTY) ?: [], 0, 6) as $index => $word) {
             $conditions[] = "(calight_fold(k.search_text) LIKE :term_{$index} ESCAPE '\\' OR calight_fold(COALESCE(r.{$number}, '')) LIKE :term_{$index} ESCAPE '\\')";
@@ -116,7 +116,9 @@ final readonly class ContactPickerService
     private function capabilities(string $role): array
     {
         $roles = RolePermissions::allows($role, 'contacts.roles');
-        $book = $this->contacts->defaultBookId();
+        // Dasselbe Zielbuch und dieselbe Schreibprüfung wie die Anlage (ContactManagementService::create):
+        // externes Standardbuch nur, solange es beschreibbar ist; sonst keine Schnellanlage.
+        $book = $this->contacts->newContactBookId();
         return [
             'create' => $roles && RolePermissions::allows($role, 'contacts.write') && $book !== '' && $this->access->canWrite($role, $book),
             'assign' => $roles && RolePermissions::allows($role, 'contacts.read'),

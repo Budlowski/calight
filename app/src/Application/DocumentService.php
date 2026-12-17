@@ -62,8 +62,8 @@ final readonly class DocumentService
         'image/heic' => 'heic', 'image/heif' => 'heif',
     ];
     public const MAX_BYTES = 15 * 1024 * 1024;
-    private const READ = ['customer' => 'customers.read', 'contact' => 'customers.read', 'project' => 'projects.read', 'offer' => 'offers.read', 'order' => 'orders.read'];
-    private const WRITE = ['customer' => 'customers.write', 'contact' => 'customers.write', 'project' => 'projects.write', 'offer' => 'offers.write', 'order' => 'orders.write'];
+    private const READ = ['customer' => 'contacts.read', 'contact' => 'contacts.read', 'project' => 'projects.read', 'offer' => 'offers.read', 'order' => 'orders.read'];
+    private const WRITE = ['customer' => 'contacts.write', 'contact' => 'contacts.write', 'project' => 'projects.write', 'offer' => 'offers.write', 'order' => 'orders.write'];
     private const MAX_LINKS = 10;
 
     public function __construct(
@@ -144,7 +144,7 @@ final readonly class DocumentService
             'types' => self::TYPE_LABELS,
             'periods' => self::PERIODS,
             'formats' => self::FORMATS,
-            'customers' => $this->can($actor, 'customers.read') ? $this->documents->customers() : [],
+            'customers' => $this->can($actor, 'contacts.read') ? $this->documents->customers() : [],
             'projects' => $this->can($actor, 'projects.read') ? $this->documents->projects() : [],
             'orders' => $this->can($actor, 'orders.read') ? $this->documents->orders() : [],
         ];

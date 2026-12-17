@@ -306,13 +306,14 @@ final readonly class WorkReportRepository
     /** @return list<array{id:string,customer_number:?string,name:string}> aktive Kunden nur mit Nummer und Name */
     public function activeCustomers(): array
     {
-        return $this->pdo->query('SELECT id, customer_number, ' . str_replace('c.', '', self::CUSTOMER_NAME) . ' AS name
-            FROM customers WHERE active = 1 ORDER BY name COLLATE NOCASE, id')->fetchAll();
+        return $this->pdo->query('SELECT cu.id, cu.customer_number, k.display_name AS name FROM customers cu JOIN contacts k ON k.id = cu.contact_id
+            WHERE ' . \App\Application\BusinessPartnerInfo::activeRole('cu', 'k') . ' ORDER BY name COLLATE NOCASE, cu.id')->fetchAll();
     }
 
     public function customerIsActive(string $id): bool
     {
-        $statement = $this->pdo->prepare('SELECT EXISTS(SELECT 1 FROM customers WHERE id = :id AND active = 1)');
+        $statement = $this->pdo->prepare("SELECT EXISTS(SELECT 1 FROM customers cu JOIN contacts k ON k.id = cu.contact_id
+            WHERE cu.id = :id AND " . \App\Application\BusinessPartnerInfo::activeRole('cu', 'k') . ')');
         $statement->execute(['id' => $id]);
         return (bool) $statement->fetchColumn();
     }

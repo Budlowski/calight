@@ -6,14 +6,11 @@ namespace App\Tests\Integration;
 
 use App\Application\BusinessPartnerInfo;
 use App\Application\ContactMigrationService;
-use App\Application\CustomerProjectService;
 use App\Application\ModuleService;
 use App\Domain\Contact\VCardDocument;
 use App\Http\MaintenanceGate;
 use App\Infrastructure\Database\ConnectionFactory;
 use App\Infrastructure\Database\Migrator;
-use App\Infrastructure\Persistence\CustomerProjectRepository;
-use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Security\ContactBookAccess;
 use App\Security\RolePermissions;
 use App\Tests\TestCase;
@@ -47,30 +44,30 @@ final class ContactMigrationTest extends TestCase
             $modules = new ModuleService($pdo);
             $this->assertTrue(!$modules->isEnabled('carddav') && !$modules->isEnabled('contacts'), 'CardDAV ist nicht implementiert und aus.');
 
-            // Kunde über die bisherige Oberfläche: Kontakt + Rolle, Ansprechpartner als Personen.
-            $service = $this->customerService($pdo);
-            $customer = $service->createCustomer(['customerType' => 'company', 'companyName' => 'Neu GmbH', 'street' => 'Weg', 'houseNumber' => '1',
-                'postalCode' => '70173', 'city' => 'Stuttgart', 'email' => 'info@neu.example', 'autoCustomerNumber' => true,
-                'contacts' => [['firstName' => 'Ina', 'lastName' => 'Neu', 'function' => 'Einkauf']],
-                'addresses' => [['addressType' => 'site', 'label' => 'Baustelle', 'street' => 'Platz', 'houseNumber' => '2', 'postalCode' => '70174', 'city' => 'Stuttgart']]]);
-            $this->assertSame(['Neu GmbH', 'Stuttgart', 'info@neu.example', 'Ina', 'Einkauf', 'Baustelle'], [$customer['displayName'], $customer['city'],
-                $customer['email'], $customer['contacts'][0]['firstName'], $customer['contacts'][0]['function'], $customer['addresses'][0]['label']]);
+            // Kunde im neuen Modell: Kontakt + Rolle, Ansprechpartner als Personen, Altspalten leer.
+            $customerId = self::insertCustomer($pdo, ['company_name' => 'Neu GmbH', 'street' => 'Weg', 'house_number' => '1', 'postal_code' => '70173',
+                'city' => 'Stuttgart', 'email' => 'info@neu.example',
+                'addresses' => [['address_type' => 'site', 'label' => 'Baustelle', 'street' => 'Platz', 'house_number' => '2', 'postal_code' => '70174', 'city' => 'Stuttgart']]],
+                [['first_name' => 'Ina', 'last_name' => 'Neu', 'function' => 'Einkauf']]);
+            $partners = new BusinessPartnerInfo($pdo);
+            $customer = $partners->customer($customerId);
+            $persons = $partners->contactPersons($customerId);
+            $this->assertSame(['Neu GmbH', 'Stuttgart', 'info@neu.example', 'Ina', 'Einkauf', 'Baustelle', 'company'], [$customer['display_name'], $customer['city'],
+                $customer['email'], $persons[0]['first_name'], $persons[0]['function'], $customer['addresses'][0]['label'], $customer['customer_type']]);
             $row = $pdo->query("SELECT company_name, street, contact_id FROM customers")->fetch(PDO::FETCH_ASSOC);
             $this->assertSame(['', ''], [$row['company_name'], $row['street']], 'Altspalten bleiben leer.');
             $card = VCardDocument::parse((string) $pdo->query("SELECT vcard FROM contacts WHERE id = " . $pdo->quote($row['contact_id']))->fetchColumn());
             $this->assertSame(['org', 'Neu GmbH', '4.0'], [$card->kind(), $card->organization(), $card->version()]);
             $this->assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM contact_relations WHERE target_contact_id = " . $pdo->quote($row['contact_id']) . ' AND is_primary = 1')->fetchColumn());
-
-            // Änderung über das Formular ohne Ansprechpartner beendet die Beziehung, Person bleibt erhalten.
-            $updated = $service->updateCustomer($customer['id'], ['customerType' => 'company', 'companyName' => 'Neu GmbH & Co. KG', 'contacts' => [], 'addresses' => []]);
-            $this->assertSame(['Neu GmbH & Co. KG', []], [$updated['displayName'], $updated['contacts']]);
-            $this->assertSame(2, (int) $pdo->query('SELECT COUNT(*) FROM contacts')->fetchColumn());
-            $this->assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM contact_relations WHERE ended_at IS NOT NULL')->fetchColumn());
+            // Kundenart folgt der Kontaktart (customers.customer_type wird nicht mehr gelesen).
+            $pdo->prepare("UPDATE contacts SET kind = 'individual' WHERE id = :id")->execute(['id' => $row['contact_id']]);
+            $this->assertSame('private', $partners->customer($customerId)['customer_type']);
+            $pdo->prepare("UPDATE contacts SET kind = 'org' WHERE id = :id")->execute(['id' => $row['contact_id']]);
 
             // Schutz des neuen Modells.
             $this->assertThrows(PDOException::class, fn () => $pdo->exec("INSERT INTO customers(id,customer_type,created_at,updated_at) VALUES('x','company','" . self::NOW . "','" . self::NOW . "')"));
             $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE customers SET company_name = 'Alt'"));
-            $this->assertThrows(PDOException::class, fn () => $pdo->exec("INSERT INTO customer_contacts(id,customer_id,created_at,updated_at) VALUES('x','" . $customer['id'] . "','" . self::NOW . "','" . self::NOW . "')"));
+            $this->assertThrows(PDOException::class, fn () => $pdo->exec("INSERT INTO customer_contacts(id,customer_id,created_at,updated_at) VALUES('x','" . $customerId . "','" . self::NOW . "','" . self::NOW . "')"));
             $this->assertThrows(RuntimeException::class, fn () => (new ContactMigrationService($pdo))->copy('/tmp/x', self::SHA), 'Nach der Umschaltung keine Übernahme mehr.');
             $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
         } finally {
@@ -150,15 +147,22 @@ final class ContactMigrationTest extends TestCase
             $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE customers SET company_name = 'X' WHERE id = 'c1'"));
             $this->assertThrows(PDOException::class, fn () => $pdo->exec("DELETE FROM customer_contacts WHERE id = 'k1'"));
 
-            // Bestehende Geschäftsprozesse auf neuer Grundlage.
-            $customers = $this->customerService($pdo);
-            $view = $customers->customer('c1');
-            $this->assertSame(['Muster GmbH', 2, 'Lager Nord'], [$view['displayName'], count($view['contacts']), $view['addresses'][0]['label']]);
-            $edited = $customers->updateCustomer('c1', ['customerType' => 'company', 'companyName' => 'Muster GmbH', 'city' => 'Böblingen',
-                'contacts' => array_map(static fn (array $c): array => $c, $view['contacts']), 'addresses' => $view['addresses']]);
-            $this->assertSame(['Böblingen', 2], [$edited['city'], count($edited['contacts'])]);
-            $this->assertSame([$max], array_values(array_filter(array_column($edited['contacts'], 'id'), static fn (string $id): bool => $id === $max)), 'Ansprechpartner behalten ihre Kontakt-ID.');
-            $this->assertSame(['Muster GmbH'], array_column(array_filter($customers->overview()['customers'], static fn (array $c): bool => $c['id'] === 'c1'), 'displayName'));
+            // Bestehende Geschäftsprozesse auf neuer Grundlage: Kontaktänderungen über die Kontaktverwaltung
+            // (verlustfrei, Versionsprüfung) behalten Ansprechpartner und ihre Kontakt-IDs.
+            $partners = new BusinessPartnerInfo($pdo);
+            $view = $partners->customer('c1');
+            $this->assertSame(['Muster GmbH', 2, 'Lager Nord'], [$view['display_name'], count($partners->contactPersons('c1')), $view['addresses'][0]['label']]);
+            $contacts = new \App\Application\ContactService(new \App\Infrastructure\Persistence\ContactRepository($pdo), new ContactBookAccess($pdo));
+            $contact = $contacts->require((string) $view['contact_id']);
+            $edit = VCardDocument::parse((string) $contact['vcard']);
+            $data = $edit->editable();
+            $mainIndex = array_search(true, array_column($data['addresses'], 'main'), true);
+            $data['addresses'][$mainIndex]['city'] = 'Böblingen';
+            $edit->applyEditable($data);
+            $contacts->update((string) $view['contact_id'], $edit, (int) $contact['version'], null);
+            $edited = $partners->customer('c1');
+            $this->assertSame(['Böblingen', 'Lager Nord', 2], [$edited['city'], $edited['addresses'][0]['label'], count($partners->contactPersons('c1'))]);
+            $this->assertSame([$max], array_values(array_filter(array_column($partners->contactPersons('c1'), 'id'), static fn (string $id): bool => $id === $max)), 'Ansprechpartner behalten ihre Kontakt-ID.');
             $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
         });
     }
@@ -315,11 +319,6 @@ Tel. 0711 99','Lagerweg','2','70173','Stuttgart','KD-77','$now','$now')");
             'links' => $pdo->query("SELECT target_id FROM attachment_links WHERE target_type = 'customer'")->fetchAll(PDO::FETCH_NUM),
             'numbers' => $pdo->query('SELECT code, next_counter FROM number_ranges ORDER BY code')->fetchAll(PDO::FETCH_NUM),
         ];
-    }
-
-    private function customerService(PDO $pdo): CustomerProjectService
-    {
-        return new CustomerProjectService(new CustomerProjectRepository($pdo), new NumberRangeRepository($pdo));
     }
 
     /** Datenbank mit Migrationen bis 0056 (Altbestand), 0057 ff. liegen danach im selben Verzeichnis. */

@@ -6,13 +6,12 @@ namespace App\Http;
 
 use App\Application\MasterDataService;
 use App\Domain\MasterData\MasterDataValidationException;
-use App\Security\ContactBookAccess;
 use App\View\View;
 use JsonException;
 
 final readonly class MasterDataController
 {
-    public function __construct(private View $view, private MasterDataService $service, private ?ContactBookAccess $books = null)
+    public function __construct(private View $view, private MasterDataService $service)
     {
     }
 
@@ -35,7 +34,7 @@ final readonly class MasterDataController
             fn():Response=>$this->export($parameters['scope'])
         ));
         $router->add('POST','/api/master-data/import/{scope}',fn(Request $request,array $parameters):Response=>$this->mutation(
-            $request,fn(array $data):array=>$this->guardImport($parameters['scope'],$data) ?? $this->service->importScope($parameters['scope'],$data)
+            $request,fn(array $data):array=>$this->service->importScope($parameters['scope'],$data)
         ));
         $router->add('POST', '/api/master-data/preview-price', fn (Request $request): Response => $this->mutation(
             $request, fn (array $data): array => $this->service->preview($data)
@@ -63,15 +62,10 @@ final readonly class MasterDataController
             $request, fn (array $data): array => $this->service->setCategoryArchived($parameters['id'], (bool) ($data['archived'] ?? true))
         ));
 
-        $router->add('POST', '/api/master-data/suppliers', fn (Request $request): Response => $this->mutation(
-            $request, fn (array $data): array => $this->guardSupplier(null) ?? $this->service->createSupplier($data), 201
-        ));
-        $router->add('PUT', '/api/master-data/suppliers/{id}', fn (Request $request, array $parameters): Response => $this->mutation(
-            $request, fn (array $data): array => $this->guardSupplier($parameters['id']) ?? $this->service->updateSupplier($parameters['id'], $data, true)
-        ));
-        $router->add('POST', '/api/master-data/suppliers/{id}/archive', fn (Request $request, array $parameters): Response => $this->mutation(
-            $request, fn (array $data): array => $this->guardSupplier($parameters['id']) ?? $this->service->setSupplierArchived($parameters['id'], (bool) ($data['archived'] ?? true))
-        ));
+        // Lieferanten werden seit Phase 4.5 nur in der Kontaktverwaltung gepflegt (Rolle „Lieferant“).
+        foreach ([['POST', '/api/master-data/suppliers'], ['PUT', '/api/master-data/suppliers/{id}'], ['POST', '/api/master-data/suppliers/{id}/archive']] as [$method, $path]) {
+            $router->add($method, $path, fn (): Response => $this->api(fn () => self::supplierRemoved()));
+        }
 
         $router->add('POST', '/api/master-data/cost-items', fn (Request $request): Response => $this->mutation(
             $request, fn (array $data): array => $this->service->createCostItem($data), 201
@@ -120,20 +114,10 @@ final readonly class MasterDataController
         return Response::json($document,200,['Content-Disposition'=>'attachment; filename="'.$name.'"','Cache-Control'=>'no-store']);
     }
 
-    /** Lieferantenimport unterliegt den Buchrechten (Review vor 4.4). @param array<string,mixed> $data */
-    private function guardImport(string $scope, array $data): null
+    /** Antwort der entfernten Lieferanten-Schreibwege (Stammdaten, Bestellungs-Schnellanlage). */
+    public static function supplierRemoved(): Response
     {
-        if ($scope === 'suppliers' && $this->books !== null && is_array($data['items'] ?? null)) {
-            $ids = array_values(array_filter(array_map(static fn (mixed $item): string => is_array($item) ? (string) ($item['id'] ?? '') : '', $data['items'])));
-            $this->books->requireSupplierImport((string) (Session::user()['role'] ?? ''), $ids);
-        }
-        return null;
-    }
-
-    /** Buchrechte der bisherigen Lieferantenpflege (ContactBookAccess::legacyPartner). */
-    private function guardSupplier(?string $id): null
-    {
-        return $this->books?->requireLegacyPartner((string) (Session::user()['role'] ?? ''), 'supplier', $id, true);
+        return Response::json(['error' => 'Lieferanten werden in der Kontaktverwaltung gepflegt (Kontakt bearbeiten, Rolle „Lieferant“). Diese Schnittstelle wurde entfernt.'], 410);
     }
 
     private function mutation(Request $request, callable $operation, int $status = 200): Response

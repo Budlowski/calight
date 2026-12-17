@@ -46,10 +46,11 @@ final class MasterDataTest extends TestCase
 
     public function testCostItemCrudCopyArchiveAndExactPrice(): void
     {
-        [$service, $temporary] = $this->service();
+        [$service, $temporary, $pdo] = $this->service();
         try {
             $category = $service->createCategory(['name' => 'Material', 'parentId' => null]);
-            $supplier = $service->createSupplier(['supplierNumber' => '70001', 'name' => 'Elektrohandel', 'contact' => 'Innendienst']);
+            // Lieferanten entstehen seit Phase 4.5 nur in der Kontaktverwaltung (Kontakt + Lieferantenrolle).
+            $supplier = ['id' => self::insertSupplier($pdo, ['supplier_number' => '70001', 'name' => 'Elektrohandel', 'contact' => 'Innendienst'])];
             $item = $service->createCostItem([
                 'articleNumber' => 'M-100', 'name' => 'Steckdose', 'description' => 'Unterputz',
                 'categoryId' => $category['id'], 'calculationType' => 'material', 'unit' => 'Stk.',
@@ -57,7 +58,7 @@ final class MasterDataTest extends TestCase
                 'supplierArticleNumber' => 'L-42',
             ]);
             $this->assertSame('12.00', $item['salesPrice']);
-            $this->assertThrows(MasterDataValidationException::class, fn () => $service->setSupplierArchived($supplier['id'], true));
+            $this->assertThrows(\App\Domain\Contact\ContactConflictException::class, fn () => \App\Application\BusinessRoleService::forPdo($pdo)->endSupplier($supplier['id'], null), 'Lieferantenrolle mit aktiven Stammartikeln bleibt.');
 
             $updated = $service->updateCostItem($item['id'], [
                 'articleNumber' => 'M-100', 'name' => 'Steckdose UP', 'description' => 'Unterputz',
@@ -172,11 +173,13 @@ final class MasterDataTest extends TestCase
 
     public function testCompleteMasterDataScopesCanBeExportedAndImported():void
     {
-        [$source,$sourceTemporary]=$this->service();[$target,$targetTemporary]=$this->service();
+        [$source,$sourceTemporary,$sourcePdo]=$this->service();[$target,$targetTemporary,$targetPdo]=$this->service();
         try{
             $category=$source->createCategory(['name'=>'Elektro','description'=>'Hauptgruppe','parentId'=>null,'sortOrder'=>1]);
             $child=$source->createCategory(['name'=>'Installationsmaterial','description'=>'','parentId'=>$category['id'],'sortOrder'=>2]);
-            $supplier=$source->createSupplier(['supplierNumber'=>'70042','name'=>'Großhandel','contact'=>'Einkauf']);
+            // Lieferanten sind Rollen der Kontaktverwaltung: in beiden Installationen mit gleicher Rollen-ID vorhanden.
+            $supplier=['id'=>self::insertSupplier($sourcePdo,['supplier_number'=>'70042','name'=>'Großhandel','contact'=>'Einkauf'])];
+            self::insertSupplier($targetPdo,['id'=>$supplier['id'],'supplier_number'=>'70042','name'=>'Großhandel','contact'=>'Einkauf']);
             $article=$source->createCostItem(['articleNumber'=>'M-42','name'=>'Installationsrohr','description'=>'M20','categoryId'=>$child['id'],'calculationType'=>'material','unit'=>'m','costPrice'=>'2.5000','markupPercent'=>'20.00','supplierId'=>$supplier['id'],'supplierArticleNumber'=>'GH-42']);
             $trailing=$source->createTrailingText(['code'=>'TEST','name'=>'Lieferung und Montage gemäß Planung']);
             $service=$source->createService(['articleNumber'=>'LP-42','shortText'=>'Installationsrohr verlegen','longText'=>'Komplettleistung','unit'=>'m','trailingTextId'=>$trailing['id'],'components'=>[['masterDataId'=>$article['id'],'sourceArticleNumber'=>'M-42','name'=>'Installationsrohr','calculationType'=>'material','unit'=>'m','quantity'=>'1.000','costPrice'=>'2.5000','markupPercent'=>'20.00','priceMode'=>'master']]]);
@@ -186,6 +189,12 @@ final class MasterDataTest extends TestCase
                 $this->assertSame('calight-master-data',$document['format']);
                 $this->assertSame($scope,$document['scope']);
                 if($scope==='categories')$this->assertSame($child['id'],$document['items'][0]['children'][0]['id']??null);
+                if($scope==='suppliers'){
+                    // Export bleibt; Import ist seit Phase 4.5 abgelehnt (keine stillen Kontaktänderungen).
+                    $this->assertSame(['70042','Großhandel'],[$document['items'][0]['supplierNumber']??null,$document['items'][0]['name']??null]);
+                    $this->assertThrows(MasterDataValidationException::class,fn()=>$target->importScope($scope,$document));
+                    continue;
+                }
                 $target->importScope($scope,$document);
             }
             $imported=$target->overview(true);
@@ -209,7 +218,7 @@ final class MasterDataTest extends TestCase
         }finally{$this->removeTree($sourceTemporary);$this->removeTree($targetTemporary);}
     }
 
-    /** @return array{MasterDataService,string} */
+    /** @return array{MasterDataService,string,\PDO} */
     private function service(): array
     {
         $root = dirname(__DIR__, 2);
@@ -217,7 +226,7 @@ final class MasterDataTest extends TestCase
         mkdir($temporary, 0770, true);
         $pdo = ConnectionFactory::create($temporary . '/app.sqlite');
         (new Migrator($pdo, $root . '/migrations'))->migrate();
-        return [new MasterDataService(new MasterDataRepository($pdo), new PriceCalculator(), new NumberRangeRepository($pdo)), $temporary];
+        return [new MasterDataService(new MasterDataRepository($pdo), new PriceCalculator(), new NumberRangeRepository($pdo)), $temporary, $pdo];
     }
 
     private function removeTree(string $path): void

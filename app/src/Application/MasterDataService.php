@@ -18,22 +18,18 @@ use Throwable;
 final class MasterDataService
 {
     private const TYPES = ['material', 'labor', 'external', 'other'];
-    /** Lieferantenanschrift und eigene Kundennummer: API-Schlüssel => [Spalte, Maximallänge]. */
-    private const SUPPLIER_ADDRESS_FIELDS = [
-        'street' => ['street', 200], 'houseNumber' => ['house_number', 30], 'postalCode' => ['postal_code', 20],
-        'city' => ['city', 120], 'country' => ['country', 100], 'customerNumber' => ['customer_number', 100],
-    ];
     private const EXCHANGE_SCOPES = ['cost-items', 'services', 'categories', 'suppliers', 'trailing-texts'];
-
-    private readonly BusinessRoleService $roles;
+    /**
+     * Lieferanten sind seit Phase 4.5 nur noch exportierbar (Rollen der Kontaktverwaltung); ein
+     * Import würde vollständige Kontakte ohne Versionsprüfung überschreiben (Datenverlust).
+     */
+    private const IMPORT_SCOPES = ['cost-items', 'services', 'categories', 'trailing-texts'];
 
     public function __construct(
         private readonly MasterDataRepository $repository,
         private readonly PriceCalculator $calculator,
         private readonly NumberRangeRepository $numberRanges,
-        ?BusinessRoleService $roles = null,
     ) {
-        $this->roles = $roles ?? BusinessRoleService::forPdo($repository->pdo());
     }
 
     /** @return array<string,mixed> */
@@ -69,6 +65,9 @@ final class MasterDataService
     public function importScope(string $scope,array $document):array
     {
         $this->validateExchangeScope($scope);
+        if(!in_array($scope,self::IMPORT_SCOPES,true)){
+            throw new MasterDataValidationException(['Lieferanten können nicht mehr über Stammdaten-JSON importiert werden. Bitte Lieferanten in der Kontaktverwaltung anlegen bzw. per vCard importieren und die Rolle „Lieferant“ vergeben. Artikel verweisen weiterhin über supplierId auf vorhandene Lieferanten.']);
+        }
         if(($document['format']??null)!=='calight-master-data'||($document['schemaVersion']??null)!==1||($document['scope']??null)!==$scope){
             throw new MasterDataValidationException(['Die JSON-Datei gehört nicht zum gewählten Stammdatenbereich oder hat eine nicht unterstützte Version.']);
         }
@@ -136,9 +135,6 @@ final class MasterDataService
         if($active===null)throw new MasterDataValidationException(['Der Aktivstatus eines Datensatzes ist ungültig.']);
         if($scope==='trailing-texts'){
             $data=$this->trailingTextData($item)+['id'=>$id,'created_at'=>$now,'updated_at'=>$now];$this->repository->upsertTrailingText($data);return;
-        }
-        if($scope==='suppliers'){
-            $this->roles->upsertSupplier($id,$this->supplierData($item,$this->repository->supplier($id)),$active);return;
         }
         if($scope==='categories'){
             $parentId=$this->nullableUuid($item['parentId']??null,'Übergeordnete Kategorie');
@@ -331,43 +327,6 @@ final class MasterDataService
         return $this->mapCategory($this->requireCategory($id));
     }
 
-    /**
-     * @param array<string,mixed> $input
-     * @param bool $rejectDuplicateName Schnellanlage (z. B. aus einer Bestellung): vorhandene aktive
-     *   Lieferanten gleichen Namens werden nicht doppelt angelegt und nie überschrieben.
-     */
-    public function createSupplier(array $input, bool $rejectDuplicateName = false): array
-    {
-        $data = $this->supplierData($input);
-        if ($rejectDuplicateName && $this->repository->activeSupplierNamed($data['name']) !== null) {
-            throw new MasterDataValidationException(['Ein Lieferant mit diesem Namen ist bereits vorhanden. Bitte ihn in der Suche auswählen.']);
-        }
-        $id = Uuid::v4();
-        $this->transaction(fn () => $this->roles->createSupplier($id, $data));
-        return $this->mapSupplier($this->requireSupplier($id));
-    }
-
-    /** @param array<string,mixed> $input */
-    public function updateSupplier(string $id, array $input, bool $requireVersion = false): array
-    {
-        $version = CustomerProjectService::expectedVersion($input, $requireVersion);
-        $existing = $this->requireSupplier($id);
-        $data = $this->supplierData($input, $existing);
-        $this->transaction(fn () => $this->roles->updateSupplier($id, $data, null, null, $version));
-        return $this->mapSupplier($this->requireSupplier($id));
-    }
-
-    public function setSupplierArchived(string $id, bool $archived): array
-    {
-        $this->requireSupplier($id);
-        if ($archived && $this->repository->supplierHasActiveItems($id)) {
-            throw new MasterDataValidationException(['Lieferant kann erst archiviert werden, wenn zugeordnete aktive Stammartikel geändert oder archiviert wurden.']);
-        }
-        // Archivieren der Stammdaten = Lieferantenrolle beenden (Kontakt bleibt unverändert).
-        $this->transaction(fn () => $archived ? $this->roles->endSupplier($id, null) : $this->roles->reactivateSupplier($id, null));
-        return $this->mapSupplier($this->requireSupplier($id));
-    }
-
     /** @param array<string,mixed> $input */
     public function createCostItem(array $input): array
     {
@@ -545,29 +504,6 @@ final class MasterDataService
             'description' => $this->optionalText($input, 'description', 2000),
             'sort_order' => $sortOrder,
         ];
-    }
-
-    /**
-     * Anschrift und eigene Kundennummer sind optional. Fehlen diese Schlüssel (z. B. in älteren
-     * JSON-Exporten), bleiben vorhandene Werte erhalten statt geleert zu werden.
-     *
-     * @param array<string,mixed> $input
-     * @param array<string,mixed>|null $existing
-     * @return array<string,mixed>
-     */
-    private function supplierData(array $input, ?array $existing = null): array
-    {
-        $data = [
-            'supplier_number' => $this->nullableText($input, 'supplierNumber', 80),
-            'name' => $this->requiredText($input, 'name', 'Name', 200),
-            'contact' => $this->optionalText($input, 'contact', 2000),
-        ];
-        foreach (self::SUPPLIER_ADDRESS_FIELDS as $key => [$column, $maximum]) {
-            $data[$column] = $existing !== null && !array_key_exists($key, $input)
-                ? (string) ($existing[$column] ?? '')
-                : $this->optionalText($input, $key, $maximum);
-        }
-        return $data;
     }
 
     /** @param array<string,mixed> $input @return array<string,mixed> */

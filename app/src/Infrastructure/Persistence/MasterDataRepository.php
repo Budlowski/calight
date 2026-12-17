@@ -162,23 +162,6 @@ final readonly class MasterDataRepository
         return (new BusinessPartnerInfo($this->pdo))->supplier($id);
     }
 
-    /** Aktiver Lieferant mit gleichem Namen (Groß-/Kleinschreibung egal), um Doppelanlagen zu vermeiden. */
-    public function activeSupplierNamed(string $name): ?array
-    {
-        $statement = $this->pdo->prepare('SELECT s.id FROM suppliers s JOIN contacts k ON k.id = s.contact_id
-            WHERE s.active = 1 AND s.role_ended_at IS NULL AND calight_fold(k.display_name) = calight_fold(:name) LIMIT 1');
-        $statement->execute(['name' => $name]);
-        $id = $statement->fetchColumn();
-        return $id === false ? null : $this->supplier((string) $id);
-    }
-
-    public function supplierHasActiveItems(string $id): bool
-    {
-        $statement = $this->pdo->prepare('SELECT EXISTS(SELECT 1 FROM cost_items WHERE supplier_id = :id AND active = 1)');
-        $statement->execute(['id' => $id]);
-        return (bool) $statement->fetchColumn();
-    }
-
     /** @return list<array<string,mixed>> */
     public function costItems(bool $includeArchived = true): array
     {

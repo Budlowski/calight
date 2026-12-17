@@ -125,12 +125,14 @@ final class ContactManagementTest extends TestCase
             $restored = $contacts->detail($id, self::OFFICE);
             $this->assertSame(['active', 'ended', 'active'], [$restored['status'], $restored['customer']['state'], $restored['supplier']['state']]);
 
-            // Bisherige Oberfläche: Archivieren/Reaktivieren eines Kunden = Rolle beenden/reaktivieren.
+            // Kundenrolle beenden und reaktivieren: gleiche Rollen-ID und Nummer (frühere Kunden-Archivierung, Phase 4.5 entfernt).
             $customerId = self::insertCustomer($pdo, ['customer_number' => 'K-1', 'company_name' => 'Alt GmbH']);
-            $customers->setCustomerArchived($customerId, true);
-            $this->assertTrue($pdo->query('SELECT role_ended_at FROM customers WHERE id = ' . $pdo->quote($customerId))->fetchColumn() !== null, 'Alte Archivierung beendet die Rolle.');
-            $this->assertSame(true, $customers->setCustomerArchived($customerId, false)['active']);
-            $this->assertSame(null, $pdo->query('SELECT role_ended_at FROM customers WHERE id = ' . $pdo->quote($customerId))->fetchColumn() ?: null);
+            $customerContact = (string) $pdo->query('SELECT contact_id FROM customers WHERE id = ' . $pdo->quote($customerId))->fetchColumn();
+            $contacts->role($customerContact, 'customer', 'end', [], self::OFFICE);
+            $this->assertTrue($pdo->query('SELECT role_ended_at FROM customers WHERE id = ' . $pdo->quote($customerId))->fetchColumn() !== null, 'Rolle beendet.');
+            $contacts->role($customerContact, 'customer', 'reactivate', [], self::OFFICE);
+            $this->assertSame([null, 'K-1', 1], [$pdo->query('SELECT role_ended_at FROM customers WHERE id = ' . $pdo->quote($customerId))->fetchColumn() ?: null,
+                (string) $pdo->query('SELECT customer_number FROM customers WHERE id = ' . $pdo->quote($customerId))->fetchColumn(), (int) $pdo->query('SELECT active FROM customers WHERE id = ' . $pdo->quote($customerId))->fetchColumn()]);
         });
     }
 
@@ -287,6 +289,45 @@ final class ContactManagementTest extends TestCase
             $detail = $contacts->detail($id, self::OFFICE);
             $this->assertSame('0170 2', $detail['communication']['phones'][0]['value'], 'Detail und Liste nennen dieselbe bevorzugte Nummer.');
             $this->assertSame(-1, $refresher->refreshIfOutdated(), 'Nur einmal je Regelstand.');
+        });
+    }
+
+    /**
+     * Kundenliste (bis Phase 4.5 eigene Seite /customers, jetzt „Kontakte“ mit Rolle Kunde): Blättern,
+     * stabile Sortierung, Suche mit Umlauten, Platzhalter maskiert, Kontaktart- und Rollenfilter.
+     */
+    public function testCustomerListViaContactsPagesSearchesAndSortsStably(): void
+    {
+        $this->with(function (PDO $pdo, ContactManagementService $contacts): void {
+            for ($index = 1; $index <= 30; $index++) {
+                $id = self::insertCustomer($pdo, ['customer_number' => sprintf('K%03d', $index), 'company_name' => $index === 7 ? 'Elektro Müller GmbH' : 'Firma ' . $index,
+                    'active' => $index !== 30 ? 1 : 0]);
+                if ($index === 30) {
+                    $pdo->prepare("UPDATE customers SET role_ended_at = '2026-11-01T10:00:00Z' WHERE id = :id")->execute(['id' => $id]);
+                }
+            }
+            self::insertCustomer($pdo, ['customer_number' => 'P001', 'customer_type' => 'private', 'first_name' => 'Paula', 'last_name' => 'Privat']);
+
+            $first = $contacts->page(['role' => 'customer'], self::OFFICE);
+            $this->assertSame(30, $first['total'], 'Beendete Kundenrollen sind im Rollenfilter ausgeblendet.');
+            $this->assertSame([2, 25], [$first['pageCount'], count($first['items'])]);
+            $last = $contacts->page(['role' => 'customer', 'page' => '2'], self::OFFICE);
+            $ids = array_merge(array_column($first['items'], 'id'), array_column($last['items'], 'id'));
+            $this->assertSame(30, count(array_unique($ids)), 'Seiten überschneiden sich nicht und lassen nichts aus.');
+            $this->assertSame($first['items'], $contacts->page(['role' => 'customer'], self::OFFICE)['items'], 'Deterministische Reihenfolge.');
+            $beyond = $contacts->page(['role' => 'customer', 'page' => '99', 'per_page' => '10'], self::OFFICE);
+            $this->assertSame([3, 10], [$beyond['page'], $beyond['perPage']], 'Seiten hinter dem Ende werden auf die letzte Seite begrenzt.');
+
+            $byNumber = $contacts->page(['role' => 'customer', 'sort' => 'customer_number', 'dir' => 'desc', 'per_page' => '10'], self::OFFICE);
+            $this->assertSame(['P001', 'K029'], [$byNumber['items'][0]['customer']['number'], $byNumber['items'][1]['customer']['number']]);
+            $this->assertSame('K001', $contacts->page(['role' => 'customer', 'sort' => 'customer_number', 'dir' => 'asc'], self::OFFICE)['items'][0]['customer']['number']);
+
+            $search = $contacts->page(['role' => 'customer', 'q' => 'MÜLLER elektro'], self::OFFICE);
+            $this->assertSame([1, 'Elektro Müller GmbH'], [$search['total'], $search['items'][0]['displayName']], 'Suche ignoriert Groß-/Kleinschreibung auch bei Umlauten.');
+            $this->assertSame(1, $contacts->page(['role' => 'customer', 'q' => 'K007'], self::OFFICE)['total'], 'Suche über die Kundennummer.');
+            $this->assertSame(0, $contacts->page(['role' => 'customer', 'q' => '100%_'], self::OFFICE)['total'], 'LIKE-Platzhalter werden maskiert.');
+            $this->assertSame(1, $contacts->page(['role' => 'customer', 'kind' => 'individual'], self::OFFICE)['total'], 'Privatkunden über die Kontaktart.');
+            $this->assertSame(31, $contacts->page([], self::OFFICE)['total'], 'Ohne Rollenfilter auch Kontakte mit beendeter Rolle.');
         });
     }
 

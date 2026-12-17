@@ -1312,10 +1312,12 @@ final class VCardDocument
         $result = [];
         foreach ($this->card->select('TEL') as $telephone) {
             $types = $this->types($telephone);
-            if (in_array('fax', $types, true)) {
+            // Gleiche Einordnung wie phoneType(): CELL/MOBILE/IPHONE = mobil, reine Faxnummern nie als Telefon.
+            $kind = self::phoneType($types);
+            if (in_array($kind, ['fax', 'work_fax', 'home_fax'], true)) {
                 continue;
             }
-            if (in_array('cell', $types, true) === $mobile) {
+            if (in_array($kind, ['cell', 'work_cell', 'home_cell'], true) === $mobile) {
                 $result[] = $telephone;
             }
         }
