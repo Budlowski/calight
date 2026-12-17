@@ -30,6 +30,8 @@ final readonly class ContactController
         private ?PurchaseOrderService $purchaseOrders = null,
         private ?\App\Application\ContactPickerService $picker = null,
         private ?\App\Application\CardDav\CardDavConnectionService $cardDav = null,
+        private ?\App\Application\CardDav\CardDavSyncService $davSync = null,
+        private ?\App\Application\CardDav\CardDavBookService $davBooks = null,
     ) {
     }
 
@@ -64,6 +66,7 @@ final readonly class ContactController
             return $this->view->render('contacts/edit', ['contact' => $contact, 'books' => [], 'relateTo' => null, 'initialKind' => $contact['kind'], 'initialRole' => '']);
         }));
         $router->add('GET', '/settings/contact-books', fn (): Response => $this->page(fn () => $this->view->render('settings/contact-books')));
+        $router->add('GET', '/settings/carddav', fn (): Response => $this->page(fn () => $this->view->render('settings/carddav')));
 
         // Einheitliche Geschäftspartnerauswahl (Phase 4.3): Recht des Vorgangs prüft ContactPickerService.
         $router->add('GET', '/api/contact-picker', fn (Request $r): Response => $this->api(fn () => Response::json(['data' => $this->pickerService()->search(
@@ -162,6 +165,36 @@ final readonly class ContactController
                 return ['removed' => true];
             }));
         }
+        // Externe Kontaktbücher (Phase 4.4.2). Einbinden braucht das aktive Modul (Routenprüfung);
+        // Pausieren, Fortsetzen, Umwandeln und Entfernen gehen ohne Serverzugriff in jedem Modulzustand.
+        if ($this->davSync !== null && $this->davBooks !== null) {
+            $sync = $this->davSync;
+            $external = $this->davBooks;
+            $router->add('POST', '/api/carddav/connections/{id}/books', fn (Request $r, array $p): Response => $this->mutation($r,
+                fn (array $d) => $external->integrate($p['id'], $d, $this->actor()), 201));
+            $router->add('POST', '/api/contact-books/{id}/sync', fn (Request $r, array $p): Response => $this->mutation($r, function () use ($sync, $p): array {
+                self::releaseSession();
+                return $sync->syncManually($p['id'], $this->actor());
+            }));
+            $router->add('POST', '/api/contact-books/{id}/pause', fn (Request $r, array $p): Response => $this->mutation($r, function () use ($external, $p): array {
+                $external->setPaused($p['id'], true, $this->actor());
+                return ['paused' => true];
+            }));
+            $router->add('POST', '/api/contact-books/{id}/resume', fn (Request $r, array $p): Response => $this->mutation($r, function () use ($external, $p): array {
+                $external->setPaused($p['id'], false, $this->actor());
+                return ['paused' => false];
+            }));
+            $router->add('GET', '/api/contact-books/{id}/convert', fn (Request $r, array $p): Response => $this->api(fn () => Response::json(['data' => $external->preview($p['id'], $this->actor())])));
+            $router->add('POST', '/api/contact-books/{id}/convert', fn (Request $r, array $p): Response => $this->mutation($r, function (array $d) use ($external, $p): array {
+                $external->convert($p['id'], (string) ($d['confirm_name'] ?? ''), $this->actor());
+                return ['converted' => true];
+            }));
+            // Abgleich bei Bedarf aus Kontaktliste und Auswahl: eigener, asynchroner Aufruf mit kurzem Zeitbudget.
+            $router->add('POST', '/api/contacts/sync-due', fn (Request $r): Response => $this->mutation($r, function () use ($sync): array {
+                self::releaseSession();
+                return $sync->syncDue($this->actor());
+            }));
+        }
     }
 
     /**
@@ -219,6 +252,17 @@ final readonly class ContactController
     }
 
     /** @return array<string,mixed> */
+    /**
+     * Sitzung vor langen Serveranfragen freigeben, damit parallele Seitenaufrufe desselben
+     * Benutzers nicht auf die Sitzungssperre warten (langsame CardDAV-Server).
+     */
+    private static function releaseSession(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+    }
+
     private function actor(): array
     {
         return Session::user() ?? [];

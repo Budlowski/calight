@@ -13,7 +13,8 @@ use App\Support\Clock;
 use App\Support\Uuid;
 
 /**
- * Verwaltung lokaler Kontaktbücher (docs/CONTACTS_CONCEPT.md, Abschnitte 4.2, 7.2, 11.1, 12.6).
+ * Verwaltung der Kontaktbücher – lokal und extern (CardDAV, Phase 4.4.2: Zustand, Abgleich; Entfernen
+ * externer Bücher über CardDavBookService) (docs/CONTACTS_CONCEPT.md, Abschnitte 4.2, 7.2, 11.1, 12.6).
  *
  * Nur Administratoren (contact_books.manage). Rechte werden je Buch und Rolle vergeben; in dieser
  * Ausbaustufe nur für das Büro – Monteure haben kein contacts.read, ein Buchrecht wäre wirkungslos
@@ -25,8 +26,11 @@ final readonly class ContactBookService
 {
     private const ACCESS = ['none', 'read', 'write'];
 
-    public function __construct(private ContactRepository $repository)
-    {
+    public function __construct(
+        private ContactRepository $repository,
+        private ?CardDav\CardDavSyncService $sync = null,
+        private ?CardDav\CardDavBookService $external = null,
+    ) {
     }
 
     /**
@@ -36,11 +40,30 @@ final readonly class ContactBookService
     public function all(array $actor): array
     {
         $this->require($actor);
-        return array_map(static fn (array $book): array => [
-            'id' => $book['id'], 'name' => $book['name'], 'kind' => $book['kind'], 'isDefault' => (int) $book['is_default'] === 1,
-            'archivedAt' => $book['archived_at'], 'contactCount' => (int) $book['contact_count'],
-            'officeAccess' => $book['office_access'] ?? 'none', 'technicianAccess' => $book['technician_access'] ?? 'none',
-        ], $this->repository->books());
+        $connections = [];
+        foreach ($this->repository->pdo()->query('SELECT * FROM carddav_connections')->fetchAll(\PDO::FETCH_ASSOC) as $connection) {
+            $connections[(string) $connection['id']] = $connection;
+        }
+        return array_map(function (array $book) use ($connections): array {
+            $connection = $book['connection_id'] !== null ? ($connections[(string) $book['connection_id']] ?? null) : null;
+            $state = $book['kind'] === 'carddav' && $connection !== null && $this->sync !== null ? $this->sync->state($book, $connection) : ($book['kind'] === 'carddav' ? 'unknown' : 'local');
+            $summary = json_decode((string) ($book['last_sync_summary_json'] ?? '{}'), true);
+            return [
+                'id' => $book['id'], 'name' => $book['name'], 'kind' => $book['kind'], 'isDefault' => (int) $book['is_default'] === 1,
+                'archivedAt' => $book['archived_at'], 'contactCount' => (int) $book['contact_count'],
+                'officeAccess' => $book['office_access'] ?? 'none', 'technicianAccess' => $book['technician_access'] ?? 'none',
+                'convertedAt' => $book['converted_at'] ?? null,
+                'external' => $book['kind'] !== 'carddav' ? null : [
+                    'connectionId' => $book['connection_id'], 'connectionName' => (string) ($connection['name'] ?? ''),
+                    'remoteName' => (string) ($book['remote_name'] ?? ''), 'remoteAccess' => (string) ($book['remote_access'] ?? 'unknown'),
+                    'remoteUrl' => (string) $book['remote_url'], 'pausedAt' => $book['paused_at'], 'state' => $state,
+                    'stateLabel' => CardDav\CardDavSyncService::stateLabel($state), 'lastSyncSuccessAt' => $book['last_sync_success_at'],
+                    'lastSyncAttemptAt' => $book['last_sync_attempt_at'], 'lastError' => (string) $book['last_error'],
+                    'syncing' => $book['sync_locked_until'] !== null && (string) $book['sync_locked_until'] > Clock::now(),
+                    'summary' => is_array($summary) ? $summary : [],
+                ],
+            ];
+        }, $this->repository->books());
     }
 
     /**
@@ -72,6 +95,9 @@ final readonly class ContactBookService
         $book = $this->book($id);
         $name = $this->name($input);
         $access = $this->access($input['office_access'] ?? 'none');
+        if ($book['kind'] === 'carddav' && $access === 'write') {
+            throw new ContactValidationException(['Externe Kontaktbücher können nur gelesen werden (Recht „Lesen“ oder „Kein Zugriff“).']);
+        }
         $this->write(function () use ($id, $book, $name, $access, $actor): void {
             $now = Clock::now();
             if ($name !== $book['name']) {
@@ -102,6 +128,10 @@ final readonly class ContactBookService
     public function remove(string $id, array $actor): void
     {
         $this->require($actor);
+        if (($this->repository->book($id)['kind'] ?? 'local') === 'carddav' && $this->external !== null) {
+            $this->external->remove($id, $actor);
+            return;
+        }
         $this->write(function () use ($id, $actor): void {
             $book = $this->book($id);
             if ((int) $book['is_default'] === 1) {

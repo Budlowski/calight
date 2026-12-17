@@ -140,7 +140,8 @@ final readonly class ContactManagementService
         $card = VCardDocument::parse((string) $contact['vcard']);
         $book = $this->repository->book((string) $contact['book_id']) ?? [];
         $canWrite = $this->writable($contact, $role);
-        $canRoles = $canWrite && RolePermissions::allows($role, 'contacts.roles');
+        $external = ($book['kind'] ?? 'local') === 'carddav';
+        $canRoles = ($canWrite || $external) && RolePermissions::allows($role, 'contacts.roles');
         $roles = $this->roles->rolesOf($id);
         $references = $this->repository->references($id);
 
@@ -163,6 +164,7 @@ final readonly class ContactManagementService
             'id' => $contact['id'], 'version' => (int) $contact['version'], 'status' => $contact['status'], 'kind' => $contact['kind'],
             'displayName' => $contact['display_name'], 'updatedAt' => $contact['updated_at'], 'createdAt' => $contact['created_at'],
             'book' => ['id' => $contact['book_id'], 'name' => (string) ($book['name'] ?? ''), 'kind' => (string) ($book['kind'] ?? 'local')],
+            'remote' => $external ? $this->remoteInfo($id, $book) : null,
             'card' => $card->editable(),
             'hasThumbnail' => $this->repository->photo($id) !== null || $card->photoData() !== null,
             'customer' => $this->customerShape($roles['customer']),
@@ -422,7 +424,7 @@ final readonly class ContactManagementService
     public function role(string $id, string $type, string $action, array $input, array $actor): void
     {
         $role = $this->requirePermission($actor, 'contacts.roles');
-        $this->writableContact($id, $role, true);
+        $this->businessContact($id, $role);
         $userId = $this->userId($actor);
         $this->transactional(function () use ($id, $type, $action, $input, $userId): void {
             $current = $this->roles->rolesOf($id)[$type === 'supplier' ? 'supplier' : 'customer'];
@@ -467,7 +469,7 @@ final readonly class ContactManagementService
     public function relate(string $id, array $input, array $actor): string
     {
         $role = $this->requirePermission($actor, 'contacts.roles');
-        $this->writableContact($id, $role, true);
+        $this->businessContact($id, $role);
         $personId = trim((string) ($input['person_id'] ?? ''));
         $targetId = trim((string) ($input['target_id'] ?? ''));
         if (($personId === '') === ($targetId === '')) {
@@ -494,7 +496,7 @@ final readonly class ContactManagementService
     public function updateRelation(string $id, string $relationId, array $input, array $actor): void
     {
         $role = $this->requirePermission($actor, 'contacts.roles');
-        $this->writableContact($id, $role, true);
+        $this->businessContact($id, $role);
         $relation = $this->repository->relation($relationId);
         if ($relation === null || ($relation['person_contact_id'] !== $id && $relation['target_contact_id'] !== $id)) {
             throw new ContactValidationException(['Beziehung wurde nicht gefunden.']);
@@ -597,11 +599,52 @@ final readonly class ContactManagementService
         return $contact;
     }
 
+    /**
+     * Kontakt für Geschäftsrollen und Beziehungen (Calight-Daten, nicht die vCard): lokale Bücher
+     * verlangen das Schreibrecht wie bisher; bei externen CardDAV-Büchern genügt das Leserecht,
+     * da die vCard dort ohnehin schreibgeschützt ist (CONTACTS_CONCEPT 7.4, Phase 4.4.2).
+     *
+     * @return array<string,mixed>
+     */
+    private function businessContact(string $id, string $role): array
+    {
+        $contact = $this->contacts->readable($id, $role);
+        if ($this->writable($contact, $role) || $this->external($contact)) {
+            return $contact;
+        }
+        throw new AccessDeniedException('contacts.write');
+    }
+
+    /** Kontakt eines externen (CardDAV-)Buchs; Lesbarkeit ist bereits geprüft. @param array<string,mixed> $contact */
+    private function external(array $contact): bool
+    {
+        return ($this->repository->book((string) $contact['book_id'])['kind'] ?? 'local') === 'carddav';
+    }
+
     /** @param array<string,mixed> $contact */
     private function writable(array $contact, string $role): bool
     {
         return RolePermissions::allows($role, 'contacts.write') && $contact['status'] !== 'source_missing'
             && $this->access->canWrite($role, (string) $contact['book_id']);
+    }
+
+    /**
+     * Herkunft und Abgleichstand eines externen Kontakts (ohne Server-URL und Zugangsdaten).
+     *
+     * @param array<string,mixed> $book
+     * @return array<string,mixed>
+     */
+    private function remoteInfo(string $contactId, array $book): array
+    {
+        $statement = $this->repository->pdo()->prepare('SELECT r.last_seen_at, r.issue, c.name AS connection_name FROM contact_remote r
+            JOIN contact_books b ON b.id = r.book_id LEFT JOIN carddav_connections c ON c.id = b.connection_id WHERE r.contact_id = :id');
+        $statement->execute(['id' => $contactId]);
+        $row = $statement->fetch(\PDO::FETCH_ASSOC) ?: [];
+        return [
+            'connectionName' => (string) ($row['connection_name'] ?? ''), 'remoteName' => (string) ($book['remote_name'] ?? ''),
+            'lastSeenAt' => $row['last_seen_at'] ?? null, 'issue' => (string) ($row['issue'] ?? ''),
+            'lastSyncSuccessAt' => $book['last_sync_success_at'] ?? null, 'bookPaused' => ($book['paused_at'] ?? null) !== null,
+        ];
     }
 
     private function hasActivePersonRelations(string $id): bool

@@ -81,17 +81,20 @@ final readonly class ContactPickerService
         $bookId = $this->bookOf($partner['contact_id']);
         $capabilities = $this->capabilities($role);
         $canRelate = RolePermissions::allows($role, 'contacts.roles') && $bookId !== null && $this->access->canWrite($role, $bookId) && $partner['active'];
+        // Externe (CardDAV-)Kontakte: Verknüpfen mit Leserecht, neue Personen nur in beschreibbaren Büchern.
+        $canLink = $canRelate || (RolePermissions::allows($role, 'contacts.roles') && $bookId !== null && $partner['active']
+            && $this->external($bookId) && $this->access->canRead($role, $bookId));
         return [
             'id' => $partner['id'], 'number' => $partner['number'], 'name' => $partner['name'], 'place' => $partner['city'],
             'active' => $partner['active'],
-            'contactId' => $canRelate ? $partner['contact_id'] : null,
+            'contactId' => $canLink ? $partner['contact_id'] : null,
             'persons' => $this->partners->persons($partner['contact_id']),
             'addresses' => array_map(static fn (array $address): array => [
                 'key' => $address['key'], 'purpose' => $address['purpose'], 'label' => $address['label'], 'main' => $address['main'],
                 'lines' => BusinessPartnerInfo::addressLines($address),
             ], $addresses),
             'suggestedAddress' => $suggested['key'] ?? '',
-            'capabilities' => $capabilities + ['createPerson' => $canRelate && $capabilities['create'], 'linkPerson' => $canRelate],
+            'capabilities' => $capabilities + ['createPerson' => $canRelate && $capabilities['create'], 'linkPerson' => $canLink],
         ];
     }
 
@@ -118,6 +121,13 @@ final readonly class ContactPickerService
             'create' => $roles && RolePermissions::allows($role, 'contacts.write') && $book !== '' && $this->access->canWrite($role, $book),
             'assign' => $roles && RolePermissions::allows($role, 'contacts.read'),
         ];
+    }
+
+    private function external(string $bookId): bool
+    {
+        $statement = $this->pdo->prepare('SELECT kind FROM contact_books WHERE id = :id');
+        $statement->execute(['id' => $bookId]);
+        return $statement->fetchColumn() === 'carddav';
     }
 
     private function bookOf(string $contactId): ?string

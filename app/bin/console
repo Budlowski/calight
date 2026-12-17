@@ -224,6 +224,36 @@ try {
         exit($result['ok'] ? 0 : 1);
     }
 
+    if ($command === 'contacts:sync') {
+        // Lesender Abgleich externer Kontaktbücher (z. B. per OMV-Zeitplan). Ohne Optionen nur fällige
+        // Bücher (Intervall), --force alle aktiven; --book=<ID> nur dieses Buch (mit --force auch
+        // „Abgleich ausstehend“). Pausierte Bücher, Verbindungen und deaktiviertes Modul: kein Serverzugriff.
+        $bookId = null;
+        $force = false;
+        foreach (array_slice($argv, 2) as $argument) {
+            if (str_starts_with($argument, '--book=')) {
+                $bookId = substr($argument, 7);
+            } elseif ($argument === '--force') {
+                $force = true;
+            }
+        }
+        $modules = new \App\Application\ModuleService($bootstrap->pdo);
+        if (!$modules->isEnabled('carddav')) {
+            echo "Modul CardDAV ist deaktiviert - kein Abgleich.\n";
+            exit(0);
+        }
+        $result = $bootstrap->cardDavSync($root, $modules)->syncFromConsole($bookId, $force);
+        $failed = false;
+        foreach ($result['books'] as $book) {
+            echo $book['bookId'] . '  ' . $book['status'] . '  ' . $book['message'] . "\n";
+            $failed = $failed || $book['status'] === 'failed';
+        }
+        if ($result['books'] === []) {
+            echo "Keine faelligen Kontaktbuecher.\n";
+        }
+        exit($failed ? 1 : 0);
+    }
+
     echo "Verfuegbare Befehle:\n";
     echo "  migrate\n";
     echo "  contacts:backup                       Sicherung vor der Kontaktmigration\n";
@@ -236,6 +266,7 @@ try {
     echo "  secrets:status                        Schluesselzustand pruefen\n";
     echo "  secrets:reset --confirm               nach Schluesselverlust gespeicherte Passwoerter verwerfen\n";
     echo "  carddav:check [<Verbindungs-ID>]      CardDAV-Verbindungen auflisten bzw. pruefen (Modul aktiv)\n";
+    echo "  contacts:sync [--book=<ID>] [--force]  externe Kontaktbuecher lesend abgleichen (faellige; --force alle)\n";
     echo "  user:create <benutzername> \"<Anzeigename>\" [admin|office|technician]\n";
     exit($command === 'help' ? 0 : 1);
 } catch (Throwable $exception) {

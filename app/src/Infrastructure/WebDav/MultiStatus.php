@@ -17,9 +17,20 @@ final class MultiStatus
     public const DAV = 'DAV:';
 
     /**
-     * @return list<array{href:string,props:array<string,DOMElement>}> Eigenschaften als "{ns}name"
+     * @return list<array{href:string,props:array<string,DOMElement>,status:int}> Eigenschaften als "{ns}name";
+     *         status = Status auf Antwortebene (z. B. 404 für gelöschte Ressourcen in sync-collection), sonst 0
      */
     public static function parse(string $xml): array
+    {
+        return self::read($xml)['responses'];
+    }
+
+    /**
+     * Wie parse(), zusätzlich das sync-token der Antwort (RFC 6578, leer wenn nicht vorhanden).
+     *
+     * @return array{responses:list<array{href:string,props:array<string,DOMElement>,status:int}>,syncToken:string}
+     */
+    public static function read(string $xml): array
     {
         if (trim($xml) === '') {
             throw new WebDavException('xml', 'Der Server hat eine leere Antwort geliefert.');
@@ -55,12 +66,16 @@ final class MultiStatus
                     }
                 }
             }
-            $result[] = ['href' => $href, 'props' => $props];
+            $status = 0;
+            if (preg_match('# (\d{3})( |$)#', (string) $xpath->evaluate('string(d:status)', $response), $match) === 1) {
+                $status = (int) $match[1];
+            }
+            $result[] = ['href' => $href, 'props' => $props, 'status' => $status];
         }
         if ($result === [] && $document->documentElement->localName !== 'multistatus') {
             throw new WebDavException('not_dav', 'Der Server hat keine WebDAV-Antwort geliefert. Ist die Adresse ein CardDAV-Server?');
         }
-        return $result;
+        return ['responses' => $result, 'syncToken' => trim((string) $xpath->evaluate('string(/d:multistatus/d:sync-token)'))];
     }
 
     /** Erstes href innerhalb einer Eigenschaft (z. B. current-user-principal). */

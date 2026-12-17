@@ -18,8 +18,8 @@ use App\Support\Uuid;
 use PDO;
 
 /**
- * CardDAV-Verbindungen (Modul `carddav`, Phase 4.4.1): Verwaltung, Verbindungstest und
- * Adressbuchermittlung. Keine Synchronisierung und keine Änderungen auf dem Server.
+ * CardDAV-Verbindungen (Modul `carddav`, Phase 4.4.1/4.4.2): Verwaltung, Verbindungstest und
+ * Adressbuchermittlung. Keine Änderungen auf dem Server; der Abgleich liegt in CardDavSyncService.
  *
  * Regeln (CONTACTS_CONCEPT 6.6, 7.5, 15, 15.1):
  * - nur Administratoren (`contact_books.manage`);
@@ -70,6 +70,7 @@ final class CardDavConnectionService
                 network_scope, health, last_error, created_by_user_id, created_at, updated_at)
             VALUES (:id, :name, :base_url, :username, :secret, :auth_scheme, :tls_verify, :ca_bundle_path, :network_scope, \'unknown\', \'\', :user, :now, :now)')
             ->execute($data + ['id' => $id, 'secret' => $this->encrypt($password), 'user' => (string) ($actor['id'] ?? ''), 'now' => $now]);
+        $this->carryOverTest($id, $data, $password);
         return $this->connection($id);
     }
 
@@ -96,12 +97,18 @@ final class CardDavConnectionService
                 health = CASE WHEN :changed = 1 THEN \'unknown\' ELSE health END, last_error = CASE WHEN :changed = 1 THEN \'\' ELSE last_error END,
                 updated_at = :now WHERE id = :id')
             ->execute($data + ['secret' => $secret, 'changed' => $changed ? 1 : 0, 'now' => Clock::now(), 'id' => $id]);
+        try {
+            $effective = $password !== '' ? $password : ($secret !== null ? $this->secrets->decrypt((string) $secret) : '');
+            $this->carryOverTest($id, $data, $effective);
+        } catch (SecretKeyException) {
+            // Ohne lesbares Passwort keine Übernahme; die Verbindung bleibt „ungeprüft“.
+        }
         return $this->connection($id);
     }
 
     /**
      * Entfernen ist in jedem Modulzustand möglich, aber nur ohne verbundene Kontaktbücher
-     * (Kontaktbücher werden erst mit der Synchronisierung angelegt).
+     * (eingebundene Bücher zuvor umwandeln oder entfernen – keine verwaisten Daten).
      *
      * @param array<string,mixed> $actor
      */
@@ -185,6 +192,7 @@ final class CardDavConnectionService
         } catch (WebDavException | SecretKeyException $exception) {
             return ['ok' => false, 'message' => $exception->getMessage(), 'books' => []];
         }
+        $this->rememberTest($data, $password, $result['books']);
         return ['ok' => true, 'message' => self::summary($result['books']), 'books' => $result['books']];
     }
 
@@ -198,6 +206,47 @@ final class CardDavConnectionService
             throw new ContactValidationException(['Verbindung wurde nicht gefunden.']);
         }
         return $this->map($row);
+    }
+
+    /**
+     * Erfolgreichen Formulartest serverseitig merken (Sitzung, 30 Minuten): Beim Speichern mit
+     * unveränderten Verbindungsdaten wird das Ergebnis samt Adressbüchern übernommen. Der
+     * Schlüssel ist ein HMAC über Verbindungsdaten und Passwort mit sitzungseigenem Salz;
+     * Passwort und Klartextdaten werden nicht gespeichert.
+     *
+     * @param array<string,mixed> $data geprüfte Formularwerte aus input()
+     * @param list<array<string,mixed>> $books
+     */
+    private function rememberTest(array $data, string $password, array $books): void
+    {
+        if (!isset($_SESSION) || !is_array($_SESSION)) {
+            return;
+        }
+        $_SESSION['carddav_test_salt'] ??= bin2hex(random_bytes(16));
+        $_SESSION['carddav_tests'] = array_filter((array) ($_SESSION['carddav_tests'] ?? []), static fn (mixed $entry): bool => is_array($entry) && ($entry['at'] ?? 0) > time() - 1800);
+        $_SESSION['carddav_tests'][$this->testKey($data, $password)] = ['at' => time(), 'checkedAt' => Clock::now(), 'books' => $books];
+    }
+
+    /** @param array<string,mixed> $data */
+    private function carryOverTest(string $id, array $data, string $password): void
+    {
+        if (!isset($_SESSION['carddav_test_salt'], $_SESSION['carddav_tests']) || !is_array($_SESSION['carddav_tests'])) {
+            return;
+        }
+        $key = $this->testKey($data, $password);
+        $entry = $_SESSION['carddav_tests'][$key] ?? null;
+        unset($_SESSION['carddav_tests'][$key]);
+        if (!is_array($entry) || ($entry['at'] ?? 0) <= time() - 1800 || !is_array($entry['books'] ?? null)) {
+            return;
+        }
+        $this->record($id, 'ok', '', $entry['books'], (string) $entry['checkedAt']);
+    }
+
+    /** @param array<string,mixed> $data */
+    private function testKey(array $data, string $password): string
+    {
+        $fields = [$data['base_url'], $data['username'], $data['auth_scheme'], (int) $data['tls_verify'], $data['ca_bundle_path'], $data['network_scope'], $password];
+        return hash_hmac('sha256', json_encode($fields, JSON_THROW_ON_ERROR), (string) $_SESSION['carddav_test_salt']);
     }
 
     /** @param list<array<string,mixed>> $books */
@@ -224,6 +273,8 @@ final class CardDavConnectionService
             default => (string) $row['health'],
         };
         $books = json_decode((string) ($row['discovery_json'] ?? '[]'), true);
+        $integrated = $this->pdo->prepare('SELECT id, name, remote_url FROM contact_books WHERE connection_id = :id ORDER BY name COLLATE NOCASE');
+        $integrated->execute(['id' => $row['id']]);
         return [
             'id' => $row['id'], 'name' => $row['name'], 'baseUrl' => $row['base_url'], 'username' => $row['username'],
             'authScheme' => $row['auth_scheme'], 'tlsVerify' => (int) $row['tls_verify'] === 1, 'caBundlePath' => (string) ($row['ca_bundle_path'] ?? ''),
@@ -231,6 +282,8 @@ final class CardDavConnectionService
             'pausedAt' => $row['paused_at'], 'resumedAt' => $row['resumed_at'], 'health' => $row['health'], 'state' => $state,
             'lastError' => (string) $row['last_error'], 'lastCheckedAt' => $row['last_checked_at'] ?? null,
             'books' => is_array($books) ? $books : [], 'bookCount' => (int) ($row['book_count'] ?? 0),
+            'integrated' => array_map(static fn (array $book): array => ['id' => $book['id'], 'name' => $book['name'], 'url' => $book['remote_url']],
+                $integrated->fetchAll(PDO::FETCH_ASSOC)),
             'createdAt' => $row['created_at'], 'updatedAt' => $row['updated_at'],
         ];
     }
