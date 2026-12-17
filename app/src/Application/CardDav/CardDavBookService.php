@@ -212,9 +212,10 @@ final class CardDavBookService
     {
         $this->pdo->prepare("UPDATE contact_books SET kind = 'local', connection_id = NULL, remote_url = NULL, sync_token = NULL, ctag = NULL,
                 paused_at = NULL, resumed_at = NULL, sync_locked_until = NULL, sync_health = 'unknown', last_error = '', remote_name = '',
-                remote_access = 'unknown', last_sync_summary_json = '{}', converted_at = CASE WHEN :archive = 1 THEN converted_at ELSE :now END,
-                archived_at = CASE WHEN :archive = 1 THEN :now ELSE archived_at END, updated_at = :now WHERE id = :id")
-            ->execute(['now' => $now, 'archive' => $archive ? 1 : 0, 'id' => $id]);
+                remote_access = 'unknown', last_sync_summary_json = '{}', "
+                // Entfernen archiviert, Umwandeln setzt converted_at (Spalte fest im SQL, kein gebundener Vergleich).
+                . ($archive ? 'archived_at = :now' : 'converted_at = :now') . ', updated_at = :now WHERE id = :id')
+            ->execute(['now' => $now, 'id' => $id]);
     }
 
     /** @param array<string,mixed> $book */

@@ -94,7 +94,7 @@ final class CardDavConnectionService
             || $data['ca_bundle_path'] !== $current['ca_bundle_path'];
         $this->pdo->prepare('UPDATE carddav_connections SET name = :name, base_url = :base_url, username = :username, secret_ciphertext = :secret,
                 auth_scheme = :auth_scheme, tls_verify = :tls_verify, ca_bundle_path = :ca_bundle_path, network_scope = :network_scope,
-                health = CASE WHEN :changed = 1 THEN \'unknown\' ELSE health END, last_error = CASE WHEN :changed = 1 THEN \'\' ELSE last_error END,
+                health = CASE WHEN CAST(:changed AS INTEGER) = 1 THEN \'unknown\' ELSE health END, last_error = CASE WHEN CAST(:changed AS INTEGER) = 1 THEN \'\' ELSE last_error END,
                 updated_at = :now WHERE id = :id')
             ->execute($data + ['secret' => $secret, 'changed' => $changed ? 1 : 0, 'now' => Clock::now(), 'id' => $id]);
         try {

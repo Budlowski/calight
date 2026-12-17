@@ -636,8 +636,9 @@ final class CardDavSyncService
         if ($marks === [] || $book['last_sync_success_at'] === null && $book['last_sync_attempt_at'] === null) {
             return false;
         }
-        $attempt = (string) ($book['last_sync_attempt_at'] ?? '');
-        return $attempt === '' || $attempt < max($marks);
+        // Ein Versuch oder Erfolg nach Aktivierung/Fortsetzen löst den Zustand auf.
+        $latest = max((string) ($book['last_sync_attempt_at'] ?? ''), (string) ($book['last_sync_success_at'] ?? ''));
+        return $latest === '' || $latest < max($marks);
     }
 
     private function transaction(callable $operation): void
