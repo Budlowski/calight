@@ -78,7 +78,8 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
 ?>
 <div id="contact-detail" class="record-detail-page contact-detail" data-contact-id="<?= $escape($contact['id']) ?>" data-version="<?= $escape((string) $contact['version']) ?>"
     data-csrf="<?= $escape($csrfToken) ?>" data-contact="<?= $escape(json_encode($contact, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>"
-    data-books="<?= $escape(json_encode(array_values(array_filter($books, static fn (array $b): bool => $b['canWrite'] && $b['id'] !== $contact['book']['id'])), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>">
+    data-books="<?= $escape(json_encode(array_values(array_filter($books, static fn (array $b): bool => $b['canWrite'] && $b['id'] !== $contact['book']['id']
+        && ($contact['remote'] === null || $b['kind'] === 'local'))), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>">
     <nav class="breadcrumb" aria-label="Brotkrümelnavigation">
         <ol>
             <li><a href="/contacts">Kontakte</a></li>
@@ -105,7 +106,11 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                     <?php $remote = $contact['remote'] ?? null; if ($contact['status'] === 'source_missing'): ?><span class="status-badge status-in_progress" title="Auf dem CardDAV-Server gelöscht oder nicht mehr freigegeben; angezeigt wird der letzte bekannte Stand.">Quelle fehlt</span><?php endif; ?>
                     <?php if ($contact['book']['name'] !== ''): ?><span class="status-badge contact-book-badge" data-icon="contact" title="Kontaktbuch"><?= $escape($contact['book']['name']) ?></span><?php endif; ?>
                     <?php if (($remote = $contact['remote'] ?? null) !== null): ?>
-                        <span class="status-badge contact-source-badge" data-icon="refresh-cw" title="Extern über CardDAV, Kontaktdaten schreibgeschützt">CardDAV · schreibgeschützt</span>
+                        <?php if ($permissions['write'] || $archived): ?>
+                            <span class="status-badge contact-source-badge" data-icon="refresh-cw" title="Externer Kontakt aus „<?= $escape($contact['book']['name']) ?>“ (CardDAV); Änderungen werden direkt auf dem Server gespeichert">CardDAV</span>
+                        <?php else: ?>
+                            <span class="status-badge contact-source-badge" data-icon="refresh-cw" title="<?= $escape($permissions['readOnlyReason'] ?? 'Kontaktdaten schreibgeschützt') ?>">CardDAV · schreibgeschützt</span>
+                        <?php endif; ?>
                         <?php if ($remote['issue'] !== ''): ?><span class="status-badge status-in_progress" title="<?= $escape($remote['issue']) ?>">Prüfhinweis</span><?php endif; ?>
                         <?php if ($remote['bookPaused']): ?><span class="status-badge status-archived">Abgleich pausiert</span><?php endif; ?>
                     <?php endif; ?>
@@ -122,7 +127,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 <?php if ($permissions['write'] && !$archived): ?>
                     <a class="button button-light" data-icon="square-pen" href="<?= $escape($contactUrl) ?>/edit">Bearbeiten</a>
                 <?php endif; ?>
-                <?php if ($permissions['write'] || ($canManage && ($roleState($customer) !== 'active' || $roleState($supplier) !== 'active'))): ?>
+                <?php if ($permissions['write'] || $permissions['archive'] || ($canManage && ($roleState($customer) !== 'active' || $roleState($supplier) !== 'active'))): ?>
                     <details class="contact-more-actions">
                         <summary class="icon-button" data-icon="ellipsis" title="Weitere Aktionen" aria-label="Weitere Aktionen"></summary>
                         <div class="contact-more-menu">
@@ -130,9 +135,9 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                             <?php if ($canManage && $roleState($supplier) !== 'active'): ?><button type="button" data-role-action="supplier:<?= $supplier === null ? 'assign' : 'reactivate' ?>" data-icon="truck"><?= $supplier === null ? 'Als Lieferant führen' : 'Lieferantenrolle reaktivieren' ?></button><?php endif; ?>
                             <?php if ($permissions['photo'] && !$archived): ?><button type="button" data-photo-upload data-icon="image-plus"><?= $contact['card']['has_photo'] ? 'Foto ersetzen' : 'Foto hinzufügen' ?></button><?php endif; ?>
                             <?php if ($permissions['write'] && !$archived && $contact['card']['has_photo']): ?><button type="button" data-photo-remove data-icon="image-off">Foto entfernen</button><?php endif; ?>
-                            <?php if ($permissions['move']): ?><button type="button" data-move data-icon="folder-input">In anderes Kontaktbuch verschieben</button><?php endif; ?>
-                            <?php if ($permissions['write']): ?><button type="button" data-archive="<?= $archived ? '0' : '1' ?>" data-icon="<?= $archived ? 'refresh-cw' : 'archive' ?>"><?= $archived ? 'Kontakt reaktivieren' : 'Kontakt archivieren' ?></button><?php endif; ?>
-                            <?php if ($permissions['delete']): ?><button type="button" class="danger" data-delete data-icon="trash-2">Kontakt löschen</button><?php endif; ?>
+                            <?php if ($permissions['move']): ?><button type="button" data-move data-icon="folder-input"><?= $remote !== null ? 'In lokales Kontaktbuch übernehmen' : 'In anderes Kontaktbuch verschieben' ?></button><?php endif; ?>
+                            <?php if ($permissions['archive']): ?><button type="button" data-archive="<?= $archived ? '0' : '1' ?>" data-icon="<?= $archived ? 'refresh-cw' : 'archive' ?>"><?= $archived ? 'Kontakt reaktivieren' : 'Kontakt archivieren' ?></button><?php endif; ?>
+                            <?php if ($permissions['delete']): ?><button type="button" class="danger" data-delete data-icon="trash-2"><?= $remote !== null ? 'Kontakt auf dem Server löschen' : 'Kontakt löschen' ?></button><?php endif; ?>
                         </div>
                     </details>
                     <input type="file" accept="image/jpeg,image/png,image/gif" data-photo-input hidden>
@@ -194,8 +199,12 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                         <div><dt>Quelle</dt><dd>CardDAV<?= $remote['connectionName'] !== '' ? ' · ' . $escape($remote['connectionName']) : '' ?><?= $remote['remoteName'] !== '' ? ' · ' . $escape($remote['remoteName']) : '' ?></dd></div>
                         <div><dt>Letzter Abgleich</dt><dd><?= $remote['lastSyncSuccessAt'] !== null ? $escape((new DateTimeImmutable((string) $remote['lastSyncSuccessAt']))->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('d.m.Y H:i')) : 'noch nicht' ?></dd></div>
                         <?php if ($remote['issue'] !== ''): ?><div><dt>Prüfhinweis</dt><dd><?= $escape($remote['issue']) ?></dd></div><?php endif; ?>
+                        <?php if (!$permissions['write'] && ($permissions['readOnlyReason'] ?? null) !== null): ?><div><dt>Schreibschutz</dt><dd><?= $escape($permissions['readOnlyReason']) ?></dd></div><?php endif; ?>
                     </dl>
-                    <p class="muted">Kontaktdaten werden vom Server übernommen und sind hier schreibgeschützt. Geschäftsrollen und Ansprechpartner bleiben in Calight bearbeitbar.</p>
+                    <p class="muted"><?= $permissions['write']
+                        ? 'Kontaktdaten werden direkt auf dem CardDAV-Server gespeichert. Geschäftsrollen, Nummern, interne Angaben und Ansprechpartner bleiben nur in Calight.'
+                        : 'Kontaktdaten werden vom Server übernommen und sind hier schreibgeschützt. Geschäftsrollen und Ansprechpartner bleiben in Calight bearbeitbar.' ?></p>
+                    <?php if ($permissions['remoteRefresh']): ?><button class="button button-light button-small" type="button" data-remote-refresh data-icon="refresh-cw">Serverstand laden</button><?php endif; ?>
                 </details>
             <?php endif; ?>
         </section>

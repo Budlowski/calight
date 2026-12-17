@@ -20,6 +20,17 @@
   let dirty = false;
   let saving = false;
   let counter = 0;
+  // Phase 4.4.3: feste Kennung des neuen Kontakts; erneutes Senden (Doppelklick, Verbindungsabbruch)
+  // legt ihn nicht doppelt an – weder lokal noch auf dem CardDAV-Server.
+  const clientId = contact ? "" : newUuid();
+  function newUuid() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
 
   // ---------------------------------------------------------------------------
   // Mehrfachwerte
@@ -257,6 +268,49 @@
     errorBox.scrollIntoView({ block: "center", behavior: "smooth" });
   };
 
+  // Hinweis bei Anlage in einem externen Buch.
+  const bookSelect = form.elements.book_id instanceof HTMLSelectElement ? form.elements.book_id : null;
+  const bookHint = root.querySelector("[data-book-hint]");
+  const updateBookHint = () => { if (bookHint) bookHint.hidden = bookSelect?.selectedOptions[0]?.dataset.kind !== "carddav"; };
+  bookSelect?.addEventListener("change", updateBookHint);
+  updateBookHint();
+
+  // Konflikt mit dem Serverstand (Phase 4.4.3): Eingaben bleiben im Formular stehen; der Benutzer
+  // kann den aktuellen Stand in einem neuen Tab ansehen oder bewusst neu laden und erneut bearbeiten.
+  const conflictBox = root.querySelector("[data-conflict]");
+  function showConflict(error) {
+    if (!conflictBox || !contact) return false;
+    const reload = ["changed", "missing", "reload"].includes(error.conflict) || error.message.includes("zwischenzeitlich geändert");
+    if (!reload && error.conflict !== "unknown") return false;
+    errorBox.hidden = true;
+    const unknown = error.conflict === "unknown";
+    conflictBox.innerHTML = `
+      <p><strong>${unknown ? "Ob die Änderung gespeichert wurde, ist unklar." : "Der Kontakt wurde inzwischen an anderer Stelle geändert."}</strong></p>
+      <p>${esc(error.message)}</p>
+      <p class="muted">Ihre Eingaben sind unten noch sichtbar und wurden nicht übertragen${unknown ? " oder nicht bestätigt" : ""}. Öffnen Sie den aktuellen Stand, um ihn zu vergleichen, und laden Sie den Editor danach neu, um Ihre Änderungen erneut einzutragen.</p>
+      <div class="form-actions">
+        <a class="button button-light" href="/contacts/${encodeURIComponent(contact.id)}" target="_blank" rel="noopener" data-icon="info">Aktuellen Stand ansehen</a>
+        <button class="button" type="button" data-conflict-reload data-icon="refresh-cw">Serverstand laden und neu bearbeiten</button>
+      </div>`;
+    conflictBox.hidden = false;
+    conflictBox.scrollIntoView({ block: "center", behavior: "smooth" });
+    conflictBox.querySelector("[data-conflict-reload]").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      const ok = await CalightModal.confirm({ title: "Serverstand laden?", content: "<p>Ihre nicht gespeicherten Eingaben werden verworfen. Bitte notieren Sie wichtige Änderungen vorher.</p>", confirmLabel: "Neu laden", danger: true });
+      if (!ok) return;
+      button.disabled = true;
+      try {
+        if (contact.remote) await api(`/api/contacts/${encodeURIComponent(contact.id)}/refresh`, { method: "POST", body: {} });
+        dirty = false;
+        location.reload();
+      } catch (refreshError) {
+        button.disabled = false;
+        showError(refreshError.message);
+      }
+    });
+    return true;
+  }
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (saving) return;
@@ -268,7 +322,10 @@
     }
     saving = true;
     const submit = form.querySelector('button[type="submit"]');
+    const submitLabel = submit.textContent;
     submit.disabled = true;
+    submit.textContent = "Wird gespeichert …";
+    if (conflictBox) conflictBox.hidden = true;
     try {
       if (contact) {
         const saved = await api(`/api/contacts/${encodeURIComponent(contact.id)}`, { method: "PUT", body: { card: payload, version: contact.version } });
@@ -283,13 +340,20 @@
         location.href = `/contacts/${encodeURIComponent(contact.id)}`;
         return;
       }
-      const body = { card: payload, book_id: form.elements.book_id?.value || "" };
+      const body = { card: payload, book_id: form.elements.book_id?.value || "", client_id: clientId };
       if (form.elements.relate_to) {
         Object.assign(body, { relate_to: form.elements.relate_to.value, relation_function: form.elements.relation_function.value.trim(), relation_primary: form.elements.relation_primary.checked });
       }
       if (form.elements.customer_role?.checked) body.customer_role = true;
       if (form.elements.supplier_role?.checked) body.supplier_role = true;
-      const created = await api("/api/contacts", { method: "POST", body });
+      let created;
+      try {
+        created = await api("/api/contacts", { method: "POST", body });
+      } catch (error) {
+        // Kontakt angelegt, Rolle/Verknüpfung offen: erneutes Speichern ergänzt nur das Fehlende.
+        if (error.conflict === "partial") submit.textContent = "Erneut speichern";
+        throw error;
+      }
       dirty = false;
       if (photoChange?.file) {
         try {
@@ -301,10 +365,13 @@
       }
       location.href = form.elements.relate_to ? root.dataset.backUrl : `/contacts/${encodeURIComponent(created.id)}`;
     } catch (error) {
-      // Versionskonflikt: Eingaben bleiben stehen; Neuladen zeigt den aktuellen Stand.
-      showError(error.message.includes("zwischenzeitlich geändert")
-        ? `${error.message} Ihre Eingaben bleiben bis zum Neuladen sichtbar; bitte Änderungen notieren.`
-        : error.message);
+      // Konflikt oder fehlende Verbindung: Eingaben bleiben stehen, es wird nichts automatisch wiederholt.
+      if (!showConflict(error)) {
+        showError(error.message.includes("zwischenzeitlich geändert")
+          ? `${error.message} Ihre Eingaben bleiben bis zum Neuladen sichtbar; bitte Änderungen notieren.`
+          : error.message);
+      }
+      if (submit.textContent === "Wird gespeichert …") submit.textContent = submitLabel;
     } finally {
       saving = false;
       submit.disabled = false;

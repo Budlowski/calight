@@ -40,7 +40,10 @@ final class WebDavClient
     }
 
     /**
-     * @param array{username?:string,password?:string,auth?:string,tlsVerify?:bool,caBundle?:?string,allowPrivate?:bool} $options
+     * Schreibende CardDAV-Aufrufe setzen followRedirects=false: Eine Weiterleitung wird dann als
+     * Antwort zurückgegeben statt die Änderung an eine andere Adresse erneut zu senden.
+     *
+     * @param array{username?:string,password?:string,auth?:string,tlsVerify?:bool,caBundle?:?string,allowPrivate?:bool,followRedirects?:bool} $options
      * @param array<string,string> $headers
      */
     public function request(string $method, string $url, array $options, array $headers = [], string $body = ''): WebDavResponse
@@ -53,7 +56,7 @@ final class WebDavClient
                 'headers' => $headers, 'body' => $body, 'options' => $options, 'maxBytes' => $this->maxBytes, 'timeout' => $this->timeoutSeconds,
             ]);
             $response = new WebDavResponse($raw['status'], array_change_key_case($raw['headers'], CASE_LOWER), $raw['body'], $current);
-            if (!in_array($response->status, [301, 302, 303, 307, 308], true)) {
+            if (!in_array($response->status, [301, 302, 303, 307, 308], true) || ($options['followRedirects'] ?? true) === false) {
                 return $response;
             }
             $location = $response->header('location');
@@ -253,9 +256,12 @@ final class WebDavClient
             throw match (true) {
                 $errno === CURLE_COULDNT_RESOLVE_HOST => new WebDavException('dns', 'Der Servername konnte nicht aufgelöst werden.'),
                 $errno === CURLE_OPERATION_TIMEDOUT => new WebDavException('timeout', 'Der Server antwortet nicht (Zeitüberschreitung).'),
+                // Verbindung gar nicht aufgebaut: Die Anfrage hat den Server sicher nicht erreicht.
+                $errno === CURLE_COULDNT_CONNECT => new WebDavException('connect', 'Der Server ist nicht erreichbar (Verbindung abgelehnt).'),
                 in_array($errno, [35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 82, 83, 90, 91], true)
                     => new WebDavException('tls', 'Die verschlüsselte Verbindung ist fehlgeschlagen (Zertifikat ungültig oder nicht vertrauenswürdig).'),
-                default => new WebDavException('connect', 'Der Server ist nicht erreichbar (Verbindung abgelehnt oder unterbrochen).'),
+                // Abbruch während der Übertragung: Ob eine Änderung angekommen ist, ist offen.
+                default => new WebDavException('interrupted', 'Die Verbindung zum Server wurde unterbrochen.'),
             };
         }
         return ['status' => $status, 'headers' => $headers, 'body' => $body];

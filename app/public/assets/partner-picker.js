@@ -14,6 +14,18 @@
 (() => {
   "use strict";
 
+  // Feste Kennung je Anlagedialog: erneutes Absenden legt keinen zweiten Kontakt an (Phase 4.4.3).
+  function clientIdOf(form) {
+    if (!form.dataset.clientId) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      form.dataset.clientId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+    return form.dataset.clientId;
+  }
+
   const TYPES = { offers: "customer", orders: "customer", workreports: "customer", daily: "customer", purchases: "supplier", articles: "supplier" };
   const NOUN = {
     customer: { one: "Kunde", acc: "Kunden", role: "customer_role", api: "customer-role", key: "customer", numberLabel: "Kundennummer" },
@@ -192,7 +204,7 @@
                 return false;
               }
               try {
-                const created = await Calight.api("/api/contacts", { method: "POST", body: { card: quickCard({ ...values, kind: kind() }), [noun.role]: true } });
+                const created = await Calight.api("/api/contacts", { method: "POST", body: { card: quickCard({ ...values, kind: kind() }), [noun.role]: true, client_id: clientIdOf(form) } });
                 const contact = await Calight.api(`/api/contacts/${encodeURIComponent(created.id)}`);
                 result = { id: contact[noun.key].id, number: contact[noun.key].number, name: contact.displayName };
                 return true;
@@ -289,7 +301,7 @@
               try {
                 const card = quickCard({ ...values, kind: "individual", function: "" });
                 const created = await Calight.api("/api/contacts", { method: "POST", body: {
-                  card, relate_to: partner.contactId, relation_function: String(values.function ?? "").trim(), relation_primary: Boolean(values.primary),
+                  card, client_id: clientIdOf(form), relate_to: partner.contactId, relation_function: String(values.function ?? "").trim(), relation_primary: Boolean(values.primary),
                 } });
                 result = created.id;
                 return true;

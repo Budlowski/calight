@@ -1,13 +1,13 @@
 # CardDAV-Anbindung – Einrichtung und Betrieb
 
-Stand: Phase 4.4.2 (Verbindungen, Adressbuchermittlung, Einbinden ganzer Adressbücher und **lesender** Abgleich). Calight verändert auf dem Server nichts – keine Anlage, Änderung, Verschiebung oder Löschung. Fachliche Grundlage: [CONTACTS_CONCEPT.md](CONTACTS_CONCEPT.md) (Abschnitte 6, 7.5, 11.1, 15, 15.1, 23, 24).
+Stand: Phase 4.4.3 (Verbindungen, Adressbuchermittlung, Einbinden ganzer Adressbücher, lesender Abgleich und **schreibender Zugriff** auf ausdrücklich freigegebene Bücher). Fachliche Grundlage: [CONTACTS_CONCEPT.md](CONTACTS_CONCEPT.md) (Abschnitte 6, 7.5, 11.1, 15, 15.1, 23, 24, 26).
 
 ## Überblick
 
 - Modul **„CardDAV-Anbindung“** unter *Einstellungen → Module*, standardmäßig **aus**, nur Administratoren schalten es.
 - Ohne aktives Modul sendet Calight keine Anfrage an einen CardDAV-Server – weder aus der Oberfläche noch aus der Konsole. Gespeicherte Verbindungen bleiben erhalten; Entfernen ist jederzeit möglich.
 - Verbindungen verwalten Administratoren unter *Einstellungen → Kontakte → CardDAV-Verbindungen*; eingebundene Adressbücher erscheinen zusammen mit den lokalen unter *Einstellungen → Kontakte → Kontaktbücher*.
-- Der Server ist führend; Calight hält einen Lesecache. Externe Kontakte sind in Calight schreibgeschützt (vCard), Kunden- und Lieferantenrollen, Ansprechpartner und Dokumentverknüpfungen bleiben bearbeitbar.
+- Der Server ist führend; Calight hält einen Cache. Externe Kontakte sind schreibgeschützt, bis ein Administrator das Buch ausdrücklich auf „Lesen und schreiben“ stellt (siehe [Schreibender Zugriff](#schreibender-zugriff-phase-443)). Kunden- und Lieferantenrollen, Ansprechpartner und Dokumentverknüpfungen bleiben immer in Calight und gelangen nie in eine vCard.
 - Lokale Kontakte, Kunden, Lieferanten und alle Geschäftsvorgänge sind unabhängig vom Modul, vom Schlüssel und von der Erreichbarkeit eines Servers.
 
 ## Voraussetzungen im Container
@@ -172,6 +172,35 @@ Alternativ in OMV unter *System → Geplante Aufgaben* (Benutzer root, alle 15 M
 | `php bin/console contacts:sync` | fällige externe Kontaktbücher lesend abgleichen (Zeitplan) |
 | `php bin/console contacts:sync --force` | alle aktiven externen Bücher sofort abgleichen |
 | `php bin/console contacts:sync --book=<ID> [--force]` | ein Buch abgleichen; mit `--force` auch im Zustand „Abgleich ausstehend“ |
+
+## Schreibender Zugriff (Phase 4.4.3)
+
+Calight schreibt **direkt** auf den Server; der lokale Stand folgt erst nach bestätigtem Erfolg. Es gibt keine Offline-Bearbeitung, keine Warteschlange und keine automatischen Wiederholungen.
+
+**Freigabe.** Unter *Einstellungen → Kontakte → Kontaktbücher → Bearbeiten* bietet ein externes Buch „Kein Zugriff“, „Lesen“ und „Lesen und schreiben“. „Lesen und schreiben“ ist nur wählbar, wenn der Server das Schreiben nicht ausdrücklich verweigert (`remote_access` aus der Rechteermittlung beim Verbindungstest: `write` oder `unknown`). Bestehende Bücher bleiben schreibgeschützt, bis diese Freigabe erfolgt – auch für Administratoren. Die Freigabe ändert keine Kontaktdaten.
+
+Geschrieben wird nur, wenn **alles** zutrifft (serverseitig geprüft): Modul aktiv, Verbindung und Buch nicht pausiert, Zugangsdaten lesbar, Buch mindestens einmal vollständig abgeglichen und nicht „Abgleich ausstehend“, Server erlaubt das Schreiben, Rolle mit `contacts.write` und Buchrecht „Lesen und schreiben“. Andernfalls zeigt die Detailansicht „CardDAV · schreibgeschützt“ mit dem Grund.
+
+**Ablauf je Aktion**
+
+| Aktion | Anfrage | Hinweise |
+|---|---|---|
+| Anlegen | `PUT <buch>/<kontakt-id>.vcf` mit `If-None-Match: *` | Die Kontakt-ID erzeugt der Editor; erneutes Senden (Doppelklick, Verbindungsabbruch) legt nichts doppelt an. Bei 412 übernimmt Calight die vorhandene Ressource nur bei gleicher UID. vCard-Version nach Buch (3.0 oder 4.0). |
+| Bearbeiten, Foto | `PUT` mit `If-Match: <ETag>` | Basis ist immer die Original-vCard; unbekannte Eigenschaften, Gruppen (`item1.TEL`/`X-ABLabel`), Fotos, UID und Herstellererweiterungen bleiben erhalten. Unveränderte Fassungen werden nicht gesendet. |
+| Auf dem Server löschen | `DELETE` mit `If-Match` | Nur ohne Geschäftsrollen, Beziehungen, Dokumente und Vorgangsbezüge. |
+| In lokales Buch übernehmen | lokal umstellen, dann `DELETE` mit `If-Match` | Lehnt der Server ab, wird die Übernahme zurückgenommen. |
+| Lokal → extern verschieben | `PUT` (neu), dann lokal umstellen | Scheitert die lokale Umstellung, entfernt Calight die neue Ressource wieder. |
+
+Nach jedem Schreiben lädt Calight die tatsächlich gespeicherte Fassung (Normalisierung durch den Server) samt ETag. Schreibvorgänge und Abgleich eines Buchs laufen nie gleichzeitig (gemeinsame Sperre `sync_locked_until`).
+
+**Konflikte und unklare Ausgänge**
+- **412** (Kontakt woanders geändert): Nichts wird überschrieben; Calight lädt den Serverstand, der Editor behält die Eingaben und bietet „Aktuellen Stand ansehen“ und „Serverstand laden und neu bearbeiten“.
+- **Unklarer Ausgang** (Zeitüberschreitung, Abbruch während der Übertragung, 502/504): Die Zuordnung wird als „Speicherergebnis unklar“ markiert. Erneutes Schreiben ist erst nach „Serverstand laden“ (Detailansicht) oder dem nächsten Abgleich möglich. Eine unklare Anlage wird durch erneutes Speichern sicher geklärt.
+- **Nicht gesendet** (Verbindung abgelehnt, DNS, TLS) und eindeutige Fehler (401, 403, 5xx): nichts geändert, verständliche Meldung ohne Server-URL oder Zugangsdaten.
+
+**Trennung.** Rollen, Nummern, kaufmännische Angaben, interne Notizen, Beziehungen, Dokument- und Vorgangsbezüge sowie interne Rechte werden nie übertragen. Archivieren ist eine reine Calight-Angabe (braucht kein erreichbares Netz); Geschäftsrollen beenden, Archivieren, Kontaktbuch entkoppeln (Umwandeln/Entfernen) und „Kontakt auf dem Server löschen“ sind getrennte Aktionen.
+
+**Nicht enthalten:** Verschieben zwischen zwei externen Büchern (bitte zuerst in ein lokales Buch übernehmen), Bearbeitung externer Kontakte über die bisherigen Kunden-/Lieferantenformulare, Schnellanlagen direkt in externe Bücher.
 
 ## Anzeige abgeglichener Kontakte
 

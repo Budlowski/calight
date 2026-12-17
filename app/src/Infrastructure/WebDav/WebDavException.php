@@ -9,7 +9,7 @@ use RuntimeException;
 /**
  * Fehler einer WebDAV-Anfrage mit fachlich verständlicher Meldung (nie mit Zugangsdaten).
  * Arten: invalid_url, blocked_address, port, dns, tls, timeout, connect, too_large, redirect,
- * auth, forbidden, not_found, not_dav, http, xml.
+ * interrupted (Abbruch während der Übertragung), auth, forbidden, not_found, not_dav, http, xml.
  */
 final class WebDavException extends RuntimeException
 {
@@ -21,6 +21,6 @@ final class WebDavException extends RuntimeException
     /** Verbindungsgesundheit (carddav_connections.health) für diese Fehlerart. */
     public function health(): string
     {
-        return in_array($this->kind, ['dns', 'timeout', 'connect'], true) ? 'unreachable' : 'error';
+        return in_array($this->kind, ['dns', 'timeout', 'connect', 'interrupted'], true) ? 'unreachable' : 'error';
     }
 }

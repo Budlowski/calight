@@ -91,8 +91,16 @@ final readonly class ContactController
             return $this->contacts->detail($p['id'], $this->actor());
         }));
         $router->add('POST', '/api/contacts/{id}/move', fn (Request $r, array $p): Response => $this->mutation($r, function (array $d) use ($p): array {
-            $this->contacts->move($p['id'], (string) ($d['book_id'] ?? ''), (int) ($d['version'] ?? 0), $this->actor());
-            return $this->contacts->detail($p['id'], $this->actor());
+            $notice = $this->contacts->move($p['id'], (string) ($d['book_id'] ?? ''), (int) ($d['version'] ?? 0), $this->actor());
+            return $this->contacts->detail($p['id'], $this->actor()) + ['notice' => $notice];
+        }));
+        // Phase 4.4.3: aktuellen Serverstand eines externen Kontakts laden (Konflikt, unklarer Ausgang).
+        $router->add('POST', '/api/contacts/{id}/refresh', fn (Request $r, array $p): Response => $this->mutation($r, function () use ($p): array {
+            $result = $this->contacts->refresh($p['id'], $this->actor());
+            if ($result === 'removed' || $result === 'missing') {
+                return ['refreshed' => $result];
+            }
+            return $this->contacts->detail($p['id'], $this->actor()) + ['refreshed' => $result];
         }));
         $router->add('GET', '/api/contacts/{id}/events', fn (Request $r, array $p): Response => $this->api(fn () => Response::json(['data' => $this->contacts->events($p['id'], $this->actor())])));
         $router->add('GET', '/api/contacts/{id}/photo', fn (Request $r, array $p): Response => $this->api(function () use ($p): Response {

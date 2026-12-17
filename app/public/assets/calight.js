@@ -27,7 +27,12 @@
     }
     if (!response.ok) {
       const details = Array.isArray(result.details) ? result.details.filter(Boolean) : [];
-      throw new Error(details.join(" ") || result.error || "Anfrage fehlgeschlagen.");
+      const error = new Error(details.join(" ") || result.error || "Anfrage fehlgeschlagen.");
+      // Zusatzangaben für Konfliktdialoge (z. B. CardDAV: conflict, contactId).
+      error.status = response.status;
+      error.conflict = result.conflict || "";
+      error.contactId = result.contactId || "";
+      throw error;
     }
     return result.data ?? result;
   }

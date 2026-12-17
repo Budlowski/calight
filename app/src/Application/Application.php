@@ -145,6 +145,10 @@ final readonly class Application
             return Response::json(['error'=>'Validierung fehlgeschlagen.','details'=>$exception->errors],422);
         } catch (ContactValidationException $exception) {
             return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => $exception->errors], 422);
+        } catch (\App\Domain\Contact\ContactRemoteException $exception) {
+            // Schreibvorgang auf dem CardDAV-Server: Grund für den Konfliktdialog der Oberfläche.
+            return Response::json(['error' => $exception->getMessage(), 'details' => [$exception->getMessage()],
+                'conflict' => $exception->reason, 'contactId' => $exception->contactId], 409);
         } catch (ContactConflictException $exception) {
             return Response::json(['error' => $exception->getMessage(), 'details' => [$exception->getMessage()]], 409);
         } catch (DocumentValidationException $exception) {

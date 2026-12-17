@@ -266,7 +266,7 @@
     const ok = await CalightModal.confirm({
       title: archive ? "Kontakt archivieren?" : "Kontakt reaktivieren?",
       content: archive
-        ? `<p>Der Kontakt wird in Übersichten ausgeblendet. Daten, Beziehungen, Dokumente und bestehende Vorgänge bleiben unverändert.</p>${activeRoles.length ? `<p><strong>Dabei enden:</strong> ${esc(activeRoles.join(" und "))} (Nummern bleiben erhalten).</p>` : ""}`
+        ? `<p>Der Kontakt wird in Übersichten ausgeblendet. Daten, Beziehungen, Dokumente und bestehende Vorgänge bleiben unverändert.${contact.remote ? " Auf dem CardDAV-Server ändert sich nichts." : ""}</p>${activeRoles.length ? `<p><strong>Dabei enden:</strong> ${esc(activeRoles.join(" und "))} (Nummern bleiben erhalten).</p>` : ""}`
         : "<p>Der Kontakt erscheint wieder in den Übersichten. Beendete Geschäftsrollen bleiben beendet und können einzeln reaktiviert werden.</p>",
       confirmLabel: archive ? "Archivieren" : "Reaktivieren",
       danger: archive,
@@ -275,39 +275,92 @@
     api(`${base}/archive`, { method: "POST", body: { archived: archive } }).then(() => reload(), fail);
   });
 
+  // Vier bewusst getrennte Aktionen (Phase 4.4.3): „Geschäftsrolle beenden“ (Rollenkarte),
+  // „Kontakt archivieren“ (nur lokal), „Kontaktbuch entkoppeln“ (Kontaktbuchverwaltung) und
+  // „Kontakt auf dem Server löschen“ (hier, nur ohne Geschäftsbezüge).
+  const external = Boolean(contact.remote);
+  let busy = false;
+  const once = async (operation) => {
+    if (busy) return;
+    busy = true;
+    try { await operation(); } finally { busy = false; }
+  };
   root.querySelector("[data-delete]")?.addEventListener("click", async () => {
     closeMenu();
     const ok = await CalightModal.confirm({
-      title: "Kontakt endgültig löschen?",
-      content: `<p><strong>${esc(contact.displayName)}</strong> wird dauerhaft gelöscht. Das ist nur möglich, solange der Kontakt keine Geschäftsrolle, keine Beziehung und keine Dokumente hat. Im Zweifel stattdessen archivieren.</p>`,
-      confirmLabel: "Endgültig löschen",
+      title: external ? "Kontakt auf dem Server löschen?" : "Kontakt endgültig löschen?",
+      content: external
+        ? `<p><strong>${esc(contact.displayName)}</strong> aus dem externen Kontaktbuch <strong>${esc(contact.book.name)}</strong> wird <strong>auf dem CardDAV-Server gelöscht</strong> – und damit auch auf allen Geräten, die dieses Adressbuch nutzen.</p>
+           <p class="muted">Nur möglich ohne Geschäftsrolle, Beziehung und Dokumente. Zum bloßen Ausblenden in Calight stattdessen archivieren.</p>`
+        : `<p><strong>${esc(contact.displayName)}</strong> wird dauerhaft gelöscht. Das ist nur möglich, solange der Kontakt keine Geschäftsrolle, keine Beziehung und keine Dokumente hat. Im Zweifel stattdessen archivieren.</p>`,
+      confirmLabel: external ? "Auf dem Server löschen" : "Endgültig löschen",
       danger: true,
     });
     if (!ok) return;
-    try {
-      await api(base, { method: "DELETE", body: { version: contact.version } });
-      location.href = "/contacts";
-    } catch (error) {
-      fail(error);
-    }
+    once(async () => {
+      try {
+        await api(base, { method: "DELETE", body: { version: contact.version } });
+        location.href = "/contacts";
+      } catch (error) {
+        fail(error);
+      }
+    });
   });
 
   root.querySelector("[data-move]")?.addEventListener("click", () => {
     closeMenu();
+    const label = (book) => `${book.name}${book.kind === "carddav" ? " (CardDAV)" : ""}`;
     const form = dialogForm(`
-      <p class="muted">Aktuell: ${esc(contact.book.name)}. Kontakt-ID, Rollen, Beziehungen und Dokumente bleiben unverändert.</p>
-      ${field("Ziel-Kontaktbuch", `<select name="book_id" required>${books.map((book) => `<option value="${esc(book.id)}">${esc(book.name)}</option>`).join("")}</select>`)}`);
+      <p class="muted">Aktuell: ${esc(contact.book.name)}${external ? " (CardDAV)" : ""}. Kontakt-ID, Rollen, Beziehungen und Dokumente bleiben unverändert.</p>
+      ${field("Ziel-Kontaktbuch", `<select name="book_id" required>${books.map((book) => `<option value="${esc(book.id)}" data-kind="${esc(book.kind)}">${esc(label(book))}</option>`).join("")}</select>`)}
+      <p class="muted" data-move-hint></p>`);
+    const hint = form.querySelector("[data-move-hint]");
+    const select = form.elements.book_id;
+    const updateHint = () => {
+      const kind = select.selectedOptions[0]?.dataset.kind;
+      hint.textContent = external
+        ? "Der Kontakt wird in das lokale Kontaktbuch übernommen und anschließend auf dem CardDAV-Server gelöscht (auch auf anderen Geräten). Scheitert die Löschung eindeutig, bleibt alles unverändert."
+        : kind === "carddav"
+          ? "Der Kontakt wird auf dem CardDAV-Server angelegt und ist danach auch auf anderen Geräten sichtbar. Geschäftsrollen und interne Angaben bleiben nur in Calight."
+          : "";
+    };
+    select.addEventListener("change", updateHint);
+    updateHint();
     Calight.createDialog({
-      title: "In anderes Kontaktbuch verschieben",
+      title: external ? "In lokales Kontaktbuch übernehmen" : "In anderes Kontaktbuch verschieben",
       form,
-      submitLabel: "Verschieben",
+      submitLabel: external ? "Übernehmen" : "Verschieben",
       discardMessage: "Auswahl verwerfen?",
       submit: async () => {
-        await api(`${base}/move`, { method: "POST", body: { book_id: value(form, "book_id"), version: contact.version } });
+        const result = await api(`${base}/move`, { method: "POST", body: { book_id: value(form, "book_id"), version: contact.version } });
+        if (result?.notice) sessionStorage.setItem("calight-contact-notice", result.notice);
         reload();
       },
     });
   });
+
+  root.querySelector("[data-remote-refresh]")?.addEventListener("click", (event) => {
+    const button = event.currentTarget;
+    once(async () => {
+      button.disabled = true;
+      try {
+        const result = await api(`${base}/refresh`, { method: "POST", body: {} });
+        if (result?.refreshed === "removed" || result?.refreshed === "missing") {
+          location.href = "/contacts";
+          return;
+        }
+        reload();
+      } catch (error) {
+        button.disabled = false;
+        fail(error);
+      }
+    });
+  });
+  const storedNotice = sessionStorage.getItem("calight-contact-notice");
+  if (storedNotice) {
+    sessionStorage.removeItem("calight-contact-notice");
+    notify(message, storedNotice, "warning");
+  }
 
   // -------------------------------------------------------------------------
   // Foto

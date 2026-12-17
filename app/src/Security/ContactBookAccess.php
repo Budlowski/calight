@@ -17,7 +17,12 @@ use PDO;
  */
 final readonly class ContactBookAccess
 {
-    public function __construct(private PDO $pdo)
+    /**
+     * @param \Closure(array<string,mixed>):?string|null $externalBlocker Phase 4.4.3: liefert für ein
+     *        CardDAV-Buch den Grund, warum es gerade nicht beschreibbar ist (null = beschreibbar). Ohne
+     *        Prüfer bleiben externe Bücher schreibgeschützt (Stammdaten, Bestellungen, Synchronisation).
+     */
+    public function __construct(private PDO $pdo, private ?\Closure $externalBlocker = null)
     {
     }
 
@@ -47,19 +52,54 @@ final readonly class ContactBookAccess
     }
 
     /**
-     * Schreiben verlangt das Buchrecht „write“ und ein beschreibbares Buch. CardDAV-Bücher sind
-     * ohne aktives Modul carddav nie beschreibbar (Phase 4); lokale archivierte Bücher ebenfalls nicht.
+     * Schreiben verlangt das Buchrecht „write“ und ein beschreibbares Buch. Lokale archivierte Bücher
+     * sind nie beschreibbar. CardDAV-Bücher (Phase 4.4.3) nur, wenn das Buch intern ausdrücklich zum
+     * Schreiben freigegeben ist (auch für Administratoren) und der Zustand von Modul, Verbindung,
+     * Synchronisation und Serverrechten es zulässt.
      */
     public function canWrite(string $role, string $bookId): bool
     {
         $book = $this->book($bookId);
-        if ($book === null || $book['kind'] !== 'local' || $book['archived_at'] !== null) {
+        if ($book === null || $book['archived_at'] !== null || !$this->hasWriteRight($role, $bookId)) {
             return false;
+        }
+        if ($book['kind'] === 'local') {
+            return true;
+        }
+        return $book['kind'] === 'carddav' && $this->externalBlocker !== null && ($this->externalBlocker)($book) === null;
+    }
+
+    /**
+     * Internes Schreibrecht ohne Blick auf den Serverzustand – etwa für rein lokale Statusänderungen
+     * (Archivieren) an externen Kontakten. Externe Bücher verlangen eine ausdrückliche Freigabe.
+     */
+    public function hasWriteRight(string $role, string $bookId): bool
+    {
+        $book = $this->book($bookId);
+        if ($book === null || $book['archived_at'] !== null) {
+            return false;
+        }
+        if ($book['kind'] !== 'local') {
+            $granted = $this->pdo->prepare("SELECT 1 FROM contact_book_permissions WHERE book_id = :book AND access = 'write'");
+            $granted->execute(['book' => $bookId]);
+            if ($granted->fetchColumn() === false) {
+                return false;
+            }
         }
         if (self::isAdministrator($role)) {
             return true;
         }
         return RolePermissions::allows($role, 'contacts.write') && $this->access($role, $bookId) === 'write';
+    }
+
+    /** Grund, warum ein externes Buch gerade nicht beschreibbar ist (null = beschreibbar oder lokal). */
+    public function externalBlocker(string $bookId): ?string
+    {
+        $book = $this->book($bookId);
+        if ($book === null || $book['kind'] === 'local') {
+            return null;
+        }
+        return $this->externalBlocker === null ? 'Externe Kontaktbücher sind hier nur lesbar.' : ($this->externalBlocker)($book);
     }
 
     /**
@@ -141,7 +181,7 @@ final readonly class ContactBookAccess
     /** @return array<string,mixed>|null */
     private function book(string $bookId): ?array
     {
-        $statement = $this->pdo->prepare('SELECT kind, archived_at FROM contact_books WHERE id = :id');
+        $statement = $this->pdo->prepare('SELECT * FROM contact_books WHERE id = :id');
         $statement->execute(['id' => $bookId]);
         $row = $statement->fetch(PDO::FETCH_ASSOC);
         return is_array($row) ? $row : null;

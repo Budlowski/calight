@@ -378,6 +378,15 @@ final class CardDavConnectionService
                 discovery_json = COALESCE(:books, discovery_json) WHERE id = :id')
             ->execute(['health' => $health, 'error' => mb_substr($error, 0, 500), 'now' => $now,
                 'books' => $books !== null ? json_encode($books, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) : null, 'id' => $id]);
+        // Phase 4.4.3: Serverrechte eingebundener Bücher aktuell halten (Schreiben nur bei „write“/„unknown“).
+        // Interne Buchrechte und Kontaktdaten bleiben unberührt.
+        $update = $this->pdo->prepare("UPDATE contact_books SET remote_access = :access WHERE connection_id = :connection AND remote_url = :url AND kind = 'carddav'");
+        foreach ($books ?? [] as $book) {
+            if (is_array($book) && is_string($book['url'] ?? null)) {
+                $access = in_array($book['access'] ?? '', ['read', 'write', 'none'], true) ? (string) $book['access'] : 'unknown';
+                $update->execute(['access' => $access, 'connection' => $id, 'url' => $book['url']]);
+            }
+        }
     }
 
     /** @return array<string,mixed> */

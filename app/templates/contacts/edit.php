@@ -9,8 +9,11 @@ $newLabel = match ($initialRole) { 'customer' => 'Kunde anlegen', 'supplier' => 
 $title = $isNew ? $newLabel : $contact['displayName'] . ' bearbeiten';
 $contentClass = 'content-wide';
 $writableBooks = array_values(array_filter($books, static fn (array $book): bool => $book['canWrite']));
-$defaultBook = '';
+$defaultBook = $writableBooks[0]['id'] ?? '';
 foreach ($writableBooks as $book) { if ($book['isDefault']) { $defaultBook = $book['id']; } }
+// Phase 4.4.3: externe Bücher ohne Schreibmöglichkeit sichtbar, aber nicht wählbar.
+$readOnlyExternal = array_values(array_filter($books, static fn (array $book): bool => !$book['canWrite'] && $book['kind'] === 'carddav'));
+$externalEdit = !$isNew && ($contact['book']['kind'] ?? 'local') === 'carddav';
 $canRoles = Session::can('contacts.roles');
 $backUrl = $isNew ? ($relateTo !== null ? '/contacts/' . rawurlencode($relateTo['id']) . '#relations' : '/contacts') : '/contacts/' . rawurlencode($contact['id']);
 ?>
@@ -95,10 +98,11 @@ $backUrl = $isNew ? ($relateTo !== null ? '/contacts/' . rawurlencode($relateTo[
         <?php if ($isNew): ?>
             <section class="card form-stack">
                 <h2>Zuordnung</h2>
-                <?php if (count($writableBooks) > 1): ?>
-                    <label><span class="field-label">Kontaktbuch</span><select name="book_id">
-                        <?php foreach ($writableBooks as $book): ?><option value="<?= $escape($book['id']) ?>"<?= $book['id'] === $defaultBook ? ' selected' : '' ?>><?= $escape($book['name']) ?></option><?php endforeach; ?>
-                    </select></label>
+                <?php if (count($writableBooks) > 1 || ($writableBooks !== [] && $readOnlyExternal !== [])): ?>
+                    <label><span class="field-label">Kontaktbuch</span><select name="book_id" data-book-select>
+                        <?php foreach ($writableBooks as $book): ?><option value="<?= $escape($book['id']) ?>" data-kind="<?= $escape($book['kind']) ?>"<?= $book['id'] === $defaultBook ? ' selected' : '' ?>><?= $escape($book['name']) ?><?= $book['kind'] === 'carddav' ? ' (CardDAV)' : '' ?></option><?php endforeach; ?>
+                        <?php foreach ($readOnlyExternal as $book): ?><option value="" disabled title="<?= $escape((string) ($book['readOnlyReason'] ?? '')) ?>"><?= $escape($book['name']) ?> (CardDAV, schreibgeschützt)</option><?php endforeach; ?>
+                    </select><small class="muted" data-book-hint hidden>Der Kontakt wird direkt auf dem CardDAV-Server angelegt. Geschäftsrollen und interne Angaben bleiben nur in Calight.</small></label>
                 <?php elseif ($writableBooks !== []): ?>
                     <input type="hidden" name="book_id" value="<?= $escape($writableBooks[0]['id']) ?>">
                 <?php endif; ?>
@@ -117,7 +121,11 @@ $backUrl = $isNew ? ($relateTo !== null ? '/contacts/' . rawurlencode($relateTo[
             </section>
         <?php endif; ?>
 
+        <?php if ($externalEdit): ?>
+            <p class="muted contact-hint contact-editor-wide" data-icon="info">Änderungen werden direkt im externen Kontaktbuch „<?= $escape((string) $contact['book']['name']) ?>“ auf dem CardDAV-Server gespeichert. „Abbrechen“ überträgt nichts.</p>
+        <?php endif; ?>
         <p class="field-error contact-editor-wide" data-form-error role="alert" hidden></p>
+        <div class="contact-conflict contact-editor-wide" data-conflict hidden></div>
         <div class="form-actions contact-form-actions contact-editor-wide">
             <a class="button button-light" href="<?= $escape($backUrl) ?>" data-cancel>Abbrechen</a>
             <button class="button" type="submit" data-icon="save"><?= $isNew ? $escape($newLabel) : 'Speichern' ?></button>

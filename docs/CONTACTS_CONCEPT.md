@@ -1173,7 +1173,7 @@ Abweichungen und Festlegungen:
 - Manueller Abgleich nur für Administratoren; Benutzer mit Leserecht lösen nur den Abgleich bei Bedarf aus.
 - Bei Zeitüberschreitung bleibt ein konsistenter Teilstand ohne Tokenfortschreibung; der nächste Lauf setzt ohne Duplikate fort.
 - Geänderte Anschriften: Angebote zeigen einen Hinweis, wenn die gewählte Anschrift nicht mehr eindeutig vorhanden ist; die Auswahl wird nicht still umgestellt (gespeicherter Schlüssel bleibt).
-- Schreiben auf den Server (ETags, If-Match) bleibt Phase 4.4.3 vorbehalten.
+- Schreiben auf den Server (ETags, If-Match) folgt mit Phase 4.4.3 (Abschnitt 26).
 
 ## 25. Feinschliff nach Phase 4.4.2 (Kommunikationsdaten und Darstellung)
 
@@ -1182,3 +1182,23 @@ Abweichungen und Festlegungen:
 - **Sortierung**: Personen „Nachname, Vorname“, ohne strukturierten Namen aus dem Anzeigenamen abgeleitet; gespeicherte Daten bleiben unverändert.
 - **Bestehende Kontakte**: `ContactIndexRefresher` berechnet die abgeleiteten Indexspalten einmal je Regelstand (`operational_settings` `contacts.index_version`) neu – ohne vCard, Version oder Änderungszeit zu verändern.
 - **„Geändert“** in der Übersicht zeigt echte Datenänderungen: Ein Abgleich ohne inhaltliche Änderung setzt nur `contact_remote.last_seen_at`.
+
+## 26. Umsetzungsstand Phase 4.4.3 (schreibender CardDAV-Zugriff)
+
+Umgesetzt ohne Migration (vorhandene Spalten `contact_remote.etag/issue`, `contact_books.remote_access`, Sperre `sync_locked_until`; Ereignistypen aus dem bestehenden Bestand):
+
+- **Rechte** (`ContactBookAccess::canWrite`, `hasWriteRight`): Externe Bücher sind nur mit ausdrücklichem Schreibrecht im Buch beschreibbar (auch für Administratoren ein Eintrag „write“ erforderlich) und nur, wenn `CardDavSyncService::writeBlocker()` keinen Grund meldet (Modul, Pausen, Zugangsdaten, vollständiger Abgleich, „Abgleich ausstehend“, `remote_access`). Nur die Kontaktverwaltung erhält den Prüfer; Stammdaten-, Bestell- und Kundenformulare behandeln externe Bücher weiter als lesbar. `ContactBookService::update` erlaubt „write“ für externe Bücher, sofern `remote_access` nicht `read`/`none` ist; der Verbindungstest aktualisiert `remote_access` eingebundener Bücher.
+- **Schreiben** (`CardDavContactWriter`): Anlage mit Editor-ID (`client_id`) und `If-None-Match: *`, idempotent auch nach unklarem Ausgang (412 + gleiche UID → Übernahme); Änderung, Foto und Löschung mit `If-Match`; nach Erfolg Übernahme der tatsächlich gespeicherten Fassung und des ETags (schwache ETags → unbestätigt). Unklare Ausgänge setzen `etag = ''` und einen Prüfhinweis; weitere Schreibvorgänge verlangen „Serverstand laden“ (`POST /api/contacts/{id}/refresh`) oder einen Abgleich. Alle Anfragen laufen über `WebDavClient` mit denselben Netzwerkprüfungen, ohne Weiterleitungen.
+- **vCard-Erhalt** (`VCardDocument`): Der Editor ändert nur tatsächlich geänderte Eigenschaften; unveränderte Namen, Listen, Typen, Zwecke, Kennzeichnungen und PREF-Angaben bleiben byteweise erhalten. „Bevorzugt“ entspricht dem Hauptwert (höchster PREF-Rang); nur eine geänderte Auswahl setzt PREF neu. `create()` unterstützt 3.0/4.0, `convertedTo()` die Umwandlung beim Veröffentlichen in ein 3.0-Buch.
+- **Verschieben:** lokal → extern (Veröffentlichen, bei lokalem Fehler Rücknahme auf dem Server), extern → lokal (Übernahme, danach Löschung auf dem Server; bei eindeutiger Ablehnung Rücknahme, bei unklarem Ausgang Hinweis und Ereignis `needs_review`). ID, Rollen, Beziehungen, Dokumente und Geschichte bleiben.
+- **Anlage mit Rollen/Beziehung:** Prüfung vor dem Serverzugriff; scheitert danach der lokale Teil, meldet Calight „teilweise gespeichert“, erneutes Speichern ergänzt nur das Fehlende (kein zweites PUT).
+- **Archivieren** externer Kontakte ist eine lokale Angabe (internes Schreibrecht genügt, Server unbeteiligt). Löschen auf dem Server nur ohne Bezüge; sonst Archivieren oder Übernahme in ein lokales Buch.
+- **Oberfläche:** gleicher Editor für lokale und externe Kontakte, Buchauswahl mit externen Büchern (nicht beschreibbare deaktiviert), Hinweis „wird direkt auf dem Server gespeichert“, Konfliktbereich mit erhaltenen Eingaben, Doppelklickschutz; Detailansicht mit „CardDAV“ bzw. „CardDAV · schreibgeschützt“ und Grund, „Serverstand laden“, getrennte Dialoge „Kontakt auf dem Server löschen“ und „In lokales Kontaktbuch übernehmen“.
+- **Tests:** `CardDavWriteTest` (simulierter Server: Anlage, Wiederholung, Normalisierung, Bearbeiten mit Erhalt fremder Daten, 412, lokale Versionskonflikte, Zeitüberschreitung vor/nach dem Speichern, 403/500/Verbindungsabbruch, gesperrte Zustände, Rechte, Löschen, Übernahme, Veröffentlichen, keine Geschäftsdaten in vCards, keine Dubletten nach Abgleich), `VCardRoundTripTest`.
+
+Abweichungen und Festlegungen:
+- Kein feldweiser Konfliktdialog: Bei 412 bleiben die Eingaben sichtbar, der aktuelle Stand lässt sich vergleichen und neu laden.
+- Verschieben zwischen zwei externen Büchern ist nicht umgesetzt (Folgeschritt; Weg: Übernahme in ein lokales Buch, dann Veröffentlichen).
+- Die bisherigen Kunden-/Lieferantenformulare und Schnellanlagen schreiben weiterhin nur lokal (Standardbuch); externe Kontakte werden dort nicht bearbeitet.
+- Foto-Änderungen im Editor werden nach den Kontaktdaten als zweiter, ebenfalls ETag-geschützter Schreibvorgang übertragen.
+- Ist nach einer unklaren Übernahme die Serverressource doch noch vorhanden, legt der nächste Abgleich sie als neuen externen Kontakt an; der Hinweis und das Ereignis `needs_review` weisen darauf hin.
