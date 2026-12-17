@@ -97,6 +97,29 @@ final readonly class ContactBookAccess
         return null;
     }
 
+    /**
+     * Lieferantenimport (Stammdaten-JSON): vorhandene Lieferanten brauchen Schreibrecht in ihrem Buch,
+     * neue das Schreibrecht im Standardbuch. Ohne Kontaktzugriff wie legacyPartner() unverändert.
+     *
+     * @param list<string> $supplierIds
+     */
+    public function requireSupplierImport(string $role, array $supplierIds): void
+    {
+        $needsDefault = false;
+        $lookup = $this->pdo->prepare('SELECT 1 FROM suppliers WHERE id = :id');
+        foreach (array_unique($supplierIds) as $id) {
+            $lookup->execute(['id' => $id]);
+            if ($lookup->fetchColumn() === false) {
+                $needsDefault = true;
+                continue;
+            }
+            $this->requireLegacyPartner($role, 'supplier', $id, true);
+        }
+        if ($needsDefault) {
+            $this->requireLegacyPartner($role, 'supplier', null, true);
+        }
+    }
+
     private static function isAdministrator(string $role): bool
     {
         return RolePermissions::allows($role, 'contact_books.manage');

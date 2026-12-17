@@ -134,8 +134,10 @@ final readonly class CustomerProjectService
     }
 
     /** @param array<string,mixed> $input */
-    public function updateCustomer(string $id, array $input): array
+    /** @param bool $requireVersion HTTP-Aufrufe: Kontaktversion ist Pflicht (Schutz vor verlorenen Änderungen). */
+    public function updateCustomer(string $id, array $input, bool $requireVersion = false): array
     {
+        $version = self::expectedVersion($input, $requireVersion);
         $current = $this->requireCustomer($id);
         [$data, $contacts, $addresses] = $this->customerData($input);
         $data['id'] = $id; $data['updated_at'] = Clock::now();
@@ -149,7 +151,7 @@ final readonly class CustomerProjectService
                 // Nummer wird separat gesetzt, weil sie nach der ersten Vergabe unveränderlich bleibt.
                 $this->repository->setCustomerNumber($id, $number);
             }
-            $this->roles->updateCustomer($id, $data, $this->prepareContacts($id, $contacts), $this->prepareAddresses($id, $addresses));
+            $this->roles->updateCustomer($id, $data, $this->prepareContacts($id, $contacts), $this->prepareAddresses($id, $addresses), null, $version);
             $this->repository->commit();
         } catch (Throwable $e) { $this->repository->rollBack(); $this->writeError($e); }
         return $this->customerById($id);
@@ -264,10 +266,26 @@ final readonly class CustomerProjectService
         $out=[];foreach($rows as $i=>$row){if(!is_array($row))$this->fail('Adresse ist ungültig.');$type=(string)($row['addressType']??'other');if(!in_array($type,['invoice','site','other'],true))$this->fail('Ungültiger Adresstyp.');$now=Clock::now();$out[]=['id'=>Uuid::isValid((string)($row['id']??''))?(string)$row['id']:Uuid::v4(),'customer_id'=>$customerId,'address_type'=>$type,'label'=>$this->text($row,'label',120),'street'=>$this->text($row,'street',200),'house_number'=>$this->text($row,'houseNumber',30),'postal_code'=>$this->text($row,'postalCode',20),'city'=>$this->text($row,'city',120),'country'=>$this->text($row,'country',100)?:'Deutschland','sort_order'=>$i,'created_at'=>$now,'updated_at'=>$now];}return $out;
     }
 
-    private function mapCustomer(array $r): array { return ['id'=>$r['id'],'customerNumber'=>$r['customer_number'],'customerType'=>$r['customer_type'],'companyName'=>$r['company_name'],'firstName'=>$r['first_name'],'lastName'=>$r['last_name'],'displayName'=>(string)$r['display_name'],'street'=>$r['street'],'houseNumber'=>$r['house_number'],'postalCode'=>$r['postal_code'],'city'=>$r['city'],'country'=>$r['country'],'email'=>$r['email'],'phone'=>$r['phone'],'website'=>$r['website'],'vatId'=>$r['vat_id'],'notes'=>$r['notes'],'active'=>(bool)$r['active'],'copiedFromId'=>$r['copied_from_id'],'updatedAt'=>$r['updated_at'],'projectCount'=>(int)($r['project_count']??0),'offerCount'=>(int)($r['offer_count']??0),'contacts'=>array_map($this->mapContact(...),$this->partners->contactPersons((string)$r['id'])),'addresses'=>array_map($this->mapAddress(...),$r['addresses']??[])]; }
+    private function mapCustomer(array $r): array { return ['id'=>$r['id'],'contactVersion'=>(int)($r['contact_version']??1),'customerNumber'=>$r['customer_number'],'customerType'=>$r['customer_type'],'companyName'=>$r['company_name'],'firstName'=>$r['first_name'],'lastName'=>$r['last_name'],'displayName'=>(string)$r['display_name'],'street'=>$r['street'],'houseNumber'=>$r['house_number'],'postalCode'=>$r['postal_code'],'city'=>$r['city'],'country'=>$r['country'],'email'=>$r['email'],'phone'=>$r['phone'],'website'=>$r['website'],'vatId'=>$r['vat_id'],'notes'=>$r['notes'],'active'=>(bool)$r['active'],'copiedFromId'=>$r['copied_from_id'],'updatedAt'=>$r['updated_at'],'projectCount'=>(int)($r['project_count']??0),'offerCount'=>(int)($r['offer_count']??0),'contacts'=>array_map($this->mapContact(...),$this->partners->contactPersons((string)$r['id'])),'addresses'=>array_map($this->mapAddress(...),$r['addresses']??[])]; }
     private function mapContact(array $r): array { return ['id'=>$r['id'],'salutation'=>$r['salutation'],'firstName'=>$r['first_name'],'lastName'=>$r['last_name'],'function'=>$r['function'],'email'=>$r['email'],'phone'=>$r['phone'],'mobile'=>$r['mobile']]; }
     private function mapAddress(array $r): array { return ['id'=>$r['id'],'addressType'=>$r['address_type'],'label'=>$r['label'],'street'=>$r['street'],'houseNumber'=>$r['house_number'],'postalCode'=>$r['postal_code'],'city'=>$r['city'],'country'=>$r['country']]; }
     private function mapProject(array $r): array { return ['id'=>$r['id'],'projectNumber'=>$r['project_number'],'name'=>$r['name'],'objectType'=>$r['object_type'],'description'=>$r['description'],'siteStreet'=>$r['site_street'],'siteHouseNumber'=>$r['site_house_number'],'sitePostalCode'=>$r['site_postal_code'],'siteCity'=>$r['site_city'],'siteCountry'=>$r['site_country'],'legacySiteAddress'=>$r['site_address'],'status'=>$r['status'],'updatedAt'=>$r['updated_at'],'offerCount'=>(int)($r['offer_count']??0),'orderCount'=>(int)($r['order_count']??0)]; }
+
+    /** Erwartete Kontaktversion aus `contactVersion` (gemeinsam mit MasterDataService). */
+    public static function expectedVersion(array $input, bool $required): ?int
+    {
+        $value = $input['contactVersion'] ?? null;
+        if ($value === null || $value === '') {
+            if ($required) {
+                throw new \App\Domain\Contact\ContactConflictException('Die Bearbeitungsgrundlage fehlt. Bitte die Seite neu laden.');
+            }
+            return null;
+        }
+        if (filter_var($value, FILTER_VALIDATE_INT) === false) {
+            throw new \App\Domain\Contact\ContactConflictException('Ungültige Versionsangabe. Bitte die Seite neu laden.');
+        }
+        return (int) $value;
+    }
 
     private function text(array $a,string $k,int $max): string { $v=trim((string)($a[$k]??'')); if(mb_strlen($v)>$max)$this->fail("Feld {$k} ist zu lang."); return $v; }
     private function nullable(array $a,string $k,int $max): ?string { $v=$this->text($a,$k,$max); return $v===''?null:$v; }

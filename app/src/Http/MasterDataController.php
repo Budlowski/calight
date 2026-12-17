@@ -35,7 +35,7 @@ final readonly class MasterDataController
             fn():Response=>$this->export($parameters['scope'])
         ));
         $router->add('POST','/api/master-data/import/{scope}',fn(Request $request,array $parameters):Response=>$this->mutation(
-            $request,fn(array $data):array=>$this->service->importScope($parameters['scope'],$data)
+            $request,fn(array $data):array=>$this->guardImport($parameters['scope'],$data) ?? $this->service->importScope($parameters['scope'],$data)
         ));
         $router->add('POST', '/api/master-data/preview-price', fn (Request $request): Response => $this->mutation(
             $request, fn (array $data): array => $this->service->preview($data)
@@ -67,7 +67,7 @@ final readonly class MasterDataController
             $request, fn (array $data): array => $this->guardSupplier(null) ?? $this->service->createSupplier($data), 201
         ));
         $router->add('PUT', '/api/master-data/suppliers/{id}', fn (Request $request, array $parameters): Response => $this->mutation(
-            $request, fn (array $data): array => $this->guardSupplier($parameters['id']) ?? $this->service->updateSupplier($parameters['id'], $data)
+            $request, fn (array $data): array => $this->guardSupplier($parameters['id']) ?? $this->service->updateSupplier($parameters['id'], $data, true)
         ));
         $router->add('POST', '/api/master-data/suppliers/{id}/archive', fn (Request $request, array $parameters): Response => $this->mutation(
             $request, fn (array $data): array => $this->guardSupplier($parameters['id']) ?? $this->service->setSupplierArchived($parameters['id'], (bool) ($data['archived'] ?? true))
@@ -118,6 +118,16 @@ final readonly class MasterDataController
         $document=$this->service->exportScope($scope);
         $name='calight-'.($names[$scope]??'stammdaten').'-'.date('Y-m-d').'.json';
         return Response::json($document,200,['Content-Disposition'=>'attachment; filename="'.$name.'"','Cache-Control'=>'no-store']);
+    }
+
+    /** Lieferantenimport unterliegt den Buchrechten (Review vor 4.4). @param array<string,mixed> $data */
+    private function guardImport(string $scope, array $data): null
+    {
+        if ($scope === 'suppliers' && $this->books !== null && is_array($data['items'] ?? null)) {
+            $ids = array_values(array_filter(array_map(static fn (mixed $item): string => is_array($item) ? (string) ($item['id'] ?? '') : '', $data['items'])));
+            $this->books->requireSupplierImport((string) (Session::user()['role'] ?? ''), $ids);
+        }
+        return null;
     }
 
     /** Buchrechte der bisherigen Lieferantenpflege (ContactBookAccess::legacyPartner). */

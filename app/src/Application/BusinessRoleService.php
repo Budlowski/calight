@@ -272,7 +272,7 @@ final readonly class BusinessRoleService
      * @param list<array<string,mixed>> $persons
      * @param list<array<string,mixed>> $addresses
      */
-    public function updateCustomer(string $id, array $data, array $persons, array $addresses, ?string $userId = null): void
+    public function updateCustomer(string $id, array $data, array $persons, array $addresses, ?string $userId = null, ?int $expectedVersion = null): void
     {
         $role = $this->roles->customer($id) ?? throw new ContactConflictException('Kunde wurde nicht gefunden.');
         $contactId = (string) $role['contact_id'];
@@ -280,7 +280,7 @@ final readonly class BusinessRoleService
         $card = VCardDocument::parse((string) $contact['vcard']);
         $card->setKind($data['customer_type'] === 'company' ? VCardDocument::KIND_ORG : VCardDocument::KIND_INDIVIDUAL);
         self::applyCustomer($card, $data, $addresses);
-        $this->contacts->update($contactId, $card, null, $userId);
+        $this->contacts->update($contactId, $card, $expectedVersion, $userId);
         $this->roles->updateCustomer($id, (string) $data['vat_id'], (string) $data['notes'], Clock::now());
         $this->syncContactPersons($contactId, (string) $contact['book_id'], $persons, $userId);
     }
@@ -306,13 +306,13 @@ final readonly class BusinessRoleService
     }
 
     /** @param array<string,mixed> $data */
-    public function updateSupplier(string $id, array $data, ?bool $active = null, ?string $userId = null): void
+    public function updateSupplier(string $id, array $data, ?bool $active = null, ?string $userId = null, ?int $expectedVersion = null): void
     {
         $role = $this->roles->supplier($id) ?? throw new ContactConflictException('Lieferant wurde nicht gefunden.');
         $contactId = (string) $role['contact_id'];
         $card = VCardDocument::parse((string) $this->contacts->require($contactId)['vcard']);
         self::applySupplier($card, $data);
-        $this->contacts->update($contactId, $card, null, $userId);
+        $this->contacts->update($contactId, $card, $expectedVersion, $userId);
         $this->roles->updateSupplier($id, $data['supplier_number'], (string) $data['customer_number'], (string) $data['contact'],
             $active === null ? null : ($active ? 1 : 0), Clock::now());
     }
