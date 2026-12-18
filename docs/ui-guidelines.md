@@ -76,6 +76,12 @@ Nur lokale Lucide-SVGs (`assets/icons/lucide`, CSS-Klasse `.icon-<name>`), Grö�
 
 Reine Icon-Buttons brauchen `aria-label` und `title`.
 
+### Seitenkopf und Brotkrümel
+
+- **Übersichten** (Listen): `.page-heading` mit `h1` und Untertitel direkt auf dem Seitenhintergrund, ohne Brotkrümel und ohne Kopfkarte.
+- **Detail- und Bearbeitungsseiten**: zuerst `nav.breadcrumb` (außerhalb jeder Karte), darauf der Kopf als Karte `section.card.order-header-card` mit `.page-heading.order-detail-heading` (bzw. die erste Karte der Seite mit dem `h1`). Aktionen rechts im Kopf.
+- Brotkrümel: erster Eintrag mit Startsymbol, Trenner als Chevron, Links mit Hover-Fläche, aktuelle Seite (`aria-current="page"`) dunkel ohne Link.
+
 ### Kontaktkarte und Kontaktlinks
 
 Ansprechpartner an Objekt und Auftrag erscheinen als Kontaktkarte (Bild/Initialen, Name, Kennzeichen, Telefon/E-Mail mit Kopierknopf): PHP `templates/partials/contact-card.php`, JS `Calight.contactCard()` – gleiches Markup, keine eigenen Varianten. Wo nur ein Name steht (Kunde, Lieferant in Vorgängen), ist er mit Recht `contacts.read` ein Link: Kunden `/customers/{Rollen-ID}`, Lieferanten `/suppliers/{Rollen-ID}` (Weiterleitung auf den Kontakt nach Buchrechtsprüfung), in JS über `Calight.partnerLink()`. Die mobile Oberfläche verlinkt nicht.

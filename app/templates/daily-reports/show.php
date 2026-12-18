@@ -4,7 +4,8 @@ $mobile=(bool)($mobile??false); ?>
 <div id="daily-report-detail" class="detail-page" data-id="<?= $escape($reportId) ?>" data-csrf="<?= $escape($csrfToken) ?>">
     <?php if($mobile): ?><nav class="mobile-back" aria-label="Zurück"><a href="/mobile/daily-reports">‹ Tagesberichte</a></nav><div hidden><span data-order-crumb></span><span data-current-crumb></span></div>
     <?php else: ?><nav class="breadcrumb" aria-label="Brotkrümelnavigation"><ol><li><a href="/daily-reports">Tagesberichte</a></li><li data-order-crumb hidden></li><li aria-current="page" data-current-crumb>Tagesbericht</li></ol></nav><?php endif; ?>
-    <div class="page-heading">
+    <section class="card order-header-card">
+    <div class="page-heading order-detail-heading">
         <div><h1 data-title>Tagesbericht</h1><p class="muted" data-meta>Bericht wird geladen …</p></div>
         <div class="order-detail-actions report-head-actions">
             <span class="status-badge" data-status hidden></span>
@@ -20,6 +21,7 @@ $mobile=(bool)($mobile??false); ?>
             <button class="button button-danger-light" type="button" data-delete data-icon="trash" hidden>Löschen</button>
         </div>
     </div>
+    </section>
     <div class="notice" data-message role="status" hidden></div>
     <form id="daily-report-form" class="card form-stack detail-form-card" novalidate>
         <section class="report-form-section">

@@ -2429,3 +2429,17 @@ details.card[open].order-history-card > summary.section-heading { margin-bottom:
 .order-contact-cards { margin-bottom: var(--space-3); }
 .order-contact-cards:empty { display: none; }
 .project-person-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-top: 2px; }
+
+/* Brotkrümel (einheitlich über allen Detail- und Bearbeitungsseiten): Startsymbol, Chevrons,
+ * Links als ruhige Schaltflächen mit Hover-Fläche, aktuelle Seite dunkel. Der Seitenkopf folgt
+ * immer als Karte (.order-header-card bzw. erste Karte der Seite); Übersichten ohne Brotkrümel
+ * und ohne Kopfkarte. */
+.breadcrumb { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+.breadcrumb ol { gap: 2px; }
+.breadcrumb li + li::before { width: 14px; height: 14px; margin: 0 2px; background: #a7b3bc; content: ""; mask: url('/assets/icons/lucide/chevron-right.svg') center / contain no-repeat; -webkit-mask: url('/assets/icons/lucide/chevron-right.svg') center / contain no-repeat; }
+.breadcrumb a { gap: 6px; padding: 3px 7px; border-radius: var(--radius-pill, 999px); color: #47606f; font-weight: var(--weight-semibold); transition: background-color var(--duration), color var(--duration); }
+.breadcrumb a:hover { background: #e4edf3; color: var(--primary); text-decoration: none; }
+.breadcrumb li:first-child a { margin-left: -7px; }
+.breadcrumb li:first-child a::before { width: 14px; height: 14px; flex: 0 0 14px; background: currentColor; content: ""; mask: url('/assets/icons/lucide/house.svg') center / contain no-repeat; -webkit-mask: url('/assets/icons/lucide/house.svg') center / contain no-repeat; }
+.breadcrumb [aria-current="page"] { padding: 3px 7px; color: var(--ink, var(--text)); font-weight: var(--weight-bold, 700); }
+.offer-document-head { margin-top: 0; }
