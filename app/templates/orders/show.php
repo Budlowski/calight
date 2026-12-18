@@ -32,7 +32,7 @@ $money=static function(?string $value):string{
                 <?php if($canWriteOrders&&$isAdmin&&isset($revert[$order['status']])): ?><button class="button button-light" type="button" data-revert-status="<?= $escape($revert[$order['status']]) ?>" data-revert-status-label="<?= $escape($labels[$revert[$order['status']]]) ?>" data-icon="undo-2">Zurück auf „<?= $escape($labels[$revert[$order['status']]]) ?>“</button><?php endif; ?>
             </div>
         </div>
-        <?php if(!$acceptsNewWork): ?><p class="notice notice-warning order-status-notice" role="status">Dieser Auftrag ist <?= $escape(mb_strtolower($labels[$order['status']])) ?>. Neue Zeitbuchungen, Tagesberichte, Rapporte, Aufmaße und Materialanforderungen sind nicht mehr möglich. Bestehende Entwürfe und Korrekturen <?= $order['status']==='invoiced'?'sind gesperrt':'bleiben möglich' ?>; Lieferantenrechnungen, Gutschriften, Lieferungen und Kostenkorrekturen bleiben zulässig.</p><?php endif; ?>
+        <?php if(!$acceptsNewWork): ?><details class="notice notice-warning order-status-notice notice-compact"><summary>Auftrag <?= $escape(mb_strtolower($labels[$order['status']])) ?>: keine neuen Erfassungen</summary><p>Dieser Auftrag ist <?= $escape(mb_strtolower($labels[$order['status']])) ?>. Neue Zeitbuchungen, Tagesberichte, Rapporte, Aufmaße und Materialanforderungen sind nicht mehr möglich. Bestehende Entwürfe und Korrekturen <?= $order['status']==='invoiced'?'sind gesperrt':'bleiben möglich' ?>; Lieferantenrechnungen, Gutschriften, Lieferungen und Kostenkorrekturen bleiben zulässig.</p></details><?php endif; ?>
         <dl class="project-facts">
             <div><dt>Kunde</dt><dd><?= $escape($order['customerName']) ?></dd></div>
             <div><dt>Objekt</dt><dd data-order-project><?= $escape(trim((string)($order['projectNumber']??'').' · '.(string)($order['projectName']??''),' ·')?:'Ohne Objekt') ?></dd></div>
@@ -83,8 +83,8 @@ $openMaterial=count($materialRequests??[]);
         <div class="total"><span>Aktuelle Gesamtauftragssumme netto</span><strong><?= $escape($order['currentContractNetTotal']===null?'Keine vereinbarte Summe':$money($order['currentContractNetTotal'])) ?></strong></div>
     </section>
     <?php endif; ?>
-    <section class="card order-kpis" aria-label="Kennzahlen">
-        <div class="section-heading"><div><h2>Kennzahlen</h2><span class="muted">Aus vorhandenen Daten; nicht ermittelbare Werte werden nicht angezeigt.</span></div></div>
+    <section class="order-kpis" aria-labelledby="order-kpis-title">
+        <h2 class="eyebrow" id="order-kpis-title">Kennzahlen</h2>
         <dl class="order-kpi-grid">
             <?php if($showExecution): ?>
             <div><dt>Erfasste Arbeitsstunden</dt><dd><?= $escape($hours($orderHours['hours'])) ?></dd><small><?= $escape($hours($orderHours['approvedHours'])) ?> festgeschrieben · <?= $escape($hours($orderHours['provisionalHours'])) ?> vorläufig</small></div>
@@ -99,11 +99,12 @@ $openMaterial=count($materialRequests??[]);
             <?php endif; ?>
         </dl>
     </section>
+    <div class="order-overview-grid">
     <?php // Phase 4.3: Ansprechpartner des Auftrags (mehrere, höchstens ein Hauptansprechpartner). Bearbeitung mit orders.write. ?>
     <section class="card order-contacts-card" data-order-contacts data-order-id="<?= $escape($order['id']) ?>" data-customer-id="<?= $escape((string)$order['customerId']) ?>"
         data-contacts="<?= $escape(json_encode($order['contacts'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>"
         data-object-contacts="<?= $escape(json_encode(array_values(array_filter($order['objectContacts'] ?? [], static fn (array $c): bool => $c['assignable'])), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>"<?= $canWriteOrders ? ' data-editable="1"' : '' ?>>
-        <div class="section-heading"><div><h2>Ansprechpartner (<?= count($order['contacts']) ?>)</h2><span class="muted">Personen des Kunden oder des Objekts für diesen Auftrag</span></div></div>
+        <div class="section-heading"><div><h2>Ansprechpartner (<?= count($order['contacts']) ?>)</h2></div></div>
         <div class="notice" data-contacts-message role="status" hidden></div>
         <ul class="order-contact-list" data-contacts-list>
             <?php foreach ($order['contacts'] as $contact): ?>
@@ -130,7 +131,7 @@ $openMaterial=count($materialRequests??[]);
     </section>
     <?php if ($canWriteOrders): // Sichtbarkeit für Monteure: Zuordnung nur über die Mitarbeiter-ID (Büro, orders.write). ?>
     <section class="card order-employees-card" data-order-employees data-order-id="<?= $escape($order['id']) ?>">
-        <div class="section-heading"><div><h2>Zugeordnete Mitarbeiter</h2><span class="muted">Bestimmt, welche Monteure diesen Auftrag sehen (Einstellungen → Auftragsabwicklung). Monteure sehen Aufträge erst ab „In Bearbeitung“.</span></div></div>
+        <div class="section-heading"><div><h2>Zugeordnete Mitarbeiter</h2><span class="muted">Steuert, welche Monteure den Auftrag sehen (ab „In Bearbeitung“).</span></div></div>
         <div class="notice" data-employees-message role="status" hidden></div>
         <ul class="order-employee-list" data-employees-list><li class="muted">Wird geladen …</li></ul>
         <form class="order-employee-add" data-employees-add hidden>
@@ -139,10 +140,11 @@ $openMaterial=count($materialRequests??[]);
         </form>
     </section>
     <?php endif; ?>
-    <section class="card order-history-card"><div class="section-heading"><div><h2>Auftragsverlauf</h2><span class="muted">Status- und Objektänderungen</span></div></div><div class="order-status-history">
+    </div>
+    <details class="card order-history-card"><summary class="section-heading"><h2>Auftragsverlauf (<?= count($order['history']) + count($order['projectHistory']) ?>)</h2></summary><div class="order-status-history">
         <?php foreach($order['projectHistory'] as $history): $oldProject=trim((string)($history['previous_project_number']??'').' · '.(string)($history['previous_project_name']??''),' ·')?:'Kein Objekt';$newProject=trim((string)($history['new_project_number']??'').' · '.(string)($history['new_project_name']??''),' ·')?:'Kein Objekt'; ?><div class="order-status-entry"><span class="status-badge">Objekt</span><span><?= $escape($oldProject.' → '.$newProject) ?> · <?= $escape((string)$history['changed_by_name']) ?></span><time datetime="<?= $escape($history['changed_at']) ?>"><?= $escape((new DateTimeImmutable($history['changed_at']))->format('d.m.Y H:i')) ?></time></div><?php endforeach; ?>
         <?php foreach($order['history'] as $history): ?><div class="order-status-entry"><span class="status-badge status-<?= $escape($history['new_status']) ?>"><?= $escape($labels[$history['new_status']]??$history['new_status']) ?></span><span><?= $history['previous_status']===null?'Auftrag angelegt':$escape(($labels[$history['previous_status']]??$history['previous_status']).' → '.($labels[$history['new_status']]??$history['new_status'])) ?><?= ($history['change_kind']??'')==='revert'?' <strong>(Rücknahme)</strong>':'' ?><?= ($history['changed_by_name']??null)!==null?' · '.$escape((string)$history['changed_by_name']):'' ?><?php if(($history['reason']??'')!==''): ?><br><small class="muted">Begründung: <?= $escape((string)$history['reason']) ?></small><?php endif; ?><?php $confirmed=json_decode((string)($history['open_items_json']??'[]'),true); if(is_array($confirmed)&&$confirmed!==[]): ?><br><small class="muted">Bestätigt trotz offener Vorgänge: <?= $escape(implode(', ',array_map(static fn(array $i):string=>$i['count'].' × '.$i['label'],$confirmed))) ?></small><?php endif; ?></span><time datetime="<?= $escape($history['changed_at']) ?>"><?= $escape((new DateTimeImmutable($history['changed_at']))->format('d.m.Y H:i')) ?></time></div><?php endforeach; ?>
-    </div></section>
+    </div></details>
     </div>
 
     <div class="tab-panel order-panel" id="order-panel-services" role="tabpanel" data-order-panel="services" hidden>
