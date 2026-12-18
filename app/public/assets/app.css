@@ -1977,7 +1977,6 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 .contact-tab-panel:not([hidden]) { display: grid; gap: 16px; margin-top: 16px; }
 .contact-tab-panel > .card, .contact-tab-panel > details.card, .contact-tab-panel > .contact-role-grid { margin: 0; }
 .contact-tab-panel .card { padding: var(--space-4); }
-.contact-tab-panel .section-heading h2 { font-size: 15px; }
 .contact-empty { padding: var(--space-2) 0; text-align: left; }
 .contact-detail .offer-detail-row { grid-template-columns: minmax(0, 1fr) 140px 120px 110px; }
 .contact-detail .offer-detail-row .status-badge { justify-self: start; }
@@ -2402,3 +2401,19 @@ h2:has(> .section-icon) { display: flex; align-items: center; gap: var(--space-2
 .contact-more-actions > summary.icon-button { box-sizing: border-box; width: var(--control-height); height: var(--control-height); flex-basis: var(--control-height); border: 1px solid #aeb7c0; background: #fff; color: var(--text); }
 .contact-more-actions > summary.icon-button:hover, .contact-more-actions[open] > summary.icon-button { border-color: #aeb7c0; background: #edf1f4; }
 .contact-heading .contact-quick-actions { margin-top: var(--space-3); }
+
+/* Einheitliche Bereichsüberschrift (verbindlich, siehe docs/ui-guidelines.md „Abschnittsüberschriften“):
+ * Symbol im Kreis · Titel 16 px · Untertitel 12 px darunter · Aktionen rechts · Haarlinie unten.
+ * .section-heading, .step-section-heading und .settings-section-heading sehen gleich aus. */
+.section-heading, .step-section-heading, .settings-section-heading { display: flex; min-width: 0; align-items: center; gap: var(--space-2) var(--space-3); margin: 0 0 var(--space-3); padding-bottom: var(--space-2); border-bottom: 1px solid var(--hairline); }
+.step-section-heading { gap: var(--space-2); }
+.section-heading > div:first-child, .step-section-heading > div:not(.step-section-actions), .settings-section-heading > div:first-child { display: flex; min-width: 0; flex: 1 1 auto; flex-direction: column; gap: 2px; }
+:is(.section-heading, .step-section-heading, .settings-section-heading) h2 { margin: 0; color: var(--text); font-size: var(--font-lg); font-weight: var(--weight-semibold); line-height: 1.25; }
+.section-heading > div > .muted, .step-section-heading > div > small, .settings-section-heading > div > p, .settings-section-heading > p { margin: 0; color: var(--muted); font-size: var(--font-small); font-weight: var(--weight-regular); line-height: 1.35; }
+.step-section-heading > .step-section-actions, .section-heading > :last-child:not(:first-child) { margin-left: auto; }
+.step-section-heading > .section-icon { align-self: flex-start; }
+.step-section-heading:has(> div > small) > .section-icon { margin-top: 1px; }
+.section-heading:has(> h1) { border-bottom: 0; padding-bottom: 0; }
+details.card:not([open]) > summary.section-heading { margin: 0; padding-bottom: 0; border-bottom: 0; }
+.order-history-card .section-heading { margin-bottom: 0; }
+details.card[open].order-history-card > summary.section-heading { margin-bottom: var(--space-3); }

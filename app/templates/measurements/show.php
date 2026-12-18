@@ -47,7 +47,7 @@ $mobile = (bool) ($mobile ?? false); ?>
 
     <section class="card measurement-positions">
         <div class="section-heading measurement-toolbar">
-            <div><h2>Positionen</h2><span class="muted" data-position-summary></span></div>
+            <div><h2><span class="section-icon" data-icon="ruler" aria-hidden="true"></span>Positionen</h2><span class="muted" data-position-summary></span></div>
             <div class="measurement-filters">
                 <input type="search" data-position-search placeholder="Position oder Text suchen" aria-label="Positionen durchsuchen">
                 <select data-position-filter aria-label="Positionen filtern">
@@ -62,7 +62,7 @@ $mobile = (bool) ($mobile ?? false); ?>
     </section>
 
     <section class="card" data-totals-card>
-        <div class="section-heading"><div><h2>Summen</h2><span class="muted">Bewertung zu den verbindlichen Einzelpreisen; Nachlass bzw. Aufschlag des jeweiligen Angebots anteilig auf Normalpositionen.</span></div></div>
+        <div class="section-heading"><div><h2><span class="section-icon" data-icon="badge-euro" aria-hidden="true"></span>Summen</h2><span class="muted">Bewertung zu den verbindlichen Einzelpreisen; Nachlass bzw. Aufschlag des jeweiligen Angebots anteilig auf Normalpositionen.</span></div></div>
         <div data-totals></div>
     </section>
 

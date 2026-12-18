@@ -487,11 +487,6 @@
     renderInvoices();
     renderPayments();
     renderArchive();
-    // Abschnittsnummern fortlaufend (ohne Kostenrecht entfällt der Belegbereich).
-    let number = 0;
-    for (const element of root.querySelectorAll("[data-section-number]")) {
-      if (!element.closest("section, details").hidden) element.textContent = String(++number);
-    }
   }
 
   // ---------------------------------------------------------------------------

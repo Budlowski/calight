@@ -76,14 +76,18 @@ Nur lokale Lucide-SVGs (`assets/icons/lucide`, CSS-Klasse `.icon-<name>`), Grö�
 
 Reine Icon-Buttons brauchen `aria-label` und `title`.
 
-### Abschnittssymbole
+### Abschnittsüberschriften
 
-Detailseiten gliedern ihre Bereiche über eine Kopfmarke im Kreis vor der `h2`:
+Alle Bereichsüberschriften sehen gleich aus: **Symbol im Kreis · Titel 16 px · optionaler Untertitel 12 px darunter · Aktionen rechts · Haarlinie unten**. Schrittnummern (`.step-section-number`) werden nicht mehr verwendet; auch Seiten mit festem Ablauf (Tagesbericht, Rapport, Bestellung) gliedern über Symbole.
 
-- **Feste Reihenfolge** (Arbeitsablauf, z. B. Tagesbericht, Bestellung): Schrittnummer `.step-section-number`.
-- **Ohne feste Reihenfolge** (z. B. Objekt, Auftrag): Symbol `<h2><span class="section-icon" data-icon="…" aria-hidden="true"></span>Titel</h2>`. Untertitel rücken automatisch unter den Titel ein.
+```html
+<!-- Bereichskarte -->
+<div class="section-heading"><div><h2><span class="section-icon" data-icon="users" aria-hidden="true"></span>Ansprechpartner (2)</h2><span class="muted">Untertitel</span></div><button …>Aktion</button></div>
+<!-- Formularabschnitt -->
+<div class="step-section-heading"><span class="section-icon" data-icon="clock-3" aria-hidden="true"></span><div><h2>Arbeitszeiten</h2><small>Untertitel</small></div><div class="step-section-actions">…</div></div>
+```
 
-Pro Seite nur eine der beiden Formen. Das Symbol entspricht dem der Hauptnavigation:
+Zählt ein Skript die Überschrift hoch, gehört der Text in ein eigenes `<span>`, damit das Symbol erhalten bleibt. Einstellungsseiten (`.settings-section-heading`) folgen derselben Typografie ohne Symbol. Das Symbol entspricht dem der Hauptnavigation:
 
 | Bereich | Icon |
 |---|---|
@@ -100,6 +104,13 @@ Pro Seite nur eine der beiden Formen. Das Symbol entspricht dem der Hauptnavigat
 | Bestellungen | `shopping-cart` |
 | Dokumente | `files` |
 | Verlauf | `history` |
+| Zuordnung/Grunddaten | `clipboard-list` |
+| Tätigkeitsbeschreibung | `wrench` |
+| Bemerkungen | `info` |
+| Fotos und Anhänge | `image-plus` |
+| Kaufmännisches, Summen, Zahlungen | `badge-euro` |
+| Lieferungen, Lieferant | `truck` |
+| Objekte | `building` |
 
 ## Suchfelder für Stammdaten
 

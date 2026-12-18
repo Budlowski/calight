@@ -27,7 +27,7 @@
     <!-- 1. Bestellung: Ansicht, Bearbeiten über eigene Aktion -->
     <section class="card form-stack" data-order-section>
         <div class="step-section-heading">
-            <span class="step-section-number" data-section-number>1</span>
+            <span class="section-icon" data-icon="shopping-cart" aria-hidden="true"></span>
             <div><h2>Bestellung</h2><small data-order-hint></small></div>
             <div class="step-section-actions" data-order-actions></div>
         </div>
@@ -72,7 +72,7 @@
     <!-- 2.–5. Vorgänge: Listen mit aufgabenbezogenen Dialogen -->
     <section class="card form-stack" data-event-section="confirmations">
         <div class="step-section-heading">
-            <span class="step-section-number" data-section-number>2</span>
+            <span class="section-icon" data-icon="clipboard-check" aria-hidden="true"></span>
             <div><h2>Auftragsbestätigungen</h2><small>Bestätigte Werte ändern weder den ursprünglichen Bestellwert noch die Ist-Kosten.</small></div>
             <div class="step-section-actions" data-event-actions="confirmations"></div>
         </div>
@@ -81,7 +81,7 @@
 
     <section class="card form-stack" data-event-section="deliveries">
         <div class="step-section-heading">
-            <span class="step-section-number" data-section-number>3</span>
+            <span class="section-icon" data-icon="truck" aria-hidden="true"></span>
             <div><h2>Lieferungen</h2><small>Der Lieferstatus ergibt sich aus der zuletzt erfassten Lieferung oder Korrektur.</small></div>
             <div class="step-section-actions" data-event-actions="deliveries"></div>
         </div>
@@ -90,7 +90,7 @@
 
     <section class="card form-stack" data-event-section="invoices" hidden>
         <div class="step-section-heading">
-            <span class="step-section-number" data-section-number>4</span>
+            <span class="section-icon" data-icon="file-text" aria-hidden="true"></span>
             <div><h2>Rechnungen und Gutschriften</h2><small>Ist-Kosten entstehen aus den Belegen oder einem direkt erfassten Betrag – nie aus beidem.</small></div>
             <div class="step-section-actions" data-event-actions="invoices"></div>
         </div>
@@ -99,7 +99,7 @@
 
     <section class="card form-stack" data-event-section="payments">
         <div class="step-section-heading">
-            <span class="step-section-number" data-section-number>5</span>
+            <span class="section-icon" data-icon="badge-euro" aria-hidden="true"></span>
             <div><h2>Zahlungen</h2><small>Zahlungsvermerke verändern die Ist-Kosten nicht.</small></div>
             <div class="step-section-actions" data-event-actions="payments"></div>
         </div>
@@ -109,7 +109,7 @@
     <!-- 6. Dokumente und Verlauf (einklappbar) -->
     <details class="card purchase-archive" data-archive-section>
         <summary class="step-section-heading">
-            <span class="step-section-number" data-section-number>6</span>
+            <span class="section-icon" data-icon="history" aria-hidden="true"></span>
             <div><h2>Dokumente und Verlauf</h2><small data-archive-hint></small></div>
         </summary>
         <div class="form-stack">

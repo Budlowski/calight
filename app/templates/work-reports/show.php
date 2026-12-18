@@ -39,7 +39,7 @@ $mobile = (bool) ($mobile ?? false); ?>
 
     <form class="card form-stack work-report-proof" data-proof novalidate>
         <div class="step-section-heading">
-            <span class="step-section-number">1</span>
+            <span class="section-icon" data-icon="clipboard-check" aria-hidden="true"></span>
             <div><h2>Leistungsnachweis</h2><small data-proof-hint>Ausgeführte Arbeiten, Stunden und Material</small></div>
         </div>
         <div class="form-grid work-report-head-grid">
@@ -66,7 +66,7 @@ $mobile = (bool) ($mobile ?? false); ?>
 
     <section class="card form-stack work-report-billing" data-billing-section hidden>
         <div class="step-section-heading">
-            <span class="step-section-number">2</span>
+            <span class="section-icon" data-icon="badge-euro" aria-hidden="true"></span>
             <div><h2>Kaufmännische Bearbeitung</h2><small>Abrechnungspositionen mit Verkaufspreisen – nur für das Büro sichtbar. Der Leistungsnachweis bleibt unverändert.</small></div>
             <div class="step-section-actions" data-billing-tools>
                 <button class="button button-light button-small" type="button" data-billing-prefill data-icon="copy">Aus Leistungsnachweis übernehmen</button>

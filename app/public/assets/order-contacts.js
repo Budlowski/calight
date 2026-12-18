@@ -11,7 +11,7 @@
   const form = root.querySelector("[data-contacts-add]");
   const select = form.elements.personId;
   const message = root.querySelector("[data-contacts-message]");
-  const heading = root.querySelector("h2");
+  const heading = root.querySelector("[data-contacts-title]") || root.querySelector("h2");
   let contacts = JSON.parse(root.dataset.contacts || "[]");
   // Personen unter den Ansprechpartnern des Auftragsobjekts (eigene Gruppe, Migration 0063).
   const objectPersons = JSON.parse(root.dataset.objectContacts || "[]");

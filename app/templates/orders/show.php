@@ -104,7 +104,7 @@ $openMaterial=count($materialRequests??[]);
     <section class="card order-contacts-card" data-order-contacts data-order-id="<?= $escape($order['id']) ?>" data-customer-id="<?= $escape((string)$order['customerId']) ?>"
         data-contacts="<?= $escape(json_encode($order['contacts'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>"
         data-object-contacts="<?= $escape(json_encode(array_values(array_filter($order['objectContacts'] ?? [], static fn (array $c): bool => $c['assignable'])), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>"<?= $canWriteOrders ? ' data-editable="1"' : '' ?>>
-        <div class="section-heading"><div><h2><span class="section-icon" data-icon="users" aria-hidden="true"></span>Ansprechpartner (<?= count($order['contacts']) ?>)</h2></div></div>
+        <div class="section-heading"><div><h2><span class="section-icon" data-icon="users" aria-hidden="true"></span><span data-contacts-title>Ansprechpartner (<?= count($order['contacts']) ?>)</span></h2></div></div>
         <div class="notice" data-contacts-message role="status" hidden></div>
         <ul class="order-contact-list" data-contacts-list>
             <?php foreach ($order['contacts'] as $contact): ?>

@@ -23,7 +23,7 @@ $mobile=(bool)($mobile??false); ?>
     <div class="notice" data-message role="status" hidden></div>
     <form id="daily-report-form" class="card form-stack detail-form-card" novalidate>
         <section class="report-form-section">
-            <div class="step-section-heading"><span class="step-section-number">1</span><div><h2>Zuordnung und Grunddaten</h2></div></div>
+            <div class="step-section-heading"><span class="section-icon" data-icon="clipboard-list" aria-hidden="true"></span><div><h2>Zuordnung und Grunddaten</h2></div></div>
             <div class="report-assignment-box" data-assignment></div>
             <div class="report-head-grid">
                 <label><span class="field-label">Berichtsdatum <span aria-hidden="true">*</span></span><input name="reportDate" type="date" required></label>
@@ -31,15 +31,15 @@ $mobile=(bool)($mobile??false); ?>
             </div>
         </section>
         <section class="report-form-section">
-            <div class="step-section-heading"><span class="step-section-number">2</span><div><h2>Tätigkeitsbeschreibung</h2><small>Ausgeführte Arbeiten dokumentieren</small></div></div>
+            <div class="step-section-heading"><span class="section-icon" data-icon="wrench" aria-hidden="true"></span><div><h2>Tätigkeitsbeschreibung</h2><small>Ausgeführte Arbeiten dokumentieren</small></div></div>
             <label><span class="field-label">Tätigkeitsbeschreibung <span aria-hidden="true">*</span></span><textarea name="activities" rows="4" maxlength="10000" required></textarea></label>
         </section>
         <section class="report-form-section">
-            <div class="step-section-heading"><span class="step-section-number">3</span><div><h2>Bemerkungen</h2><small>Optionale ergänzende Hinweise</small></div></div>
+            <div class="step-section-heading"><span class="section-icon" data-icon="info" aria-hidden="true"></span><div><h2>Bemerkungen</h2><small>Optionale ergänzende Hinweise</small></div></div>
             <label><span class="field-label">Bemerkungen (optional)</span><textarea name="notes" rows="3" maxlength="10000"></textarea></label>
         </section>
         <section class="report-form-section report-time-section">
-            <div class="step-section-heading"><span class="step-section-number">4</span><div><h2>Arbeitszeiten</h2><small data-time-summary>0 Stunden erfasst</small></div><div class="step-section-actions"><button class="button button-light button-small" type="button" data-add-entry data-icon="plus">Stunden hinzufügen</button></div></div>
+            <div class="step-section-heading"><span class="section-icon" data-icon="clock-3" aria-hidden="true"></span><div><h2>Arbeitszeiten</h2><small data-time-summary>0 Stunden erfasst</small></div><div class="step-section-actions"><button class="button button-light button-small" type="button" data-add-entry data-icon="plus">Stunden hinzufügen</button></div></div>
             <div data-entries></div>
         </section>
         <p class="field-error" data-error hidden></p>
@@ -47,7 +47,7 @@ $mobile=(bool)($mobile??false); ?>
 
     <section class="card report-extra-section" aria-labelledby="report-attachments-heading">
         <div class="step-section-heading">
-            <span class="step-section-number">5</span>
+            <span class="section-icon" data-icon="image-plus" aria-hidden="true"></span>
             <div><h2 id="report-attachments-heading">Fotos und Anhänge</h2><small data-attachment-summary>Fotos, PDF- oder Textdateien bis 15 MB</small></div>
             <div class="step-section-actions" data-attachment-actions hidden>
                 <label class="button button-light button-small file-button" data-icon="plus">Foto aufnehmen<input type="file" accept="image/*" capture="environment" data-attachment-input></label>
@@ -61,7 +61,7 @@ $mobile=(bool)($mobile??false); ?>
     <?php // Materialbedarf gehört zur Beschaffung: ohne Modul nur vorhandene Anforderungen lesend (sonst ausgeblendet). ?>
     <section class="card report-extra-section" aria-labelledby="report-material-heading" data-material-section<?= $moduleEnabled('procurement') ? '' : ' data-material-readonly hidden' ?>>
         <div class="step-section-heading">
-            <span class="step-section-number">6</span>
+            <span class="section-icon" data-icon="package" aria-hidden="true"></span>
             <div><h2 id="report-material-heading">Materialbedarf</h2><small><?= $moduleEnabled('procurement') ? 'Benötigtes Material an das Büro melden; wird sofort und unabhängig vom Bericht gespeichert.' : 'Beschaffung ist deaktiviert – vorhandene Anforderungen nur lesend.' ?></small></div>
             <?php if ($moduleEnabled('procurement')): ?><div class="step-section-actions"><button class="button button-light button-small" type="button" data-add-material data-icon="plus">Material anfordern</button></div><?php endif; ?>
         </div>
@@ -69,7 +69,7 @@ $mobile=(bool)($mobile??false); ?>
     </section>
 
     <section class="card report-extra-section" data-lifecycle hidden aria-labelledby="report-lifecycle-heading">
-        <div class="step-section-heading"><div><h2 id="report-lifecycle-heading">Verlauf und archivierte Fassungen</h2></div></div>
+        <div class="step-section-heading"><span class="section-icon" data-icon="history" aria-hidden="true"></span><div><h2 id="report-lifecycle-heading">Verlauf und archivierte Fassungen</h2></div></div>
         <div data-lifecycle-content></div>
     </section>
 </div>
