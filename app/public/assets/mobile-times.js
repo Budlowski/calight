@@ -178,11 +178,13 @@
   const canEdit = () => !readOnlyModule && Boolean(state.day?.canEdit);
   const periodType = () => (state.view === "month" ? "month" : "week");
 
+  // Erfolg und Fehler als Toast, Warnungen (z. B. gesperrter Tag) bleiben im Kontext.
   function showMessage(text, type = "success") {
-    message.textContent = text;
-    message.className = `notice notice-${type}`;
-    message.hidden = !text;
-    if (text && type === "success") setTimeout(() => { if (message.textContent === text) message.hidden = true; }, 4000);
+    if (!text) {
+      message.hidden = true;
+      return;
+    }
+    Calight.notify(message, text, type);
   }
 
   function writeUrl(push = false) {

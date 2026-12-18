@@ -36,7 +36,8 @@
   };
   form.elements.validityMode.addEventListener('change',updateConditionalFields);
   form.elements.taxMode.addEventListener('change',updateConditionalFields);
-  const notify=(text,type='success')=>{message.textContent=text;message.className=`notice notice-${type}`;message.hidden=false;};
+  // Rückmeldungen als Toast (Warnungen bleiben im Kontext), siehe Calight.notify.
+  const notify=(text,type='success')=>Calight.notify(message,text,type);
   const showLogo=()=>preview.innerHTML=logoData?`<img class="settings-logo-preview" src="${logoData}" alt="Aktuelles Firmenlogo">`:'<span class="muted">Kein Logo hinterlegt</span>';
   fetch('/api/settings',{credentials:'same-origin'}).then(async response=>{
     const result=await response.json();
