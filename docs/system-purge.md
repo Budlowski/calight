@@ -16,7 +16,7 @@ Code:
 | Bereich | Tabellen (zusätzlich zur Haupttabelle) | Zeitraum |
 |---|---|---|
 | Kunden | Ansprechpartner, Adressen, frühere Kundenbezüge von Objekten dieses Kunden | – |
-| Objekte | frühere Kundenbezüge (`project_legacy_customers`) | – |
+| Objekte | frühere Kundenbezüge (`project_legacy_customers`), objektbezogene Ansprechpartner (`project_contacts`, nur die Zuordnung) | – |
 | Aufträge einschließlich Nachträge | Statusverlauf, Mitarbeiterzuordnung, angenommene Nachträge, Nachtragsdokumente (`offers` mit `document_type = 'change_order'`) | – |
 | Angebote einschließlich Revisionen | alle Revisionen (`document_type = 'offer'`), JSON/Snapshots/PDFs unter `APP_OFFERS_PATH` | – |
 | Aufmaße | Positionen, Summen, archivierte PDFs | – |
@@ -125,3 +125,5 @@ Bereich „Kontakte“ (Stammdaten): `contacts`, `contact_relations`, `contact_e
 ## Hinweis Phase 4.5
 
 Die Konsolidierung hat keine Tabellen hinzugefügt oder entfernt. Die eingefrorenen Altstrukturen (`customer_contacts`, `customer_addresses`, Altspalten in `customers`/`suppliers`) werden weiterhin mit ihrem Bereich bereinigt.
+
+Seit Migration `0063` gehören objektbezogene Ansprechpartner (`project_contacts`) zum Bereich „Objekte“. Werden Kontakte bereinigt, entfallen auch ihre Objektzuordnungen (in der Vorschau aufgeführt); die Objekte selbst bleiben erhalten.

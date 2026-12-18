@@ -101,8 +101,9 @@ $openMaterial=count($materialRequests??[]);
     </section>
     <?php // Phase 4.3: Ansprechpartner des Auftrags (mehrere, höchstens ein Hauptansprechpartner). Bearbeitung mit orders.write. ?>
     <section class="card order-contacts-card" data-order-contacts data-order-id="<?= $escape($order['id']) ?>" data-customer-id="<?= $escape((string)$order['customerId']) ?>"
-        data-contacts="<?= $escape(json_encode($order['contacts'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>"<?= $canWriteOrders ? ' data-editable="1"' : '' ?>>
-        <div class="section-heading"><div><h2>Ansprechpartner (<?= count($order['contacts']) ?>)</h2><span class="muted">Personen des Kunden für diesen Auftrag</span></div></div>
+        data-contacts="<?= $escape(json_encode($order['contacts'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>"
+        data-object-contacts="<?= $escape(json_encode(array_values(array_filter($order['objectContacts'] ?? [], static fn (array $c): bool => $c['assignable'])), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>"<?= $canWriteOrders ? ' data-editable="1"' : '' ?>>
+        <div class="section-heading"><div><h2>Ansprechpartner (<?= count($order['contacts']) ?>)</h2><span class="muted">Personen des Kunden oder des Objekts für diesen Auftrag</span></div></div>
         <div class="notice" data-contacts-message role="status" hidden></div>
         <ul class="order-contact-list" data-contacts-list>
             <?php foreach ($order['contacts'] as $contact): ?>
@@ -116,6 +117,15 @@ $openMaterial=count($materialRequests??[]);
                 <label><span class="visually-hidden">Ansprechpartner hinzufügen</span><select name="personId"><option value="">Ansprechpartner hinzufügen …</option></select></label>
                 <button class="button button-light" type="submit" data-icon="plus">Zuordnen</button>
             </form>
+        <?php endif; ?>
+        <?php if (($order['objectContacts'] ?? []) !== []): ?>
+            <h3 class="order-object-contacts-heading">Ansprechpartner am Objekt</h3>
+            <ul class="order-contact-list">
+                <?php foreach ($order['objectContacts'] as $contact): ?>
+                    <li><span><strong><?= $escape($contact['name']) ?></strong><?php if ($contact['organization'] !== ''): ?> <span class="muted">· <?= $escape($contact['organization']) ?></span><?php endif; ?> <span class="muted">· <?= $escape($contact['function']) ?></span><?php if ($contact['primary']): ?> <span class="status-badge status-active">Hauptansprechpartner</span><?php endif; ?><?php if ($contact['note'] !== ''): ?><small class="muted project-contact-note"><?= $escape($contact['note']) ?></small><?php endif; ?></span>
+                        <span class="order-contact-links"><?php foreach (array_unique(array_filter([$contact['mobile'], $contact['phone']])) as $phone): ?><a href="tel:<?= $escape(preg_replace('/[^0-9+]/', '', $phone)) ?>" data-icon="phone"><?= $escape($phone) ?></a><?php endforeach; ?><?php if ($contact['email'] !== ''): ?><a href="mailto:<?= $escape($contact['email']) ?>" data-icon="mail"><?= $escape($contact['email']) ?></a><?php endif; ?></span></li>
+                <?php endforeach; ?>
+            </ul>
         <?php endif; ?>
     </section>
     <?php if ($canWriteOrders): // Sichtbarkeit für Monteure: Zuordnung nur über die Mitarbeiter-ID (Büro, orders.write). ?>

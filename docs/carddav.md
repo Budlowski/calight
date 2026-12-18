@@ -215,3 +215,7 @@ Abgeglichene vCards werden unverändert gespeichert. Doppelte Telefonnummern ode
 ## Standardbuch und abgeschaltetes Modul (Phase 4.5)
 
 Kontaktanlage und Partnerauswahl (Schnellanlage in Vorgängen) verwenden dasselbe Zielbuch: die Einstellung `contacts.new_contact_book`, sonst das lokale Standardbuch, und dieselbe Schreibprüfung. Ist das Modul abgeschaltet oder das gewählte externe Buch nicht beschreibbar, bietet die Auswahl keine Neuanlage an und eine Anlage ohne ausdrückliche Buchwahl wird abgelehnt – es wird nie stillschweigend lokal gespeichert. Ein lokales Buch kann weiterhin bewusst gewählt werden. Die Einstellung des externen Standardbuchs bleibt erhalten und gilt wieder, sobald das Modul eingeschaltet ist.
+
+## Objektbezogene Ansprechpartner (Migration 0063)
+
+Die Zuordnung von Kontakten zu Objekten (Rolle, Bemerkung, Hauptansprechpartner) ist ausschließlich lokal in `project_contacts` gespeichert und wird nie in vCards oder auf den CardDAV-Server geschrieben. Eine Objektzuordnung zählt als Verwendung: Wird ein solcher Kontakt auf dem Server gelöscht, bleibt er als „Quelle fehlt“ (`source_missing`) erhalten und wird in Objekt- und Kontaktansicht gekennzeichnet; eine Neuzuordnung ist dann nicht möglich.

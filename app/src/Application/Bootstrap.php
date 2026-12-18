@@ -151,7 +151,7 @@ final readonly class Bootstrap
         $cardDavBooks = $this->cardDavBooks($root, $cardDavSync, $modules);
         $customerProjects = new CustomerProjectController(
             $view,
-            new CustomerProjectService(new CustomerProjectRepository($this->pdo), $numberRanges),
+            new CustomerProjectService(new CustomerProjectRepository($this->pdo), $numberRanges, $contactBookAccess),
             $offerService,
             $orderService,
             $contactManagement,

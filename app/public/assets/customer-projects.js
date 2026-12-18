@@ -120,7 +120,8 @@
           method: "POST",
           body: { ...data, status: "active", autoProjectNumber: !data.projectNumber, siteCountry: "Deutschland" },
         });
-        location.assign(projectHref(saved));
+        // Direkt im Formular weiter (Ansprechpartner zuordnen); Abbrechen führt zur Detailansicht.
+        location.assign(`${projectHref(saved)}/edit`);
       },
     });
   }

@@ -13,6 +13,8 @@
   const message = root.querySelector("[data-contacts-message]");
   const heading = root.querySelector("h2");
   let contacts = JSON.parse(root.dataset.contacts || "[]");
+  // Personen unter den Ansprechpartnern des Auftragsobjekts (eigene Gruppe, Migration 0063).
+  const objectPersons = JSON.parse(root.dataset.objectContacts || "[]");
   let partner = null;
 
   const tel = (value) => `tel:${String(value).replace(/[^0-9+]/g, "")}`;
@@ -28,8 +30,13 @@
         </span></li>`).join("") : '<li class="muted">Keine Ansprechpartner zugeordnet.</li>';
     const assigned = new Set(contacts.map((contact) => contact.id));
     const available = (partner?.persons || []).filter((person) => !assigned.has(person.id));
-    select.innerHTML = `<option value="">${available.length ? "Ansprechpartner hinzufügen …" : "Keine weiteren Ansprechpartner"}</option>`
-      + available.map((person) => `<option value="${esc(person.id)}">${esc(CalightPartnerPicker.personLabel(person))}</option>`).join("")
+    const customerIds = new Set(available.map((person) => person.id));
+    const objectAvailable = objectPersons.filter((person) => !assigned.has(person.id) && !customerIds.has(person.id));
+    const option = (person) => `<option value="${esc(person.id)}">${esc(CalightPartnerPicker.personLabel(person))}</option>`;
+    select.innerHTML = `<option value="">${available.length || objectAvailable.length ? "Ansprechpartner hinzufügen …" : "Keine weiteren Ansprechpartner"}</option>`
+      + (objectAvailable.length
+        ? `<optgroup label="Ansprechpartner des Kunden">${available.map(option).join("")}</optgroup><optgroup label="Ansprechpartner am Objekt">${objectAvailable.map(option).join("")}</optgroup>`
+        : available.map(option).join(""))
       + (partner?.capabilities?.createPerson || partner?.capabilities?.linkPerson ? '<option value="__new">Neuen Ansprechpartner anlegen oder verknüpfen …</option>' : "");
   }
 

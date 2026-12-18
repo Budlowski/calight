@@ -7,6 +7,7 @@ namespace App\Application;
 use App\Domain\Customer\CustomerProjectValidationException;
 use App\Infrastructure\Persistence\CustomerProjectRepository;
 use App\Infrastructure\Persistence\NumberRangeRepository;
+use App\Security\ContactBookAccess;
 use App\Support\Clock;
 use App\Support\ListQuery;
 use App\Support\Uuid;
@@ -26,6 +27,18 @@ final readonly class CustomerProjectService
 
     /** @return array<string,mixed> */
     public function project(string $id):array{return $this->projectById($id);}
+
+    /**
+     * Objektbezogene Ansprechpartner (Migration 0063) für Detail- und Bearbeitungsseite.
+     *
+     * @param array<string,mixed> $actor
+     * @return list<array<string,mixed>>
+     */
+    public function contacts(string $id, array $actor): array
+    {
+        $this->requireProject($id);
+        return $this->projectContacts()->forProject($id, $actor, $this->books);
+    }
     /**
      * Objektstammdaten mit dem Nachweis eines früheren Kundenbezugs (vor Migration 0055).
      *
@@ -42,8 +55,34 @@ final readonly class CustomerProjectService
         ];
         return $project;
     }
-    public function __construct(private CustomerProjectRepository $repository, private NumberRangeRepository $numberRanges)
+    /**
+     * $books ist für das Speichern objektbezogener Ansprechpartner nötig (Leserecht im Kontaktbuch
+     * bei neuen Zuordnungen); ohne bleiben Anfragen mit „contacts“ abgelehnt.
+     */
+    public function __construct(private CustomerProjectRepository $repository, private NumberRangeRepository $numberRanges, private ?ContactBookAccess $books = null)
     {
+    }
+
+    private function projectContacts(): ProjectContacts
+    {
+        return new ProjectContacts($this->repository->pdo());
+    }
+
+    /**
+     * Ansprechpartner mit dem Objekt speichern (nur wenn „contacts“ mitgesendet wird).
+     *
+     * @param array<string,mixed> $input
+     * @param array<string,mixed>|null $actor
+     */
+    private function saveContacts(string $id, array $input, ?array $actor, string $now): void
+    {
+        if (!array_key_exists('contacts', $input)) {
+            return;
+        }
+        if ($this->books === null || $actor === null) {
+            $this->fail('Ansprechpartner können hier nicht gespeichert werden.');
+        }
+        $this->projectContacts()->replace($id, $input['contacts'], $actor, $this->books, $now);
     }
 
     /**
@@ -83,8 +122,11 @@ final readonly class CustomerProjectService
         return $page;
     }
 
-    /** @param array<string,mixed> $input */
-    public function createProject(array $input): array
+    /**
+     * @param array<string,mixed> $input
+     * @param array<string,mixed>|null $actor für objektbezogene Ansprechpartner
+     */
+    public function createProject(array $input, ?array $actor = null): array
     {
         $data = $this->projectData($input); $data['id'] = Uuid::v4(); $data['created_at'] = $data['updated_at'] = Clock::now();
         $this->repository->begin();
@@ -93,17 +135,26 @@ final readonly class CustomerProjectService
             $data['project_number'] = $number === null
                 ? $this->numberRanges->allocate('project', 'project', $data['id'], Uuid::v4(), new DateTimeImmutable())
                 : $this->numberRanges->reserveManual('project', 'project', $data['id'], Uuid::v4(), $number, new DateTimeImmutable());
-            $this->repository->insertProject($data); $this->repository->commit();
+            $this->repository->insertProject($data); $this->saveContacts($data['id'], $input, $actor, $data['updated_at']); $this->repository->commit();
         } catch (Throwable $e) { $this->repository->rollBack(); $this->writeError($e); }
         return $this->projectById($data['id']);
     }
 
-    /** @param array<string,mixed> $input */
-    public function updateProject(string $id, array $input): array
+    /**
+     * Objekt speichern. Mit „updatedAt“ (Stand beim Öffnen) wird eine zwischenzeitliche Änderung
+     * durch andere erkannt und abgelehnt, statt sie still zu überschreiben.
+     *
+     * @param array<string,mixed> $input
+     * @param array<string,mixed>|null $actor für objektbezogene Ansprechpartner
+     */
+    public function updateProject(string $id, array $input, ?array $actor = null): array
     {
-        $current = $this->requireProject($id); $data = $this->projectData($input); $data['id'] = $id; $data['updated_at'] = Clock::now();
+        $this->requireProject($id); $data = $this->projectData($input); $data['id'] = $id; $data['updated_at'] = Clock::now();
         $this->repository->begin();
         try {
+            $current = $this->requireProject($id);
+            $expected = trim((string) ($input['updatedAt'] ?? ''));
+            if ($expected !== '' && $expected !== (string) $current['updated_at']) $this->fail('Das Objekt wurde zwischenzeitlich geändert. Bitte die Seite neu laden.');
             if ($current['project_number'] === null) {
                 $manual = $this->nullable($input, 'projectNumber', 100);
                 $number = filter_var($input['autoProjectNumber'] ?? false, FILTER_VALIDATE_BOOL) || $manual === null
@@ -111,7 +162,7 @@ final readonly class CustomerProjectService
                     : $this->numberRanges->reserveManual('project', 'project', $id, Uuid::v4(), $manual, new DateTimeImmutable());
                 $this->repository->setProjectNumber($id, $number);
             }
-            $this->repository->updateProject($data); $this->repository->commit();
+            $this->repository->updateProject($data); $this->saveContacts($id, $input, $actor, $data['updated_at']); $this->repository->commit();
         } catch (Throwable $e) { $this->repository->rollBack(); $this->writeError($e); }
         return $this->projectById($id);
     }

@@ -44,15 +44,22 @@ final readonly class CustomerProjectController
             }
             return $this->view->render('projects/show', $data);
         }));
-        $router->add('GET','/projects/{id}/edit',fn(Request $r,array $p):Response=>$this->page(fn()=>$this->view->render('projects/edit',['project'=>$this->service->project($p['id'])])));
+        $router->add('GET','/projects/{id}/edit',fn(Request $r,array $p):Response=>$this->page(function () use ($p): Response {
+            try {
+                $project = $this->service->project($p['id']);
+            } catch (CustomerProjectValidationException) {
+                return new Response('Objekt nicht gefunden.', 404);
+            }
+            return $this->view->render('projects/edit', ['project' => $project, 'contacts' => $this->service->contacts($p['id'], Session::user() ?? [])]);
+        }));
         $router->add('GET', '/api/projects', fn (Request $r): Response => $this->api(fn () => Response::json(['data' => $this->service->projectPage($r->query)])));
         $router->add('GET', '/api/customer-projects', fn (): Response => $this->api(fn () => Response::json($this->service->overview())));
         // Frühere Kunden-Schreib-API (Phase 4.5 entfernt): verständliche Ablehnung statt 404.
         foreach ([['POST', '/api/customers'], ['PUT', '/api/customers/{id}'], ['POST', '/api/customers/{id}/copy'], ['POST', '/api/customers/{id}/archive']] as [$method, $path]) {
             $router->add($method, $path, fn (): Response => $this->api(fn () => self::removed()));
         }
-        $router->add('POST', '/api/projects', fn (Request $r): Response => $this->mutation($r, fn ($d) => $this->service->createProject($d), 201));
-        $router->add('PUT', '/api/projects/{id}', fn (Request $r, array $p): Response => $this->mutation($r, fn ($d) => $this->service->updateProject($p['id'], $d)));
+        $router->add('POST', '/api/projects', fn (Request $r): Response => $this->mutation($r, fn ($d) => $this->service->createProject($d, Session::user() ?? []), 201));
+        $router->add('PUT', '/api/projects/{id}', fn (Request $r, array $p): Response => $this->mutation($r, fn ($d) => $this->service->updateProject($p['id'], $d, Session::user() ?? []) + ['contacts' => $this->service->contacts($p['id'], Session::user() ?? [])]));
     }
 
     /**
@@ -66,7 +73,7 @@ final readonly class CustomerProjectController
         $project = $this->service->projectDetail($id);
         $offers = $this->offers !== null && Session::can('offers.read') ? $this->offers->overview($id) : [];
         $orders = $this->orders !== null && Session::can('orders.read') ? $this->orders->forProject($id, Session::user() ?? []) : [];
-        return ['project' => $project, 'offers' => $offers, 'orders' => $orders];
+        return ['project' => $project, 'offers' => $offers, 'orders' => $orders, 'contacts' => $this->service->contacts($id, Session::user() ?? [])];
     }
 
     /** Weiterleitung einer Kundenrolle auf ihren Kontakt (nur mit Leserecht im Kontaktbuch). */

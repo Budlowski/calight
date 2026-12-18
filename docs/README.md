@@ -119,6 +119,7 @@ Die folgenden Funktionen sind geplant und teilweise noch nicht implementiert.
 | 4.4 | Optionales Modul „CardDAV-Anbindung“: externe Kontaktbücher synchronisieren und bearbeiten | 4.4.1–4.4.2 implementiert (Verbindungen, Einbinden, lesender Abgleich); Schreiben geplant |
 | 4.4.4 | Abschluss Kontaktverwaltung (ohne Dublettenverwaltung/Zusammenführen) | Implementiert (`0062`) |
 | 4.5 | Konsolidierung der bisherigen Kunden- und Lieferantenverwaltung | Implementiert |
+| 4.6 | Objektbezogene Ansprechpartner (Eigentümer, Betreiber, Hausmeister …) | Implementiert |
 
 Die Reihenfolge und der Funktionsumfang können sich während der Entwicklung ändern.
 

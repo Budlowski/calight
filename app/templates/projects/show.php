@@ -61,6 +61,37 @@ $legacy = $project['legacyCustomer'];
 
     <div class="notice" data-message role="status" hidden></div>
 
+    <?php
+    // Objektbezogene Ansprechpartner (Migration 0063): Hauptansprechpartner zuerst, direkt anrufbar.
+    $contactStatusNotes = ['archived' => 'Kontakt archiviert', 'source_missing' => 'Externe Quelle fehlt'];
+    $telHref = static fn (string $phone): string => 'tel:' . preg_replace('/[^0-9+]/', '', $phone);
+    ?>
+    <section class="card project-contacts-card" aria-labelledby="project-contacts-title">
+        <div class="section-heading"><div><h2 id="project-contacts-title">Ansprechpartner</h2><span class="muted"><?= count($contacts) ?> Einträge</span></div></div>
+        <?php if ($contacts === []): ?>
+            <p class="empty-state">Noch keine Ansprechpartner zugeordnet.<?= $canWriteProject ? ' Zuordnen unter „Bearbeiten“.' : '' ?></p>
+        <?php else: ?>
+            <ul class="project-contact-list">
+                <?php foreach ($contacts as $contact): ?>
+                    <li class="project-contact-item<?= $contact['primary'] ? ' is-primary' : '' ?>">
+                        <div class="project-contact-main">
+                            <strong><?php if ($contact['canOpen']): ?><a href="/contacts/<?= $escape(rawurlencode($contact['contactId'])) ?>"><?= $escape($contact['name']) ?></a><?php else: ?><?= $escape($contact['name']) ?><?php endif; ?></strong>
+                            <?php if ($contact['organization'] !== ''): ?><span class="muted">· <?= $escape($contact['organization']) ?></span><?php endif; ?>
+                            <span class="status-badge"><?= $escape($contact['roleName']) ?></span>
+                            <?php if ($contact['primary']): ?><span class="status-badge status-active">Hauptansprechpartner</span><?php endif; ?>
+                            <?php if (isset($contactStatusNotes[$contact['contactStatus']])): ?><span class="status-badge status-archived"><?= $escape($contactStatusNotes[$contact['contactStatus']]) ?></span><?php endif; ?>
+                            <?php if ($contact['note'] !== ''): ?><p class="muted project-contact-note"><?= $escape($contact['note']) ?></p><?php endif; ?>
+                        </div>
+                        <div class="order-contact-links">
+                            <?php foreach (array_unique(array_filter([$contact['mobile'], $contact['phone']])) as $phone): ?><a href="<?= $escape($telHref($phone)) ?>" data-icon="phone"><?= $escape($phone) ?></a><?php endforeach; ?>
+                            <?php if ($contact['email'] !== ''): ?><a href="mailto:<?= $escape($contact['email']) ?>" data-icon="mail"><?= $escape($contact['email']) ?></a><?php endif; ?>
+                        </div>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        <?php endif; ?>
+    </section>
+
     <?php if ($canReadOffers): ?>
         <section class="card">
             <div class="section-heading">

@@ -85,7 +85,7 @@ final readonly class OrderService
  }
  /** Einsatzort und Ansprechpartner eines Auftrags (ohne kaufmännische Werte). @return array<string,mixed> */
  public function executionContext(string $id):array{return$this->orders->executionContext($id);}
- /** @return array<string,mixed> */ public function detail(string $id):array{$r=$this->orders->find($id);if(!$r)throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);$result=$this->map($r);$result['contacts']=$this->contactList($id,(string)$r['customer_id']);$result['history']=$this->orders->history($id);$result['projectHistory']=$this->orders->projectHistory($id);$result['acceptsNewWork']=OrderWorkRules::acceptsNewWork((string)$r['status']);$result['acceptsChanges']=OrderWorkRules::acceptsChanges((string)$r['status']);$result['basis']=$r['basis_json']!==null?json_decode((string)$r['basis_json'],true):null;$result['changeOrders']=$this->changeOrders($id);$accepted=$this->orders->acceptedAddenda($id);$addendaTotal=BigDecimal::zero();foreach($accepted as $item)$addendaTotal=$addendaTotal->plus((string)$item['net_total']);$result['originalNetTotal']=$result['basis']['calculation']['netTotal']??null;$result['acceptedAddendaNetTotal']=(string)$addendaTotal->toScale(2);$result['currentContractNetTotal']=$result['originalNetTotal']!==null?(string)BigDecimal::of((string)$result['originalNetTotal'])->plus($addendaTotal)->toScale(2):($accepted!==[]?(string)$addendaTotal->toScale(2):null);return$result;}
+ /** @return array<string,mixed> */ public function detail(string $id):array{$r=$this->orders->find($id);if(!$r)throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);$result=$this->map($r);$result['contacts']=$this->contactList($id,(string)$r['customer_id'],$r['project_id']!==null?(string)$r['project_id']:null);$result['objectContacts']=$this->objectContacts($r['project_id']!==null?(string)$r['project_id']:null);$result['history']=$this->orders->history($id);$result['projectHistory']=$this->orders->projectHistory($id);$result['acceptsNewWork']=OrderWorkRules::acceptsNewWork((string)$r['status']);$result['acceptsChanges']=OrderWorkRules::acceptsChanges((string)$r['status']);$result['basis']=$r['basis_json']!==null?json_decode((string)$r['basis_json'],true):null;$result['changeOrders']=$this->changeOrders($id);$accepted=$this->orders->acceptedAddenda($id);$addendaTotal=BigDecimal::zero();foreach($accepted as $item)$addendaTotal=$addendaTotal->plus((string)$item['net_total']);$result['originalNetTotal']=$result['basis']['calculation']['netTotal']??null;$result['acceptedAddendaNetTotal']=(string)$addendaTotal->toScale(2);$result['currentContractNetTotal']=$result['originalNetTotal']!==null?(string)BigDecimal::of((string)$result['originalNetTotal'])->plus($addendaTotal)->toScale(2):($accepted!==[]?(string)$addendaTotal->toScale(2):null);return$result;}
  /** @param array<string,mixed> $input */ public function createRegie(array $input):array{return$this->create('regie',$input,null,null);}
  /**
   * Aufträge eines Objekts für die Objektübersicht: je Auftrag Kunde, Status und Basisdaten, ohne
@@ -197,7 +197,7 @@ final readonly class OrderService
   if($type!=='offer'&&($error=$partners->selectionError('customer',$customer))!==null)throw new OrderValidationException([$error]);
   $contactRows=[];
   if($source!==null){$s=$this->pdo->prepare('SELECT contact_person_id FROM offers WHERE id=:id');$s->execute(['id'=>$source]);$person=$s->fetchColumn();if(is_string($person)&&$person!=='')$contactRows[]=['id'=>$person,'primary'=>true];}
-  else $contactRows=$this->contactInput($input['contacts']??[],$customer,[]);
+  else $contactRows=$this->contactInput($input['contacts']??[],$customer,[],$project);
   // Objekte sind kundenunabhängig. Aus einem Angebot wird dessen Objekt unverändert übernommen;
   // neue Zuordnungen (Regieaufträge) nur zu aktiven Objekten.
   if($project!==null){$p=$this->row('projects',$project);if(!$p)throw new OrderValidationException(['Das Objekt wurde nicht gefunden.']);if($type!=='offer'&&(string)$p['status']==='archived')throw new OrderValidationException(['Das Objekt ist archiviert. Bitte ein aktives Objekt auswählen.']);}
@@ -263,21 +263,26 @@ final readonly class OrderService
  {
   $order=$this->orders->find($id)??throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
   $existing=array_column($this->orders->contacts($id),'contact_id');
-  $rows=$this->contactInput($input['contacts']??[],(string)$order['customer_id'],$existing);
+  $rows=$this->contactInput($input['contacts']??[],(string)$order['customer_id'],$existing,$order['project_id']!==null?(string)$order['project_id']:null);
   $this->pdo->exec('BEGIN IMMEDIATE');try{$this->orders->replaceContacts($id,$rows,Clock::now());$this->pdo->commit();}catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw$e;}
   return$this->detail($id);
  }
  /**
+  * Neue Personen: aktive Ansprechpartner des Auftragskunden oder Personen unter den objektbezogenen
+  * Ansprechpartnern des Auftragsobjekts (Migration 0063). Eine Person wird dadurch weder Kunde noch
+  * Auftraggeber oder Rechnungsempfänger.
+  *
   * @param list<string> $existing bereits zugeordnete Kontakt-IDs (ohne erneute Beziehungsprüfung)
   * @return list<array{id:string,primary:bool}>
   */
- private function contactInput(mixed $contacts,string $customerId,array $existing):array
+ private function contactInput(mixed $contacts,string $customerId,array $existing,?string $projectId=null):array
  {
+  $objectPersons=array_column((new ProjectContacts($this->pdo))->assignablePersons($projectId),'id');
   if(!is_array($contacts)||count($contacts)>20)throw new OrderValidationException(['Ungültige Ansprechpartner (höchstens 20).']);
   $partners=new BusinessPartnerInfo($this->pdo);$rows=[];$primary=0;
   foreach($contacts as $entry){
    $person=trim((string)(is_array($entry)?($entry['id']??''):$entry));if($person===''||isset($rows[$person]))continue;
-   if(!in_array($person,$existing,true)&&($error=$partners->selectionError('customer',$customerId,$person,null,false))!==null)throw new OrderValidationException([$error]);
+   if(!in_array($person,$existing,true)&&!in_array($person,$objectPersons,true)&&($error=$partners->selectionError('customer',$customerId,$person,null,false))!==null)throw new OrderValidationException([$error]);
    $isPrimary=is_array($entry)&&(bool)($entry['primary']??false);$primary+=$isPrimary?1:0;
    $rows[$person]=['id'=>$person,'primary'=>$isPrimary];
   }
@@ -288,17 +293,34 @@ final readonly class OrderService
   * Zugeordnete Ansprechpartner mit Funktion (aus der Beziehung zum Auftragskunden) und
   * Kommunikationsdaten (Geschäftspartnerinformation des Auftrags, Konzept 7.3).
   *
+  * Personen aus den objektbezogenen Ansprechpartnern tragen ihre Objektrolle als Funktion.
+  *
   * @return list<array<string,mixed>>
   */
- private function contactList(string $orderId,string $customerId):array
+ private function contactList(string $orderId,string $customerId,?string $projectId=null):array
  {
-  $partners=new BusinessPartnerInfo($this->pdo);$customer=$partners->role('customer',$customerId);$result=[];
+  $partners=new BusinessPartnerInfo($this->pdo);$customer=$partners->role('customer',$customerId);$objects=new ProjectContacts($this->pdo);$result=[];
   foreach($this->orders->contacts($orderId) as $row){
    $person=$partners->person((string)$row['contact_id'],$customer['contact_id']??null);if($person===null)continue;
-   $result[]=['id'=>$person['id'],'name'=>$person['name'],'function'=>$person['function'],'primary'=>(int)$row['is_primary']===1,
-    'phone'=>$person['phone'],'mobile'=>$person['mobile'],'email'=>$person['email'],'inactive'=>$person['archived']||!$person['related']];
+   $objectRole=$person['related']?'':$objects->rolesOf($projectId,$person['id']);
+   $result[]=['id'=>$person['id'],'name'=>$person['name'],'function'=>$objectRole!==''?$objectRole.' (Objekt)':$person['function'],'primary'=>(int)$row['is_primary']===1,
+    'phone'=>$person['phone'],'mobile'=>$person['mobile'],'email'=>$person['email'],'inactive'=>$person['archived']||(!$person['related']&&$objectRole==='')];
   }
   return$result;
+ }
+ /**
+  * Objektbezogene Ansprechpartner des Auftragsobjekts (Ausführungsinformation, auch für Monteure im
+  * Rahmen ihrer sichtbaren Aufträge): ohne archivierte Kontakte, ohne Buchlink.
+  *
+  * @return list<array<string,mixed>>
+  */
+ public function objectContacts(?string $projectId):array
+ {
+  if($projectId===null)return[];
+  $rows=array_filter((new ProjectContacts($this->pdo))->forProject($projectId),static fn(array $c):bool=>$c['contactStatus']!=='archived');
+  return array_values(array_map(static fn(array $c):array=>['id'=>$c['contactId'],'name'=>$c['name'],'organization'=>$c['organization'],'kind'=>$c['kind'],
+   'function'=>$c['roleName'],'note'=>$c['note'],'primary'=>$c['primary'],'phone'=>$c['phone'],'mobile'=>$c['mobile'],'email'=>$c['email'],
+   'assignable'=>$c['kind']==='individual'&&$c['contactStatus']==='active'],$rows));
  }
  private function exists(string $table,string $id):bool{return$this->row($table,$id)!==null;} private function row(string $table,string $id):?array{$s=$this->pdo->prepare("SELECT * FROM {$table} WHERE id=:id");$s->execute(['id'=>$id]);$r=$s->fetch();return is_array($r)?$r:null;}
  /** @param array<string,mixed> $r @return array<string,mixed> */ private function map(array $r):array{return['id'=>$r['id'],'orderNumber'=>$r['order_number'],'customerId'=>$r['customer_id'],'customerName'=>$r['customer_name']??'','customerNumber'=>$r['customer_number']??null,'projectId'=>$r['project_id'],'projectName'=>$r['project_name']??null,'projectNumber'=>$r['project_number']??null,'sourceOfferId'=>$r['source_offer_id'],'sourceOfferNumber'=>$r['source_offer_number']??null,'sourceRevision'=>(int)($r['source_revision']??0),'orderType'=>$r['order_type'],'title'=>$r['title'],'description'=>$r['description'],'orderDate'=>$r['order_date'],'status'=>$r['status'],'updatedAt'=>$r['updated_at']];}

@@ -106,7 +106,7 @@ if (!$archived && $contact['kind'] === 'individual') {
     }
 }
 $purchaseStatusLabels = ['draft' => 'Entwurf', 'ordered' => 'Bestellt', 'cancelled' => 'Storniert'];
-$tabs = ['overview' => 'Übersicht', 'relations' => 'Beziehungen (' . count($activeRelations) . ')', 'roles' => 'Geschäftsrollen',
+$tabs = ['overview' => 'Übersicht', 'relations' => 'Beziehungen (' . (count($activeRelations) + count($contact['objects'] ?? [])) . ')', 'roles' => 'Geschäftsrollen',
     'processes' => 'Vorgänge (' . $processCount . ')', 'documents' => 'Dokumente'];
 $canManage = $permissions['roles'] && !$archived;
 $relationRow = static function (array $relation, bool $actions) use ($escape, $telHref): string {
@@ -286,6 +286,28 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 </div>
                 <?php if ($memberships === []): ?><p class="empty-state">Diese Person ist keinem anderen Kontakt zugeordnet.</p><?php endif; ?>
                 <div class="contact-relation-list"><?php foreach ($memberships as $relation) { echo $relationRow($relation, $canManage); } ?></div>
+            </section>
+        <?php endif; ?>
+        <?php if ($contact['objects'] !== null): ?>
+            <section class="card" aria-labelledby="contact-objects-title">
+                <div class="section-heading"><div><h2 id="contact-objects-title">Objekte</h2><span class="muted"><?= count($contact['objects']) ?> Zuordnungen</span></div></div>
+                <?php if ($contact['objects'] === []): ?>
+                    <p class="empty-state">Keinem Objekt als Ansprechpartner zugeordnet. Zuordnung erfolgt in der Objektbearbeitung.</p>
+                <?php else: ?>
+                    <ul class="project-contact-list">
+                        <?php foreach ($contact['objects'] as $object): ?>
+                            <li class="project-contact-item<?= $object['status'] === 'archived' ? ' archived-row' : '' ?>">
+                                <div class="project-contact-main">
+                                    <strong><a href="/projects/<?= $escape(rawurlencode($object['id'])) ?>"><?= $escape(trim(($object['number'] ?? '') . ' · ' . $object['name'], ' ·')) ?></a></strong>
+                                    <?php if ($object['city'] !== ''): ?><span class="muted">· <?= $escape($object['city']) ?></span><?php endif; ?>
+                                    <?php foreach ($object['roles'] as $roleName): ?><span class="status-badge"><?= $escape($roleName) ?></span><?php endforeach; ?>
+                                    <?php if ($object['primary']): ?><span class="status-badge status-active">Hauptansprechpartner</span><?php endif; ?>
+                                    <?php if ($object['status'] === 'archived'): ?><span class="status-badge status-archived">Objekt archiviert</span><?php endif; ?>
+                                </div>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
             </section>
         <?php endif; ?>
         <?php if ($endedRelations !== []): ?>
