@@ -82,9 +82,7 @@ $legacy = $project['legacyCustomer'];
     // Objektbezogene Ansprechpartner (Migration 0063): je Kontakt eine Karte mit allen Rollen;
     // Hauptansprechpartner zuerst und hervorgehoben.
     $contactStatusNotes = ['archived' => 'Kontakt archiviert', 'source_missing' => 'Externe Quelle fehlt'];
-    $telHref = static fn (string $phone): string => 'tel:' . preg_replace('/[^0-9+]/', '', $phone);
-    $copy = static fn (string $value, string $label): string => '<button class="icon-button contact-copy" type="button" data-icon="copy" data-copy="'
-        . $escape($value) . '" title="' . $escape($label) . ' kopieren" aria-label="' . $escape($label) . ' kopieren"></button>';
+    $contactCard = require dirname(__DIR__) . '/partials/contact-card.php';
     $people = [];
     foreach ($contacts as $contact) {
         $key = $contact['contactId'];
@@ -102,33 +100,10 @@ $legacy = $project['legacyCustomer'];
         <?php else: ?>
             <ul class="project-person-grid">
                 <?php foreach ($people as $person): ?>
-                    <li class="project-person<?= $person['primary'] ? ' is-primary' : '' ?>">
-                        <?php if ($person['canOpen'] && ($person['hasPhoto'] ?? false)): ?>
-                            <img class="contact-avatar" src="/api/contacts/<?= $escape(rawurlencode($person['contactId'])) ?>/photo" alt="" loading="lazy" width="36" height="36">
-                        <?php else: ?>
-                            <span class="contact-avatar" aria-hidden="true"><?= $escape(\App\Domain\Contact\VCardDocument::initials($person['name'])) ?></span>
-                        <?php endif; ?>
-                        <div class="project-person-body">
-                            <div class="project-person-name">
-                                <strong><?php if ($person['canOpen']): ?><a href="/contacts/<?= $escape(rawurlencode($person['contactId'])) ?>"><?= $escape($person['name']) ?></a><?php else: ?><?= $escape($person['name']) ?><?php endif; ?></strong>
-                                <?php if ($person['organization'] !== ''): ?><span class="muted"><?= $escape($person['organization']) ?></span><?php endif; ?>
-                            </div>
-                            <div class="project-person-roles">
-                                <?php if ($person['primary']): ?><span class="status-badge status-active">Hauptansprechpartner</span><?php endif; ?>
-                                <?php foreach (array_unique($person['roles']) as $role): ?><span class="status-badge project-role-badge"><?= $escape($role) ?></span><?php endforeach; ?>
-                                <?php if (isset($contactStatusNotes[$person['contactStatus']])): ?><span class="status-badge status-archived"><?= $escape($contactStatusNotes[$person['contactStatus']]) ?></span><?php endif; ?>
-                            </div>
-                            <?php if ($person['mobile'] !== '' || $person['phone'] !== '' || $person['email'] !== ''): ?>
-                                <ul class="project-person-communication">
-                                    <?php foreach (array_unique(array_filter([$person['mobile'], $person['phone']])) as $phone): ?>
-                                        <li><a href="<?= $escape($telHref($phone)) ?>" data-icon="phone"><?= $escape($phone) ?></a><?= $copy($phone, 'Telefonnummer') ?></li>
-                                    <?php endforeach; ?>
-                                    <?php if ($person['email'] !== ''): ?><li><a href="mailto:<?= $escape($person['email']) ?>" data-icon="mail"><?= $escape($person['email']) ?></a><?= $copy($person['email'], 'E-Mail-Adresse') ?></li><?php endif; ?>
-                                </ul>
-                            <?php endif; ?>
-                            <?php foreach (array_unique($person['notes']) as $note): ?><p class="muted project-contact-note"><?= $escape($note) ?></p><?php endforeach; ?>
-                        </div>
-                    </li>
+                    <?= $contactCard([...$person, 'phones' => [$person['mobile'], $person['phone']], 'notes' => $person['notes'],
+                        'badges' => [...($person['primary'] ? [['Hauptansprechpartner', 'status-active']] : []),
+                            ...array_map(static fn (string $role): array => [$role, 'project-role-badge'], array_values(array_unique($person['roles']))),
+                            ...(isset($contactStatusNotes[$person['contactStatus']]) ? [[$contactStatusNotes[$person['contactStatus']], 'status-archived']] : [])]], $escape) ?>
                 <?php endforeach; ?>
             </ul>
         <?php endif; ?>

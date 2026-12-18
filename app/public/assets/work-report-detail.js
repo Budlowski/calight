@@ -336,7 +336,7 @@
       ? `<a href="${Calight.paths.order(report.orderId)}">${esc(report.orderNumber)} · ${esc(report.orderTitle)}</a>${report.orderAssignedAt
         ? `<small class="muted">nachträglich zugeordnet von ${esc(report.orderAssignedByName)} am ${format.dateTime(report.orderAssignedAt)}</small>` : ""}`
       : '<span class="muted">Ohne Auftrag (eigenständiger Rapport)</span>';
-    root.querySelector("[data-customer]").textContent = report.customerName;
+    root.querySelector("[data-customer]").innerHTML = Calight.partnerLink("customer", report.customerId, report.customerName);
     root.querySelector("[data-confirmation]").innerHTML = confirmationText();
     document.title = `Rapport ${number} · ${report.customerName}`;
     const details = [

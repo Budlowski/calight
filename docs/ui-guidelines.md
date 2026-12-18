@@ -76,6 +76,10 @@ Nur lokale Lucide-SVGs (`assets/icons/lucide`, CSS-Klasse `.icon-<name>`), Grö�
 
 Reine Icon-Buttons brauchen `aria-label` und `title`.
 
+### Kontaktkarte und Kontaktlinks
+
+Ansprechpartner an Objekt und Auftrag erscheinen als Kontaktkarte (Bild/Initialen, Name, Kennzeichen, Telefon/E-Mail mit Kopierknopf): PHP `templates/partials/contact-card.php`, JS `Calight.contactCard()` – gleiches Markup, keine eigenen Varianten. Wo nur ein Name steht (Kunde, Lieferant in Vorgängen), ist er mit Recht `contacts.read` ein Link: Kunden `/customers/{Rollen-ID}`, Lieferanten `/suppliers/{Rollen-ID}` (Weiterleitung auf den Kontakt nach Buchrechtsprüfung), in JS über `Calight.partnerLink()`. Die mobile Oberfläche verlinkt nicht.
+
 ### Abschnittsüberschriften
 
 Alle Bereichsüberschriften sehen gleich aus: **Symbol im Kreis · Titel 16 px · optionaler Untertitel 12 px darunter · Aktionen rechts · Haarlinie unten**. Schrittnummern (`.step-section-number`) werden nicht mehr verwendet; auch Seiten mit festem Ablauf (Tagesbericht, Rapport, Bestellung) gliedern über Symbole.

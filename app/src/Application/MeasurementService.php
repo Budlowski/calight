@@ -690,6 +690,7 @@ final readonly class MeasurementService
             'orderId' => $row['order_id'],
             'orderNumber' => $row['order_number'],
             'orderTitle' => $row['order_title'],
+            'customerId' => $row['customer_id'] ?? null,
             'customerName' => $row['customer_name'],
             'measurementNumber' => $row['measurement_number'],
             'title' => $row['title'],

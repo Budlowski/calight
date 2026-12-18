@@ -36,6 +36,8 @@ final readonly class CustomerProjectController
         $router->add('GET', '/projects', fn (): Response => $this->page(fn () => $this->view->render('projects/index')));
         $router->add('GET', '/customers/{id}', fn (Request $r, array $p): Response => $this->page(fn () => $this->customerRedirect($p['id'], '')));
         $router->add('GET', '/customers/{id}/edit', fn (Request $r, array $p): Response => $this->page(fn () => $this->customerRedirect($p['id'], '/edit')));
+        // Lieferantenname in Vorgängen verlinkt über die Rollen-ID auf den Kontakt (wie Kunden).
+        $router->add('GET', '/suppliers/{id}', fn (Request $r, array $p): Response => $this->page(fn () => $this->customerRedirect($p['id'], '', 'supplier')));
         $router->add('GET', '/projects/{id}', fn (Request $r, array $p): Response => $this->page(function () use ($p): Response {
             try {
                 $data = $this->overview($p['id']);
@@ -76,11 +78,11 @@ final readonly class CustomerProjectController
     }
 
     /** Weiterleitung einer Kundenrolle auf ihren Kontakt (nur mit Leserecht im Kontaktbuch). */
-    private function customerRedirect(string $roleId, string $suffix): Response
+    private function customerRedirect(string $roleId, string $suffix, string $type = 'customer'): Response
     {
-        $contactId = $this->contacts?->contactForRole('customer', $roleId, Session::user() ?? []);
+        $contactId = $this->contacts?->contactForRole($type, $roleId, Session::user() ?? []);
         return $contactId === null
-            ? new Response('Kunde nicht gefunden oder keine Berechtigung für das Kontaktbuch.', 404)
+            ? new Response(($type === 'supplier' ? 'Lieferant' : 'Kunde') . ' nicht gefunden oder keine Berechtigung für das Kontaktbuch.', 404)
             : Response::redirect('/contacts/' . rawurlencode($contactId) . $suffix);
     }
 

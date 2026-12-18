@@ -2424,3 +2424,8 @@ details.card[open].order-history-card > summary.section-heading { margin-bottom:
 .contact-tab-panel:not([hidden]) { margin-top: 0; }
 
 .contact-role-grid.contact-grid-single { grid-template-columns: minmax(0, 1fr); }
+
+/* Kontaktkarte (partials/contact-card.php, Calight.contactCard) auch im Auftrag; Aktionen am Kartenende. */
+.order-contact-cards { margin-bottom: var(--space-3); }
+.order-contact-cards:empty { display: none; }
+.project-person-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-top: 2px; }

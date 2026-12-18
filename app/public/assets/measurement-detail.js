@@ -154,7 +154,7 @@
     root.querySelector("[data-current-crumb]").textContent = number;
     root.querySelector("[data-order-crumb]").innerHTML = `<a href="${Calight.paths.order(measurement.orderId)}">${esc(measurement.orderNumber)}</a>`;
     root.querySelector("[data-order]").innerHTML = `<a href="${Calight.paths.order(measurement.orderId)}">${esc(measurement.orderNumber)} · ${esc(measurement.orderTitle)}</a>`;
-    root.querySelector("[data-customer]").textContent = measurement.customerName;
+    root.querySelector("[data-customer]").innerHTML = Calight.partnerLink("customer", measurement.customerId, measurement.customerName);
     document.title = `Aufmaß ${number} · ${measurement.orderNumber}`;
     const details = [
       measurement.correctedNumber ? `Korrektur zu ${esc(measurement.correctedNumber)}` : "",

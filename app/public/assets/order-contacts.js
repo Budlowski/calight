@@ -17,17 +17,22 @@
   const objectPersons = JSON.parse(root.dataset.objectContacts || "[]");
   let partner = null;
 
-  const tel = (value) => `tel:${String(value).replace(/[^0-9+]/g, "")}`;
   function render() {
     heading.textContent = `Ansprechpartner (${contacts.length})`;
-    list.innerHTML = contacts.length ? contacts.map((contact) => `
-      <li data-contact="${esc(contact.id)}"><span><strong>${esc(contact.name)}</strong>${contact.function ? ` <span class="muted">· ${esc(contact.function)}</span>` : ""}
-        ${contact.primary ? ' <span class="status-badge status-active">Hauptansprechpartner</span>' : ""}${contact.inactive ? ' <span class="status-badge status-archived">nicht mehr zugeordnet</span>' : ""}</span>
-        <span class="order-contact-links">${[contact.mobile, contact.phone].filter(Boolean).map((phone) => `<a href="${esc(tel(phone))}" data-icon="phone">${esc(phone)}</a>`).join("")}${contact.email ? `<a href="mailto:${esc(contact.email)}" data-icon="mail">${esc(contact.email)}</a>` : ""}</span>
-        <span class="order-contact-actions">
-          ${contact.primary ? "" : `<button class="button button-light button-small" type="button" data-primary="${esc(contact.id)}">Als Hauptansprechpartner</button>`}
-          <button class="icon-button icon-button-danger" type="button" data-remove="${esc(contact.id)}" data-icon="trash" title="Entfernen" aria-label="${esc(contact.name)} entfernen"></button>
-        </span></li>`).join("") : '<li class="muted">Keine Ansprechpartner zugeordnet.</li>';
+    // Gleiche Kontaktkarte wie am Objekt (Calight.contactCard), Aktionen am Kartenende.
+    list.innerHTML = contacts.map((contact) => Calight.contactCard({
+      contactId: contact.id, name: contact.name, primary: contact.primary, phones: [contact.mobile, contact.phone], email: contact.email,
+      badges: [...(contact.primary ? [["Hauptansprechpartner", "status-active"]] : []), ...(contact.function ? [[contact.function, "project-role-badge"]] : []),
+        ...(contact.inactive ? [["nicht mehr zugeordnet", "status-archived"]] : [])],
+    }, { actions: `${contact.primary ? "" : `<button class="button button-light button-small" type="button" data-primary="${esc(contact.id)}">Als Hauptansprechpartner</button>`}
+      <button class="icon-button icon-button-danger" type="button" data-remove="${esc(contact.id)}" data-icon="trash" title="Entfernen" aria-label="${esc(contact.name)} entfernen"></button>` })).join("");
+    let empty = root.querySelector("[data-contacts-empty]");
+    if (!empty) {
+      empty = Object.assign(document.createElement("p"), { className: "empty-state", textContent: "Keine Ansprechpartner zugeordnet." });
+      empty.dataset.contactsEmpty = "";
+      list.after(empty);
+    }
+    empty.hidden = contacts.length > 0;
     const assigned = new Set(contacts.map((contact) => contact.id));
     const available = (partner?.persons || []).filter((person) => !assigned.has(person.id));
     const customerIds = new Set(available.map((person) => person.id));
