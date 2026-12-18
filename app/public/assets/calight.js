@@ -56,6 +56,8 @@
     money: (value) => moneyFormat.format(Number(value || 0)),
     date: (value) => (value ? dateFormat.format(toDate(value)) : "–"),
     dateTime: (value) => (value ? dateTimeFormat.format(toDate(value)) : "–"),
+    // Anzahl mit passender Einzahl/Mehrzahl: count(1, "Auftrag", "Aufträge") = „1 Auftrag“.
+    count: (value, one, many) => `${Number(value) || 0} ${Number(value) === 1 ? one : many}`,
   });
 
   // Exakte Dezimalvorschau ohne Gleitkommazahlen (BigInt in festen Nachkommastellen).
@@ -445,6 +447,39 @@
     return contactSync;
   }
 
+  /** Text in die Zwischenablage (Clipboard-API, sonst Rückfall über Textauswahl). Wirft bei Fehlschlag. */
+  async function copyText(text) {
+    if (navigator.clipboard && globalThis.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const area = Object.assign(document.createElement("textarea"), { value: text });
+    area.setAttribute("readonly", "");
+    area.style.cssText = "position:fixed;opacity:0";
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    if (!ok) throw new Error("Kopieren ist in diesem Browser nicht möglich.");
+  }
+
+  // Einheitliche Kopierschaltflächen (<button data-copy="…">): kurze Rückmeldung am Knopf selbst.
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("click", async (event) => {
+      const button = event.target.closest?.("[data-copy]");
+      if (!button) return;
+      const label = button.getAttribute("aria-label") || "Kopieren";
+      try {
+        await copyText(button.dataset.copy);
+        button.classList.add("is-copied");
+        button.title = "Kopiert";
+      } catch {
+        button.title = "Kopieren ist in diesem Browser nicht möglich.";
+      }
+      setTimeout(() => { button.classList.remove("is-copied"); button.title = label; }, 1500);
+    });
+  }
+
   globalThis.Calight = Object.freeze({ ui, paths, moduleReadOnly, readOnly, esc, api, format, exact, collator, normalize, matches, notify, createDialog, suggest, searchableSelect, suggestPlacement,
-    costTargetOptions, costTargetSelect, parseCostTarget, workLocationFields, readWorkLocation, syncContactsDue });
+    costTargetOptions, costTargetSelect, parseCostTarget, workLocationFields, readWorkLocation, syncContactsDue, copyText });
 })();

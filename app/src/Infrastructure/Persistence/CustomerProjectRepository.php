@@ -84,12 +84,15 @@ final readonly class CustomerProjectRepository
     }
 
     /** @param array<string,mixed> $data */
-    public function updateProject(array $data): void
+    /** Speichert nur, wenn die erwartete Version noch aktuell ist (atomare Prüfung), und erhöht sie. */
+    public function updateProject(array $data, int $expectedVersion): bool
     {
-        $this->execute('UPDATE projects SET name=:name, object_type=:object_type, description=:description,
+        $statement = $this->pdo->prepare('UPDATE projects SET name=:name, object_type=:object_type, description=:description,
             site_street=:site_street, site_house_number=:site_house_number, site_postal_code=:site_postal_code,
             site_city=:site_city, site_country=:site_country, site_address=:site_address,
-            status=:status, updated_at=:updated_at WHERE id=:id', $data);
+            status=:status, updated_at=:updated_at, version=version + 1 WHERE id=:id AND version=:expected_version');
+        $statement->execute($data + ['expected_version' => $expectedVersion]);
+        return $statement->rowCount() === 1;
     }
 
     public function setProjectNumber(string $id, string $number): void

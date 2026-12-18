@@ -49,16 +49,17 @@ final class ProjectContactsTest extends TestCase
                 ['contactId' => $verwaltung, 'role' => 'property_management'],
                 ['contactId' => $verwaltung, 'role' => 'custom', 'roleLabel' => 'Brandschutz'],
             ];
-            $saved = $this->data($this->send($app, 'PUT', "/api/projects/{$project['id']}", ['name' => 'Schule Nord', 'updatedAt' => $project['updatedAt'], 'contacts' => $rows]));
+            $saved = $this->data($this->send($app, 'PUT', "/api/projects/{$project['id']}", ['name' => 'Schule Nord', 'version' => $project['version'], 'contacts' => $rows]));
             $this->assertSame(4, count($saved['contacts']));
+            $this->assertSame($project['version'] + 1, $saved['version'], 'Jedes Speichern erhöht die Version.');
             $this->assertSame(['Hausmeister', true, 'Schlüssel im Hausmeisterbüro', '0170 1234567'],
                 [$saved['contacts'][0]['roleName'], $saved['contacts'][0]['primary'], $saved['contacts'][0]['note'], $saved['contacts'][0]['mobile']], 'Hauptansprechpartner zuerst, Kommunikation aus der vCard.');
             $this->assertSame(['Brandschutz'], array_values(array_map(static fn (array $c): string => $c['roleName'], array_filter($saved['contacts'], static fn (array $c): bool => $c['role'] === 'custom'))));
             $this->assertTrue($saved['contacts'][0]['canOpen'], 'Link zur Kontaktansicht mit Buchrecht.');
 
             // Validierung: Dubletten, mehrere Hauptansprechpartner, leere eigene Rolle, unbekannte Rolle/ID.
-            $put = fn (array $contacts, ?string $updatedAt = null): Response => $this->send($app, 'PUT', "/api/projects/{$project['id']}",
-                ['name' => 'Schule Nord', 'updatedAt' => $updatedAt ?? $this->updatedAt($pdo, $project['id']), 'contacts' => $contacts]);
+            $put = fn (array $contacts, ?int $version = null, string $name = 'Schule Nord'): Response => $this->send($app, 'PUT', "/api/projects/{$project['id']}",
+                ['name' => $name, 'version' => $version ?? $this->version($pdo, $project['id']), 'contacts' => $contacts]);
             $this->assertSame(422, $put([...$rows, ['contactId' => $hans, 'role' => 'caretaker']])->status, 'Identische Zuordnung.');
             $this->assertSame(422, $put([...$rows, ['contactId' => $verwaltung, 'role' => 'custom', 'roleLabel' => 'brandschutz']])->status, 'Eigene Rolle ohne Groß-/Kleinschreibung.');
             $this->assertSame(422, $put([['contactId' => $hans, 'role' => 'caretaker', 'primary' => true], ['contactId' => $verwaltung, 'role' => 'owner', 'primary' => true]])->status);
@@ -66,7 +67,11 @@ final class ProjectContactsTest extends TestCase
             $this->assertSame(422, $put([['contactId' => $hans, 'role' => 'chef']])->status);
             $this->assertSame(422, $put([['contactId' => '00000000-0000-4000-8000-000000000000', 'role' => 'owner']])->status);
             $this->assertSame(422, $put([['contactId' => $setup['hidden'], 'role' => 'owner']])->status, 'Kontakt in einem Buch ohne Büroleserecht.');
-            $this->assertSame(422, $put($rows, '2000-01-01T00:00:00Z')->status, 'Zwischenzeitliche Änderung wird erkannt.');
+            // Atomare Versionsprüfung: veraltete Version (auch innerhalb derselben Sekunde) ändert weder Stammdaten noch Zuordnungen.
+            $stale = $put([['contactId' => $hans, 'role' => 'owner']], $this->version($pdo, $project['id']) - 1, 'Überschrieben');
+            $this->assertSame(422, $stale->status, 'Zwischenzeitliche Änderung wird erkannt.');
+            $this->assertTrue(str_contains($stale->body, 'zwischenzeitlich'), 'Verständlicher Hinweis.');
+            $this->assertSame('Schule Nord', (string) $pdo->query('SELECT name FROM projects WHERE id = ' . $pdo->quote($project['id']))->fetchColumn());
             $this->assertSame(4, (int) $pdo->query('SELECT COUNT(*) FROM project_contacts')->fetchColumn(), 'Abgelehnte Anfragen ändern nichts.');
             $this->assertSame(200, $this->send($app, 'PUT', "/api/projects/{$project['id']}", ['name' => 'Schule Nord'])->status, 'Ohne „contacts“ bleiben Zuordnungen unverändert.');
             $this->assertSame(4, (int) $pdo->query('SELECT COUNT(*) FROM project_contacts')->fetchColumn());
@@ -164,6 +169,42 @@ final class ProjectContactsTest extends TestCase
     }
 
     /**
+     * Abschluss Kapitel 4: Monteure erhalten in ihren Aufträgen nur geschäftliche bzw. nicht
+     * ausdrücklich private Kommunikationsdaten (serverseitig), nie Fax; Büro sieht alles.
+     */
+    public function testTechniciansReceiveOnlyBusinessCommunication(): void
+    {
+        $this->withApplication(function (Application $app, PDO $pdo): void {
+            $this->login('office');
+            $setup = $this->setup($app);
+            $created = $this->send($app, 'POST', '/api/contacts', ['card' => ['kind' => 'individual', 'given_name' => 'Petra', 'family_name' => 'Privat',
+                'phones' => [['value' => '0711 999', 'type' => 'home', 'pref' => true], ['value' => '0711 777', 'type' => 'work_fax'], ['value' => '0711 100', 'type' => 'work']],
+                'emails' => [['value' => 'petra@privat.test', 'type' => 'home', 'pref' => true], ['value' => 'petra@firma.test', 'type' => 'work']]]]);
+            $this->assertSame(201, $created->status, $created->body);
+            $petra = (string) $this->data($created)['id'];
+            $project = $this->data($this->send($app, 'POST', '/api/projects', ['name' => 'Halle Ost', 'contacts' => [['contactId' => $petra, 'role' => 'onsite_contact', 'primary' => true]]]));
+            $order = $this->data($this->send($app, 'POST', '/api/orders', ['customerId' => $setup['customer'], 'projectId' => $project['id'], 'title' => 'Service', 'orderDate' => '2026-12-01']));
+
+            $office = (new OrderRepository($pdo))->executionContext($order['id']);
+            $this->assertSame(['0711 999', 'petra@privat.test'], [$office['objectContacts'][0]['phone'], $office['objectContacts'][0]['email']], 'Büro: bevorzugte Werte wie bisher.');
+            $business = (new OrderRepository($pdo))->executionContext($order['id'], true);
+            $this->assertSame(['0711 100', '', 'petra@firma.test'], [$business['objectContacts'][0]['phone'], $business['objectContacts'][0]['mobile'], $business['objectContacts'][0]['email']]);
+
+            // Monteur mit Zuordnung zum Auftrag: Auftragsseite ohne private Werte und ohne Fax.
+            $employee = '00000000-0000-4000-8000-0000000000e1';
+            $pdo->prepare("INSERT INTO employees (id, user_id, display_name, hourly_cost_rate, active, created_at, updated_at) VALUES (:id, 'u-technician', 'Monteur', '42.0000', 1, '2026-11-01T08:00:00Z', '2026-11-01T08:00:00Z')")->execute(['id' => $employee]);
+            $pdo->prepare("INSERT INTO order_employees (order_id, employee_id, assigned_at) VALUES (:order, :employee, '2026-12-01T08:00:00Z')")->execute(['order' => $order['id'], 'employee' => $employee]);
+            $this->login('technician');
+            $page = $app->handle($this->get("/orders/{$order['id']}"));
+            $this->assertSame(200, $page->status, $page->body);
+            $this->assertTrue(str_contains($page->body, 'petra@firma.test') && str_contains($page->body, 'tel:0711100'), 'Geschäftliche Daten sichtbar.');
+            foreach (['0711 999', 'petra@privat.test', '0711 777'] as $hidden) {
+                $this->assertTrue(!str_contains($page->body, $hidden), 'Nicht an Monteure: ' . $hidden);
+            }
+        });
+    }
+
+    /**
      * Review-Korrekturen Kapitel 4: Dokumente an Kontakten folgen dem Buchleserecht; Personen in
      * Vorgängen bleiben Personen (lokaler Editor), auch wenn sie nur über ein Objekt zugeordnet sind.
      */
@@ -198,9 +239,9 @@ final class ProjectContactsTest extends TestCase
         });
     }
 
-    private function updatedAt(PDO $pdo, string $projectId): string
+    private function version(PDO $pdo, string $projectId): int
     {
-        return (string) $pdo->query('SELECT updated_at FROM projects WHERE id = ' . $pdo->quote($projectId))->fetchColumn();
+        return (int) $pdo->query('SELECT version FROM projects WHERE id = ' . $pdo->quote($projectId))->fetchColumn();
     }
 
     /** @return array<string,string> */

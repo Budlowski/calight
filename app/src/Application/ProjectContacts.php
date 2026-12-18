@@ -38,6 +38,18 @@ final readonly class ProjectContacts
         'onsite_contact' => 'Ansprechpartner vor Ort', 'other' => 'Sonstige', 'custom' => 'Eigene Bezeichnung',
     ];
 
+    /**
+     * Rollen alphabetisch für Auswahllisten; „Sonstige“ und „Eigene Bezeichnung“ stehen am Ende.
+     *
+     * @return array<string,string>
+     */
+    public static function sortedRoleLabels(): array
+    {
+        $roles = array_diff_key(self::ROLE_LABELS, ['other' => true, 'custom' => true]);
+        uasort($roles, static fn (string $a, string $b): int => strnatcasecmp(strtr($a, ['ä' => 'a', 'ö' => 'o', 'ü' => 'u', 'Ä' => 'A', 'Ö' => 'O', 'Ü' => 'U', 'ß' => 'ss']), strtr($b, ['ä' => 'a', 'ö' => 'o', 'ü' => 'u', 'Ä' => 'A', 'Ö' => 'O', 'Ü' => 'U', 'ß' => 'ss'])));
+        return $roles + ['other' => self::ROLE_LABELS['other'], 'custom' => self::ROLE_LABELS['custom']];
+    }
+
     private const MAX_ROWS = 100;
 
     public function __construct(private PDO $pdo)
@@ -57,9 +69,10 @@ final readonly class ProjectContacts
      * @param array<string,mixed>|null $actor
      * @return list<array<string,mixed>>
      */
-    public function forProject(string $projectId, ?array $actor = null, ?ContactBookAccess $access = null): array
+    public function forProject(string $projectId, ?array $actor = null, ?ContactBookAccess $access = null, bool $businessOnly = false): array
     {
-        $statement = $this->pdo->prepare('SELECT pc.*, c.display_name, c.organization, c.kind, c.status AS contact_status, c.book_id, c.vcard
+        $statement = $this->pdo->prepare('SELECT pc.*, c.display_name, c.organization, c.kind, c.status AS contact_status, c.book_id, c.vcard,
+            EXISTS (SELECT 1 FROM contact_photos ph WHERE ph.contact_id = c.id) AS has_photo
             FROM project_contacts pc JOIN contacts c ON c.id = pc.contact_id
             WHERE pc.project_id = :id ORDER BY pc.is_primary DESC, pc.sort_order, c.sort_name COLLATE NOCASE, pc.id');
         $statement->execute(['id' => $projectId]);
@@ -78,8 +91,8 @@ final readonly class ProjectContacts
                 'kind' => (string) $row['kind'], 'role' => (string) $row['role'], 'roleLabel' => (string) $row['role_label'],
                 'roleName' => self::roleLabel((string) $row['role'], (string) $row['role_label']), 'note' => (string) $row['note'],
                 'primary' => (int) $row['is_primary'] === 1, 'contactStatus' => (string) $row['contact_status'],
-                'phone' => $card?->phone() ?? '', 'mobile' => $card?->mobile() ?? '', 'email' => $card?->email() ?? '',
-                'canOpen' => $readable[$book] ?? false,
+                ...BusinessPartnerInfo::communication($card, $businessOnly),
+                'canOpen' => $readable[$book] ?? false, 'hasPhoto' => (int) $row['has_photo'] === 1,
             ];
         }
         return $result;

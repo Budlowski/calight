@@ -130,8 +130,10 @@ final readonly class CustomerProjectService
     }
 
     /**
-     * Objekt speichern. Mit „updatedAt“ (Stand beim Öffnen) wird eine zwischenzeitliche Änderung
-     * durch andere erkannt und abgelehnt, statt sie still zu überschreiben.
+     * Objekt speichern. Mit „version“ (Stand beim Öffnen) wird eine zwischenzeitliche Änderung durch
+     * andere atomar erkannt (UPDATE … WHERE version = erwartet) und abgelehnt, statt sie still zu
+     * überschreiben. Stammdaten und Ansprechpartner werden in derselben Transaktion gespeichert;
+     * bei einem Konflikt wird nichts geändert.
      *
      * @param array<string,mixed> $input
      * @param array<string,mixed>|null $actor für objektbezogene Ansprechpartner
@@ -142,8 +144,8 @@ final readonly class CustomerProjectService
         $this->repository->begin();
         try {
             $current = $this->requireProject($id);
-            $expected = trim((string) ($input['updatedAt'] ?? ''));
-            if ($expected !== '' && $expected !== (string) $current['updated_at']) $this->fail('Das Objekt wurde zwischenzeitlich geändert. Bitte die Seite neu laden.');
+            $expected = isset($input['version']) && is_numeric($input['version']) ? (int) $input['version'] : (int) $current['version'];
+            if ($expected !== (int) $current['version']) $this->fail(self::CONFLICT);
             if ($current['project_number'] === null) {
                 $manual = $this->nullable($input, 'projectNumber', 100);
                 $number = filter_var($input['autoProjectNumber'] ?? false, FILTER_VALIDATE_BOOL) || $manual === null
@@ -151,7 +153,8 @@ final readonly class CustomerProjectService
                     : $this->numberRanges->reserveManual('project', 'project', $id, Uuid::v4(), $manual, new DateTimeImmutable());
                 $this->repository->setProjectNumber($id, $number);
             }
-            $this->repository->updateProject($data); $this->saveContacts($id, $input, $actor, $data['updated_at']); $this->repository->commit();
+            if (!$this->repository->updateProject($data, $expected)) $this->fail(self::CONFLICT);
+            $this->saveContacts($id, $input, $actor, $data['updated_at']); $this->repository->commit();
         } catch (Throwable $e) { $this->repository->rollBack(); $this->writeError($e); }
         return $this->projectById($id);
     }
@@ -177,11 +180,12 @@ final readonly class CustomerProjectService
             'site_country'=>$this->text($input,'siteCountry',100) ?: 'Deutschland','site_address'=>$this->text($input,'legacySiteAddress',2000),'status'=>$status];
     }
 
-    private function mapProject(array $r): array { return ['id'=>$r['id'],'projectNumber'=>$r['project_number'],'name'=>$r['name'],'objectType'=>$r['object_type'],'description'=>$r['description'],'siteStreet'=>$r['site_street'],'siteHouseNumber'=>$r['site_house_number'],'sitePostalCode'=>$r['site_postal_code'],'siteCity'=>$r['site_city'],'siteCountry'=>$r['site_country'],'legacySiteAddress'=>$r['site_address'],'status'=>$r['status'],'updatedAt'=>$r['updated_at'],'offerCount'=>(int)($r['offer_count']??0),'orderCount'=>(int)($r['order_count']??0)]; }
+    private function mapProject(array $r): array { return ['id'=>$r['id'],'projectNumber'=>$r['project_number'],'name'=>$r['name'],'objectType'=>$r['object_type'],'description'=>$r['description'],'siteStreet'=>$r['site_street'],'siteHouseNumber'=>$r['site_house_number'],'sitePostalCode'=>$r['site_postal_code'],'siteCity'=>$r['site_city'],'siteCountry'=>$r['site_country'],'legacySiteAddress'=>$r['site_address'],'status'=>$r['status'],'version'=>(int)($r['version']??1),'updatedAt'=>$r['updated_at'],'offerCount'=>(int)($r['offer_count']??0),'orderCount'=>(int)($r['order_count']??0)]; }
 
     private function text(array $a,string $k,int $max): string { $v=trim((string)($a[$k]??'')); if(mb_strlen($v)>$max)$this->fail("Feld {$k} ist zu lang."); return $v; }
     private function nullable(array $a,string $k,int $max): ?string { $v=$this->text($a,$k,$max); return $v===''?null:$v; }
     private function required(array $a,string $k,string $label,int $max): string { $v=$this->text($a,$k,$max);if($v==='')$this->fail($label.' ist erforderlich.');return $v; }
+    private const CONFLICT = 'Das Objekt wurde zwischenzeitlich von anderer Seite geändert. Ihre Eingaben wurden nicht gespeichert und bleiben erhalten; bitte die Seite in einem neuen Tab öffnen, Änderungen abgleichen und erneut speichern.';
     private function fail(string $message): never { throw new CustomerProjectValidationException([$message]); }
     private function writeError(Throwable $e): never { if($e instanceof CustomerProjectValidationException)throw $e;if($e instanceof PDOException && str_contains(strtolower($e->getMessage()),'unique'))$this->fail('Die vergebene Nummer wird bereits verwendet.');throw $e; }
 }

@@ -180,7 +180,7 @@ $openMaterial=count($materialRequests??[]);
     <?php if (($workReports ?? null) !== null): $workReportLabels = ['draft' => 'Entwurf', 'submitted' => 'Eingereicht', 'processed' => 'Bearbeitet']; ?>
     <section class="card order-work-reports">
         <div class="section-heading">
-            <div><h2>Rapporte</h2><span class="muted">Leistungsnachweise für Regiearbeiten · <?= $escape((string) count($workReports)) ?> Rapporte</span></div>
+            <div><h2>Rapporte</h2><span class="muted">Leistungsnachweise für Regiearbeiten · <?= $escape($countLabel(count($workReports), 'Rapport', 'Rapporte')) ?></span></div>
             <?php if ($workTracking && $acceptsNewWork && \App\Http\Session::can('workreports.write')): ?><button class="button" type="button" data-create-work-report="<?= $escape($order['id']) ?>" data-icon="plus">Rapport anlegen</button><?php endif; ?>
         </div>
         <div class="notice" data-work-report-message role="status" hidden></div>
@@ -230,7 +230,7 @@ $openMaterial=count($materialRequests??[]);
     <?php if (($measurementOverview ?? null) !== null): $mo = $measurementOverview; $measurementLabels = ['draft' => 'Entwurf', 'completed' => 'Abgeschlossen']; ?>
     <section class="card order-measurements">
         <div class="section-heading">
-            <div><h2>Aufmaße</h2><span class="muted"><?php if ($mo['measurable']): ?><?= $escape((string) $mo['progress']['started']) ?> von <?= $escape((string) $mo['progress']['positions']) ?> Positionen begonnen · <?= $escape((string) $mo['progress']['complete']) ?> vollständig<?= $mo['progress']['overrun'] > 0 ? ' · ' . $escape((string) $mo['progress']['overrun']) . ' über der vereinbarten Menge' : '' ?><?= ($commercial??true) ? ' · ' . $escape($money($mo['completedNetTotal'])) . ' netto abgeschlossen' : '' ?><?php else: ?>Keine verbindlichen Leistungspositionen (direkter Regieauftrag ohne angenommenen Nachtrag)<?php endif; ?></span></div>
+            <div><h2>Aufmaße</h2><span class="muted"><?php if ($mo['measurable']): ?><?= $escape((string) $mo['progress']['started']) ?> von <?= $escape($countLabel((int) $mo['progress']['positions'], 'Position', 'Positionen')) ?> begonnen · <?= $escape((string) $mo['progress']['complete']) ?> vollständig<?= $mo['progress']['overrun'] > 0 ? ' · ' . $escape((string) $mo['progress']['overrun']) . ' über der vereinbarten Menge' : '' ?><?= ($commercial??true) ? ' · ' . $escape($money($mo['completedNetTotal'])) . ' netto abgeschlossen' : '' ?><?php else: ?>Keine verbindlichen Leistungspositionen (direkter Regieauftrag ohne angenommenen Nachtrag)<?php endif; ?></span></div>
             <?php if ($mo['measurable'] && $acceptsNewWork && \App\Http\Session::can('measurements.write')): ?><button class="button" type="button" data-create-measurement="<?= $escape($order['id']) ?>" data-icon="plus">Aufmaß anlegen</button><?php endif; ?>
         </div>
         <div class="notice" data-measurement-message role="status" hidden></div>

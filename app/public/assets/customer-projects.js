@@ -31,7 +31,7 @@
       <div class="overview-card-meta">
         <span>${esc(typeLabel(item) || "Ohne Objekttyp")}</span>
         <span>${esc(place(item.sitePostalCode, item.siteCity) || "Kein Ort")}</span>
-        <span>${item.offerCount} Angebote · ${item.orderCount} Aufträge</span>
+        <span>${Calight.format.count(item.offerCount, "Angebot", "Angebote")} · ${Calight.format.count(item.orderCount, "Auftrag", "Aufträge")}</span>
         <span>Geändert ${format.date(item.updatedAt)}</span>
       </div>
       ${canWrite ? `<div class="overview-card-actions">${projectActions(item)}</div>` : ""}

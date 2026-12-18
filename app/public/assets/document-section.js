@@ -21,7 +21,7 @@
     })();
     section.innerHTML = `
       <div class="step-section-heading">
-        <div><h2>Dokumente</h2><small>Dokumente der Vorgänge und eigene Anhänge (PDF oder Bild)</small></div>
+        <div><h2>Dokumente <span data-document-count></span></h2></div>
         <div class="step-section-actions">${canUpload ? '<button class="button button-light button-small" type="button" data-upload data-icon="file-up">Dokument hochladen</button>' : ""}</div>
       </div>
       <div class="notice" data-message role="status" hidden></div>
@@ -29,16 +29,21 @@
     const message = section.querySelector("[data-message]");
     const box = section.querySelector("[data-documents]");
     const { title, objects, date } = globalThis.CalightDocuments;
+    const count = section.querySelector("[data-document-count]");
+    // Die Zuordnung zum gerade angezeigten Objekt wäre redundant: nur weitere Zuordnungen zeigen.
+    const otherObjects = (document) => objects({ ...document, objects: document.objects.filter((object) => !(object.type === type && object.id === id)) });
 
     async function load() {
       try {
         const page = await api(`/api/documents?${encodeURIComponent(type)}=${encodeURIComponent(id)}&per_page=${MAX_SHOWN}`);
+        count.textContent = `(${page.total})`;
         box.innerHTML = page.items.length ? `<ul class="document-list">${page.items.map((document) => {
           // Entfernen nur für eigene Anhänge: löst die Zuordnung zu diesem Objekt.
           const link = document.removable ? document.objects.find((object) => object.type === type && object.id === id) : null;
+          const others = otherObjects(document);
           return `<li class="document-list-item">
             <div class="document-list-main">${title(document)}<small class="muted">${esc(document.typeLabel)} · ${date(document)}${document.description ? ` · ${esc(document.description)}` : ""}</small>
-              <small>${objects(document)}</small></div>
+              ${others ? `<small>${others}</small>` : ""}</div>
             ${link?.canUnlink ? `<button class="icon-button icon-button-danger" type="button" data-unlink="${esc(document.id.replace("attachment:", ""))}" data-icon="trash" title="Anhang entfernen" aria-label="Anhang ${esc(document.title)} entfernen"></button>` : ""}
           </li>`;
         }).join("")}</ul>${page.total > MAX_SHOWN ? `<p class="muted">Weitere Dokumente in der <a href="/documents">Dokumentenübersicht</a>.</p>` : ""}`

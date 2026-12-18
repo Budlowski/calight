@@ -279,7 +279,8 @@ final readonly class MobileWorkspace
         $this->require($actor, 'orders.read');
         $order = $this->orders->readableDetail($id, $actor);
         $features = $this->features($actor);
-        $context = $this->orders->executionContext($id);
+        // Ohne allgemeinen Kontaktzugriff (Monteur) nur geschäftliche Kommunikationsdaten, nie private oder Fax.
+        $context = $this->orders->executionContext($id, !$this->can($actor, 'contacts.read'));
         $services = $this->services($id, $actor);
         $workEnabled = $this->modules->isEnabled('work_tracking');
         $procurementEnabled = $this->modules->isEnabled('procurement');
@@ -617,7 +618,7 @@ final readonly class MobileWorkspace
             'customerName' => (string) $measurement['customerName'],
             'target' => (string) $measurement['orderNumber'],
             'targetLabel' => 'Auftrag',
-            'detail' => self::join([$measurement['measurementNumber'] ?: 'Entwurf ohne Nummer', $measurement['itemCount'] . ' Positionen',
+            'detail' => self::join([$measurement['measurementNumber'] ?: 'Entwurf ohne Nummer', $measurement['itemCount'] . ((int) $measurement['itemCount'] === 1 ? ' Position' : ' Positionen'),
                 $measurement['correctedNumber'] ? 'Korrektur zu ' . $measurement['correctedNumber'] : null]),
             'status' => (string) $measurement['status'],
             'statusLabel' => self::MEASUREMENT_STATUS[$measurement['status']] ?? (string) $measurement['status'],

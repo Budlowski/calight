@@ -42,7 +42,7 @@
       <div class="overview-card-meta">
         <span>${esc(measurement.orderNumber)} · ${esc(measurement.customerName)}</span>
         <span>${format.date(measurement.measurementDate)}</span>
-        <span>${measurement.itemCount} Positionen</span>
+        <span>${Calight.format.count(measurement.itemCount, "Position", "Positionen")}</span>
         ${measurement.netTotal === null ? "" : `<span>${total(measurement)} netto</span>`}
         ${measurement.correctedNumber ? `<span>Korrektur zu ${esc(measurement.correctedNumber)}</span>` : ""}
       </div>

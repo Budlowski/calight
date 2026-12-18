@@ -40,7 +40,8 @@ final readonly class OrderService
   */
  public function readableDetail(string $id,array $actor):array
  {
-  $order=$this->detail($id);
+  // Ohne allgemeinen Kontaktzugriff (Monteur) nur geschäftliche Kommunikationsdaten, nie private oder Fax.
+  $order=$this->detail($id,!RolePermissions::allows((string)($actor['role']??''),'contacts.read'));
   if(!$this->orders->visibleTo($id,$actor))throw new AccessDeniedException('orders.released.read');
   return$order;
  }
@@ -84,8 +85,8 @@ final readonly class OrderService
   return$this->employees($id,$actor);
  }
  /** Einsatzort und Ansprechpartner eines Auftrags (ohne kaufmännische Werte). @return array<string,mixed> */
- public function executionContext(string $id):array{return$this->orders->executionContext($id);}
- /** @return array<string,mixed> */ public function detail(string $id):array{$r=$this->orders->find($id);if(!$r)throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);$result=$this->map($r);$result['contacts']=$this->contactList($id,(string)$r['customer_id'],$r['project_id']!==null?(string)$r['project_id']:null);$result['objectContacts']=$this->objectContacts($r['project_id']!==null?(string)$r['project_id']:null);$result['history']=$this->orders->history($id);$result['projectHistory']=$this->orders->projectHistory($id);$result['acceptsNewWork']=OrderWorkRules::acceptsNewWork((string)$r['status']);$result['acceptsChanges']=OrderWorkRules::acceptsChanges((string)$r['status']);$result['basis']=$r['basis_json']!==null?json_decode((string)$r['basis_json'],true):null;$result['changeOrders']=$this->changeOrders($id);$accepted=$this->orders->acceptedAddenda($id);$addendaTotal=BigDecimal::zero();foreach($accepted as $item)$addendaTotal=$addendaTotal->plus((string)$item['net_total']);$result['originalNetTotal']=$result['basis']['calculation']['netTotal']??null;$result['acceptedAddendaNetTotal']=(string)$addendaTotal->toScale(2);$result['currentContractNetTotal']=$result['originalNetTotal']!==null?(string)BigDecimal::of((string)$result['originalNetTotal'])->plus($addendaTotal)->toScale(2):($accepted!==[]?(string)$addendaTotal->toScale(2):null);return$result;}
+ public function executionContext(string $id,bool $businessOnly=false):array{return$this->orders->executionContext($id,$businessOnly);}
+ /** @return array<string,mixed> */ public function detail(string $id,bool $businessOnly=false):array{$r=$this->orders->find($id);if(!$r)throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);$result=$this->map($r);$result['contacts']=$this->contactList($id,(string)$r['customer_id'],$r['project_id']!==null?(string)$r['project_id']:null,$businessOnly);$result['objectContacts']=$this->objectContacts($r['project_id']!==null?(string)$r['project_id']:null,$businessOnly);$result['history']=$this->orders->history($id);$result['projectHistory']=$this->orders->projectHistory($id);$result['acceptsNewWork']=OrderWorkRules::acceptsNewWork((string)$r['status']);$result['acceptsChanges']=OrderWorkRules::acceptsChanges((string)$r['status']);$result['basis']=$r['basis_json']!==null?json_decode((string)$r['basis_json'],true):null;$result['changeOrders']=$this->changeOrders($id);$accepted=$this->orders->acceptedAddenda($id);$addendaTotal=BigDecimal::zero();foreach($accepted as $item)$addendaTotal=$addendaTotal->plus((string)$item['net_total']);$result['originalNetTotal']=$result['basis']['calculation']['netTotal']??null;$result['acceptedAddendaNetTotal']=(string)$addendaTotal->toScale(2);$result['currentContractNetTotal']=$result['originalNetTotal']!==null?(string)BigDecimal::of((string)$result['originalNetTotal'])->plus($addendaTotal)->toScale(2):($accepted!==[]?(string)$addendaTotal->toScale(2):null);return$result;}
  /** @param array<string,mixed> $input */ public function createRegie(array $input):array{return$this->create('regie',$input,null,null);}
  /**
   * Aufträge eines Objekts für die Objektübersicht: je Auftrag Kunde, Status und Basisdaten, ohne
@@ -297,11 +298,11 @@ final readonly class OrderService
   *
   * @return list<array<string,mixed>>
   */
- private function contactList(string $orderId,string $customerId,?string $projectId=null):array
+ private function contactList(string $orderId,string $customerId,?string $projectId=null,bool $businessOnly=false):array
  {
   $partners=new BusinessPartnerInfo($this->pdo);$customer=$partners->role('customer',$customerId);$objects=new ProjectContacts($this->pdo);$result=[];
   foreach($this->orders->contacts($orderId) as $row){
-   $person=$partners->person((string)$row['contact_id'],$customer['contact_id']??null);if($person===null)continue;
+   $person=$partners->person((string)$row['contact_id'],$customer['contact_id']??null,$businessOnly);if($person===null)continue;
    $objectRole=$person['related']?'':$objects->rolesOf($projectId,$person['id']);
    $result[]=['id'=>$person['id'],'name'=>$person['name'],'function'=>$objectRole!==''?$objectRole.' (Objekt)':$person['function'],'primary'=>(int)$row['is_primary']===1,
     'phone'=>$person['phone'],'mobile'=>$person['mobile'],'email'=>$person['email'],'inactive'=>$person['archived']||(!$person['related']&&$objectRole==='')];
@@ -314,10 +315,10 @@ final readonly class OrderService
   *
   * @return list<array<string,mixed>>
   */
- public function objectContacts(?string $projectId):array
+ public function objectContacts(?string $projectId,bool $businessOnly=false):array
  {
   if($projectId===null)return[];
-  $rows=array_filter((new ProjectContacts($this->pdo))->forProject($projectId),static fn(array $c):bool=>$c['contactStatus']!=='archived');
+  $rows=array_filter((new ProjectContacts($this->pdo))->forProject($projectId,null,null,$businessOnly),static fn(array $c):bool=>$c['contactStatus']!=='archived');
   return array_values(array_map(static fn(array $c):array=>['id'=>$c['contactId'],'name'=>$c['name'],'organization'=>$c['organization'],'kind'=>$c['kind'],
    'function'=>$c['roleName'],'note'=>$c['note'],'primary'=>$c['primary'],'phone'=>$c['phone'],'mobile'=>$c['mobile'],'email'=>$c['email'],
    'assignable'=>$c['kind']==='individual'&&$c['contactStatus']==='active'],$rows));

@@ -169,4 +169,22 @@ final class VCardDocumentTest extends TestCase
         $this->assertTrue(stripos($out, 'TYPE=WORK,CELL,PREF:0170 1') !== false, 'Unveränderte Werte mit PREF bleiben.');
         $this->assertSame('Geschäftlich mobil', VCardDocument::TYPE_LABELS[VCardDocument::phoneType(['work', 'cell'])]);
     }
+
+    public function testBusinessCommunicationNeverReturnsPrivateOrFax(): void
+    {
+        // Private Werte sind bevorzugt: dürfen trotzdem nie an Monteure gehen; Fax nie als Rufnummer.
+        $card = VCardDocument::parse("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:b-1\r\nFN:Eva Klein\r\nN:Klein;Eva;;;\r\n"
+            . "TEL;TYPE=HOME,CELL,PREF:0170 9\r\nTEL;TYPE=HOME,VOICE,PREF:0711 9\r\nTEL;TYPE=WORK,FAX:0711 4\r\nTEL;TYPE=CELL:0171 2\r\n"
+            . "TEL;TYPE=WORK,CELL:0172 1\r\nTEL:0711 3\r\nTEL;TYPE=WORK:0711 1\r\n"
+            . "EMAIL;TYPE=HOME,PREF:eva@privat.test\r\nEMAIL:eva@sonst.test\r\nEMAIL;TYPE=WORK:eva@firma.test\r\nEND:VCARD\r\n");
+        $this->assertSame(['phone' => '0711 1', 'mobile' => '0172 1', 'email' => 'eva@firma.test'], $card->businessCommunication(), 'Geschäftlich zuerst.');
+        $this->assertSame('0170 9', $card->mobile(), 'Büroansicht unverändert (bevorzugt).');
+
+        $untyped = VCardDocument::parse("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:b-2\r\nFN:Max\r\nN:;Max;;;\r\n"
+            . "TEL;TYPE=HOME:0711 9\r\nTEL;TYPE=FAX:0711 8\r\nTEL;TYPE=CELL:0171 2\r\nTEL:0711 3\r\nEMAIL;TYPE=HOME:max@privat.test\r\nEND:VCARD\r\n");
+        $this->assertSame(['phone' => '0711 3', 'mobile' => '0171 2', 'email' => ''], $untyped->businessCommunication(), 'Nicht ausdrücklich private Werte; private E-Mail nie.');
+
+        $private = VCardDocument::parse("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:b-3\r\nFN:Privat\r\nN:;Privat;;;\r\nTEL;TYPE=HOME,CELL:0170 9\r\nTEL;TYPE=HOME,FAX:0711 5\r\nEND:VCARD\r\n");
+        $this->assertSame(['phone' => '', 'mobile' => '', 'email' => ''], $private->businessCommunication());
+    }
 }

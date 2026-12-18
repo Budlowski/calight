@@ -103,9 +103,12 @@ final readonly class OrderRepository
      * und Ansprechpartner des Auftragskunden. Enthält keine kaufmännischen Werte und keine weiteren
      * Vorgänge oder Kunden des Objekts (Objekte sind kundenunabhängig).
      *
+     * Mit $businessOnly (Benutzer ohne allgemeinen Kontaktzugriff, z. B. Monteure) nur geschäftliche
+     * bzw. nicht ausdrücklich private Telefonnummern und E-Mail-Adressen, nie Fax.
+     *
      * @return array{project:array<string,mixed>|null,customer:array<string,mixed>|null,contacts:list<array<string,mixed>>,objectContacts:list<array<string,mixed>>}
      */
-    public function executionContext(string $orderId): array
+    public function executionContext(string $orderId, bool $businessOnly = false): array
     {
         $statement = $this->pdo->prepare(
             "SELECT o.customer_id, o.project_id,
@@ -125,6 +128,13 @@ final readonly class OrderRepository
         foreach (['street', 'house_number', 'postal_code', 'city', 'country', 'phone', 'email'] as $field) {
             $row[$field] = $customer[$field] ?? '';
         }
+        if ($businessOnly) {
+            $vcard = $this->pdo->prepare('SELECT vcard FROM contacts WHERE id = :id');
+            $vcard->execute(['id' => (string) ($customer['contact_id'] ?? '')]);
+            $communication = BusinessPartnerInfo::communication(BusinessPartnerInfo::document((string) $vcard->fetchColumn()), true);
+            $row['phone'] = $communication['phone'] !== '' ? $communication['phone'] : $communication['mobile'];
+            $row['email'] = $communication['email'];
+        }
         return [
             'project' => $row['project_id'] !== null ? [
                 'street' => $row['site_street'], 'houseNumber' => $row['site_house_number'], 'postalCode' => $row['site_postal_code'],
@@ -134,10 +144,10 @@ final readonly class OrderRepository
                 'street' => $row['street'], 'houseNumber' => $row['house_number'], 'postalCode' => $row['postal_code'],
                 'city' => $row['city'], 'country' => $row['country'], 'phone' => $row['phone'], 'email' => $row['email'],
             ],
-            'contacts' => $this->mobileContacts($orderId, $partners) ?: $partners->contactPersons((string) $row['customer_id'], 5),
+            'contacts' => $this->mobileContacts($orderId, $partners, $businessOnly) ?: $partners->contactPersons((string) $row['customer_id'], 5, $businessOnly),
             // Objektbezogene Ansprechpartner (Migration 0063) als eigene Gruppe; archivierte entfallen.
             'objectContacts' => $row['project_id'] !== null ? array_values(array_filter(
-                (new \App\Application\ProjectContacts($this->pdo))->forProject((string) $row['project_id']),
+                (new \App\Application\ProjectContacts($this->pdo))->forProject((string) $row['project_id'], null, null, $businessOnly),
                 static fn (array $contact): bool => $contact['contactStatus'] !== 'archived',
             )) : [],
         ];
@@ -149,7 +159,7 @@ final readonly class OrderRepository
      *
      * @return list<array<string,mixed>>
      */
-    private function mobileContacts(string $orderId, BusinessPartnerInfo $partners): array
+    private function mobileContacts(string $orderId, BusinessPartnerInfo $partners, bool $businessOnly = false): array
     {
         $statement = $this->pdo->prepare('SELECT oc.contact_id, cu.contact_id AS customer_contact_id FROM order_contacts oc
             JOIN orders o ON o.id = oc.order_id JOIN customers cu ON cu.id = o.customer_id
@@ -157,7 +167,7 @@ final readonly class OrderRepository
         $statement->execute(['id' => $orderId]);
         $result = [];
         foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $person = $partners->person((string) $row['contact_id'], (string) $row['customer_contact_id']);
+            $person = $partners->person((string) $row['contact_id'], (string) $row['customer_contact_id'], $businessOnly);
             if ($person !== null) {
                 $result[] = ['first_name' => $person['name'], 'last_name' => '', 'function' => $person['function'],
                     'phone' => $person['phone'], 'mobile' => $person['mobile'], 'email' => $person['email']];

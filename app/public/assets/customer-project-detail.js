@@ -44,6 +44,7 @@
       return;
     }
     rowsBox.innerHTML = `<div class="table-wrap"><table class="project-contact-table">
+      <colgroup><col class="project-contact-col-star"><col class="project-contact-col-name"><col class="project-contact-col-role"><col class="project-contact-col-note"><col class="project-contact-col-actions"></colgroup>
       <thead><tr><th class="project-contact-star"><span class="visually-hidden">Hauptansprechpartner</span></th><th>Kontakt</th><th>Rolle</th><th>Bemerkung</th><th><span class="visually-hidden">Aktionen</span></th></tr></thead>
       <tbody>${contacts.map((contact, index) => `
         <tr data-index="${index}">
@@ -111,7 +112,7 @@
   const payload = () => ({
     ...Object.fromEntries(new FormData(form)),
     legacySiteAddress: item.legacySiteAddress || "",
-    updatedAt: item.updatedAt || "",
+    version: item.version || 1,
     contacts: contacts.map((contact) => ({ id: contact.id, contactId: contact.contactId, role: contact.role,
       roleLabel: contact.role === "custom" ? String(contact.roleLabel || "").trim() : "", note: String(contact.note || "").trim(), primary: Boolean(contact.primary) })),
   });

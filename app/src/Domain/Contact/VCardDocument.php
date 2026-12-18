@@ -249,6 +249,52 @@ final class VCardDocument
         return '';
     }
 
+    /**
+     * Geschäftliche Kommunikationsdaten für Personen ohne allgemeinen Kontaktzugriff (Monteure in
+     * ihren Aufträgen): ausdrücklich private Werte (TYPE=HOME) und Faxnummern werden nie geliefert,
+     * auch wenn sie bevorzugt sind. Rangfolge: geschäftlich vor nicht typisiert (z. B. Mobil),
+     * innerhalb gleicher Stufe nach Bevorzugung bzw. Reihenfolge.
+     *
+     * @return array{phone:string,mobile:string,email:string}
+     */
+    public function businessCommunication(): array
+    {
+        $best = static function (array $candidates): string {
+            usort($candidates, static fn (array $a, array $b): int => [$a[0], $a[1]] <=> [$b[0], $b[1]]);
+            return $candidates[0][2] ?? '';
+        };
+        $mobiles = [];
+        $phones = [];
+        foreach ($this->preferredFirst(array_values($this->card->select('TEL'))) as $index => $property) {
+            $value = $this->telephoneValue($property);
+            if ($value === '') {
+                continue;
+            }
+            $types = $this->types($property);
+            if (in_array('home', $types, true)) {
+                continue; // auch kombiniert (WORK,HOME) gilt der Wert als privat
+            }
+            match (self::phoneType($types)) {
+                'work_cell' => $mobiles[] = [0, $index, $value],
+                'cell' => $mobiles[] = [1, $index, $value],
+                'work' => $phones[] = [0, $index, $value],
+                'other' => $phones[] = [1, $index, $value],
+                default => null, // Fax (fax, work_fax) ist nie Anrufziel
+            };
+        }
+        $emails = [];
+        foreach ($this->preferredFirst(array_values($this->card->select('EMAIL'))) as $index => $property) {
+            $value = $this->clean((string) $property->getValue());
+            $type = $this->knownType($property, self::EMAIL_TYPES);
+            if ($value !== '' && !in_array('home', $this->types($property), true)) {
+                $emails[] = [$type === 'work' ? 0 : 1, $index, $value];
+            }
+        }
+        $mobile = $best($mobiles);
+        $phone = $best(array_values(array_filter($phones, static fn (array $c): bool => self::phoneKey($c[2]) !== self::phoneKey($mobile))));
+        return ['phone' => $phone, 'mobile' => $mobile, 'email' => $best($emails)];
+    }
+
     /** Bevorzugte Mobilnummer. */
     public function mobile(): string
     {
