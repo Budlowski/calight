@@ -31,7 +31,7 @@ $contentClass = 'content-wide';
 
         <section class="card form-stack">
             <div class="step-section-heading">
-                <span class="step-section-number">1</span>
+                <span class="section-icon" data-icon="file-text" aria-hidden="true"></span>
                 <div><h2>Allgemeine Angaben</h2><small>Positionsnummer, Texte, Einheit und Schlepptext</small></div>
             </div>
             <div class="form-grid service-header-grid">
@@ -51,7 +51,7 @@ $contentClass = 'content-wide';
 
         <section class="card form-stack">
             <div class="step-section-heading">
-                <span class="step-section-number">2</span>
+                <span class="section-icon" data-icon="package" aria-hidden="true"></span>
                 <div><h2>Kalkulationsbausteine <span id="component-count"></span></h2><small>Aus dem Artikelstamm übernehmen oder manuell anlegen</small></div>
                 <div class="step-section-actions">
                     <button class="button button-light button-small" type="button" id="add-manual-component" data-icon="plus">Manuell anlegen</button>

@@ -266,7 +266,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
     <div class="tab-panel contact-tab-panel" id="contact-panel-relations" role="tabpanel" data-contact-panel="relations" hidden>
         <section class="card">
             <div class="section-heading">
-                <div><h2>Ansprechpartner</h2><span class="muted"><?= count($persons) ?> aktiv</span></div>
+                <div><h2><span class="section-icon" data-icon="users" aria-hidden="true"></span>Ansprechpartner</h2><span class="muted"><?= count($persons) ?> aktiv</span></div>
                 <?php if ($canManage): ?>
                     <div class="contact-section-actions">
                         <button class="button button-light" type="button" data-link-person data-icon="link">Bestehende Person verknüpfen</button>
@@ -281,7 +281,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <?php if (!$isOrg): ?>
             <section class="card">
                 <div class="section-heading">
-                    <div><h2>Ansprechpartner bei</h2><span class="muted"><?= count($memberships) ?> aktiv</span></div>
+                    <div><h2><span class="section-icon" data-icon="building" aria-hidden="true"></span>Ansprechpartner bei</h2><span class="muted"><?= count($memberships) ?> aktiv</span></div>
                     <?php if ($canManage): ?><button class="button button-light" type="button" data-link-target data-icon="link">Zuordnen</button><?php endif; ?>
                 </div>
                 <?php if ($memberships === []): ?><p class="empty-state">Diese Person ist keinem anderen Kontakt zugeordnet.</p><?php endif; ?>
@@ -290,7 +290,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <?php endif; ?>
         <?php if ($contact['objects'] !== null): ?>
             <section class="card" aria-labelledby="contact-objects-title">
-                <div class="section-heading"><div><h2 id="contact-objects-title">Objekte</h2><span class="muted"><?= $escape($countLabel(count($contact['objects']), 'Zuordnung', 'Zuordnungen')) ?></span></div></div>
+                <div class="section-heading"><div><h2 id="contact-objects-title"><span class="section-icon" data-icon="building" aria-hidden="true"></span>Objekte</h2><span class="muted"><?= $escape($countLabel(count($contact['objects']), 'Zuordnung', 'Zuordnungen')) ?></span></div></div>
                 <?php if ($contact['objects'] === []): ?>
                     <p class="empty-state">Keinem Objekt als Ansprechpartner zugeordnet. Zuordnung erfolgt in der Objektbearbeitung.</p>
                 <?php else: ?>
@@ -323,7 +323,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
             <?php foreach (['customer' => ['Kunde', $customer, 'Kundennummer'], 'supplier' => ['Lieferant', $supplier, 'Lieferantennummer']] as $type => [$label, $role, $numberLabel]): ?>
                 <section class="card contact-role-card" data-role-card="<?= $escape($type) ?>">
                     <div class="section-heading">
-                        <div><h2><?= $escape($label) ?></h2>
+                        <div><h2><span class="section-icon" data-icon="<?= $type === 'customer' ? 'user-check' : 'truck' ?>" aria-hidden="true"></span><?= $escape($label) ?></h2>
                             <span class="status-badge <?= $roleState($role) === 'active' ? 'status-active' : 'status-archived' ?>"><?= $roleState($role) === 'active' ? 'Aktive Rolle' : ($role === null ? 'Keine Rolle' : 'Rolle beendet') ?></span></div>
                         <?php if ($canManage): ?>
                             <div class="contact-section-actions">
@@ -371,7 +371,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <?php endif; ?>
         <?php if ($customer !== null && $canReadOffers): ?>
             <section class="card">
-                <div class="section-heading"><div><h2>Angebote (<?= count($offers) ?>)</h2></div></div>
+                <div class="section-heading"><div><h2><span class="section-icon" data-icon="file-text" aria-hidden="true"></span>Angebote (<?= count($offers) ?>)</h2></div></div>
                 <?php if ($offers === []): ?><p class="empty-state contact-empty">Noch keine Angebote für diesen Kunden.</p><?php else: ?>
                     <div class="offer-detail-list">
                         <?php foreach ($offers as $item):
@@ -390,7 +390,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <?php endif; ?>
         <?php if ($customer !== null && $canReadOrders): ?>
             <section class="card">
-                <div class="section-heading"><div><h2>Aufträge (<?= count($orders) ?>)</h2></div></div>
+                <div class="section-heading"><div><h2><span class="section-icon" data-icon="clipboard-list" aria-hidden="true"></span>Aufträge (<?= count($orders) ?>)</h2></div></div>
                 <?php if ($orders === []): ?><p class="empty-state contact-empty">Noch keine Aufträge für diesen Kunden.</p><?php else: ?>
                     <div class="offer-detail-list">
                         <?php foreach ($orders as $item): $object = trim(($item['projectNumber'] ?? '') . ' · ' . ($item['projectName'] ?? ''), ' ·'); ?>
@@ -407,7 +407,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <?php endif; ?>
         <?php if ($supplier !== null && $canReadPurchases): ?>
             <section class="card">
-                <div class="section-heading"><div><h2>Bestellungen (<?= $escape((string) $purchaseOrderTotal) ?>)</h2></div>
+                <div class="section-heading"><div><h2><span class="section-icon" data-icon="shopping-cart" aria-hidden="true"></span>Bestellungen (<?= $escape((string) $purchaseOrderTotal) ?>)</h2></div>
                     <?php if ($purchaseOrderTotal > count($purchaseOrders)): ?><a class="button button-light" href="/purchase-orders?supplier=<?= $escape(rawurlencode($supplier['id'])) ?>">Alle anzeigen</a><?php endif; ?></div>
                 <?php if ($purchaseOrders === []): ?><p class="empty-state contact-empty">Noch keine Bestellungen bei diesem Lieferanten.</p><?php else: ?>
                     <div class="offer-detail-list">
@@ -425,7 +425,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <?php endif; ?>
         <?php if ($personProcessCount > 0): ?>
             <section class="card">
-                <div class="section-heading"><div><h2>Als Ansprechpartner (<?= $personProcessCount ?>)</h2></div></div>
+                <div class="section-heading"><div><h2><span class="section-icon" data-icon="user" aria-hidden="true"></span>Als Ansprechpartner (<?= $personProcessCount ?>)</h2></div></div>
                 <div class="offer-detail-list">
                     <?php foreach ($asContactPerson['offers'] as $item): ?>
                         <div class="offer-detail-row">
