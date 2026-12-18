@@ -383,9 +383,11 @@ final class CardDavSyncService
         $current = $this->contacts->find($contactId) ?? throw new ContactConflictException('Kontakt fehlt im Cache.');
         unset($vanished[$href]);
         $references = $this->contacts->references($contactId);
-        if ($current['kind'] !== $index['kind'] && $references['roles'] + $references['relations'] > 0) {
-            $this->failed($summary, $href, 'Kontaktart auf dem Server geändert (Person/Organisation) – bestehende Rollen oder Beziehungen.');
-            $this->flag($contactId, $bookId, 'Kontaktart wurde auf dem Server geändert (Person ↔ Organisation). Bestehende Rollen bzw. Beziehungen verhindern die Übernahme.', $userId, $etag);
+        // Vorgänge (Ansprechpartner in Angeboten, Aufträgen, Rapporten, Bestellungen) verlangen Personen;
+        // auch sie verhindern den Artwechsel (seit 0063 auch ohne Beziehung über Objektansprechpartner).
+        if ($current['kind'] !== $index['kind'] && $references['roles'] + $references['relations'] + $references['processes'] > 0) {
+            $this->failed($summary, $href, 'Kontaktart auf dem Server geändert (Person/Organisation) – bestehende Rollen, Beziehungen oder Vorgänge.');
+            $this->flag($contactId, $bookId, 'Kontaktart wurde auf dem Server geändert (Person ↔ Organisation). Bestehende Rollen, Beziehungen bzw. Vorgänge verhindern die Übernahme.', $userId, $etag);
             return;
         }
         if ($current['uid'] !== $uid && $this->contactByUid($bookId, $uid) !== null) {

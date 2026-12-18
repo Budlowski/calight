@@ -86,17 +86,6 @@ final readonly class CustomerProjectService
     }
 
     /**
-     * Objekte für die Bearbeitungsseite. Kunden werden seit Phase 4.5 ausschließlich in der
-     * Kontaktverwaltung geführt (keine Kundenliste mehr in dieser Antwort).
-     *
-     * @return array{projects:list<array<string,mixed>>}
-     */
-    public function overview(): array
-    {
-        return ['projects' => array_map($this->mapProject(...), $this->repository->projects())];
-    }
-
-    /**
      * Seite der Objektübersicht für die Listenansicht.
      *
      * @param array<string,mixed> $parameters URL-Parameter (q, status, type, sort, dir, page, per_page)

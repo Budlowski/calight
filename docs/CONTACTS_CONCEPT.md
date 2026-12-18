@@ -728,7 +728,7 @@ Alle Kontakte landen im lokalen Standardbuch „Calight“ als vCard 4.0, erzeug
 5. Abschlussprüfung in derselben Transaktion (Anzahl gesetzter `contact_id` = Anzahl Rollen; alle `contact`-Links auflösbar). Weicht etwas ab, bricht die Migration über dieselbe CHECK-Technik ab.
 6. Laufprotokoll `stage = 'switch'`, `status = 'succeeded'`.
 
-Erst danach gibt die Startsperre die neue Programmversion frei. Die bisherigen Tabellen und Spalten bleiben unverändert lesbar als Nachweis; ihr Entfernen ist frühestens Teil der Konsolidierung (Phase 5).
+Erst danach gibt die Startsperre die neue Programmversion frei. Die bisherigen Tabellen und Spalten bleiben unverändert lesbar als Nachweis; ihr Entfernen ist frühestens Teil der Konsolidierung (Phase 4.5; dort bewusst zurückgestellt, Abschnitt 29).
 
 ### 10.6 Integritätsprüfungen (Stufe 3)
 
@@ -1127,7 +1127,7 @@ Modulübergreifende Prüfung von 4.1–4.3. Korrigiert:
 
 Empfehlungen (nicht umgesetzt, Grundsatz- oder Folgeentscheidungen):
 
-1. **Alte Pflege ohne Versionsprüfung:** `BusinessRoleService::updateCustomer/updateSupplier` schreiben ohne erwartete Version und gleichen Ansprechpartner pauschal ab. Erreichbar nur noch für Rollen ohne Kontaktzugriff bzw. über die Stammdaten-API; Entfernung wie geplant in Phase 5.
+1. **Alte Pflege ohne Versionsprüfung:** `BusinessRoleService::updateCustomer/updateSupplier` schreiben ohne erwartete Version und gleichen Ansprechpartner pauschal ab. Erreichbar nur noch für Rollen ohne Kontaktzugriff bzw. über die Stammdaten-API; Entfernung wie geplant in Phase 4.5 (umgesetzt, Abschnitt 29).
 2. **Stammdatenimport (JSON)** legt Lieferanten weiterhin im Standardbuch ohne Buchprüfung an (`master_data.write`); vor CardDAV-Standardbüchern festlegen, ob der Import auf lokale Bücher beschränkt bleibt.
 3. **Anschriftenschlüssel:** Ohne `X-CALIGHT-ID` ist der Schlüssel ein Hash der Anschrift. Externe Änderungen (4.4) lassen gewählte Anschriften in Entwürfen auf die vorgeschlagene Anschrift zurückfallen; ausgestellte Dokumente und Bestell-Datenstände sind nicht betroffen. Beim Abgleich `X-CALIGHT-ID` nachtragen oder Rückfall im Entwurf anzeigen.
 4. **Externe Löschungen/Artwechsel (4.4):** Kontakte mit Rollen, Beziehungen oder Vorgangsbezug (`references()`) dürfen nie gelöscht werden (FK `RESTRICT`), sondern werden `source_missing`. Ein externer Wechsel Person → Organisation bei Ansprechpartnern muss im Abgleich als Konflikt behandelt werden (`order_contacts` prüft die Art nur beim Schreiben).
@@ -1283,3 +1283,15 @@ Tests: `VCardDocumentTest` (Typen, kombinierte TYPE-Werte, Byte-Stabilität), `A
 **Vorgänge.** Aufträge zeigen „Ansprechpartner am Objekt“ als eigene Gruppe (Büro und mobile Auftragsansicht, ohne archivierte Kontakte) und bieten Personen daraus bei der Auswahl der Auftragsansprechpartner in einer eigenen Gruppe an; ihre Funktion erscheint als „Rolle (Objekt)“. Organisationen sind keine Auftragsansprechpartner (bestehende Regel). Angebote und Rapporte behalten bewusst den kaufmännischen Ansprechpartner des Kunden (erscheint in Dokumenten und PDFs); Objektansprechpartner werden dort nicht angeboten, damit Objekt- und kaufmännische Rolle getrennt bleiben. Keine Person wird dadurch Kunde, Auftraggeber oder Rechnungsempfänger; bestehende Zuordnungen und Archive bleiben unverändert.
 
 **Rechte und Lebenszyklus.** Schreiben mit `projects.write`; neue Zuordnung zusätzlich `contacts.read` und Leserecht im Kontaktbuch, nur aktive Kontakte. Archivierte und extern fehlende Kontakte bleiben in bestehenden Zuordnungen (gekennzeichnet). Monteure haben keinen Objekt- oder Kontaktzugriff, sehen aber in sichtbaren Aufträgen Name, Rolle, Bemerkung und geschäftliche Kommunikationsdaten. Eine Objektzuordnung zählt als Verwendung (`references()['objects']`): kein Löschen, CardDAV-Löschung führt zu `source_missing`. Entfernen einer Zuordnung ändert den Kontakt nicht. Datenbereinigung: Bereich „Objekte“; Kontaktbereinigung entfernt die Zuordnungen mit.
+
+## 31. Abschlussreview Kapitel 4 (Kontaktintegration)
+
+Systemübergreifend geprüft (statisch, gegen Code, Migrationen und Tests): Kontakte/Bücher, Objekte, Angebote, Aufträge, Aufmaße, Zeiterfassung, Tagesberichte, Rapporte, Bestellungen, Artikelstamm, Dokumente, PDF, Stammdaten-Import/-Export, Rechte, Module, mobile Ansichten, Konsole, Bereinigung, CardDAV.
+
+Korrigiert:
+- **Dokumente an Kontakten** prüfen zusätzlich das Leserecht im Kontaktbuch (vorher genügte `contacts.read`; Titel, Dateiname und Kontaktname vertraulicher Bücher waren in der Dokumentenübersicht sichtbar).
+- **Artwechsel Person → Organisation** wird auch verhindert, wenn die Person Ansprechpartner in Vorgängen ist (lokaler Editor und CardDAV-Abgleich; vorher nur bei Rollen/Beziehungen).
+- **Ungenutzter Endpunkt** `GET /api/customer-projects` (lud alle Objekte) entfernt; die Objektbearbeitung erhält ihre Daten serverseitig.
+- Veraltete Verweise auf „Phase 5“ für die Konsolidierung vereinheitlicht.
+
+Bewusst unverändert (Begründung): Geschäftspartnerinformation in Vorgängen bleibt buchunabhängig (Abschnitt 7.3); Dokumentlinks auf `/customers/{id}` funktionieren über die Weiterleitung; Kommunikationsdaten in Vorgängen und Objekten zeigen den bevorzugten Wert der vCard (wie bisher bei Auftragsansprechpartnern), auch wenn er privat typisiert ist.

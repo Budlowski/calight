@@ -93,7 +93,7 @@ final class RouteAuthorizationTest extends TestCase
                 $this->assertSame(403, $application->handle($this->request('GET', $path))->status, 'Monteur: ' . $path);
             }
             // Objekte: Monteure sehen weder Objektlisten noch Objektübersichten mit Vorgängen fremder Kunden.
-            foreach (['/api/projects', '/api/customer-projects', '/projects', '/projects/test-id', '/projects/test-id/edit'] as $path) {
+            foreach (['/api/projects', '/projects', '/projects/test-id', '/projects/test-id/edit'] as $path) {
                 $this->assertSame(403, $application->handle($this->request('GET', $path))->status, 'Monteur: ' . $path);
             }
             $this->assertSame(403, $application->handle(new Request('POST', '/api/projects', [], [], [], '{}'))->status, 'Monteur: Objekt anlegen.');

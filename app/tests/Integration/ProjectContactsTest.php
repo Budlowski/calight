@@ -21,7 +21,8 @@ use PDO;
 /**
  * Objektbezogene Ansprechpartner (Migration 0063, Konzept Abschnitt 30): Zuordnung bestehender
  * Kontakte mit objektbezogenen Rollen, gemeinsames Speichern mit dem Objekt, Rechte und Kontaktbücher,
- * Lebenszyklus (Archiv, Löschschutz, Entfernen ohne Kontaktänderung) und Anzeige in Aufträgen.
+ * Lebenszyklus (Archiv, Löschschutz, Entfernen ohne Kontaktänderung) und Anzeige in Aufträgen;
+ * dazu Regressionen aus dem Abschlussreview der Kontaktintegration.
  * Das CardDAV-Modul ist in diesen Tests abgeschaltet (Standard).
  */
 final class ProjectContactsTest extends TestCase
@@ -159,6 +160,41 @@ final class ProjectContactsTest extends TestCase
             $pdo->prepare('DELETE FROM projects WHERE id = :id')->execute(['id' => $other['id']]);
             $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM project_contacts WHERE project_id = ' . $pdo->quote($other['id']))->fetchColumn());
             $this->assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM contacts WHERE id = ' . $pdo->quote($hans))->fetchColumn());
+        });
+    }
+
+    /**
+     * Review-Korrekturen Kapitel 4: Dokumente an Kontakten folgen dem Buchleserecht; Personen in
+     * Vorgängen bleiben Personen (lokaler Editor), auch wenn sie nur über ein Objekt zugeordnet sind.
+     */
+    public function testDocumentsFollowBookRightsAndProcessPersonsKeepTheirKind(): void
+    {
+        $this->withApplication(function (Application $app, PDO $pdo): void {
+            $this->login('office');
+            $setup = $this->setup($app);
+            $now = '2026-12-01T00:00:00Z';
+            foreach (['Sichtbar' => $setup['hans'], 'Vertraulich-Dokument' => $setup['hidden']] as $title => $contactId) {
+                $id = 'att-' . bin2hex(random_bytes(4));
+                $pdo->prepare("INSERT INTO attachments(id,original_name,title,mime_type,size_bytes,sha256,storage_path,uploaded_by_user_id,created_at)
+                    VALUES(:id,'datei.pdf',:title,'application/pdf',10,:sha,:path,'u-admin',:now)")->execute(['id' => $id, 'title' => $title, 'sha' => str_repeat('a', 64), 'path' => 'attachments/' . $id . '.pdf', 'now' => $now]);
+                $pdo->prepare("INSERT INTO attachment_links(attachment_id,target_type,target_id,created_by_user_id,created_at) VALUES(:id,'contact',:target,'u-admin',:now)")
+                    ->execute(['id' => $id, 'target' => $contactId, 'now' => $now]);
+            }
+            $titles = fn (): array => array_column($this->data($app->handle($this->get('/api/documents', ['per_page' => '100'])))['items'], 'title');
+            $this->assertTrue(in_array('Sichtbar', $titles(), true));
+            $this->assertTrue(!in_array('Vertraulich-Dokument', $titles(), true), 'Kein Dokument (und kein Kontaktname) aus Büchern ohne Leserecht.');
+            $this->login('admin');
+            $this->assertTrue(in_array('Vertraulich-Dokument', $titles(), true));
+
+            // Person nur über das Objekt als Auftragsansprechpartner zugeordnet: kein Wechsel zur Organisation.
+            $this->login('office');
+            $project = $this->data($this->send($app, 'POST', '/api/projects', ['name' => 'Halle', 'contacts' => [['contactId' => $setup['hans'], 'role' => 'caretaker']]]));
+            $order = $this->data($this->send($app, 'POST', '/api/orders', ['customerId' => $setup['customer'], 'projectId' => $project['id'], 'title' => 'Prüfung', 'orderDate' => '2026-12-01']));
+            $this->assertSame(200, $this->send($app, 'PUT', "/api/orders/{$order['id']}/contacts", ['contacts' => [['id' => $setup['hans'], 'primary' => true]]])->status);
+            $detail = $this->data($app->handle($this->get('/api/contacts/' . $setup['hans'])));
+            $card = ['kind' => 'org', 'organization' => 'Meister GmbH'];
+            $this->assertSame(422, $this->send($app, 'PUT', '/api/contacts/' . $setup['hans'], ['card' => $card, 'version' => $detail['version']])->status);
+            $this->assertSame('individual', (string) $pdo->query('SELECT kind FROM contacts WHERE id = ' . $pdo->quote($setup['hans']))->fetchColumn());
         });
     }
 
