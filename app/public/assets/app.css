@@ -2397,3 +2397,8 @@ details.card[open] > summary.section-heading::after { content: "▾"; }
 .section-icon .ui-icon { width: 14px; height: 14px; flex-basis: 14px; }
 h2:has(> .section-icon) { display: flex; align-items: center; gap: var(--space-2); }
 .section-heading > div:has(> h2 > .section-icon) > .muted, .step-section-heading > div:has(> h2 > .section-icon) > small { padding-left: calc(26px + var(--space-2)); }
+
+/* Kontaktkopf: „Weitere Aktionen“ als quadratischer Sekundärknopf in Höhe von „Bearbeiten“. */
+.contact-more-actions > summary.icon-button { box-sizing: border-box; width: var(--control-height); height: var(--control-height); flex-basis: var(--control-height); border: 1px solid #aeb7c0; background: #fff; color: var(--text); }
+.contact-more-actions > summary.icon-button:hover, .contact-more-actions[open] > summary.icon-button { border-color: #aeb7c0; background: #edf1f4; }
+.contact-heading .contact-quick-actions { margin-top: var(--space-3); }
