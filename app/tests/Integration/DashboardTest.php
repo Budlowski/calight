@@ -95,8 +95,8 @@ final class DashboardTest extends TestCase
     {
         $now = '2026-11-01T08:00:00Z';
         $customer = self::insertCustomer($pdo, ['customer_number' => '10001', 'company_name' => 'Muster Elektro GmbH']);
-        $offer = $pdo->prepare("INSERT INTO offers(id,customer_id,storage_key,offer_number,status,draft_relative_path,draft_etag,revision_root_id,revision_number,document_type,list_title,list_net_total,submitted_at,created_at,updated_at)
-            VALUES(:id,:customer,:id,:number,'submitted',:path,'etag',:root,:revision,:type,:title,:net,:now,:now,:now)");
+        $offer = $pdo->prepare("INSERT INTO offers(id,customer_id,storage_key,offer_number,status,draft_relative_path,draft_etag,revision_root_id,revision_number,document_type,list_title,list_net_total,list_etag,submitted_at,created_at,updated_at)
+            VALUES(:id,:customer,:id,:number,'submitted',:path,'etag',:root,:revision,:type,:title,:net,'etag',:now,:now,:now)");
         // Angebot mit zwei abgegebenen Revisionen: nur die neueste zählt.
         $offer->execute(['id' => 'offer-r0', 'customer' => $customer, 'number' => 'AN-1', 'path' => 'r0.json', 'root' => 'offer-r0', 'revision' => 0, 'type' => 'offer', 'title' => 'Angebot alt', 'net' => '500.00', 'now' => $now]);
         $offer->execute(['id' => 'offer-r1', 'customer' => $customer, 'number' => 'AN-1-1', 'path' => 'r1.json', 'root' => 'offer-r0', 'revision' => 1, 'type' => 'offer', 'title' => 'Angebot neu', 'net' => '700.00', 'now' => $now]);

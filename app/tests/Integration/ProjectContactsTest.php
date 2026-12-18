@@ -193,6 +193,8 @@ final class ProjectContactsTest extends TestCase
             // Monteur mit Zuordnung zum Auftrag: Auftragsseite ohne private Werte und ohne Fax.
             $employee = '00000000-0000-4000-8000-0000000000e1';
             $pdo->prepare("INSERT INTO employees (id, user_id, display_name, hourly_cost_rate, active, created_at, updated_at) VALUES (:id, 'u-technician', 'Monteur', '42.0000', 1, '2026-11-01T08:00:00Z', '2026-11-01T08:00:00Z')")->execute(['id' => $employee]);
+            // Monteure sehen nur freigegebene Aufträge (OrderVisibility).
+            $pdo->prepare("UPDATE orders SET status = 'in_progress' WHERE id = :id")->execute(['id' => $order['id']]);
             $pdo->prepare("INSERT INTO order_employees (order_id, employee_id, assigned_at) VALUES (:order, :employee, '2026-12-01T08:00:00Z')")->execute(['order' => $order['id'], 'employee' => $employee]);
             $this->login('technician');
             $page = $app->handle($this->get("/orders/{$order['id']}"));
