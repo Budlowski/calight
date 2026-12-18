@@ -2018,7 +2018,7 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 .partner-picker-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-1); }
 .partner-picker-actions .button, .partner-person-add { font-weight: 500; }
 .partner-person-add { justify-self: start; margin-top: calc(var(--space-1) * -1); }
-.partner-dialog .segmented { width: fit-content; }
+.partner-dialog .segmented { width: 100%; }
 .partner-dialog .segmented input { position: absolute; opacity: 0; pointer-events: none; }
 .partner-duplicates p { margin: 0 0 var(--space-1); }
 .partner-duplicates ul { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
@@ -2377,3 +2377,13 @@ details.card[open] > summary.section-heading::after { content: "▾"; }
 .overview-toolbar .view-switch .icon-button { width: calc(var(--control-height) - 6px); height: calc(var(--control-height) - 6px); }
 .management-result-count:empty { display: none; }
 .list-pagination-range:empty { display: none; }
+
+/* Umschalter: globale Label-Regel (align-content: flex-start) darf Segmente nicht verschieben. */
+.segmented > label, .mobile-segmented > label { flex-wrap: nowrap; align-content: center; gap: 0; }
+.segmented > label > span, .mobile-segmented > label > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Ansichtsumschalter Tabelle/Karten: feste, gleich hohe Knöpfe in einem Rahmen – auch schmal. */
+.view-switch { flex: 0 0 auto; align-items: stretch; box-sizing: border-box; height: var(--control-height); }
+.view-switch .icon-button, .overview-toolbar .view-switch .icon-button { width: calc(var(--control-height) - 6px); height: auto; min-width: 0; min-height: 0; flex: 0 0 auto; border-radius: calc(var(--radius) - 1px); }
+.view-switch .icon-button:not(.is-active) { color: var(--muted); }
+.view-switch .icon-button:not(.is-active):hover { background: rgb(255 255 255 / 60%); color: var(--primary); }
