@@ -2443,3 +2443,7 @@ details.card[open].order-history-card > summary.section-heading { margin-bottom:
 .breadcrumb li:first-child a::before { width: 14px; height: 14px; flex: 0 0 14px; background: currentColor; content: ""; mask: url('/assets/icons/lucide/house.svg') center / contain no-repeat; -webkit-mask: url('/assets/icons/lucide/house.svg') center / contain no-repeat; }
 .breadcrumb [aria-current="page"] { padding: 3px 7px; color: var(--ink, var(--text)); font-weight: var(--weight-bold, 700); }
 .offer-document-head { margin-top: 0; }
+
+/* Auftrag: Ansprechpartner-Auswahl kompakt, erst über „Zuordnen“ im Kopf sichtbar. */
+.order-contact-add { margin-bottom: var(--space-3); }
+.order-contact-add select { height: var(--control-height-sm, 30px); min-height: 0; font-size: var(--font-small); }
