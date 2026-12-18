@@ -21,7 +21,7 @@
     })();
     section.innerHTML = `
       <div class="step-section-heading">
-        <div><h2>Dokumente <span data-document-count></span></h2></div>
+        <div><h2><span class="section-icon" data-icon="files" aria-hidden="true"></span><span>Dokumente <span data-document-count></span></span></h2></div>
         <div class="step-section-actions">${canUpload ? '<button class="button button-light button-small" type="button" data-upload data-icon="file-up">Dokument hochladen</button>' : ""}</div>
       </div>
       <div class="notice" data-message role="status" hidden></div>

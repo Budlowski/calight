@@ -34,7 +34,7 @@ $editorData=['project'=>$project,'contacts'=>$contacts,'roles'=>\App\Application
     </form>
     <section class="card project-contacts-editor" data-project-contacts aria-labelledby="project-contacts-heading">
         <div class="section-heading">
-            <div><h2 id="project-contacts-heading">Ansprechpartner</h2><span class="muted">Rollen bestehender Kontakte an diesem Objekt.</span></div>
+            <div><h2 id="project-contacts-heading"><span class="section-icon" data-icon="users" aria-hidden="true"></span>Ansprechpartner</h2><span class="muted">Rollen bestehender Kontakte an diesem Objekt.</span></div>
             <?php if($canAddContacts): ?><button class="button button-light" type="button" data-add-project-contact data-icon="plus">Ansprechpartner hinzufügen</button><?php endif; ?>
         </div>
         <div class="project-contact-search" data-project-contact-search hidden>

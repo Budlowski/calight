@@ -96,7 +96,7 @@ $legacy = $project['legacyCustomer'];
     uasort($people, static fn (array $a, array $b): int => (int) $b['primary'] <=> (int) $a['primary']);
     ?>
     <section class="card project-section" aria-labelledby="project-contacts-title">
-        <div class="section-heading"><h2 id="project-contacts-title">Ansprechpartner (<?= count($people) ?>)</h2></div>
+        <div class="section-heading"><h2 id="project-contacts-title"><span class="section-icon" data-icon="users" aria-hidden="true"></span>Ansprechpartner (<?= count($people) ?>)</h2></div>
         <?php if ($people === []): ?>
             <p class="empty-state">Noch keine Ansprechpartner zugeordnet.<?= $canWriteProject ? ' Zuordnen unter „Bearbeiten“.' : '' ?></p>
         <?php else: ?>
@@ -137,7 +137,7 @@ $legacy = $project['legacyCustomer'];
     <?php if ($canReadOffers): ?>
         <section class="card project-section">
             <div class="section-heading">
-                <h2>Angebote (<?= count($offers) ?>)</h2>
+                <h2><span class="section-icon" data-icon="file-text" aria-hidden="true"></span>Angebote (<?= count($offers) ?>)</h2>
                 <?php if ($canWriteOffers && $isActive): ?><button class="button" type="button" data-new-offer data-icon="plus">Angebot anlegen</button><?php endif; ?>
             </div>
             <?php if ($offers === []): ?>
@@ -162,7 +162,7 @@ $legacy = $project['legacyCustomer'];
     <?php if ($canReadOrders): ?>
         <section class="card project-section">
             <div class="section-heading">
-                <h2>Aufträge (<?= count($orders) ?>)</h2>
+                <h2><span class="section-icon" data-icon="clipboard-list" aria-hidden="true"></span>Aufträge (<?= count($orders) ?>)</h2>
                 <?php if ($canWriteOrders && $isActive): ?><button class="button" type="button" data-new-order data-icon="plus">Regieauftrag anlegen</button><?php endif; ?>
             </div>
             <?php if ($orders === []): ?>
