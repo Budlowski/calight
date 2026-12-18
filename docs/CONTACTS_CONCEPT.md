@@ -1309,3 +1309,7 @@ Bewusst unverändert (Begründung): Geschäftspartnerinformation in Vorgängen b
 **Änderungserkennung.** `projects.version` (Migration `0064`, additiv, Startwert 1) wird beim Speichern im selben `UPDATE` geprüft und erhöht; Stammdaten und Ansprechpartner liegen in derselben Transaktion. Bei Konflikt wird nichts gespeichert (HTTP 422 mit verständlichem Hinweis); die Eingaben bleiben im Editor erhalten.
 
 **Einzahl/Mehrzahl.** Zählangaben nutzen `$countLabel()` (Templates) bzw. `Calight.format.count()` (JavaScript), z. B. „1 Auftrag“, „1 Zuordnung“, „1 Position“.
+
+## 33. Empfängerwechsel bei Angebotsentwürfen (UI/UX-Überarbeitung)
+
+Reguläre Angebotsentwürfe ohne Revision (`revision_number = 0`, kein Nachtrag) können den Kunden über die zentrale Kontaktauswahl wechseln (`PUT /api/offers/{id}/partner` mit `customerId`, `OfferService::changeCustomer`). Der neue Kunde muss eine aktive Kundenrolle haben; Ansprechpartner und Anschrift werden gegen ihn geprüft, ungültige Zuordnungen nie übernommen. Dokument (`customerId`) und Metadaten werden in einer Transaktion mit ETag-Prüfung umgestellt; Positionen und Kalkulation bleiben unverändert. Abgelehnt (409): ausgegebene Stände, Revisionen (Empfänger des ursprünglichen Angebots), Nachträge (Auftragskunde) und Entwürfe mit Bearbeitungssperre eines anderen Benutzers. Die Oberfläche verlangt einen gespeicherten Editorstand und lädt den Entwurf danach neu.
