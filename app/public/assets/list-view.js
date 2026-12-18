@@ -281,7 +281,10 @@
           ${button(data.pageCount, "»", "Letzte Seite", data.page === data.pageCount)}
         </div>` : "";
       pagination.innerHTML = `
-        <span class="list-pagination-range">${numberFormat.format(first)}–${numberFormat.format(last)} von ${numberFormat.format(data.total)} Einträgen</span>
+        <span class="list-pagination-range">${count
+          // Die Gesamtzahl steht bereits in der Werkzeugleiste: hier nur der angezeigte Bereich.
+          ? (data.pageCount > 1 ? `Einträge ${numberFormat.format(first)}–${numberFormat.format(last)}` : "")
+          : `${numberFormat.format(first)}–${numberFormat.format(last)} von ${numberFormat.format(data.total)} Einträgen`}</span>
         ${pages}
         <label class="list-pagination-size">Pro Seite
           <select data-per-page>${PAGE_SIZES.map((size) => `<option value="${size}"${size === data.perPage ? " selected" : ""}>${size}</option>`).join("")}</select>

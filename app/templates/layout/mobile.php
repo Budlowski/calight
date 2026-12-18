@@ -76,7 +76,7 @@ $pageReadOnly = $pageModule !== null && !$moduleEnabled($pageModule);
             <div class="notice notice-warning" role="status"><?= $escape(\App\Application\ModuleService::disabledMessage($pageModule)) ?></div>
         <?php endif; ?>
         <?php foreach ($flashMessages as $flash): ?>
-            <div class="notice notice-<?= $escape($flash['type']) ?>" role="status"><?= $escape($flash['message']) ?></div>
+            <div class="notice notice-<?= $escape($flash['type']) ?>" role="status" data-flash="<?= $escape($flash['type']) ?>"><?= $escape($flash['message']) ?></div>
         <?php endforeach; ?>
         <?= $content ?>
     </main>

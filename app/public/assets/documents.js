@@ -8,7 +8,13 @@
   /** Gemeinsame Darstellung eines Dokuments (auch für die Bereiche der Geschäftsobjekte). */
   const icon = (document) => (document.mimeType === "application/pdf" ? "file-text" : "file-down");
   const title = (document) => `<a class="document-title" href="${esc(document.url)}" target="_blank" rel="noopener" data-icon="${icon(document)}" title="Öffnen">${esc(document.title)}</a>`;
-  const objects = (document) => document.objects.map((object) => `<a href="${esc(object.href)}">${esc(object.label)}</a>`).join('<span class="muted"> · </span>');
+  // Verweise auf Vorgänge als eindeutige Links. Nennt der Dokumenttitel die Nummer bereits
+  // (z. B. „Angebot A-2026-0012.pdf“), genügt die Art („Angebot“); der volle Text steht im Tooltip.
+  const objects = (document) => document.objects.map((object) => {
+    const [noun, key = ""] = String(object.label).split(" ");
+    const short = key && String(document.title || "").includes(key) ? noun : object.label;
+    return `<a class="document-ref" href="${esc(object.href)}" title="${esc(object.label)}">${esc(short)}</a>`;
+  }).join("");
   const date = (document) => (document.date ? format.date(String(document.date).slice(0, 10)) : "–");
   globalThis.CalightDocuments = Object.freeze({ title, objects, date });
 
