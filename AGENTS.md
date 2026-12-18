@@ -434,7 +434,7 @@ Vor jeder Migration sind Upgrade-Pfad, Datenübernahme, Downtime/Locking, eindeu
 
 Vor einer neuen UI-Komponente vorhandene Helfer und CSS-Klassen durchsuchen und wiederverwenden.
 
-Verbindliche Regeln für Buttons, Menüs, Suchfelder, Formulare, Status, Dialoge und responsive Darstellung stehen in [`docs/ui-guidelines.md`](docs/ui-guidelines.md). Stammdatensuche mit Vorschlägen nutzt `Calight.suggest`.
+Verbindliche Regeln für Buttons, Menüs, Suchfelder, Formulare, Status, Dialoge und responsive Darstellung stehen in [`docs/ui-guidelines.md`](docs/ui-guidelines.md). Seit der UI/UX-Überarbeitung (Dezember 2026) gilt das Designsystem „Werkbank“ (Tokens in `:root`, Abschnitt „Designsystem“ in den UI-Richtlinien): keine farbigen Randstreifen, keine Karten in Karten, Kennzahlen als Leiste, Anzahl in Abschnittsüberschriften. Rückmeldungen über `Calight.toast`/`Calight.notify` (Toasts), dauerhafte fachliche Hinweise als `.notice` im Kontext. Änderungen an `app.css` an der zuständigen Stelle vornehmen statt neue Überschreibungen anzuhängen. Stammdatensuche mit Vorschlägen nutzt `Calight.suggest`.
 
 ### Übersichts- und Detailseiten
 

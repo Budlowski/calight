@@ -4,6 +4,47 @@ Kurze, verbindliche Regeln für eine einheitliche Oberfläche. Grundlage ist das
 
 Technische Bausteine: `app.css` (Variablen und der Abschnitt „Gemeinsame UI-Muster“ am Dateiende), `calight.js` (u. a. `Calight.suggest`), `modal.js`, `list-view.js` und `ui.js` (Icons, Aktionsmenüs, Löschbestätigung, `Strg+S`).
 
+## Designsystem „Werkbank“ (verbindlich für neue Module)
+
+Leitidee: ruhige, technische Arbeitsfläche. Dunkelblaue Navigation, helle Flächen, Haarlinien statt Kästen, wenige gezielte Farbakzente, tabellarische Ziffern. Gliederung entsteht über Typografie, Abstand und Trennlinien – nicht über zusätzliche Rahmen.
+
+**Tokens** (`:root` in `app.css`, nie Farbwerte direkt in Modulregeln):
+
+| Gruppe | Variablen |
+|---|---|
+| Farben | `--ink`, `--ink-soft`, `--muted`, `--navy`, `--navy-2`, `--primary`, `--surface`, `--surface-sunken`, `--surface-hover`, `--surface-selected`, `--border`, `--border-strong`, `--hairline` |
+| Status | `--status-{neutral,info,warning,success,special,muted,danger}-{bg,fg}`, `--danger`, `--success`, `--warning`, `--info` |
+| Schrift | `--font-family`, `--font-xs` 11, `--font-small` 12, `--font-base` 14, `--font-md` 15, `--font-lg` 16 (Abschnitte), `--font-xl` 22 (Seitentitel); `--weight-regular/-medium/-semibold/-bold` |
+| Abstände | `--space-1` … `--space-6`, `--section-gap` 16 px zwischen gleichrangigen Bereichen |
+| Formen | `--radius` 4 (Bedienelemente), `--radius-md` 6 (Flächen, Dialoge, Toasts), `--radius-pill`; `--shadow-raised`, `--shadow-overlay` (nur schwebende Elemente) |
+| Bedienung | `--control-height` 34, `--control-height-sm` 28, `--control-height-touch` 40, `--focus-outline`, `--hover-bg`, `--duration` |
+| Breakpoints | 480 (Smartphone), 800 (Tablet hoch), 1024 (Navigation klappt ein), 1400 (Inhaltsbreite) – nur dokumentiert |
+
+**Regeln gegen generische Muster:**
+- Keine farbigen Randstreifen links an Karten, Hinweisen oder Editoren. Hervorhebung über Flächenton, Schriftgewicht oder eine 1-px-Kontur.
+- Keine Karten in Karten: `.card .card` wird automatisch zur Gliederung mit Haarlinie. Listen in Bereichen (`.offer-detail-list`, `.document-list`) haben keinen eigenen Rahmen.
+- Kennzahlen als eine Leiste mit Haarlinien (`.order-value-summary`, `.order-kpi-grid`, `.time-summary`), keine Kästchen im Kasten.
+- Badges nur für Status und fachliche Rollen; nicht als Dekoration.
+- Leere Bereiche: ein linksbündiger Satz (`.empty-state`); Bereiche ohne Daten und ohne Aktion weglassen.
+- Erklärtexte höchstens eine Zeile; Details in `<details>` oder Tooltip.
+
+**Bausteine (Beispiele):**
+```html
+<!-- Seitenkopf -->
+<div class="page-heading"><div><h1>Aufträge</h1><p>Kurzer Untertitel</p></div><button class="button" data-icon="plus">Auftrag anlegen</button></div>
+<!-- Bereich mit Anzahl in der Überschrift (keine zweite Zählzeile) -->
+<section class="card"><div class="section-heading"><h2>Aufträge (3)</h2><button class="button button-light">…</button></div>…</section>
+<!-- Kleinbeschriftung über Werten/Gruppen -->
+<h2 class="eyebrow">Kennzahlen</h2>
+<!-- Formulargruppe: Stern direkt an der Beschriftung -->
+<label><span class="field-label">Kunde <span aria-hidden="true">*</span></span><select required>…</select><small>Hinweis</small></label>
+<!-- Einklappbarer Bereich -->
+<details class="card"><summary class="section-heading"><h2>Verlauf (4)</h2></summary>…</details>
+<!-- Kompakter dauerhafter Hinweis -->
+<details class="notice notice-warning notice-compact"><summary>Kurzfassung</summary><p>Details</p></details>
+```
+Feldbreiten nach Inhalt: `.input-xs` (90), `.input-sm` (140), `.input-md` (260); Formulare auf Detailseiten höchstens `.form-narrow` (760) oder in Rastern. Buttons in Formularrastern werden nie gestreckt.
+
 ## Aktionen und Buttons
 
 - **Hierarchie:** höchstens eine Primäraktion (`.button`) je Bereich. Sekundäraktionen nutzen `.button-light`, Löschen `.button-danger-light` oder einen Menüeintrag. Löschen wird global über `ui.js` bestätigt.
@@ -57,7 +98,7 @@ Reine Icon-Buttons brauchen `aria-label` und `title`.
 - Ungespeicherte Änderungen:
   - werden auf Bearbeitungsseiten gekennzeichnet bzw. beim Verlassen abgefragt (`beforeunload`, Dialog-Dirty-Guard);
   - Speichern ist gegen doppeltes Absenden geschützt;
-  - Rückmeldungen erscheinen als `.notice` nahe der auslösenden Aktion.
+  - Rückmeldungen erscheinen als Toast; Feldfehler und dauerhafte Hinweise im Kontext.
 
 ## Listen
 
@@ -84,7 +125,13 @@ Status-Badges (`.status-badge`) nutzen eine gemeinsame Palette (`--status-*` in 
 | special | Vom Kunden bestätigt |
 | muted | Archiviert, Abgelehnt |
 
-Meldungen: `.notice` mit `notice-success`, `notice-warning` oder `notice-error`.
+### Meldungen
+
+- **Toasts** (`Calight.toast(text, { type, sticky, duration, persistAcrossReload })`): kurze Rückmeldungen unten rechts, unabhängig vom Scrollen, über fixierten Aktionsleisten. Typen `success` (4 s), `info` (5 s), `warning` (8 s), `error` (10 s); `sticky: true` bleibt bis zum Schließen (kritische Fehler, nötige Benutzeraktion). Gleiche Meldungen werden nicht gestapelt, höchstens fünf sichtbar; Hover und Tastaturfokus pausieren das Ausblenden; Live-Regionen `status`/`alert`; `prefers-reduced-motion` ohne Animation.
+- **`Calight.notify(element, text, type)`** bleibt die Standardschnittstelle der Module: Erfolg/Information/Fehler werden zu Toasts; in Dialogen und bei `data-notice="inline"` erscheint die Meldung im Element; **Warnungen bleiben im Kontext**.
+- **Flash-Meldungen** (`Session::flash`) werden mit `data-flash` gerendert und beim Laden zu Toasts (ohne JavaScript bleiben sie als Hinweis). Nach Neuladen: `persistAcrossReload: true`.
+- **Dauerhafte Hinweise** (`.notice`, `.notice-warning`, `.notice-error`) für Schreibschutz, Versionskonflikte, gesperrte Vorgänge und fehlende Voraussetzungen – im Kontext, ohne Randstreifen. Feldfehler direkt am Feld (`.field-error`, `aria-invalid`).
+- Hintergrundaktionen und automatisches Speichern erzeugen keine Toasts.
 
 ## Dialoge
 
@@ -115,7 +162,7 @@ Die Sidebar ist nach Arbeitsbereichen gegliedert: **Allgemein** (Übersicht, Kon
 - Seiten deaktivierter Module bleiben lesbar und zeigen oben einen Warnhinweis; alle Bearbeitungs-, Erstellungs-, Lösch- und Statusaktionen sind ausgeblendet (`Calight.moduleReadOnly`/`Calight.readOnly`).
 - Einstellungen → Module: kompakte vertikale Liste (Icon, Bezeichnung, Beschreibung, Schalter); Basissystem „Immer aktiv“, geplante Module gedämpft „In Planung“; offene Vorgänge erst im Bestätigungsdialog beim Deaktivieren.
 - Auftragsdetail: Reiter (`.tabs`, Auswahl im URL-Hash) Übersicht · Leistungen · Ausführung · Material · Aufmaße · Dokumente; Kennzahlen als kompaktes Raster (`.order-kpi-grid`), keine leeren Reiter.
-- Die Zeiterfassung steht unter „Arbeitserfassung“ (Woche als Startansicht, Woche und Monat als Kalenderraster mit immer sieben Spalten, kompakte Zeitblöcke statt breiter Tabelle, Summenbegriffe „Nettozeit gesamt / Davon Reisezeit / Übrige Arbeitszeit“, optionale Tagesangaben im Dialog „Reisekosten und Auslagen“ mit den Abschnitten Auswärtstätigkeit und Verpflegung, dienstliche Privat-Pkw-Fahrten (Liste mit „+ Fahrt“) und Auslagen; Beträge nur als „rechnerisch“ gekennzeichnete Referenzwerte vom Server). Die Zeiterfassung ist ein Stundenzettel: Kennzahlen „Arbeitszeit / Davon Reisezeit / Ohne Uhrzeit“ gleichwertig und zurückhaltend, je Buchung eine kompakte Zeile (Uhrzeit bzw. „Ohne Uhrzeit“ · Tätigkeit oder Bericht als Link · Herkunft, Auftrag/Kunde · Stunden rechts · Aktion), Änderungsangaben nur im Bearbeitungsdialog, Plausibilitätshinweise als dezente Zeile. Buchungen zeigen ihre Herkunft als neutrales Textkennzeichen (`time-source`: Rapport, Tagesbericht, Manuell) mit Link zum Bericht; Berichtsdauern sind in der Zeiterfassung nicht editierbar („Uhrzeiten ergänzen“). „Ohne Uhrzeit“ ist neutral; nur bei deaktivierter Betriebseinstellung wird es als unvollständig markiert. Kostenziele werden immer über ein gemeinsames Feld „Auftrag / Kostenstelle“ gewählt (`Calight.costTargetSelect`, Kostenstellen mit dezentem Zusatz „(Kostenstelle)“); keine getrennten Auswahlfelder oder Typumschalter. Freigabe der Zeiterfassung: Tagesstatus als kleines Kennzeichen in Kalenderzellen (⧗ eingereicht, ✓ festgeschrieben, ↺ zur Korrektur geöffnet), Zeitraumstatus als `time-lock-badge`, darunter die kompakte Freigabekarte (Sperrfehler sichtbar, Hinweise eingeklappt, Nachweise mit Revision, Protokoll eingeklappt); gesperrte Tage blenden Bearbeitungsaktionen aus. Prüfhinweise am Kalendertag: Sperrfehler rot mit ✕ (Vorrang), Warnungen orange mit ⚠ und farbiger Randmarkierung der Zelle, sonst neutral; die Tagesansicht zeigt die konkreten Hinweise, die Gesamtliste unter dem Kalender ist eingeklappt. Abwesenheiten erscheinen mit Bezeichnung und dezenter Hintergrundfarbe (Kalenderzelle, eigene Zeile „keine Arbeitszeit“ in der Tagesansicht). Tagesbericht-Detail: Status (`status-badge is-report-*`) und Aktionen im Kopfbereich wie beim Rapport (Speichern, Einreichen, PDF bzw. PDF-Vorschau, Festschreiben, Zurückgeben, Wieder öffnen, Stornieren, Löschen nur je Status); Berichtsdatum kompakt (200 px), Bezeichnung über die Restbreite, mobil untereinander; Stundenzeilen Mitarbeiter · Datum · Dauer · Tätigkeit · Entfernen, Stunden ohne nachgestellte Nullen. Büroprüfung als Reiter „Freigaben“ in der Zeiterfassung (keine eigene Navigation). Vorschlagslisten (`Calight.searchableSelect`/`suggest`) richten sich in Dialogen und scrollenden Containern am Bildschirm aus und klappen bei Platzmangel nach oben auf.
+- Die Zeiterfassung steht unter „Arbeitserfassung“ (Woche als Startansicht, Woche und Monat als Kalenderraster mit immer sieben Spalten, kompakte Zeitblöcke statt breiter Tabelle, Summenbegriffe „Nettozeit gesamt / Davon Reisezeit / Übrige Arbeitszeit“, optionale Tagesangaben im Dialog „Reisekosten und Auslagen“ mit den Abschnitten Auswärtstätigkeit und Verpflegung, dienstliche Privat-Pkw-Fahrten (Liste mit „+ Fahrt“) und Auslagen; Beträge nur als „rechnerisch“ gekennzeichnete Referenzwerte vom Server). Die Zeiterfassung ist ein Stundenzettel: Kennzahlen „Arbeitszeit / Davon Reisezeit / Ohne Uhrzeit“ gleichwertig und zurückhaltend, je Buchung eine kompakte Zeile (Uhrzeit bzw. „Ohne Uhrzeit“ · Tätigkeit oder Bericht als Link · Herkunft, Auftrag/Kunde · Stunden rechts · Aktion), Änderungsangaben nur im Bearbeitungsdialog, Plausibilitätshinweise als dezente Zeile. Buchungen zeigen ihre Herkunft als neutrales Textkennzeichen (`time-source`: Rapport, Tagesbericht, Manuell) mit Link zum Bericht; Berichtsdauern sind in der Zeiterfassung nicht editierbar („Uhrzeiten ergänzen“). „Ohne Uhrzeit“ ist neutral; nur bei deaktivierter Betriebseinstellung wird es als unvollständig markiert. Kostenziele werden immer über ein gemeinsames Feld „Auftrag / Kostenstelle“ gewählt (`Calight.costTargetSelect`, Kostenstellen mit dezentem Zusatz „(Kostenstelle)“); keine getrennten Auswahlfelder oder Typumschalter. Freigabe der Zeiterfassung: Tagesstatus als kleines Kennzeichen in Kalenderzellen (⧗ eingereicht, ✓ festgeschrieben, ↺ zur Korrektur geöffnet), Zeitraumstatus als `time-lock-badge`, darunter die kompakte Freigabekarte (Sperrfehler sichtbar, Hinweise eingeklappt, Nachweise mit Revision, Protokoll eingeklappt); gesperrte Tage blenden Bearbeitungsaktionen aus. Prüfhinweise am Kalendertag: Sperrfehler rot mit ✕ (Vorrang), Warnungen orange mit ⚠ und Eckmarkierung der Zelle (Raute; Sperrfehler Punkt), sonst neutral; die Tagesansicht zeigt die konkreten Hinweise, die Gesamtliste unter dem Kalender ist eingeklappt. Abwesenheiten erscheinen mit Bezeichnung und dezenter Hintergrundfarbe (Kalenderzelle, eigene Zeile „keine Arbeitszeit“ in der Tagesansicht). Tagesbericht-Detail: Status (`status-badge is-report-*`) und Aktionen im Kopfbereich wie beim Rapport (Speichern, Einreichen, PDF bzw. PDF-Vorschau, Festschreiben, Zurückgeben, Wieder öffnen, Stornieren, Löschen nur je Status); Berichtsdatum kompakt (200 px), Bezeichnung über die Restbreite, mobil untereinander; Stundenzeilen Mitarbeiter · Datum · Dauer · Tätigkeit · Entfernen, Stunden ohne nachgestellte Nullen. Büroprüfung als Reiter „Freigaben“ in der Zeiterfassung (keine eigene Navigation). Vorschlagslisten (`Calight.searchableSelect`/`suggest`) richten sich in Dialogen und scrollenden Containern am Bildschirm aus und klappen bei Platzmangel nach oben auf.
 
 ## Responsive und Barrierearmut
 
@@ -154,7 +201,7 @@ Eigenständige Oberfläche für Monteure (`templates/layout/mobile.php`, `templa
 - **Projektauswahl** (Angebot, Regieauftrag) bleibt ein `<select>`, weil ihre Optionen je nach Kunde dynamisch ein- und ausgeblendet werden. Das Zusammenspiel mit `searchableSelect` müsste dafür erweitert werden.
 - **Auftragsauswahl im Rapport-Dialog** bleibt ein `<select>`. Sie ist auf die Aufträge des gewählten Kunden beschränkt und daher kurz.
 - **Artikelauswahl** im Angebotseditor und in den Stammdaten-Bausteinen nutzt `<datalist>` mit clientseitig geladenen Stammdaten. Eine Umstellung auf `Calight.suggest` braucht eigene Suchendpunkte und war nicht Teil des UI-Durchgangs.
-- **Übersicht (Dashboard):** Sie zeigt noch den Platzhaltertext aus Phase 0. Ein fachlicher Inhalt (z. B. offene Rapporte und Materialanforderungen) ist eine eigene Aufgabe.
+- **Übersicht (Dashboard):** schlanke Einstiegsansicht (Begrüßung, Wege in die Arbeitsbereiche nach Recht und Modul). Fachliche Kennzahlen sind eine eigene Aufgabe.
 - **Angebotseditor:** Er ist ein bewusstes Speziallayout. Die dichte Positionstabelle konnte ohne PHP-Laufzeit nicht mit echten Daten geprüft werden.
 - **Mobiles Frontend:** Die Sichtprüfung von Startseite und Auftragsdetail lief nur über statische Nachbauten bei 390 und 1000 px; Verhalten auf echten Geräten (Safe Areas, Tastatur, Installation als App) ist noch manuell zu prüfen.
 - **Sichtprüfung:** Ohne PHP lief sie nur über statische Nachbauten der Vorlagen mit Testdaten. Serverseitig gerenderte Inhalte (Auftragsdetail, Dashboard, Angebotskopf) zeigen dabei alle Zweige zugleich bzw. keine echten Werte.
