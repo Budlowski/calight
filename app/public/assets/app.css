@@ -2458,3 +2458,8 @@ details.card[open].order-history-card > summary.section-heading { margin-bottom:
 .breadcrumb a { padding: 3px 3px; }
 .breadcrumb li[aria-current="page"] { padding: 3px 3px 3px 0; }
 .breadcrumb li[aria-current="page"]::before { margin-right: 2px; }
+
+/* Hover-Fläche breiter, Textabstand zum Pfeil bleibt knapp (negativer Außenabstand). */
+.breadcrumb a { padding: 3px 8px; margin: 0 -1px; }
+.breadcrumb li:first-child a { margin-left: -8px; padding-left: 8px; }
+.breadcrumb li + li::before { position: relative; z-index: 1; }
