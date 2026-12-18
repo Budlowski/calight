@@ -24,7 +24,7 @@ final readonly class OrderRepository
         $customer = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
         $sourceNumber = 'COALESCE(ofr.offer_number, root.offer_number)';
         $page = (new Paginator($this->pdo))
-            ->search($query, ['o.order_number', 'o.title', $customer, 'c.customer_number', 'p.name', 'p.project_number', $sourceNumber]);
+            ->search($query, ['o.order_number', 'o.title', 'o.description', $customer, 'c.customer_number', 'p.name', 'p.project_number', $sourceNumber]);
         if ($technicianId !== null) {
             $page->where(OrderVisibility::condition('o', 'order_visibility'), ['order_visibility' => $technicianId]);
         }

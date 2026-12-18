@@ -34,7 +34,7 @@ final readonly class MeasurementRepository
     public function page(ListQuery $query, ?string $technicianId): array
     {
         $page = (new Paginator($this->pdo))
-            ->search($query, ['m.measurement_number', 'm.title', 'o.order_number', 'o.title', self::CUSTOMER_NAME]);
+            ->search($query, ['m.measurement_number', 'm.title', 'm.notes', 'o.order_number', 'o.title', self::CUSTOMER_NAME]);
         if ($technicianId !== null) {
             $page->where('(m.created_by_user_id = :measurement_technician OR ' . OrderVisibility::condition('o', 'measurement_visibility') . ')',
                 ['measurement_technician' => $technicianId, 'measurement_visibility' => $technicianId]);

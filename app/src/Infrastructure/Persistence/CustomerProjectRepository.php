@@ -28,7 +28,7 @@ final readonly class CustomerProjectRepository
     public function projectPage(ListQuery $query): array
     {
         $page = (new Paginator($this->pdo))
-            ->search($query, ['p.project_number', 'p.name', 'p.site_street', 'p.site_postal_code', 'p.site_city', 'p.site_address']);
+            ->search($query, ['p.project_number', 'p.name', 'p.description', 'p.site_street', 'p.site_postal_code', 'p.site_city', 'p.site_address']);
         if (in_array($query->filter('status'), ['active', 'archived'], true)) {
             $page->where('p.status = :project_status', ['project_status' => (string) $query->filter('status')]);
         }
