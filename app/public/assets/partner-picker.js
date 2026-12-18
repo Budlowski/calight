@@ -443,7 +443,10 @@
       addButton.dataset.icon = "user-plus";
       addButton.textContent = "Ansprechpartner hinzufügen";
       addButton.hidden = true;
-      (person.closest("label") || person).after(addButton);
+      // Kompakt unter der Auswahl innerhalb derselben Formulargruppe (nie als eigene Rasterzelle).
+      const group = person.closest("label");
+      if (group) group.append(addButton);
+      else person.after(addButton);
       addButton.addEventListener("click", async () => {
         if (!current) return;
         const personId = await personDialog(current);

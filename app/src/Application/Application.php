@@ -271,6 +271,13 @@ final readonly class Application
         }));
         $this->router->add('PUT','/api/offers/{id}/partner',fn(Request $request,array $parameters):Response=>$this->protected(function()use($request,$parameters):Response{
             $this->requireCsrf($request,$request->headers['x-csrf-token']??null);$data=$this->jsonBody($request);
+            if(array_key_exists('customerId',$data)){
+                // Kundenwechsel: nie gegen die Bearbeitungssperre eines anderen Benutzers.
+                $lock=$this->documentLocks->status('offer',$parameters['id']);$user=Session::user()??[];
+                if(($lock['locked']??false)&&(string)($lock['owner']['id']??'')!==(string)($user['id']??''))throw new OfferConflictException('Das Angebot wird gerade von '.($lock['owner']['displayName']??'einem anderen Benutzer').' bearbeitet.');
+                $this->offerService->changeCustomer($parameters['id'],(string)$data['customerId'],(string)($data['contactPersonId']??''),(string)($data['addressKey']??''));
+                return Response::json(['data'=>['saved'=>true,'reload'=>true]]);
+            }
             $this->offerService->setPartnerDetails($parameters['id'],(string)($data['contactPersonId']??''),(string)($data['addressKey']??''));
             return Response::json(['data'=>['saved'=>true]]);
         }));
