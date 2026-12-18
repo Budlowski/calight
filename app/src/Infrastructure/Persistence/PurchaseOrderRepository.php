@@ -38,7 +38,7 @@ final readonly class PurchaseOrderRepository
             'order' => ['p.order_id = :po_order', null],
             'origin' => ['p.origin = :po_origin', ['internal', 'external']],
             'status' => ['p.status = :po_status', ['draft', 'ordered', 'cancelled']],
-            'delivery' => ['p.delivery_status = :po_delivery', ['pending', 'partial', 'delivered']],
+            'delivery' => ['p.delivery_status = :po_delivery', ['pending', 'partial', 'delivered', 'open']],
             'payment' => ['p.payment_status = :po_payment', ['open', 'partial', 'paid']],
         ];
         foreach ($filters as $name => [$condition, $allowed]) {
@@ -47,6 +47,11 @@ final readonly class PurchaseOrderRepository
                 continue;
             }
             preg_match('/:(\w+)/', $condition, $match);
+            if ($name === 'delivery' && $value === 'open') {
+                // Sammelfilter: noch nicht vollständig geliefert (ausstehend oder teilgeliefert).
+                $page->where("p.delivery_status IN ('pending', 'partial')");
+                continue;
+            }
             $page->where($condition, [$match[1] => $value]);
         }
         $sorts = [

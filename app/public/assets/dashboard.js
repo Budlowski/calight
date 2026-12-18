@@ -1,4 +1,6 @@
-// Übersicht: Reiter der Vorschau „Offene Vorgänge“ (Tastatur: Pfeile, Pos1, Ende).
+// Übersicht: Reiter „Offene Vorgänge“ (Tastatur: Pfeile, Pos1, Ende) und Wochenwechsel in
+// „Meine Woche“. Der Wochenwechsel lädt dieselbe Seite (/dashboard?week=…) und tauscht nur den
+// Bereich aus; ohne JavaScript funktionieren die Links als normale Seitenaufrufe.
 (() => {
   for (const root of document.querySelectorAll('[data-dash-tabs]')) {
     const tabs = [...root.querySelectorAll('[role="tab"]')];
@@ -26,4 +28,31 @@
       tab.focus();
     });
   }
+
+  let loading = null;
+  document.addEventListener('click', async (event) => {
+    const link = event.target.closest('[data-week-nav]');
+    const section = link?.closest('[data-dash-week]');
+    if (!section || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    loading?.abort();
+    const controller = new AbortController();
+    loading = controller;
+    section.setAttribute('aria-busy', 'true');
+    try {
+      const response = await fetch(link.href, { signal: controller.signal, credentials: 'same-origin', headers: { Accept: 'text/html' } });
+      if (!response.ok || response.redirected) throw new Error(String(response.status));
+      const next = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector('[data-dash-week]');
+      if (!next) throw new Error('missing');
+      section.replaceWith(next);
+      history.replaceState(null, '', link.href.replace(/#.*$/, ''));
+      const focus = next.querySelector(`[data-week-nav][aria-label="${link.getAttribute('aria-label')}"]`) || next.querySelector('h2');
+      focus?.focus({ preventScroll: true });
+    } catch (error) {
+      if (error.name !== 'AbortError') location.href = link.href;
+    } finally {
+      if (loading === controller) loading = null;
+      section.removeAttribute('aria-busy');
+    }
+  });
 })();
