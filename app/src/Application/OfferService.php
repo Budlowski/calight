@@ -121,6 +121,45 @@ final readonly class OfferService
     }
 
     /**
+     * Empfänger (Kunde) eines regulären Angebotsentwurfs wechseln. Nicht zulässig für ausgegebene
+     * Stände, Nachträge (an den Auftragskunden gebunden) und Revisionen (Empfänger des ursprünglichen
+     * Angebots). Ansprechpartner und Anschrift werden gegen den neuen Kunden geprüft; ungültige
+     * Zuordnungen werden nie übernommen. Positionen, Kalkulation und übrige Angaben bleiben unverändert.
+     */
+    public function changeCustomer(string $offerId,string $customerId,?string $personId,string $addressKey): void
+    {
+        $customerId=trim($customerId);$personId=trim((string)$personId);$personId=$personId!==''?$personId:null;$addressKey=trim($addressKey);
+        $this->pdo->exec('BEGIN IMMEDIATE');
+        $newEtag=null;$metadata=null;$draft=null;
+        try{
+            $metadata=$this->offers->find($offerId)??throw new OfferValidationException(['Angebot wurde nicht gefunden.']);
+            if((string)$metadata['status']!=='draft')throw new OfferConflictException('Der Empfänger ist nur im Entwurf änderbar; ausgegebene Stände bleiben unverändert.');
+            if(($metadata['document_type']??'offer')==='change_order')throw new OfferConflictException('Nachträge sind an den Kunden des Auftrags gebunden.');
+            if((int)($metadata['revision_number']??0)>0)throw new OfferConflictException('Revisionen behalten den Empfänger des ursprünglichen Angebots.');
+            $this->assertCustomer($customerId,true);
+            $error=(new BusinessPartnerInfo($this->pdo))->selectionError('customer',$customerId,$personId,$addressKey!==''?$addressKey:null,false);
+            if($error!==null)throw new OfferValidationException([$error]);
+            if($customerId!==(string)$metadata['customer_id']){
+                $draft=$this->store->loadDraft((string)$metadata['storage_key'],$offerId);
+                if(!hash_equals((string)$metadata['draft_etag'],$draft['etag']))throw new OfferConflictException('Der Entwurf wurde zwischenzeitlich geaendert. Bitte neu laden.');
+                $document=$draft['offer'];$document['customerId']=$customerId;$document['updatedAt']=Clock::now();
+                $newEtag=$this->store->saveDraft((string)$metadata['storage_key'],$offerId,$document,$draft['etag']);
+                if(!$this->offers->updateEtag($offerId,$draft['etag'],$newEtag))throw new OfferConflictException('Der Entwurf wurde zwischenzeitlich geaendert. Bitte neu laden.');
+            }
+            $this->pdo->prepare('UPDATE offers SET customer_id=:customer,contact_person_id=:person,customer_address_key=:address,updated_at=:now WHERE id=:id')
+                ->execute(['customer'=>$customerId,'person'=>$personId,'address'=>$addressKey,'now'=>Clock::now(),'id'=>$offerId]);
+            $this->pdo->commit();
+        }catch(Throwable $exception){
+            if($this->pdo->inTransaction())$this->pdo->rollBack();
+            if($newEtag!==null&&$draft!==null&&$metadata!==null){
+                try{$this->store->saveDraft((string)$metadata['storage_key'],$offerId,$draft['offer'],$newEtag);}
+                catch(Throwable $rollbackException){error_log('Angebotsdatei konnte nach DB-Fehler nicht wiederhergestellt werden: '.$rollbackException->getMessage());}
+            }
+            throw $exception;
+        }
+    }
+
+    /**
      * Anzeige von Ansprechpartner und Empfängeranschrift auf der Angebotsseite (nur Geschäftspartner-
      * information, kein Buchrecht nötig).
      *
@@ -140,7 +179,9 @@ final readonly class OfferService
             'personId'=>$offer['contact_person_id'],'personName'=>$person!==null?$person['name']:'','personFunction'=>$person['function']??'',
             'personInactive'=>$person!==null&&(!$person['related']||$person['archived']),
             'addressKey'=>(string)$offer['customer_address_key'],'addressLines'=>$address!==null?BusinessPartnerInfo::addressLines($address):[],
-            'addressMissing'=>$addressMissing,'draft'=>(string)$offer['status']==='draft'];
+            'addressMissing'=>$addressMissing,'draft'=>(string)$offer['status']==='draft',
+            // Kundenwechsel nur bei regulären Entwürfen ohne Revisionsbindung (siehe changeCustomer).
+            'customerChangeable'=>(string)$offer['status']==='draft'&&($offer['document_type']??'offer')!=='change_order'&&(int)($offer['revision_number']??0)===0];
     }
 
     private function copyPartnerDetails(string $sourceId,string $targetId): void

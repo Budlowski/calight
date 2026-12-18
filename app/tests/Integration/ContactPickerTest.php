@@ -145,6 +145,59 @@ final class ContactPickerTest extends TestCase
         });
     }
 
+    /**
+     * UI/UX-Überarbeitung: Empfänger regulärer Angebotsentwürfe ist über die zentrale Auswahl
+     * änderbar. Ansprechpartner und Anschrift werden gegen den neuen Kunden geprüft; Positionen
+     * bleiben; ausgegebene Stände, Revisionen und Nachträge bleiben gebunden.
+     */
+    public function testDraftRecipientCanChangeWithRevalidatedPartnerDetails(): void
+    {
+        $this->withApplication(function (Application $app, PDO $pdo, string $tmp): void {
+            $this->login('office');
+            $setup = $this->setupPartners($app);
+            $other = $this->data($this->post($app, '/api/contacts', ['card' => ['kind' => 'org', 'organization' => 'Neukunde GmbH',
+                'addresses' => [['purpose' => 'invoice', 'street' => 'Neuweg', 'house_number' => '1', 'postal_code' => '72070', 'city' => 'Tübingen', 'main' => true]]], 'customer_role' => true]))['id'];
+            $otherPerson = $this->createPerson($app, $other, 'Nina', 'Neu', 'Einkauf', true);
+            $otherCustomer = (string) $this->data($app->handle($this->get('/api/contacts/' . $other)))['customer']['id'];
+            $offerId = (string) json_decode($this->post($app, '/api/offers', ['customerId' => $setup['customer'], 'title' => 'Dach', 'contactPersonId' => $setup['person']])->body, true)['id'];
+            $service = $this->offerService($pdo, $tmp);
+            $loaded = $service->loadDraft($offerId);
+            $document = $loaded['offer'];
+            $document['nodes'] = [['id' => Uuid::v4(), 'type' => 'position', 'positionType' => 'normal', 'workStatus' => 'done', 'shortText' => 'Leistung', 'longText' => '', 'quantity' => '1.000', 'unit' => 'Stk.', 'manualUnitPrice' => '100.00', 'components' => []]];
+            $service->saveDraft($offerId, $document, $loaded['etag']);
+
+            $put = fn (array $body): Response => $this->send($app, 'PUT', "/api/offers/{$offerId}/partner", $body);
+            $this->assertSame(422, $put(['customerId' => $otherCustomer, 'contactPersonId' => $setup['person'], 'addressKey' => ''])->status, 'Ansprechpartner des bisherigen Kunden wird nicht übernommen.');
+            $this->assertSame(422, $put(['customerId' => $setup['ended'], 'contactPersonId' => '', 'addressKey' => ''])->status, 'Beendete Kundenrolle.');
+            $this->assertSame($setup['customer'], (string) $pdo->query('SELECT customer_id FROM offers WHERE id = ' . $pdo->quote($offerId))->fetchColumn(), 'Abgelehnte Wechsel ändern nichts.');
+
+            $changed = $put(['customerId' => $otherCustomer, 'contactPersonId' => $otherPerson, 'addressKey' => '']);
+            $this->assertSame(200, $changed->status, $changed->body);
+            $this->assertTrue($this->data($changed)['reload']);
+            $row = $pdo->query('SELECT customer_id, contact_person_id FROM offers WHERE id = ' . $pdo->quote($offerId))->fetch(PDO::FETCH_ASSOC);
+            $this->assertSame([$otherCustomer, $otherPerson], [$row['customer_id'], $row['contact_person_id']]);
+            $reloaded = $service->loadDraft($offerId);
+            $this->assertSame($otherCustomer, $reloaded['offer']['customerId'], 'Dokument und Metadaten stimmen überein.');
+            $this->assertSame('Leistung', $reloaded['offer']['nodes'][0]['shortText'], 'Positionen bleiben erhalten.');
+            $service->saveDraft($offerId, $reloaded['offer'], $reloaded['etag']);
+            $this->assertTrue($service->partnerSelection($offerId)['customerChangeable']);
+
+            // Sperre eines anderen Benutzers verhindert den Wechsel.
+            (new \App\Application\DocumentLockService($pdo, new \App\Infrastructure\Persistence\DocumentLockRepository($pdo)))->acquire('offer', $offerId, ['id' => 'u-admin', 'role' => 'admin', 'displayName' => 'Admin']);
+            $this->assertSame(409, $put(['customerId' => $setup['customer'], 'contactPersonId' => '', 'addressKey' => ''])->status);
+            $pdo->exec('DELETE FROM document_locks');
+
+            // Ausgegebene Stände sind gebunden; die Revision behält den Empfänger.
+            $current = $service->loadDraft($offerId);
+            $service->submitOffer($offerId, $current['etag'], null, '2026-12-17', true);
+            $this->assertSame(409, $put(['customerId' => $setup['customer'], 'contactPersonId' => '', 'addressKey' => ''])->status, 'Abgegebenes Angebot.');
+            $revision = $service->createRevision($offerId);
+            $revisionId = (string) ($revision['id'] ?? $revision['offerId'] ?? '');
+            $this->assertTrue(!$service->partnerSelection($revisionId)['customerChangeable']);
+            $this->assertSame(409, $this->send($app, 'PUT', "/api/offers/{$revisionId}/partner", ['customerId' => $setup['customer'], 'contactPersonId' => '', 'addressKey' => ''])->status, 'Revision.');
+        });
+    }
+
     public function testPurchaseOrderSnapshotKeepsContactPersonAndAddressAfterContactChanges(): void
     {
         $this->withApplication(function (Application $app, PDO $pdo): void {
