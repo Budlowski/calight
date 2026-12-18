@@ -54,16 +54,6 @@ final readonly class CustomerProjectRepository
         );
     }
 
-    /** @return list<array<string,mixed>> */
-    public function projects(): array
-    {
-        return $this->pdo->query("SELECT p.*,
-            (SELECT COUNT(DISTINCT COALESCE(o.revision_root_id, o.id)) FROM offers o WHERE o.project_id=p.id) AS offer_count,
-            (SELECT COUNT(*) FROM orders r WHERE r.project_id=p.id) AS order_count
-            FROM projects p
-            ORDER BY CASE p.status WHEN 'active' THEN 0 ELSE 1 END, p.updated_at DESC")->fetchAll();
-    }
-
     /** @return array<string,mixed>|null */
     public function project(string $id): ?array
     {

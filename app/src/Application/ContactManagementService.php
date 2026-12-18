@@ -368,6 +368,10 @@ final readonly class ContactManagementService
         if ($data['kind'] !== $contact['kind'] && $data['kind'] === VCardDocument::KIND_ORG && $this->hasActivePersonRelations($id)) {
             throw new ContactValidationException(['Der Kontakt ist Ansprechpartner eines anderen Kontakts und muss eine Person bleiben.']);
         }
+        // Vorgänge verweisen auf Personen (Ansprechpartner in Angeboten, Aufträgen, Rapporten, Bestellungen).
+        if ($data['kind'] !== $contact['kind'] && $data['kind'] === VCardDocument::KIND_ORG && $this->repository->references($id)['processes'] > 0) {
+            throw new ContactValidationException(['Der Kontakt ist Ansprechpartner in Geschäftsvorgängen und muss eine Person bleiben.']);
+        }
         if ((int) $contact['version'] !== $version) {
             throw new ContactConflictException('Der Kontakt wurde zwischenzeitlich geändert. Bitte neu laden.');
         }

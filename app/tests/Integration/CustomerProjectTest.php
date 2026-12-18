@@ -51,9 +51,7 @@ final class CustomerProjectTest extends TestCase
             $this->assertThrows(PDOException::class,fn()=>$pdo->prepare("UPDATE projects SET status='completed' WHERE id=:id")->execute(['id'=>$project['id']]));
             $this->assertThrows(PDOException::class,fn()=>$pdo->exec("INSERT INTO projects(id,name,customer_name,status,created_at,updated_at) VALUES('x','Direkt','Kunde','active','2026-01-01','2026-01-01')"));
 
-            $overview=$service->overview();
-            $this->assertSame(['projects'],array_keys($overview),'Keine Kundenliste mehr neben den Objekten.');
-            $projectOverview=array_values(array_filter($overview['projects'],fn($item)=>$item['id']===$project['id']))[0];
+            $projectOverview=$service->project($project['id']);
             $this->assertSame(0,$projectOverview['offerCount']);
             $this->assertSame(0,$projectOverview['orderCount']);
             $this->assertTrue($projectOverview['updatedAt']!=='');

@@ -53,7 +53,6 @@ final readonly class CustomerProjectController
             return $this->view->render('projects/edit', ['project' => $project, 'contacts' => $this->service->contacts($p['id'], Session::user() ?? [])]);
         }));
         $router->add('GET', '/api/projects', fn (Request $r): Response => $this->api(fn () => Response::json(['data' => $this->service->projectPage($r->query)])));
-        $router->add('GET', '/api/customer-projects', fn (): Response => $this->api(fn () => Response::json($this->service->overview())));
         // Frühere Kunden-Schreib-API (Phase 4.5 entfernt): verständliche Ablehnung statt 404.
         foreach ([['POST', '/api/customers'], ['PUT', '/api/customers/{id}'], ['POST', '/api/customers/{id}/copy'], ['POST', '/api/customers/{id}/archive']] as [$method, $path]) {
             $router->add($method, $path, fn (): Response => $this->api(fn () => self::removed()));

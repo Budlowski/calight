@@ -8,6 +8,7 @@ use App\Domain\Document\DocumentValidationException;
 use App\Http\AccessDeniedException;
 use App\Infrastructure\Persistence\AttachmentRepository;
 use App\Infrastructure\Persistence\OrderVisibility;
+use App\Security\ContactBookAccess;
 use App\Infrastructure\Persistence\AttachmentStore;
 use App\Infrastructure\Persistence\DocumentRepository;
 use App\Security\RolePermissions;
@@ -345,6 +346,14 @@ final readonly class DocumentService
     {
         if (!$this->can($actor, self::READ[$type] ?? '')) {
             return false;
+        }
+        // Kontakte (z. B. Ansprechpartner) nur mit Leserecht im Kontaktbuch – wie in der Kontaktverwaltung;
+        // sonst würden Name und Dokumente vertraulicher Bücher in der Dokumentenübersicht sichtbar.
+        if ($type === 'contact') {
+            $statement = $this->pdo->prepare('SELECT book_id FROM contacts WHERE id = :id');
+            $statement->execute(['id' => (string) $target['id']]);
+            $book = $statement->fetchColumn();
+            return is_string($book) && (new ContactBookAccess($this->pdo))->canRead((string) ($actor['role'] ?? ''), $book);
         }
         // Wie in den Fachmodulen: Monteure sehen nur für sie sichtbare Aufträge (OrderVisibility).
         return !($type === 'order' && !OrderVisibility::visible($this->pdo, (string) $target['id'], $actor));
