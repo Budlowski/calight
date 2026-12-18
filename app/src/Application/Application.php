@@ -245,8 +245,8 @@ final readonly class Application
             return Response::redirect('/login');
         });
 
-        $this->router->add('GET', '/dashboard', fn (): Response => $this->protected(
-            fn (): Response => $this->view->render('dashboard/index', ['dashboard' => $this->dashboard?->overview(Session::user() ?? [])])
+        $this->router->add('GET', '/dashboard', fn (Request $request): Response => $this->protected(
+            fn (): Response => $this->view->render('dashboard/index', ['dashboard' => $this->dashboard?->overview(Session::user() ?? [], null, is_string($request->query['week'] ?? null) ? $request->query['week'] : null)])
         ));
 
 

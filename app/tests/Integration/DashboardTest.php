@@ -7,6 +7,7 @@ namespace App\Tests\Integration;
 use App\Application\Application;
 use App\Application\Bootstrap;
 use App\Application\Config;
+use App\Application\DashboardService;
 use App\Http\Request;
 use App\Infrastructure\Database\ConnectionFactory;
 use App\Infrastructure\Database\Migrator;
@@ -14,42 +15,131 @@ use App\Tests\TestCase;
 use PDO;
 
 /**
- * Übersicht (Dashboard): Kennzahlen aus den Modullisten (neueste Angebotsrevision, Nachträge getrennt,
- * Regieaufträge ohne Summe gezählt statt summiert), überfällige Lieferungen, Rollen ohne kaufmännische
- * Werte und deaktivierte Module.
+ * Übersicht (Dashboard): Kennzahlen aus den Modullisten mit identischem Listenfilter (Angebote „In
+ * Entscheidung“ je Angebotskette, Nachträge getrennt, Regieaufträge ohne Summe gezählt statt summiert,
+ * offene Bestellungen), gruppierter Handlungsbedarf, Reiter „Alle“, Wochenwechsel, Rollen ohne
+ * kaufmännische Werte und deaktivierte Module.
  */
 final class DashboardTest extends TestCase
 {
-    public function testOfficeSeesCorrectKpisAndAttention(): void
+    public function testOfferRevisionsCountTheSubmittedStateUntilTheNextRevisionIsSubmitted(): void
     {
         $this->withApplication(function (Application $application, PDO $pdo): void {
             $this->scenario($pdo);
+            $data = $this->overview($application, 'office');
+            $kpi = $this->kpi($data, 'Angebote in Entscheidung');
+            // Kette A: neueste abgegebene Revision (700) statt 500 + 700. Kette B: abgegebene 10.000 zählen,
+            // die neue Revision über 12.000 ist nur Entwurf. Kette C (angenommen) und D (abgelehnt) zählen nicht.
+            $this->assertSame([2, '10700.00'], [$kpi['value'], $kpi['money']], 'Angebotsvolumen je Angebotskette ohne Doppelzählung.');
+            $this->assertSame('/offers?status=awaiting&type=offer', $kpi['url']);
+            $offers = $this->group($data, 'offers');
+            $this->assertSame(4, $offers['total'], 'Zwei in Entscheidung, ein Nachtrag, ein Revisionsentwurf.');
+
+            // Die verlinkte Liste zeigt genau diese Angebote.
             $this->login('office');
+            $list = json_decode($application->handle($this->get('/api/offers?status=awaiting&type=offer'))->body, true)['data'];
+            $ids = array_column($list['items'], 'id');
+            sort($ids);
+            $this->assertSame([2, ['offer-a1', 'offer-b0']], [$list['total'], $ids], 'Liste „In Entscheidung“ passt zur Kennzahl.');
+            $drafts = json_decode($application->handle($this->get('/api/offers?status=draft'))->body, true)['data'];
+            $this->assertSame(['offer-b1'], array_column($drafts['items'], 'id'), 'Revisionsentwurf zählt separat als Entwurf.');
+            $latest = json_decode($application->handle($this->get('/api/offers?status=submitted&type=offer'))->body, true)['data'];
+            $this->assertSame(['offer-a1'], array_column($latest['items'], 'id'), 'Bisheriger Filter „Abgegeben“ unverändert (neueste Revision).');
+        });
+    }
+
+    public function testOfficeSeesKpisMatchingTheirListsAndGroupedAttention(): void
+    {
+        $this->withApplication(function (Application $application, PDO $pdo): void {
+            $this->scenario($pdo);
+            $data = $this->overview($application, 'office');
+
+            $billing = $this->kpi($data, 'Abrechnung offen');
+            $this->assertSame([2, '2500.00', '/orders?status=completed'], [$billing['value'], $billing['money'], $billing['url']], 'Summe nur aus vereinbarten Auftragssummen.');
+            $this->assertSame('1 Regieauftrag ohne vereinbarte Summe', $billing['hint']);
+            $running = $this->kpi($data, 'Laufende Aufträge');
+            $this->assertSame([1, '/orders?status=active'], [$running['value'], $running['url']]);
+            $purchases = $this->kpi($data, 'Offene Bestellungen');
+            $this->assertSame([2, true, '/purchase-orders?status=ordered&delivery=open'], [$purchases['value'], $purchases['alert'], $purchases['url']], 'Bestellt, nicht vollständig geliefert.');
+            $this->assertTrue(!in_array('Bestellungen unterwegs', array_column($data['kpis'], 'label'), true));
+
+            // Verlinkte Listen liefern dieselben Mengen.
+            $this->login('office');
+            $orders = json_decode($application->handle($this->get('/api/orders?status=completed'))->body, true);
+            $this->assertSame(2, (int) ($orders['data']['total'] ?? $orders['total'] ?? -1), 'Liste „Abgeschlossen“ passt zur Kennzahl.');
+            $open = json_decode($application->handle($this->get('/api/purchase-orders?status=ordered&delivery=open'))->body, true)['data'];
+            $numbers = array_column($open['items'], 'orderNumber');
+            sort($numbers);
+            $this->assertSame(['BE-LATE', 'BE-WAIT'], $numbers, 'Liste „Nicht vollständig geliefert“ passt zur Kennzahl.');
+
+            // Handlungsbedarf: je Art ein Eintrag, kritisch zuerst; Einzelvorgang verlinkt direkt.
+            $titles = array_column($data['attention'], 'title');
+            $this->assertSame('Lieferung überfällig', $titles[0], 'Kritisch zuerst.');
+            $this->assertSame(['critical', '/purchase-orders/po-late'], [$data['attention'][0]['level'], $data['attention'][0]['url']]);
+            $this->assertTrue(str_contains($data['attention'][0]['detail'], 'BE-LATE') && str_contains($data['attention'][0]['detail'], 'Großhandel'), 'Nummer und Lieferant.');
+            $this->assertSame('critical', $data['attentionLevel']);
+            $billingItem = $this->attentionItem($data, '2 Aufträge abzurechnen');
+            $this->assertSame('/orders?status=completed', $billingItem['url'], 'Mehrere Vorgänge: gefilterte Liste.');
+            $this->assertTrue(str_contains($billingItem['meta'], '2.500,00 € netto vereinbart') && str_contains($billingItem['meta'], '1 Regieauftrag ohne Summe'));
+            $offerItem = $this->attentionItem($data, '2 Angebote warten auf Entscheidung');
+            $this->assertSame('/offers?status=awaiting&type=offer', $offerItem['url']);
+            $change = $this->attentionItem($data, 'Nachtrag wartet auf Annahme');
+            $this->assertSame('/offers/offer-co', $change['url'], 'Einzelner Nachtrag verlinkt direkt.');
+            $this->assertSame(count($titles), count(array_unique($titles)), 'Keine doppelten Hinweisgruppen.');
+
+            // Zusammenfassung im Kopf aus echten Zahlen.
+            $this->assertSame('1 Lieferung ist überfällig, 2 Angebote warten auf Entscheidung und 2 Aufträge sind abzurechnen.', $data['summary']);
+
+            // Offene Vorgänge: „Alle“ zuerst, Summe der Bereiche, begrenzt und nach Änderung sortiert.
+            $all = $data['open'][0];
+            $this->assertSame('all', $all['key']);
+            $this->assertSame(array_sum(array_column(array_slice($data['open'], 1), 'total')), $all['total'], 'Gesamtzahl = Summe der Bereiche.');
+            $this->assertTrue(count($all['rows']) <= DashboardService::ALL_ROWS, 'Vorschau begrenzt.');
+            $dates = array_column($all['rows'], 'updatedAt');
+            $sorted = $dates;
+            rsort($sorted);
+            $this->assertSame($sorted, $dates, 'Nach letzter Änderung sortiert.');
+            $this->assertSame(array_column(array_slice($data['open'], 1), 'url'), array_column($all['links'], 'url'), 'Alle Bereiche bleiben erreichbar.');
+
             $response = $application->handle($this->get('/dashboard'));
             $this->assertSame(200, $response->status, 'Übersicht erreichbar.');
-            $html = $response->body;
-
-            // Angebote: nur die neueste abgegebene Revision (700,00 statt 500,00 + 700,00), Nachtrag nicht im Volumen.
-            $this->assertTrue(str_contains($html, 'Angebote in Entscheidung'), 'Kennzahl Angebote.');
-            $this->assertTrue(str_contains($html, '700,00 €'), 'Angebotsvolumen aus neuester Revision.');
-            $this->assertTrue(!str_contains($html, '1.200,00 €') && !str_contains($html, '1.000,00 €'), 'Keine Doppelzählung von Revisionen oder Nachträgen.');
-            $this->assertTrue(str_contains($html, '1 Nachtrag wartet auf Annahme'), 'Nachtrag getrennt ausgewiesen.');
-
-            // Abzurechnen: Summe nur aus vereinbarter Auftragssumme, Regieauftrag ohne Summe gezählt.
-            $this->assertTrue(str_contains($html, '2.500,00 €'), 'Summe abgeschlossener Aufträge.');
-            $this->assertTrue(str_contains($html, '1 Regieauftrag ohne vereinbarte Summe'), 'Regieauftrag ohne Summe gezählt.');
-            $this->assertTrue(str_contains($html, '2 Aufträge sind abgeschlossen, aber nicht abgerechnet'), 'Handlungsbedarf Abrechnung.');
-
-            // Überfällige Lieferung als kritischer Handlungsbedarf, gelieferte Bestellung nicht.
-            $this->assertTrue(str_contains($html, '1 Lieferung ist überfällig'), 'Überfällige Lieferung.');
-            $this->assertTrue(str_contains($html, 'level-critical'), 'Kritische Stufe.');
-            $this->assertTrue(str_contains($html, 'Lieferung überfällig') && str_contains($html, 'BE-LATE'), 'Überfällige Bestellung in der Vorschau.');
-            $this->assertTrue(!str_contains($html, 'BE-DONE'), 'Gelieferte Bestellung nicht offen.');
-
-            // Schnellaktionen und zuletzt Geändertes.
-            foreach (['/offers?new=1', '/orders?new=1', 'Zuletzt geändert', 'Offene Vorgänge'] as $needle) {
-                $this->assertTrue(str_contains($html, $needle), 'Übersicht enthält: ' . $needle);
+            foreach (['dash-count is-critical', 'id="dash-tab-all"', 'Offene Bestellungen', 'Abrechnung offen', '/offers?new=1', 'Zuletzt geändert'] as $needle) {
+                $this->assertTrue(str_contains($response->body, $needle), 'Übersicht enthält: ' . $needle);
             }
+        });
+    }
+
+    public function testTimeHintsAreGroupedAndWeeksCanBeNavigated(): void
+    {
+        $this->withApplication(function (Application $application, PDO $pdo): void {
+            $pdo->exec("INSERT INTO employees (id, user_id, display_name, hourly_cost_rate, active, created_at, updated_at) VALUES ('00000000-0000-4000-8000-0000000000e2', 'u-office', 'Büro', '40.0000', 1, '2020-01-01T08:00:00Z', '2020-01-01T08:00:00Z')");
+            $data = $this->overview($application, 'office');
+            $now = new \DateTimeImmutable();
+            $workdays = 0;
+            for ($day = $now->modify('monday this week'); $day->format('Y-m-d') <= $now->format('Y-m-d'); $day = $day->modify('+1 day')) {
+                if ((int) $day->format('N') <= 5) $workdays++;
+            }
+            $empty = array_values(array_filter($data['attention'], static fn (array $item): bool => $item['title'] === 'Zeiterfassung unvollständig'));
+            if ($workdays === 0) {
+                $this->assertSame([], $empty);
+            } else {
+                $this->assertSame(1, count($empty), 'Tage ohne Zeiterfassung als eine Gruppe.');
+                if ($workdays > 1) {
+                    $this->assertSame($workdays . ' Tage ohne Arbeitszeiterfassung · KW ' . $now->format('W'), $empty[0]['detail']);
+                    $this->assertTrue(str_contains($empty[0]['meta'], 'Montag') && str_contains($empty[0]['meta'], ' und '), 'Wochentage genannt.');
+                }
+            }
+            $week = $data['week'];
+            $this->assertSame([true, true, 0], [$week['available'], $week['isCurrent'], $week['bookedDays']]);
+            $this->assertSame('/time-tracking?view=day&date=' . $week['days'][0]['date'], $week['days'][0]['url'], 'Tage führen zur Tagesansicht.');
+
+            $this->login('office');
+            $html = $application->handle($this->get('/dashboard?week=2020-01-08'))->body;
+            foreach (['Meine Woche · KW 2', '6.–12.1.2020', 'week=2019-12-30', 'week=2020-01-13', 'Aktuelle Woche', '/time-tracking?view=day&amp;date=2020-01-06'] as $needle) {
+                $this->assertTrue(str_contains($html, $needle), 'Wochenansicht enthält: ' . $needle);
+            }
+            $current = $application->handle($this->get('/dashboard?week=2020-13-45'))->body;
+            $this->assertTrue(!str_contains($current, 'Aktuelle Woche') && str_contains($current, 'KW ' . $now->format('W')), 'Ungültige Woche: aktuelle Woche.');
         });
     }
 
@@ -60,9 +150,14 @@ final class DashboardTest extends TestCase
             $this->login('technician');
             $response = $application->handle($this->get('/dashboard'));
             $this->assertSame(200, $response->status, 'Übersicht für Monteure erreichbar.');
-            $html = $response->body;
-            foreach (['€', 'Angebote in Entscheidung', 'Abzurechnen', 'Angebot anlegen', 'Regieauftrag anlegen', 'AN-1', 'BE-LATE', '/offers/'] as $needle) {
-                $this->assertTrue(!str_contains($html, $needle), 'Monteur sieht nicht: ' . $needle);
+            foreach (['€', 'Angebote in Entscheidung', 'Abrechnung offen', 'Angebot anlegen', 'Regieauftrag anlegen', 'AN-1', 'BE-LATE', '/offers/'] as $needle) {
+                $this->assertTrue(!str_contains($response->body, $needle), 'Monteur sieht nicht: ' . $needle);
+            }
+            $data = $this->overview($application, 'technician');
+            foreach ($data['open'] as $group) {
+                foreach ($group['rows'] as $row) {
+                    $this->assertSame(null, $row['amount'], 'Keine Beträge in Vorgängen.');
+                }
             }
         });
     }
@@ -73,7 +168,7 @@ final class DashboardTest extends TestCase
             $this->scenario($pdo);
             $this->login('office');
             $html = $application->handle($this->get('/dashboard'))->body;
-            foreach (['Bestellungen unterwegs', 'Lieferung ist überfällig', 'BE-LATE', 'Meine Woche', 'Zeit erfassen'] as $needle) {
+            foreach (['Offene Bestellungen', 'Lieferung überfällig', 'BE-LATE', 'Meine Woche', 'Zeit erfassen'] as $needle) {
                 $this->assertTrue(!str_contains($html, $needle), 'Deaktiviertes Modul ausgeblendet: ' . $needle);
             }
             $this->assertTrue(str_contains($html, 'Angebote in Entscheidung'), 'Aktive Module bleiben sichtbar.');
@@ -87,7 +182,8 @@ final class DashboardTest extends TestCase
             $response = $application->handle($this->get('/dashboard'));
             $this->assertSame(200, $response->status);
             $this->assertTrue(str_contains($response->body, 'Kein Handlungsbedarf'), 'Positiver Leerzustand.');
-            $this->assertTrue(!str_contains($response->body, 'Offene Vorgänge'), 'Keine leeren Vorgangslisten.');
+            $this->assertTrue(!str_contains($response->body, 'Offene Vorgänge') && !str_contains($response->body, 'dash-count'), 'Keine leeren Listen, keine Anzahl.');
+            $this->assertTrue(str_contains($response->body, 'Derzeit wartet nichts auf Sie.'), 'Zusammenfassung ohne offene Vorgänge.');
         });
     }
 
@@ -96,24 +192,69 @@ final class DashboardTest extends TestCase
         $now = '2026-11-01T08:00:00Z';
         $customer = self::insertCustomer($pdo, ['customer_number' => '10001', 'company_name' => 'Muster Elektro GmbH']);
         $offer = $pdo->prepare("INSERT INTO offers(id,customer_id,storage_key,offer_number,status,draft_relative_path,draft_etag,revision_root_id,revision_number,document_type,list_title,list_net_total,list_etag,submitted_at,created_at,updated_at)
-            VALUES(:id,:customer,:id,:number,'submitted',:path,'etag',:root,:revision,:type,:title,:net,'etag',:now,:now,:now)");
-        // Angebot mit zwei abgegebenen Revisionen: nur die neueste zählt.
-        $offer->execute(['id' => 'offer-r0', 'customer' => $customer, 'number' => 'AN-1', 'path' => 'r0.json', 'root' => 'offer-r0', 'revision' => 0, 'type' => 'offer', 'title' => 'Angebot alt', 'net' => '500.00', 'now' => $now]);
-        $offer->execute(['id' => 'offer-r1', 'customer' => $customer, 'number' => 'AN-1-1', 'path' => 'r1.json', 'root' => 'offer-r0', 'revision' => 1, 'type' => 'offer', 'title' => 'Angebot neu', 'net' => '700.00', 'now' => $now]);
-        // Abgegebener Nachtrag: eigene Zeile im Handlungsbedarf, nicht im Angebotsvolumen.
-        $offer->execute(['id' => 'offer-co', 'customer' => $customer, 'number' => 'NT-1', 'path' => 'co.json', 'root' => 'offer-co', 'revision' => 0, 'type' => 'change_order', 'title' => 'Nachtrag', 'net' => '300.00', 'now' => $now]);
+            VALUES(:id,:customer,:id,:number,:status,:path,'etag',:root,:revision,:type,:title,:net,'etag',:submitted,:now,:now)");
+        $insert = static fn (string $id, ?string $number, string $status, string $root, int $revision, string $type, string $net, string $updated) => $offer->execute([
+            'id' => $id, 'customer' => $customer, 'number' => $number, 'status' => $status, 'path' => $id . '.json', 'root' => $root, 'revision' => $revision, 'type' => $type,
+            'title' => 'Angebot ' . $id, 'net' => $net, 'submitted' => $status === 'draft' ? null : $now, 'now' => $updated]);
+        // A: zwei abgegebene Revisionen – nur die neueste zählt.
+        $insert('offer-a0', 'AN-1', 'submitted', 'offer-a0', 0, 'offer', '500.00', '2026-11-01T08:00:00Z');
+        $insert('offer-a1', 'AN-1-1', 'submitted', 'offer-a0', 1, 'offer', '700.00', '2026-11-02T08:00:00Z');
+        // B: abgegeben über 10.000, neue Revision über 12.000 noch im Entwurf.
+        $insert('offer-b0', 'AN-2', 'submitted', 'offer-b0', 0, 'offer', '10000.00', '2026-11-03T08:00:00Z');
+        $insert('offer-b1', null, 'draft', 'offer-b0', 1, 'offer', '12000.00', '2026-11-04T08:00:00Z');
+        // C: frühere Revision abgegeben, neueste angenommen. D: abgelehnt.
+        $insert('offer-c0', 'AN-3', 'submitted', 'offer-c0', 0, 'offer', '4000.00', '2026-11-01T08:00:00Z');
+        $insert('offer-c1', 'AN-3-1', 'commissioned', 'offer-c0', 1, 'offer', '4100.00', '2026-11-05T08:00:00Z');
+        $insert('offer-d0', 'AN-4', 'rejected', 'offer-d0', 0, 'offer', '900.00', '2026-11-01T08:00:00Z');
+        // Abgegebener Nachtrag: eigene Hinweisgruppe, nicht im Angebotsvolumen.
+        $insert('offer-co', 'NT-1', 'submitted', 'offer-co', 0, 'change_order', '300.00', '2026-11-06T08:00:00Z');
 
         $order = $pdo->prepare("INSERT INTO orders(id,order_number,customer_id,order_type,title,order_date,status,original_net_total,created_at,updated_at)
-            VALUES(:id,:number,:customer,:type,:title,'2026-11-01',:status,:net,:now,:now)");
-        $order->execute(['id' => 'order-sum', 'number' => 'A-1', 'customer' => $customer, 'type' => 'regie', 'title' => 'Mit Summe', 'status' => 'completed', 'net' => '2500.00', 'now' => $now]);
-        $order->execute(['id' => 'order-regie', 'number' => 'A-2', 'customer' => $customer, 'type' => 'regie', 'title' => 'Regie ohne Summe', 'status' => 'completed', 'net' => null, 'now' => $now]);
-        $order->execute(['id' => 'order-run', 'number' => 'A-3', 'customer' => $customer, 'type' => 'regie', 'title' => 'Laufend', 'status' => 'in_progress', 'net' => null, 'now' => $now]);
+            VALUES(:id,:number,:customer,'regie',:title,'2026-11-01',:status,:net,:now,:now)");
+        $order->execute(['id' => 'order-sum', 'number' => 'A-1', 'customer' => $customer, 'title' => 'Mit Summe', 'status' => 'completed', 'net' => '2500.00', 'now' => '2026-11-07T08:00:00Z']);
+        $order->execute(['id' => 'order-regie', 'number' => 'A-2', 'customer' => $customer, 'title' => 'Regie ohne Summe', 'status' => 'completed', 'net' => null, 'now' => '2026-11-08T08:00:00Z']);
+        $order->execute(['id' => 'order-run', 'number' => 'A-3', 'customer' => $customer, 'title' => 'Laufend', 'status' => 'in_progress', 'net' => null, 'now' => '2026-11-09T08:00:00Z']);
 
         $supplier = self::insertSupplier($pdo, ['supplier_number' => '7', 'name' => 'Großhandel', 'active' => 1]);
         $purchase = $pdo->prepare("INSERT INTO purchase_orders(id,order_number,origin,status,delivery_status,expected_delivery_date,supplier_id,created_by_user_id,created_at,updated_at)
             VALUES(:id,:number,'external','ordered',:delivery,:expected,:supplier,'u-office',:now,:now)");
         $purchase->execute(['id' => 'po-late', 'number' => 'BE-LATE', 'delivery' => 'pending', 'expected' => '2020-01-01', 'supplier' => $supplier, 'now' => $now]);
+        $purchase->execute(['id' => 'po-wait', 'number' => 'BE-WAIT', 'delivery' => 'partial', 'expected' => '2999-01-01', 'supplier' => $supplier, 'now' => $now]);
         $purchase->execute(['id' => 'po-done', 'number' => 'BE-DONE', 'delivery' => 'delivered', 'expected' => '2020-01-01', 'supplier' => $supplier, 'now' => $now]);
+    }
+
+    /** Daten der Übersicht direkt aus dem Dienst der Anwendung (wie die Route). @return array<string,mixed> */
+    private function overview(Application $application, string $role): array
+    {
+        $service = (new \ReflectionProperty(Application::class, 'dashboard'))->getValue($application);
+        return $service->overview(['id' => 'u-' . $role, 'role' => $role, 'displayName' => $role]);
+    }
+
+    /** @param array<string,mixed> $data @return array<string,mixed> */
+    private function kpi(array $data, string $label): array
+    {
+        foreach ($data['kpis'] as $kpi) {
+            if ($kpi['label'] === $label) return $kpi;
+        }
+        throw new \RuntimeException('Kennzahl fehlt: ' . $label);
+    }
+
+    /** @param array<string,mixed> $data @return array<string,mixed> */
+    private function group(array $data, string $key): array
+    {
+        foreach ($data['open'] as $group) {
+            if ($group['key'] === $key) return $group;
+        }
+        throw new \RuntimeException('Gruppe fehlt: ' . $key);
+    }
+
+    /** @param array<string,mixed> $data @return array<string,mixed> */
+    private function attentionItem(array $data, string $title): array
+    {
+        foreach ($data['attention'] as $item) {
+            if ($item['title'] === $title) return $item;
+        }
+        throw new \RuntimeException('Hinweis fehlt: ' . $title . ' (vorhanden: ' . implode(' | ', array_column($data['attention'], 'title')) . ')');
     }
 
     private function login(string $role): void
@@ -123,7 +264,9 @@ final class DashboardTest extends TestCase
 
     private function get(string $path): Request
     {
-        return new Request('GET', $path, [], [], [], '');
+        $parts = parse_url($path);
+        parse_str($parts['query'] ?? '', $query);
+        return new Request('GET', (string) $parts['path'], $query, [], [], '');
     }
 
     /** @param array<string,string> $modules Modulschalter vor dem Start (`modules.<schlüssel>`). */

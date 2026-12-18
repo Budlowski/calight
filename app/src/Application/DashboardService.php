@@ -19,17 +19,46 @@ use Throwable;
  * - Keine eigene Statuslogik: Zähler und Listen stammen aus den page()-Methoden der Fachdienste
  *   (gleiche Filter, gleiche Sichtbarkeit wie die Modulübersichten, z. B. OrderVisibility für
  *   Monteure). Stunden aus TimeTrackingService::range(), Prüfhinweise aus TimeApprovalService.
- * - Jeder Bereich nur mit Recht und aktivem Modul; Beträge nur mit commercial.read bzw. costs.read.
+ * - Jede Kennzahl verlinkt auf eine Liste mit genau demselben Filter (z. B. Angebote „In Entscheidung“).
+ * - Jeder Bereich nur mit Recht und aktivem Modul; Beträge nur mit commercial.read.
  * - Keine erfundenen Werte: fehlende Summen (Regie ohne vereinbarte Summe) werden ausgewiesen,
  *   nicht geschätzt. Angebotsgültigkeiten stehen nur im Angebotsdokument und werden hier bewusst
  *   nicht geladen; angezeigt wird stattdessen, seit wann ein Angebot auf Entscheidung wartet.
+ * - Handlungsbedarf fasst gleichartige Hinweise zu einer Gruppe zusammen; ein einzelner Vorgang
+ *   verlinkt direkt, mehrere auf die gefilterte Liste.
  */
 final class DashboardService
 {
     /** Höchstzahl der Zeilen je Gruppe „Offene Vorgänge“ (Rest über „Alle anzeigen“). */
     public const PREVIEW_ROWS = 6;
+    /** Höchstzahl der Zeilen im Reiter „Alle“. */
+    public const ALL_ROWS = 8;
     /** Zeitraumprüfungen, die auf der Startseite nicht als Handlungsbedarf zählen (wie mobil). */
     private const IGNORED_PERIOD_CODES = ['rhythm', 'unfinished', 'nothing_open'];
+    /** Prüfhinweise, die bereits als eigener Handlungsbedarf erscheinen (eigene Berichtsentwürfe). */
+    private const COVERED_PERIOD_CODES = ['daily_report_draft', 'draft_report'];
+    /** Gruppentitel der Zeiterfassungshinweise: Code => [Titel, Zusatz hinter „n Tage“]. */
+    private const TIME_CODES = [
+        'empty_day' => ['Zeiterfassung unvollständig', 'ohne Arbeitszeiterfassung'],
+        'overlap' => ['Zeitblöcke überschneiden sich', 'betroffen'],
+        'invalid' => ['Ungültige Zeitangaben', 'betroffen'],
+        'travel' => ['Reisezeit größer als Arbeitszeit', 'betroffen'],
+        'interval' => ['Uhrzeiten passen nicht zur Nettozeit', 'betroffen'],
+        'times_missing' => ['Uhrzeiten fehlen', 'ohne Beginn und Ende'],
+        'booking' => ['Zeitbuchung passt nicht zum Bericht', 'betroffen'],
+        'max_daily' => ['Höchstarbeitszeit überschritten', 'betroffen'],
+        'regular_daily' => ['Mehr als die reguläre Arbeitszeit', 'betroffen'],
+        'sunday' => ['Arbeit an Sonn- oder Feiertagen', 'betroffen'],
+        'absence_conflict' => ['Abwesenheit und Arbeitszeit am selben Tag', 'betroffen'],
+        'no_target' => ['Buchungen ohne Auftrag oder Kostenstelle', 'betroffen'],
+        'untimed' => ['Zeiten ohne Uhrzeit', 'betroffen'],
+        'breaks' => ['Ruhepausen prüfen', 'betroffen'],
+        'continuous' => ['Lange Arbeit ohne Pause', 'betroffen'],
+        'rest' => ['Ruhezeit unterschritten', 'betroffen'],
+        'travel_incomplete' => ['Reiseangaben unvollständig', 'betroffen'],
+        'correction_draft' => ['Offener Korrekturentwurf', 'betroffen'],
+    ];
+    private const WEEKDAYS = ['', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
     private const ORDER_STATUS = ['open' => 'Offen', 'in_progress' => 'In Bearbeitung', 'completed' => 'Abgeschlossen', 'invoiced' => 'Abgerechnet'];
     private const OFFER_STATUS = ['draft' => 'Entwurf', 'submitted' => 'Abgegeben', 'commissioned' => 'Beauftragt', 'rejected' => 'Abgelehnt'];
     private const WORK_REPORT_STATUS = ['draft' => 'Entwurf', 'submitted' => 'Eingereicht', 'processed' => 'Bearbeitet'];
@@ -52,9 +81,10 @@ final class DashboardService
 
     /**
      * @param array<string,mixed> $actor angemeldeter Benutzer (id, role, displayName)
+     * @param string|null $week beliebiger Tag der anzuzeigenden Arbeitswoche (Y-m-d), sonst aktuelle Woche
      * @return array<string,mixed>
      */
-    public function overview(array $actor, ?DateTimeImmutable $now = null): array
+    public function overview(array $actor, ?DateTimeImmutable $now = null, ?string $week = null): array
     {
         $now ??= new DateTimeImmutable();
         $today = $now->format('Y-m-d');
@@ -68,22 +98,33 @@ final class DashboardService
         $workReports = $features['workReports'] ? $this->workReportData($actor) : null;
         $daily = $features['dailyReports'] ? $this->dailyReportData($actor) : null;
         $measurements = $features['measurements'] ? $this->measurementData($actor) : null;
-        $week = $features['time'] ? $this->week($actor, $now) : null;
+
+        // Handlungsbedarf bezieht sich immer auf die aktuelle Woche; angezeigt wird die gewählte.
+        $currentWeek = $features['time'] ? $this->week($actor, $now, $now) : null;
+        $selected = self::weekDay($week);
+        $shownWeek = $currentWeek;
+        if ($currentWeek !== null && $selected !== null && $selected->modify('monday this week')->format('Y-m-d') !== $now->modify('monday this week')->format('Y-m-d')) {
+            $shownWeek = $this->week($actor, $selected, $now);
+        }
+
+        $attention = $this->attention($actor, $commercial, $offers, $orders, $purchases, $materials, $workReports, $daily, $measurements, $currentWeek, $now);
+        $groups = array_values(array_filter([
+            $orders['group'] ?? null, $offers['group'] ?? null, $workReports['group'] ?? null, $daily['group'] ?? null,
+            $measurements['group'] ?? null, $purchases['group'] ?? null, $materials['group'] ?? null,
+        ]));
 
         return [
             'features' => $features,
             'commercial' => $commercial,
             'today' => $today,
             'isoWeek' => (int) $now->format('W'),
-            'summary' => $this->summary($orders, $offers, $materials, $daily, $workReports),
+            'summary' => $this->summary($actor, $offers, $orders, $purchases, $workReports, $daily, $materials),
             'quickActions' => $this->quickActions($actor, $features),
             'kpis' => $this->kpis($actor, $offers, $orders, $purchases, $materials, $daily, $workReports, $measurements),
-            'attention' => $this->attention($actor, $offers, $orders, $purchases, $materials, $workReports, $daily, $measurements, $week),
-            'open' => array_values(array_filter([
-                $orders['group'] ?? null, $offers['group'] ?? null, $workReports['group'] ?? null, $daily['group'] ?? null,
-                $measurements['group'] ?? null, $purchases['group'] ?? null, $materials['group'] ?? null,
-            ])),
-            'week' => $week,
+            'attention' => $attention,
+            'attentionLevel' => $attention[0]['level'] ?? null,
+            'open' => $this->openGroups($groups),
+            'week' => $shownWeek === null ? null : array_diff_key($shownWeek, ['issues' => true]),
             'recent' => $this->recent($actor, $features),
         ];
     }
@@ -120,12 +161,14 @@ final class DashboardService
     private function offerData(bool $commercial, DateTimeImmutable $now): array
     {
         $drafts = $this->offers->page(['status' => 'draft', 'sort' => 'updated', 'per_page' => '10']);
-        // Entscheidung ausstehend: neueste abgegebene Revision normaler Angebote; Nachträge getrennt.
-        $submitted = $this->allPages(fn (array $parameters): array => $this->offers->page($parameters), ['status' => 'submitted', 'type' => 'offer', 'sort' => 'updated']);
-        $changeOrders = $this->offers->page(['status' => 'submitted', 'type' => 'change_order', 'per_page' => '10']);
+        // In Entscheidung: je Angebotskette der zuletzt abgegebene Stand, solange ihm kein späterer
+        // abgegebener, angenommener oder abgelehnter Stand folgt. Eine Revision im Entwurf ersetzt ihn
+        // erst mit ihrer Abgabe; sie zählt bis dahin separat als Entwurf (keine Doppelzählung).
+        $awaiting = $this->allPages(fn (array $parameters): array => $this->offers->page($parameters), ['status' => 'awaiting', 'type' => 'offer', 'sort' => 'updated']);
+        $changeOrders = $this->offers->page(['status' => 'awaiting', 'type' => 'change_order', 'sort' => 'updated', 'per_page' => '10']);
         $volume = BigDecimal::zero();
         $oldest = null;
-        foreach ($submitted['items'] as $offer) {
+        foreach ($awaiting['items'] as $offer) {
             $volume = $volume->plus((string) ($offer['netTotal'] ?? '0'));
             $since = $offer['submittedAt'] ?? null;
             if ($since !== null && ($oldest === null || $since < $oldest)) {
@@ -133,21 +176,22 @@ final class DashboardService
             }
         }
         $rows = [];
-        foreach ([...$submitted['items'], ...$changeOrders['items'], ...$drafts['items']] as $offer) {
+        foreach ([...$awaiting['items'], ...$changeOrders['items'], ...$drafts['items']] as $offer) {
             $isChange = ($offer['documentType'] ?? 'offer') === 'change_order';
+            $submitted = $offer['status'] === 'submitted';
             $rows[] = $this->row(
                 $isChange ? 'Nachtrag' : 'Angebot', (string) ($offer['offerNumber'] ?: 'Entwurf'), (string) $offer['title'], (string) $offer['customerName'],
-                (string) ($offer['projectName'] ?? ''), self::OFFER_STATUS[$offer['status']] ?? (string) $offer['status'], 'status-' . $offer['status'],
-                $offer['status'] === 'submitted' ? ($offer['submittedAt'] ?? null) : $offer['updatedAt'],
-                $offer['status'] === 'submitted' ? 'abgegeben' : 'geändert',
-                $commercial ? (string) $offer['netTotal'] : null, '/offers/' . rawurlencode((string) $offer['id']),
+                (string) ($offer['projectName'] ?? ''), $submitted ? 'In Entscheidung' : (self::OFFER_STATUS[$offer['status']] ?? (string) $offer['status']), 'status-' . $offer['status'],
+                $submitted ? ($offer['submittedAt'] ?? null) : $offer['updatedAt'], $submitted ? 'abgegeben' : 'geändert',
+                $commercial ? (string) $offer['netTotal'] : null, '/offers/' . rawurlencode((string) $offer['id']), (string) $offer['updatedAt'],
             );
         }
-        $waitingDays = $oldest !== null ? max(0, (int) (new DateTimeImmutable(substr($oldest, 0, 10)))->diff($now)->days) : null;
         return [
-            'drafts' => $drafts['total'], 'submitted' => $submitted['total'], 'changeOrders' => $changeOrders['total'],
-            'volume' => $commercial ? (string) $volume->toScale(2) : null, 'oldestWaitingDays' => $waitingDays,
-            'group' => $this->group('offers', 'Angebote', 'file-text', $submitted['total'] + $changeOrders['total'] + $drafts['total'], $rows, '/offers'),
+            'drafts' => $drafts['total'], 'submitted' => $awaiting['total'], 'changeOrders' => $changeOrders['total'],
+            'awaitingItems' => $awaiting['items'], 'changeOrderItems' => $changeOrders['items'],
+            'volume' => $commercial ? (string) $volume->toScale(2) : null,
+            'oldestWaitingDays' => $oldest !== null ? self::daysSince($oldest, $now) : null,
+            'group' => $this->group('offers', 'Angebote', 'file-text', $awaiting['total'] + $changeOrders['total'] + $drafts['total'], $rows, '/offers'),
         ];
     }
 
@@ -156,8 +200,8 @@ final class DashboardService
     {
         $open = $this->orders->page(['status' => 'open', 'sort' => 'updated', 'per_page' => '10'], $actor);
         $progress = $this->orders->page(['status' => 'in_progress', 'sort' => 'updated', 'per_page' => '10'], $actor);
-        // Abgeschlossen, noch nicht abgerechnet: Summe nur aus vereinbarten Auftragssummen
-        // (Angebotsgrundlage + angenommene Nachträge); Regieaufträge ohne Summe werden gezählt.
+        // Abrechnung offen: abgeschlossen, nicht abgerechnet. Summe nur aus vereinbarten
+        // Auftragssummen (Angebotsgrundlage + angenommene Nachträge); Regie ohne Summe wird gezählt.
         $completed = $this->allPages(fn (array $parameters): array => $this->orders->page($parameters, $actor), ['status' => 'completed', 'sort' => 'updated']);
         $sum = BigDecimal::zero();
         $withoutSum = 0;
@@ -169,15 +213,15 @@ final class DashboardService
             }
         }
         $rows = [];
-        foreach ([...$progress['items'], ...$open['items'], ...array_slice($completed['items'], 0, self::PREVIEW_ROWS)] as $order) {
+        foreach ([...$progress['items'], ...$open['items'], ...array_slice($completed['items'], 0, 10)] as $order) {
             $rows[] = $this->row(
                 $order['orderType'] === 'regie' ? 'Regieauftrag' : 'Auftrag', (string) $order['orderNumber'], (string) $order['title'], (string) $order['customerName'],
-                (string) ($order['projectName'] ?? ''), self::ORDER_STATUS[$order['status']] ?? (string) $order['status'], 'status-' . $order['status'],
-                $order['updatedAt'], 'geändert', $commercial ? $order['contractNetTotal'] : null, '/orders/' . rawurlencode((string) $order['id']),
+                (string) ($order['projectName'] ?? ''), $order['status'] === 'completed' ? 'Abrechnung offen' : (self::ORDER_STATUS[$order['status']] ?? (string) $order['status']), 'status-' . $order['status'],
+                $order['updatedAt'], 'geändert', $commercial ? $order['contractNetTotal'] : null, '/orders/' . rawurlencode((string) $order['id']), (string) $order['updatedAt'],
             );
         }
         return [
-            'open' => $open['total'], 'inProgress' => $progress['total'], 'completed' => $completed['total'],
+            'open' => $open['total'], 'inProgress' => $progress['total'], 'completed' => $completed['total'], 'completedItems' => $completed['items'],
             'completedSum' => $commercial && $completed['total'] > $withoutSum ? (string) $sum->toScale(2) : null, 'completedWithoutSum' => $withoutSum,
             'group' => $this->group('orders', 'Aufträge', 'clipboard-list', $open['total'] + $progress['total'] + $completed['total'], $rows, '/orders'),
         ];
@@ -187,44 +231,41 @@ final class DashboardService
     private function purchaseData(array $actor, string $today): array
     {
         $drafts = $this->purchases->page(['status' => 'draft', 'sort' => 'updated', 'per_page' => '10'], $actor);
-        $ordered = [];
-        foreach (['pending', 'partial'] as $delivery) {
-            $ordered[] = $this->allPages(fn (array $parameters): array => $this->purchases->page($parameters, $actor), ['status' => 'ordered', 'delivery' => $delivery, 'sort' => 'updated']);
-        }
-        $waiting = [...$ordered[0]['items'], ...$ordered[1]['items']];
+        // Offene Bestellungen: bestellt und noch nicht vollständig geliefert (gleicher Filter wie die Liste).
+        $waiting = $this->allPages(fn (array $parameters): array => $this->purchases->page($parameters, $actor), ['status' => 'ordered', 'delivery' => 'open', 'sort' => 'updated']);
         $isLate = static fn (array $order): bool => ($order['expectedDeliveryDate'] ?? null) !== null && $order['expectedDeliveryDate'] < $today;
-        $overdue = array_values(array_filter($waiting, $isLate));
-        // Überfällige zuerst, dann nach Liefertermin; Entwürfe am Ende.
-        usort($waiting, static fn (array $a, array $b): int => [!$isLate($a), $a['expectedDeliveryDate'] ?? '9999'] <=> [!$isLate($b), $b['expectedDeliveryDate'] ?? '9999']);
+        $overdue = array_values(array_filter($waiting['items'], $isLate));
+        usort($overdue, static fn (array $a, array $b): int => strcmp((string) $a['expectedDeliveryDate'], (string) $b['expectedDeliveryDate']));
         $rows = [];
-        foreach ([...$waiting, ...$drafts['items']] as $order) {
+        foreach ([...$waiting['items'], ...$drafts['items']] as $order) {
             $late = $order['status'] === 'ordered' && $isLate($order);
             $rows[] = $this->row(
                 'Bestellung', (string) ($order['orderNumber'] ?: 'Entwurf'), (string) ($order['title'] ?: $order['supplierName']), (string) $order['supplierName'],
                 (string) ($order['jobNumber'] ?? ''), $late ? 'Lieferung überfällig' : ($order['status'] === 'draft' ? 'Entwurf' : (string) $order['deliveryLabel']),
                 $late ? 'status-overdue' : 'status-' . $order['status'], $order['expectedDeliveryDate'] ?? $order['orderDate'] ?? null,
-                ($order['expectedDeliveryDate'] ?? null) !== null ? 'Liefertermin' : 'bestellt', null, '/purchase-orders/' . rawurlencode((string) $order['id']),
+                ($order['expectedDeliveryDate'] ?? null) !== null ? 'Liefertermin' : 'bestellt', null, '/purchase-orders/' . rawurlencode((string) $order['id']), (string) $order['updatedAt'],
             );
         }
-        $waitingTotal = $ordered[0]['total'] + $ordered[1]['total'];
+        // Vorschau der Gruppe: überfällige zuerst, dann nach letzter Änderung.
+        usort($rows, static fn (array $a, array $b): int => [$b['statusClass'] === 'status-overdue', $b['updatedAt']] <=> [$a['statusClass'] === 'status-overdue', $a['updatedAt']]);
         return [
-            'drafts' => $drafts['total'], 'waiting' => $waitingTotal, 'overdue' => count($overdue),
-            'group' => $this->group('purchases', 'Bestellungen', 'shopping-cart', $waitingTotal + $drafts['total'], $rows, '/purchase-orders'),
+            'drafts' => $drafts['total'], 'draftItems' => $drafts['items'], 'waiting' => $waiting['total'], 'overdue' => count($overdue), 'overdueItems' => $overdue,
+            'group' => $this->group('purchases', 'Bestellungen', 'shopping-cart', $waiting['total'] + $drafts['total'], $rows, '/purchase-orders'),
         ];
     }
 
     /** @param array<string,mixed> $actor @return array<string,mixed> */
     private function materialData(array $actor): array
     {
-        $open = $this->allPages(fn (array $parameters): array => $this->materialRequests->page($parameters, $actor), ['status' => 'open', 'sort' => 'created']);
-        $own = count(array_filter($open['items'], static fn (array $request): bool => (string) $request['createdByUserId'] === (string) ($actor['id'] ?? '')));
+        $open = $this->allPages(fn (array $parameters): array => $this->materialRequests->page($parameters, $actor), ['status' => 'open', 'sort' => 'updated']);
+        $own = count(array_filter($open['items'], fn (array $request): bool => $this->own($request['createdByUserId'] ?? null, $actor)));
         $rows = array_map(fn (array $request): array => $this->row(
             'Materialbedarf', (string) ($request['orderNumber'] ?? $request['costCenterNumber'] ?? ''), self::shorten((string) $request['description']), (string) ($request['customerName'] ?? ''),
             '', $request['neededBy'] ? 'Bis ' . self::germanDate((string) $request['neededBy']) : 'Offen', 'status-open', $request['createdAt'], 'angefordert', null,
-            '/material-requests' . ($request['orderId'] ? '?order=' . rawurlencode((string) $request['orderId']) : ''),
+            self::materialUrl($request), (string) $request['updatedAt'],
         ), $open['items']);
         return [
-            'open' => $open['total'], 'own' => $own,
+            'open' => $open['total'], 'own' => $own, 'items' => $open['items'],
             'group' => $this->group('materials', 'Materialbedarf', 'package', $open['total'], $rows, '/material-requests'),
         ];
     }
@@ -235,15 +276,16 @@ final class DashboardService
         $drafts = $this->allPages(fn (array $parameters): array => $this->workReports->page($parameters, $actor), ['status' => 'draft', 'sort' => 'updated']);
         $submitted = $this->workReports->page(['status' => 'submitted', 'sort' => 'updated', 'per_page' => '10'], $actor);
         $unconfirmed = $this->workReports->page(['status' => 'submitted', 'confirmation' => 'none', 'per_page' => '10'], $actor)['total'];
-        $ownDrafts = count(array_filter($drafts['items'], fn (array $report): bool => $this->own($report['createdByUserId'] ?? null, $actor)));
+        $ownDrafts = array_values(array_filter($drafts['items'], fn (array $report): bool => $this->own($report['createdByUserId'] ?? null, $actor)));
         $rows = array_map(fn (array $report): array => $this->row(
-            'Rapport', (string) ($report['reportNumber'] ?: 'Entwurf'), (string) ($report['orderTitle'] ?: 'Rapport vom ' . self::germanDate((string) $report['workDate'])),
+            'Rapport', (string) ($report['reportNumber'] ?: 'Entwurf'), self::workReportTitle($report),
             (string) $report['customerName'], (string) ($report['orderNumber'] ?? ''),
             self::WORK_REPORT_STATUS[$report['status']] ?? (string) $report['status'],
-            'status-' . $report['status'], $report['workDate'], 'Leistungstag', null, '/work-reports/' . rawurlencode((string) $report['id']),
+            'status-' . $report['status'], $report['workDate'], 'Leistungstag', null, '/work-reports/' . rawurlencode((string) $report['id']), (string) $report['updatedAt'],
         ), [...$submitted['items'], ...$drafts['items']]);
         return [
-            'drafts' => $drafts['total'], 'ownDrafts' => $ownDrafts, 'submitted' => $submitted['total'], 'unconfirmed' => $unconfirmed,
+            'drafts' => $drafts['total'], 'ownDrafts' => count($ownDrafts), 'ownDraftItems' => $ownDrafts,
+            'submitted' => $submitted['total'], 'submittedItems' => $submitted['items'], 'unconfirmed' => $unconfirmed,
             'group' => $this->group('workReports', 'Rapporte', 'clipboard-check', $drafts['total'] + $submitted['total'], $rows, '/work-reports'),
         ];
     }
@@ -251,16 +293,16 @@ final class DashboardService
     /** @param array<string,mixed> $actor @return array<string,mixed> */
     private function dailyReportData(array $actor): array
     {
-        $open = $this->allPages(fn (array $parameters): array => $this->dailyReports->page($parameters, $actor), ['status' => 'open']);
-        $submitted = $this->dailyReports->page(['status' => 'submitted', 'per_page' => '10'], $actor);
-        $ownOpen = count(array_filter($open['items'], fn (array $report): bool => $this->own($report['created_by_user_id'] ?? null, $actor)));
+        $open = $this->allPages(fn (array $parameters): array => $this->dailyReports->page($parameters, $actor), ['status' => 'open', 'sort' => 'updated']);
+        $submitted = $this->dailyReports->page(['status' => 'submitted', 'sort' => 'updated', 'per_page' => '10'], $actor);
+        $ownOpen = array_values(array_filter($open['items'], fn (array $report): bool => $this->own($report['created_by_user_id'] ?? null, $actor)));
         $rows = array_map(fn (array $report): array => $this->row(
             'Tagesbericht', self::germanDate((string) $report['report_date']), (string) ($report['title'] ?: 'Tagesbericht'), (string) ($report['customer_name'] ?? ''),
             (string) ($report['order_number'] ?? $report['cost_center_number'] ?? ''), (string) $report['status_label'], 'status-' . $report['status'],
-            $report['report_date'], 'Berichtstag', null, '/daily-reports/' . rawurlencode((string) $report['id']),
+            $report['report_date'], 'Berichtstag', null, '/daily-reports/' . rawurlencode((string) $report['id']), (string) $report['updated_at'],
         ), [...$submitted['items'], ...$open['items']]);
         return [
-            'open' => $open['total'], 'ownOpen' => $ownOpen, 'submitted' => $submitted['total'],
+            'open' => $open['total'], 'ownOpen' => count($ownOpen), 'ownOpenItems' => $ownOpen, 'submitted' => $submitted['total'], 'submittedItems' => $submitted['items'],
             'group' => $this->group('dailyReports', 'Tagesberichte', 'calendar-days', $open['total'] + $submitted['total'], $rows, '/daily-reports'),
         ];
     }
@@ -269,94 +311,151 @@ final class DashboardService
     private function measurementData(array $actor): array
     {
         $drafts = $this->allPages(fn (array $parameters): array => $this->measurements->page($parameters, $actor), ['status' => 'draft', 'sort' => 'updated']);
-        $ownDrafts = count(array_filter($drafts['items'], fn (array $measurement): bool => $this->own($measurement['createdByUserId'] ?? null, $actor)));
+        $ownDrafts = array_values(array_filter($drafts['items'], fn (array $measurement): bool => $this->own($measurement['createdByUserId'] ?? null, $actor)));
         $rows = array_map(fn (array $measurement): array => $this->row(
             'Aufmaß', (string) ($measurement['measurementNumber'] ?: 'Entwurf'), (string) $measurement['title'], (string) $measurement['customerName'],
             (string) $measurement['orderNumber'], 'Entwurf', 'status-draft', $measurement['measurementDate'], 'Aufmaßtag', null,
-            '/measurements/' . rawurlencode((string) $measurement['id']),
+            '/measurements/' . rawurlencode((string) $measurement['id']), (string) $measurement['updatedAt'],
         ), $drafts['items']);
         return [
-            'drafts' => $drafts['total'], 'ownDrafts' => $ownDrafts,
+            'drafts' => $drafts['total'], 'ownDrafts' => count($ownDrafts), 'ownDraftItems' => $ownDrafts,
             'group' => $this->group('measurements', 'Aufmaße', 'ruler', $drafts['total'], $rows, '/measurements'),
         ];
+    }
+
+    /**
+     * Reiter „Offene Vorgänge“: zuerst „Alle“ (modulübergreifend nach letzter Änderung, begrenzt),
+     * dann je Modul. Gesamtzahl = Summe der Modulzahlen; jede Modulliste bleibt über ihren Reiter
+     * bzw. die Links unter „Alle“ vollständig erreichbar.
+     *
+     * @param list<array<string,mixed>> $groups
+     * @return list<array<string,mixed>>
+     */
+    private function openGroups(array $groups): array
+    {
+        if ($groups === []) {
+            return [];
+        }
+        $clean = array_map(static fn (array $group): array => array_diff_key($group, ['candidates' => true]), $groups);
+        if (count($groups) === 1) {
+            return $clean;
+        }
+        $candidates = array_merge(...array_map(static fn (array $group): array => $group['candidates'], $groups));
+        usort($candidates, static fn (array $a, array $b): int => strcmp((string) $b['updatedAt'], (string) $a['updatedAt']));
+        $total = array_sum(array_column($groups, 'total'));
+        $rows = array_slice($candidates, 0, self::ALL_ROWS);
+        return [['key' => 'all', 'label' => 'Alle', 'icon' => 'layout-grid', 'total' => $total, 'rows' => $rows, 'more' => max(0, $total - count($rows)), 'url' => null,
+            'links' => array_map(static fn (array $group): array => ['label' => $group['label'], 'total' => $group['total'], 'url' => $group['url']], $groups)], ...$clean];
     }
 
     // -------------------------------------------------------------------------
     // Arbeitswoche (eigene Zeiten)
     // -------------------------------------------------------------------------
 
-    /** @param array<string,mixed> $actor @return array<string,mixed>|null */
-    private function week(array $actor, DateTimeImmutable $now): ?array
+    /** @param array<string,mixed> $actor @return array<string,mixed> */
+    private function week(array $actor, DateTimeImmutable $day, DateTimeImmutable $now): array
     {
-        $monday = $now->modify('monday this week');
+        $monday = $day->modify('monday this week');
         $sunday = $monday->modify('+6 days');
+        $today = $now->format('Y-m-d');
+        $currentMonday = $now->modify('monday this week');
+        $navigation = [
+            'isoWeek' => (int) $monday->format('W'), 'isoYear' => (int) $monday->format('o'),
+            'rangeLabel' => self::rangeLabel($monday, $sunday),
+            'isCurrent' => $monday->format('Y-m-d') === $currentMonday->format('Y-m-d'),
+            'previous' => $monday->modify('-7 days')->format('Y-m-d'), 'next' => $monday->modify('+7 days')->format('Y-m-d'),
+            'weekUrl' => '/time-tracking?view=week&date=' . $monday->format('Y-m-d'),
+        ];
         try {
             $range = $this->timeTracking->range(null, $monday->format('Y-m-d'), $sunday->format('Y-m-d'), $actor);
         } catch (DocumentValidationException $exception) {
             // Benutzerkonto ohne zugeordneten Mitarbeiter: Hinweis statt Diagramm.
-            return ['available' => false, 'message' => implode(' ', $exception->errors)];
+            return ['available' => false, 'message' => implode(' ', $exception->errors)] + $navigation;
         }
-        $today = $now->format('Y-m-d');
         $labels = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
         $days = [];
-        foreach ($range['days'] as $index => $day) {
+        foreach ($range['days'] as $index => $entry) {
             $days[] = [
-                'date' => $day['date'], 'label' => $labels[$index] ?? '', 'minutes' => (int) $day['netMinutes'], 'travelMinutes' => (int) $day['travelMinutes'],
-                'isToday' => $day['date'] === $today, 'isFuture' => $day['date'] > $today, 'lockStatus' => (string) $day['lockStatus'],
-                'absences' => array_values(array_map(static fn (array $absence): string => (string) ($absence['label'] ?? ''), $day['absences'] ?? [])),
+                'date' => $entry['date'], 'label' => $labels[$index] ?? '', 'minutes' => (int) $entry['netMinutes'], 'travelMinutes' => (int) $entry['travelMinutes'],
+                'isToday' => $entry['date'] === $today, 'isFuture' => $entry['date'] > $today, 'lockStatus' => (string) $entry['lockStatus'],
+                'absences' => array_values(array_map(static fn (array $absence): string => (string) ($absence['label'] ?? ''), $entry['absences'] ?? [])),
+                'url' => '/time-tracking?view=day&date=' . $entry['date'],
             ];
         }
-        $locks = array_count_values(array_map(static fn (array $day): string => $day['lockStatus'], array_filter($days, static fn (array $day): bool => $day['minutes'] > 0)));
+        $booked = array_filter($days, static fn (array $entry): bool => $entry['minutes'] > 0);
+        $locks = array_count_values(array_map(static fn (array $entry): string => $entry['lockStatus'], $booked));
         $status = match (true) {
             ($locks['reopened'] ?? 0) > 0 => ['Zur Korrektur geöffnet', 'status-in_progress'],
-            $locks === [] => ['Noch keine Buchungen', 'status-archived'],
+            $locks === [] => ['Keine Buchungen', 'status-archived'],
             count($locks) === 1 && isset($locks['approved']) => ['Festgeschrieben', 'status-active'],
             !isset($locks['open']) => ['Eingereicht', 'status-submitted'],
             default => ['Offen', 'status-draft'],
         };
-        $hints = [];
-        if ($this->timeApprovals !== null) {
+        $issues = [];
+        if ($navigation['isCurrent'] && $this->timeApprovals !== null) {
             try {
                 $period = $this->timeApprovals->period(null, 'week', $today, $actor);
-                foreach (['error' => $period['errors'], 'warning' => $period['warnings']] as $level => $issues) {
-                    foreach ($issues as $issue) {
-                        if (in_array($issue['code'] ?? '', self::IGNORED_PERIOD_CODES, true) || (($issue['date'] ?? null) !== null && $issue['date'] > $today)) {
+                foreach (['error' => $period['errors'], 'warning' => $period['warnings']] as $level => $list) {
+                    foreach ($list as $issue) {
+                        $code = (string) ($issue['code'] ?? '');
+                        if (in_array($code, [...self::IGNORED_PERIOD_CODES, ...self::COVERED_PERIOD_CODES], true) || (($issue['date'] ?? null) !== null && $issue['date'] > $today)) {
                             continue;
                         }
-                        $hints[] = ['level' => $level, 'message' => (string) $issue['message']];
+                        $issues[] = ['level' => $level, 'code' => $code, 'date' => $issue['date'] ?? null, 'message' => (string) $issue['message']];
                     }
                 }
             } catch (Throwable) {
-                $hints = [];
+                $issues = [];
             }
         }
         return [
-            'available' => true,
-            'from' => $range['from'], 'to' => $range['to'], 'days' => $days,
+            'available' => true, 'from' => $range['from'], 'to' => $range['to'], 'days' => $days,
             'totalMinutes' => (int) $range['totals']['netMinutes'], 'travelMinutes' => (int) $range['totals']['travelMinutes'],
-            'todayMinutes' => (int) (array_values(array_filter($days, static fn (array $day): bool => $day['isToday']))[0]['minutes'] ?? 0),
+            'todayMinutes' => $navigation['isCurrent'] ? (int) (array_values(array_filter($days, static fn (array $entry): bool => $entry['isToday']))[0]['minutes'] ?? 0) : null,
+            'bookedDays' => count($booked),
             'maxMinutes' => max(60, ...array_column($days, 'minutes')),
-            'status' => $status[0], 'statusClass' => $status[1], 'hints' => array_slice($hints, 0, 3),
-            'reopenedDays' => $locks['reopened'] ?? 0,
-        ];
+            'status' => $status[0], 'statusClass' => $status[1], 'issues' => $issues,
+            'reopenedDates' => array_values(array_column(array_filter($days, static fn (array $entry): bool => $entry['lockStatus'] === 'reopened'), 'date')),
+        ] + $navigation;
     }
 
     // -------------------------------------------------------------------------
     // Kopf, Kennzahlen, Handlungsbedarf
     // -------------------------------------------------------------------------
 
-    /** Kurze Zusammenfassung ausschließlich aus vorhandenen Zählern. */
-    private function summary(?array $orders, ?array $offers, ?array $materials, ?array $daily, ?array $workReports): string
+    /**
+     * Ein Satz aus den wichtigsten aktuellen Vorgängen (höchstens drei Teile, dringliche zuerst).
+     * Aufeinanderfolgende „wartet auf …“-Teile teilen sich das Verb („… wartet auf Entscheidung,
+     * 1 Rapport auf Bearbeitung …“).
+     *
+     * @param array<string,mixed> $actor
+     */
+    private function summary(array $actor, ?array $offers, ?array $orders, ?array $purchases, ?array $workReports, ?array $daily, ?array $materials): string
     {
         $parts = [];
-        if ($orders !== null && $orders['inProgress'] > 0) $parts[] = self::count($orders['inProgress'], 'Auftrag', 'Aufträge') . ' in Bearbeitung';
-        if ($offers !== null && $offers['submitted'] > 0) $parts[] = self::count($offers['submitted'], 'Angebot wartet', 'Angebote warten') . ' auf Entscheidung';
-        if ($materials !== null && $materials['open'] > 0) $parts[] = self::count($materials['open'], 'offene Materialanforderung', 'offene Materialanforderungen');
-        if ($parts === [] && $daily !== null && $daily['ownOpen'] > 0) $parts[] = self::count($daily['ownOpen'], 'eigener Tagesbericht', 'eigene Tagesberichte') . ' noch offen';
-        if ($parts === [] && $workReports !== null && $workReports['ownDrafts'] > 0) $parts[] = self::count($workReports['ownDrafts'], 'Rapportentwurf', 'Rapportentwürfe');
-        if ($parts === []) return '';
-        $last = array_pop($parts);
-        return 'Aktuell: ' . ($parts === [] ? $last : implode(', ', $parts) . ' und ' . $last) . '.';
+        $part = static function (int $count, string $one, string $many, string $verbOne, string $verbMany, string $rest, bool $waits = false) use (&$parts): void {
+            if ($count > 0) $parts[] = ['subject' => self::count($count, $one, $many), 'verb' => $count === 1 ? $verbOne : $verbMany, 'rest' => $rest, 'waits' => $waits];
+        };
+        if ($purchases !== null) $part($purchases['overdue'], 'Lieferung', 'Lieferungen', 'ist', 'sind', 'überfällig');
+        if ($offers !== null) $part($offers['submitted'], 'Angebot', 'Angebote', 'wartet', 'warten', 'auf Entscheidung', true);
+        if ($workReports !== null && $this->can($actor, 'workreports.process')) $part($workReports['submitted'], 'Rapport', 'Rapporte', 'wartet', 'warten', 'auf Bearbeitung', true);
+        if ($daily !== null && $this->can($actor, 'orders.write')) $part($daily['submitted'], 'Tagesbericht', 'Tagesberichte', 'wartet', 'warten', 'auf Festschreibung', true);
+        if ($orders !== null && $this->can($actor, 'orders.write')) $part($orders['completed'], 'Auftrag', 'Aufträge', 'ist', 'sind', 'abzurechnen');
+        if ($daily !== null) $part($daily['ownOpen'], 'eigener Tagesbericht', 'eigene Tagesberichte', 'ist', 'sind', 'noch offen');
+        if ($workReports !== null) $part($workReports['ownDrafts'], 'Rapportentwurf', 'Rapportentwürfe', 'ist', 'sind', 'noch einzureichen');
+        if ($materials !== null && $this->can($actor, 'materials.manage')) $part($materials['open'], 'Materialanforderung', 'Materialanforderungen', 'ist', 'sind', 'offen');
+        if ($parts === [] && $orders !== null) $part($orders['inProgress'], 'Auftrag', 'Aufträge', 'ist', 'sind', 'in Bearbeitung');
+        if ($parts === []) {
+            return $orders !== null || $offers !== null || $daily !== null ? 'Derzeit wartet nichts auf Sie.' : '';
+        }
+        $parts = array_slice($parts, 0, 3);
+        $texts = [];
+        foreach ($parts as $index => $entry) {
+            $shareVerb = $index > 0 && $entry['waits'] && $parts[$index - 1]['waits'];
+            $texts[] = $entry['subject'] . ' ' . ($shareVerb ? '' : $entry['verb'] . ' ') . $entry['rest'];
+        }
+        $last = array_pop($texts);
+        return ($texts === [] ? $last : implode(', ', $texts) . ' und ' . $last) . '.';
     }
 
     /** @param array<string,mixed> $actor @param array<string,bool> $features @return list<array{label:string,icon:string,url:string}> */
@@ -371,8 +470,9 @@ final class DashboardService
     }
 
     /**
-     * Höchstens vier Kennzahlen, je nach Rolle. Büro: Angebote in Entscheidung, laufende und
-     * abzurechnende Aufträge, offene Bestellungen. Monteure: eigene offene Erfassungen.
+     * Höchstens vier Kennzahlen, je nach Rolle. Büro: Angebote in Entscheidung, laufende Aufträge,
+     * Abrechnung offen, offene Bestellungen. Monteure: eigene offene Erfassungen. Jede Kennzahl
+     * verlinkt auf eine Liste mit identischem Filter.
      *
      * @param array<string,mixed> $actor
      * @return list<array<string,mixed>>
@@ -381,22 +481,23 @@ final class DashboardService
     {
         $kpis = [];
         if ($offers !== null) {
-            $kpis[] = ['label' => 'Angebote in Entscheidung', 'value' => $offers['submitted'], 'money' => $offers['volume'], 'moneyLabel' => 'netto Angebotsvolumen',
-                'hint' => $offers['drafts'] > 0 ? self::count($offers['drafts'], 'Entwurf', 'Entwürfe') . ' in Arbeit' : 'keine Entwürfe offen', 'url' => '/offers?status=submitted', 'icon' => 'file-text'];
+            $kpis[] = ['label' => 'Angebote in Entscheidung', 'value' => $offers['submitted'], 'money' => $offers['submitted'] > 0 ? $offers['volume'] : null, 'moneyLabel' => 'netto',
+                'hint' => $offers['oldestWaitingDays'] !== null && $offers['submitted'] > 0 ? 'ältestes seit ' . self::count($offers['oldestWaitingDays'], 'Tag', 'Tagen') : 'keine abgegebenen Angebote offen',
+                'url' => '/offers?status=awaiting&type=offer', 'icon' => 'file-text'];
         }
         if ($orders !== null) {
             $kpis[] = ['label' => 'Laufende Aufträge', 'value' => $orders['open'] + $orders['inProgress'], 'money' => null, 'moneyLabel' => '',
-                'hint' => $orders['inProgress'] . ' in Bearbeitung · ' . $orders['open'] . ' offen', 'url' => '/orders?status=in_progress', 'icon' => 'clipboard-list'];
+                'hint' => $orders['inProgress'] . ' in Bearbeitung · ' . $orders['open'] . ' offen', 'url' => '/orders?status=active', 'icon' => 'clipboard-list'];
             if ($this->can($actor, 'orders.write')) {
-                $kpis[] = ['label' => 'Abzurechnen', 'value' => $orders['completed'], 'money' => $orders['completedSum'], 'moneyLabel' => 'netto vereinbart',
+                $kpis[] = ['label' => 'Abrechnung offen', 'value' => $orders['completed'], 'money' => $orders['completedSum'], 'moneyLabel' => 'netto vereinbart',
                     'hint' => $orders['completedWithoutSum'] > 0 ? self::count($orders['completedWithoutSum'], 'Regieauftrag', 'Regieaufträge') . ' ohne vereinbarte Summe' : 'abgeschlossen, nicht abgerechnet',
                     'url' => '/orders?status=completed', 'icon' => 'badge-euro'];
             }
         }
         if ($purchases !== null) {
-            $kpis[] = ['label' => 'Bestellungen unterwegs', 'value' => $purchases['waiting'], 'money' => null, 'moneyLabel' => '',
-                'hint' => $purchases['overdue'] > 0 ? self::count($purchases['overdue'], 'Lieferung', 'Lieferungen') . ' überfällig' : 'bestellt, nicht vollständig geliefert',
-                'url' => '/purchase-orders?status=ordered', 'icon' => 'truck', 'alert' => $purchases['overdue'] > 0];
+            $kpis[] = ['label' => 'Offene Bestellungen', 'value' => $purchases['waiting'], 'money' => null, 'moneyLabel' => '',
+                'hint' => $purchases['overdue'] > 0 ? self::count($purchases['overdue'], 'Liefertermin', 'Liefertermine') . ' überschritten' : 'bestellt, nicht vollständig geliefert',
+                'url' => '/purchase-orders?status=ordered&delivery=open', 'icon' => 'truck', 'alert' => $purchases['overdue'] > 0];
         } elseif ($materials !== null && $this->can($actor, 'materials.manage')) {
             $kpis[] = ['label' => 'Materialbedarf offen', 'value' => $materials['open'], 'money' => null, 'moneyLabel' => '', 'hint' => 'Anforderungen aus der Ausführung', 'url' => '/material-requests', 'icon' => 'package'];
         }
@@ -410,65 +511,183 @@ final class DashboardService
     }
 
     /**
-     * Handlungsbedarf aus dem aktuellen Systemzustand, nach Dringlichkeit sortiert (critical,
-     * warning, info). Jeder Eintrag verschwindet, sobald die Ursache erledigt ist.
+     * Handlungsbedarf: je Art höchstens ein Eintrag (Gruppe). Ein einzelner Vorgang zeigt Nummer,
+     * Bezeichnung, Kunde bzw. Lieferant und Datum und verlinkt direkt; mehrere verlinken auf die
+     * gefilterte Liste. Reihenfolge: Stufe (kritisch, wichtig, Hinweis), dann fachliche Dringlichkeit.
      *
      * @param array<string,mixed> $actor
-     * @return list<array{level:string,icon:string,title:string,detail:string,url:string,action:string}>
+     * @return list<array{level:string,icon:string,title:string,detail:string,meta:string,url:string,action:string,rank:int}>
      */
-    private function attention(array $actor, ?array $offers, ?array $orders, ?array $purchases, ?array $materials, ?array $workReports, ?array $daily, ?array $measurements, ?array $week): array
+    private function attention(array $actor, bool $commercial, ?array $offers, ?array $orders, ?array $purchases, ?array $materials, ?array $workReports, ?array $daily, ?array $measurements, ?array $week, DateTimeImmutable $now): array
     {
         $items = [];
-        $add = static function (string $level, string $icon, string $title, string $detail, string $url, string $action) use (&$items): void {
-            $items[] = compact('level', 'icon', 'title', 'detail', 'url', 'action');
+        $add = static function (int $rank, string $level, string $icon, string $title, string $detail, string $meta, string $url, string $action) use (&$items): void {
+            $items[] = compact('rank', 'level', 'icon', 'title', 'detail', 'meta', 'url', 'action');
         };
+        $kw = 'KW ' . $now->format('W');
+
+        // Kritisch: überschrittene Liefertermine, zur Korrektur geöffnete Arbeitszeit.
         if ($purchases !== null && $purchases['overdue'] > 0) {
-            $add('critical', 'truck', self::count($purchases['overdue'], 'Lieferung ist', 'Lieferungen sind') . ' überfällig', 'Liefertermin überschritten, Bestellung noch nicht vollständig geliefert.', '/purchase-orders?status=ordered', 'Bestellungen prüfen');
+            $first = $purchases['overdueItems'][0];
+            $days = self::daysSince((string) $first['expectedDeliveryDate'], $now);
+            if ($purchases['overdue'] === 1) {
+                $add(10, 'critical', 'truck', 'Lieferung überfällig', self::join([$first['orderNumber'], $first['title'] ?: null, $first['supplierName']]),
+                    'Liefertermin ' . self::germanDate((string) $first['expectedDeliveryDate']) . ' · seit ' . self::count($days, 'Tag', 'Tagen') . ' überschritten',
+                    '/purchase-orders/' . rawurlencode((string) $first['id']), 'Bestellung öffnen');
+            } else {
+                $suppliers = array_map(static fn (array $order): string => (string) $order['supplierName'], $purchases['overdueItems']);
+                $add(10, 'critical', 'truck', self::count($purchases['overdue'], 'Lieferung', 'Lieferungen') . ' überfällig', self::names($suppliers, 3),
+                    'Ältester Liefertermin ' . self::germanDate((string) $first['expectedDeliveryDate']) . ' · seit ' . self::count($days, 'Tag', 'Tagen'),
+                    '/purchase-orders?status=ordered&delivery=open', 'Bestellungen prüfen');
+            }
         }
-        if ($week !== null && ($week['available'] ?? false) && $week['reopenedDays'] > 0) {
-            $add('critical', 'clock-3', 'Arbeitszeit zur Korrektur geöffnet', self::count($week['reopenedDays'], 'Tag', 'Tage') . ' dieser Woche wurden zur Korrektur zurückgegeben.', '/time-tracking', 'Korrigieren');
+        if ($week !== null && ($week['available'] ?? false) && $week['reopenedDates'] !== []) {
+            $dates = $week['reopenedDates'];
+            $add(20, 'critical', 'clock-3', 'Arbeitszeit zur Korrektur geöffnet',
+                self::count(count($dates), 'Tag', 'Tage') . ' zurückgegeben · ' . $kw, self::weekdayList($dates),
+                count($dates) === 1 ? '/time-tracking?view=day&date=' . $dates[0] : $week['weekUrl'], 'Korrigieren');
+        }
+
+        // Wichtig: Freigaben, Abrechnung, Bearbeitung; Prüfhinweise mit Sperrwirkung.
+        foreach ($this->timeIssueItems($week, $kw) as $item) {
+            $blocking = $item['level'] === 'error';
+            $add($blocking ? 30 : 90, $blocking ? 'warning' : 'info', 'clock-3', $item['title'], $item['detail'], $item['meta'], $item['url'], 'Zur Zeiterfassung');
         }
         $pendingApprovals = $this->features($actor)['timeApprovals'] ? $this->pendingTimeSubmissions() : 0;
         if ($pendingApprovals > 0) {
-            $add('warning', 'user-check', self::count($pendingApprovals, 'Zeitraum wartet', 'Zeiträume warten') . ' auf Festschreibung', 'Von Mitarbeitern eingereichte Arbeitszeiten.', '/time-tracking?view=approvals', 'Freigeben');
+            $add(40, 'warning', 'user-check', self::count($pendingApprovals, 'Zeitraum wartet', 'Zeiträume warten') . ' auf Festschreibung',
+                'Von Mitarbeitern eingereichte Arbeitszeiten', '', '/time-tracking?view=approvals', 'Freigeben');
         }
         if ($orders !== null && $orders['completed'] > 0 && $this->can($actor, 'orders.write')) {
-            $add('warning', 'badge-euro', self::count($orders['completed'], 'Auftrag ist', 'Aufträge sind') . ' abgeschlossen, aber nicht abgerechnet', 'Nach der Rechnungsstellung den Status auf „Abgerechnet“ setzen.', '/orders?status=completed', 'Aufträge öffnen');
-        }
-        if ($daily !== null && $daily['submitted'] > 0 && $this->can($actor, 'orders.write')) {
-            $add('warning', 'calendar-days', self::count($daily['submitted'], 'Tagesbericht wartet', 'Tagesberichte warten') . ' auf Festschreibung', 'Eingereichte Berichte prüfen und festschreiben.', '/daily-reports?status=submitted', 'Prüfen');
+            $first = $orders['completedItems'][0];
+            if ($orders['completed'] === 1) {
+                $add(50, 'warning', 'badge-euro', 'Abrechnung offen', self::join([$first['orderNumber'], $first['title'], $first['customerName']]),
+                    'Abgeschlossen, noch nicht abgerechnet' . ($commercial && $first['contractNetTotal'] !== null ? ' · ' . self::money((string) $first['contractNetTotal']) . ' netto' : ''),
+                    '/orders/' . rawurlencode((string) $first['id']), 'Auftrag öffnen');
+            } else {
+                $meta = $commercial && $orders['completedSum'] !== null ? self::money($orders['completedSum']) . ' netto vereinbart' : '';
+                if ($orders['completedWithoutSum'] > 0) $meta = self::join([$meta, self::count($orders['completedWithoutSum'], 'Regieauftrag', 'Regieaufträge') . ' ohne Summe']);
+                $add(50, 'warning', 'badge-euro', self::count($orders['completed'], 'Auftrag', 'Aufträge') . ' abzurechnen',
+                    self::names(array_map(static fn (array $order): string => (string) $order['customerName'], $orders['completedItems']), 3), $meta, '/orders?status=completed', 'Aufträge öffnen');
+            }
         }
         if ($workReports !== null && $workReports['submitted'] > 0 && $this->can($actor, 'workreports.process')) {
-            $add('warning', 'clipboard-check', self::count($workReports['submitted'], 'Rapport ist', 'Rapporte sind') . ' eingereicht und unbearbeitet',
-                $workReports['unconfirmed'] > 0 ? 'Davon ' . self::count($workReports['unconfirmed'], 'Rapport', 'Rapporte') . ' ohne Bestätigung des Kunden.' : 'Kaufmännisch bearbeiten.', '/work-reports?status=submitted', 'Bearbeiten');
+            $first = $workReports['submittedItems'][0];
+            $unconfirmed = $workReports['unconfirmed'] > 0 ? ($workReports['submitted'] === 1 ? 'ohne Bestätigung des Kunden' : 'davon ' . $workReports['unconfirmed'] . ' ohne Bestätigung des Kunden') : '';
+            if ($workReports['submitted'] === 1) {
+                $add(60, 'warning', 'clipboard-check', 'Rapport wartet auf Bearbeitung', self::join([$first['reportNumber'], $first['customerName'], $first['orderNumber'] ?? null]),
+                    self::join(['Leistungstag ' . self::germanDate((string) $first['workDate']), $unconfirmed]), '/work-reports/' . rawurlencode((string) $first['id']), 'Bearbeiten');
+            } else {
+                $add(60, 'warning', 'clipboard-check', self::count($workReports['submitted'], 'Rapport', 'Rapporte') . ' warten auf Bearbeitung',
+                    self::names(array_map(static fn (array $report): string => (string) $report['customerName'], $workReports['submittedItems']), 3), $unconfirmed, '/work-reports?status=submitted', 'Bearbeiten');
+            }
+        }
+        if ($daily !== null && $daily['submitted'] > 0 && $this->can($actor, 'orders.write')) {
+            $first = $daily['submittedItems'][0];
+            if ($daily['submitted'] === 1) {
+                $add(70, 'warning', 'calendar-days', 'Tagesbericht wartet auf Festschreibung', self::join([$first['title'] ?: 'Tagesbericht', $first['customer_name'] ?? null]),
+                    'Berichtstag ' . self::germanDate((string) $first['report_date']), '/daily-reports/' . rawurlencode((string) $first['id']), 'Prüfen');
+            } else {
+                $add(70, 'warning', 'calendar-days', self::count($daily['submitted'], 'Tagesbericht', 'Tagesberichte') . ' warten auf Festschreibung',
+                    self::names(array_map(static fn (array $report): string => (string) ($report['customer_name'] ?? ''), $daily['submittedItems']), 3), '', '/daily-reports?status=submitted', 'Prüfen');
+            }
         }
         if ($materials !== null && $materials['open'] > 0 && $this->can($actor, 'materials.manage')) {
-            $add('warning', 'package', self::count($materials['open'], 'Materialanforderung ist', 'Materialanforderungen sind') . ' offen', 'Bestellen oder als erledigt markieren.', '/material-requests', 'Anzeigen');
+            $first = $materials['items'][0];
+            if ($materials['open'] === 1) {
+                $add(80, 'warning', 'package', 'Materialanforderung offen', self::join([self::shorten((string) $first['description'], 60), $first['orderNumber'] ?? null]),
+                    $first['neededBy'] ? 'Benötigt bis ' . self::germanDate((string) $first['neededBy']) : 'Bestellen oder als erledigt markieren', self::materialUrl($first), 'Anzeigen');
+            } else {
+                $needed = array_values(array_filter(array_map(static fn (array $request): string => (string) ($request['neededBy'] ?? ''), $materials['items'])));
+                $add(80, 'warning', 'package', self::count($materials['open'], 'Materialanforderung', 'Materialanforderungen') . ' offen',
+                    self::names(array_map(static fn (array $request): string => (string) ($request['customerName'] ?? ''), $materials['items']), 3),
+                    $needed !== [] ? 'Frühester Bedarf ' . self::germanDate(min($needed)) : 'Bestellen oder als erledigt markieren', '/material-requests', 'Anzeigen');
+            }
         }
-        foreach ($week['hints'] ?? [] as $hint) {
-            $add($hint['level'] === 'error' ? 'warning' : 'info', 'clock-3', 'Zeiterfassung dieser Woche', $hint['message'], '/time-tracking', 'Zur Zeiterfassung');
-        }
+
+        // Hinweise: eigene Entwürfe, Entscheidungen der Kunden, Bestellentwürfe.
         if ($daily !== null && $daily['ownOpen'] > 0) {
-            $add('info', 'calendar-days', self::count($daily['ownOpen'], 'eigener Tagesbericht ist', 'eigene Tagesberichte sind') . ' noch nicht eingereicht', 'Entwurf oder zur Korrektur geöffnet.', '/daily-reports?status=open', 'Fortsetzen');
+            $first = $daily['ownOpenItems'][0];
+            $single = $daily['ownOpen'] === 1;
+            $add(100, 'info', 'calendar-days', $single ? 'Eigener Tagesbericht noch offen' : self::count($daily['ownOpen'], 'eigener Tagesbericht', 'eigene Tagesberichte') . ' noch offen',
+                $single ? self::join([$first['title'] ?: 'Tagesbericht', $first['customer_name'] ?? null]) : self::dateList(array_map(static fn (array $report): string => (string) $report['report_date'], $daily['ownOpenItems'])),
+                $single ? 'Berichtstag ' . self::germanDate((string) $first['report_date']) : 'Entwurf oder zur Korrektur geöffnet',
+                $single ? '/daily-reports/' . rawurlencode((string) $first['id']) : '/daily-reports?status=open', 'Fortsetzen');
         }
         if ($workReports !== null && $workReports['ownDrafts'] > 0) {
-            $add('info', 'clipboard-check', self::count($workReports['ownDrafts'], 'eigener Rapportentwurf', 'eigene Rapportentwürfe'), 'Leistungsnachweis vervollständigen und einreichen.', '/work-reports?status=draft', 'Fortsetzen');
+            $first = $workReports['ownDraftItems'][0];
+            $single = $workReports['ownDrafts'] === 1;
+            $add(110, 'info', 'clipboard-check', $single ? 'Eigener Rapportentwurf' : self::count($workReports['ownDrafts'], 'eigener Rapportentwurf', 'eigene Rapportentwürfe'),
+                $single ? self::join([self::workReportTitle($first), $first['customerName']]) : self::names(array_map(static fn (array $report): string => (string) $report['customerName'], $workReports['ownDraftItems']), 3),
+                'Vervollständigen und einreichen', $single ? '/work-reports/' . rawurlencode((string) $first['id']) : '/work-reports?status=draft', 'Fortsetzen');
         }
         if ($measurements !== null && $measurements['ownDrafts'] > 0) {
-            $add('info', 'ruler', self::count($measurements['ownDrafts'], 'eigener Aufmaßentwurf', 'eigene Aufmaßentwürfe'), 'Mengen vervollständigen und abschließen.', '/measurements?status=draft', 'Fortsetzen');
+            $first = $measurements['ownDraftItems'][0];
+            $single = $measurements['ownDrafts'] === 1;
+            $add(120, 'info', 'ruler', $single ? 'Eigener Aufmaßentwurf' : self::count($measurements['ownDrafts'], 'eigener Aufmaßentwurf', 'eigene Aufmaßentwürfe'),
+                $single ? self::join([$first['title'], $first['orderNumber'], $first['customerName']]) : self::names(array_map(static fn (array $measurement): string => (string) $measurement['customerName'], $measurements['ownDraftItems']), 3),
+                'Mengen vervollständigen und abschließen', $single ? '/measurements/' . rawurlencode((string) $first['id']) : '/measurements?status=draft', 'Fortsetzen');
         }
         if ($offers !== null && $offers['submitted'] > 0) {
-            $add('info', 'file-text', self::count($offers['submitted'], 'Angebot wartet', 'Angebote warten') . ' auf Entscheidung',
-                $offers['oldestWaitingDays'] !== null ? 'Das älteste wurde vor ' . self::count($offers['oldestWaitingDays'], 'Tag', 'Tagen') . ' abgegeben.' : 'Beauftragung oder Ablehnung erfassen.', '/offers?status=submitted', 'Nachfassen');
+            $first = $offers['awaitingItems'][0];
+            if ($offers['submitted'] === 1) {
+                $since = ($first['submittedAt'] ?? null) !== null ? 'Abgegeben am ' . self::germanDate((string) $first['submittedAt']) . ' (vor ' . self::count(self::daysSince((string) $first['submittedAt'], $now), 'Tag', 'Tagen') . ')' : '';
+                $add(130, 'info', 'file-text', 'Angebot wartet auf Entscheidung', self::join([$first['offerNumber'], $first['title'], $first['customerName']]),
+                    self::join([$since, $commercial && $first['netTotal'] !== null ? self::money((string) $first['netTotal']) . ' netto' : '']), '/offers/' . rawurlencode((string) $first['id']), 'Nachfassen');
+            } else {
+                $add(130, 'info', 'file-text', self::count($offers['submitted'], 'Angebot wartet', 'Angebote warten') . ' auf Entscheidung',
+                    self::names(array_map(static fn (array $offer): string => (string) $offer['customerName'], $offers['awaitingItems']), 3),
+                    self::join([$offers['oldestWaitingDays'] !== null ? 'Ältestes seit ' . self::count($offers['oldestWaitingDays'], 'Tag', 'Tagen') : '', $commercial && $offers['volume'] !== null ? self::money($offers['volume']) . ' netto' : '']),
+                    '/offers?status=awaiting&type=offer', 'Nachfassen');
+            }
         }
         if ($offers !== null && $offers['changeOrders'] > 0) {
-            $add('info', 'file-plus', self::count($offers['changeOrders'], 'Nachtrag wartet', 'Nachträge warten') . ' auf Annahme', 'Abgegebene Nachträge zu laufenden Aufträgen.', '/offers?status=submitted&type=change_order', 'Anzeigen');
+            $first = $offers['changeOrderItems'][0];
+            $single = $offers['changeOrders'] === 1;
+            $add(140, 'info', 'file-plus', $single ? 'Nachtrag wartet auf Annahme' : self::count($offers['changeOrders'], 'Nachtrag wartet', 'Nachträge warten') . ' auf Annahme',
+                $single ? self::join([$first['offerNumber'], $first['title'], $first['customerName']]) : self::names(array_map(static fn (array $offer): string => (string) $offer['customerName'], $offers['changeOrderItems']), 3),
+                $single && ($first['orderNumber'] ?? null) ? 'Zu Auftrag ' . $first['orderNumber'] : '', $single ? '/offers/' . rawurlencode((string) $first['id']) : '/offers?status=awaiting&type=change_order', 'Anzeigen');
         }
         if ($purchases !== null && $purchases['drafts'] > 0 && $this->can($actor, 'purchases.write')) {
-            $add('info', 'shopping-cart', self::count($purchases['drafts'], 'Bestellentwurf', 'Bestellentwürfe') . ' noch nicht ausgelöst', 'Prüfen und beim Lieferanten bestellen.', '/purchase-orders?status=draft', 'Anzeigen');
+            $first = $purchases['draftItems'][0];
+            $single = $purchases['drafts'] === 1;
+            $add(150, 'info', 'shopping-cart', $single ? 'Bestellentwurf noch nicht ausgelöst' : self::count($purchases['drafts'], 'Bestellentwurf', 'Bestellentwürfe') . ' noch nicht ausgelöst',
+                $single ? self::join([$first['title'] ?: null, $first['supplierName'], $first['jobNumber'] ?? null]) : self::names(array_map(static fn (array $order): string => (string) $order['supplierName'], $purchases['draftItems']), 3),
+                'Prüfen und beim Lieferanten bestellen', $single ? '/purchase-orders/' . rawurlencode((string) $first['id']) : '/purchase-orders?status=draft', 'Anzeigen');
         }
-        $rank = ['critical' => 0, 'warning' => 1, 'info' => 2];
-        usort($items, static fn (array $a, array $b): int => $rank[$a['level']] <=> $rank[$b['level']]);
+        $levels = ['critical' => 0, 'warning' => 1, 'info' => 2];
+        usort($items, static fn (array $a, array $b): int => [$levels[$a['level']], $a['rank']] <=> [$levels[$b['level']], $b['rank']]);
+        return $items;
+    }
+
+    /**
+     * Prüfhinweise der aktuellen Woche je Art zusammengefasst: „3 Tage ohne Arbeitszeiterfassung ·
+     * KW 51“ mit den Wochentagen; ein einzelner Hinweis behält seinen Text und führt zum Tag.
+     *
+     * @return list<array{level:string,title:string,detail:string,meta:string,url:string}>
+     */
+    private function timeIssueItems(?array $week, string $kw): array
+    {
+        if ($week === null || !($week['available'] ?? false) || $week['issues'] === []) {
+            return [];
+        }
+        $groups = [];
+        foreach ($week['issues'] as $issue) {
+            $groups[$issue['level'] . '|' . $issue['code']][] = $issue;
+        }
+        $items = [];
+        foreach ($groups as $issues) {
+            [$title, $phrase] = self::TIME_CODES[$issues[0]['code']] ?? ['Hinweis zur Zeiterfassung', 'betroffen'];
+            $dates = array_values(array_unique(array_filter(array_column($issues, 'date'))));
+            sort($dates);
+            if (count($dates) <= 1) {
+                $items[] = ['level' => $issues[0]['level'], 'title' => $title, 'detail' => $issues[0]['message'] . (count($issues) > 1 ? ' (' . count($issues) . ' Hinweise)' : ''), 'meta' => '',
+                    'url' => $dates !== [] ? '/time-tracking?view=day&date=' . $dates[0] : $week['weekUrl']];
+                continue;
+            }
+            $items[] = ['level' => $issues[0]['level'], 'title' => $title, 'detail' => self::count(count($dates), 'Tag', 'Tage') . ' ' . $phrase . ' · ' . $kw,
+                'meta' => self::weekdayList($dates), 'url' => $week['weekUrl']];
+        }
         return $items;
     }
 
@@ -538,16 +757,16 @@ final class DashboardService
     }
 
     /** @return array<string,mixed> */
-    private function row(string $type, string $number, string $title, string $partner, string $object, string $status, string $statusClass, ?string $date, string $dateLabel, ?string $amount, string $url): array
+    private function row(string $type, string $number, string $title, string $partner, string $object, string $status, string $statusClass, ?string $date, string $dateLabel, ?string $amount, string $url, string $updatedAt): array
     {
-        return compact('type', 'number', 'title', 'partner', 'object', 'status', 'statusClass', 'date', 'dateLabel', 'amount', 'url');
+        return compact('type', 'number', 'title', 'partner', 'object', 'status', 'statusClass', 'date', 'dateLabel', 'amount', 'url', 'updatedAt');
     }
 
     /** @param list<array<string,mixed>> $rows @return array<string,mixed>|null */
     private function group(string $key, string $label, string $icon, int $total, array $rows, string $url): ?array
     {
         return $total === 0 ? null : ['key' => $key, 'label' => $label, 'icon' => $icon, 'total' => $total,
-            'rows' => array_slice($rows, 0, self::PREVIEW_ROWS), 'more' => max(0, $total - min(count($rows), self::PREVIEW_ROWS)), 'url' => $url];
+            'rows' => array_slice($rows, 0, self::PREVIEW_ROWS), 'more' => max(0, $total - min(count($rows), self::PREVIEW_ROWS)), 'url' => $url, 'candidates' => $rows];
     }
 
     /** @param array<string,mixed> $actor */
@@ -565,6 +784,80 @@ final class DashboardService
     public static function count(int $count, string $one, string $many): string
     {
         return $count . ' ' . ($count === 1 ? $one : $many);
+    }
+
+    /** Tag der gewählten Woche aus dem Parameter; ungültige Angaben zeigen die aktuelle Woche. */
+    private static function weekDay(?string $value): ?DateTimeImmutable
+    {
+        if ($value === null || preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) !== 1) {
+            return null;
+        }
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+        return $date !== false && $date->format('Y-m-d') === $value ? $date : null;
+    }
+
+    private static function rangeLabel(DateTimeImmutable $from, DateTimeImmutable $to): string
+    {
+        if ($from->format('Y-m') === $to->format('Y-m')) return $from->format('j.') . '–' . $to->format('j.n.Y');
+        if ($from->format('Y') === $to->format('Y')) return $from->format('j.n.') . '–' . $to->format('j.n.Y');
+        return $from->format('j.n.Y') . '–' . $to->format('j.n.Y');
+    }
+
+    private static function daysSince(string $date, DateTimeImmutable $now): int
+    {
+        try {
+            $from = new DateTimeImmutable(substr($date, 0, 10));
+        } catch (Throwable) {
+            return 0;
+        }
+        $today = new DateTimeImmutable($now->format('Y-m-d'));
+        return $from > $today ? 0 : (int) $from->diff($today)->days;
+    }
+
+    /** „Montag, Dienstag und Donnerstag“ @param list<string> $dates */
+    private static function weekdayList(array $dates): string
+    {
+        return self::names(array_map(static fn (string $date): string => self::WEEKDAYS[(int) (new DateTimeImmutable($date))->format('N')], $dates), 7);
+    }
+
+    /** „14.12., 15.12. und 17.12.“ (höchstens drei, sonst „… und 2 weitere“) @param list<string> $dates */
+    private static function dateList(array $dates): string
+    {
+        sort($dates);
+        return self::names(array_map(static fn (string $date): string => substr(self::germanDate($date), 0, 6), $dates), 3);
+    }
+
+    /** Eindeutige Namen als Aufzählung; mehr als $limit: „A, B, C und 2 weitere“. @param list<mixed> $names */
+    private static function names(array $names, int $limit): string
+    {
+        $names = array_values(array_unique(array_filter(array_map(static fn (mixed $name): string => trim((string) $name), $names), static fn (string $name): bool => $name !== '')));
+        if ($names === []) return '';
+        if (count($names) > $limit) {
+            $rest = count($names) - $limit;
+            return implode(', ', array_slice($names, 0, $limit)) . ' und ' . $rest . ' ' . ($rest === 1 ? 'weiterer' : 'weitere');
+        }
+        $last = array_pop($names);
+        return $names === [] ? $last : implode(', ', $names) . ' und ' . $last;
+    }
+
+    private static function money(string $value): string
+    {
+        $negative = str_starts_with($value, '-');
+        [$whole, $fraction] = array_pad(explode('.', ltrim($value, '+-'), 2), 2, '');
+        $whole = preg_replace('/(?<=\d)(?=(?:\d{3})+$)/', '.', $whole) ?? $whole;
+        return ($negative ? '−' : '') . $whole . ',' . str_pad(substr($fraction, 0, 2), 2, '0') . ' €';
+    }
+
+    /** @param array<string,mixed> $report */
+    private static function workReportTitle(array $report): string
+    {
+        return (string) (($report['orderTitle'] ?? '') ?: 'Rapport vom ' . self::germanDate((string) $report['workDate']));
+    }
+
+    /** @param array<string,mixed> $request */
+    private static function materialUrl(array $request): string
+    {
+        return '/material-requests' . (($request['orderId'] ?? null) ? '?order=' . rawurlencode((string) $request['orderId']) : '');
     }
 
     private static function germanDate(string $date): string

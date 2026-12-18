@@ -66,6 +66,11 @@ final readonly class OfferRepository
     /** ETag des Dokumentstands, den die Listenansicht zeigt (abgegeben: Snapshot, sonst Entwurf). */
     private const CURRENT_ETAG = "CASE WHEN o.status <> 'draft' AND o.snapshot_etag IS NOT NULL THEN o.snapshot_etag ELSE o.draft_etag END";
 
+    /** Abgegebener Stand, dem kein späterer abgegebener, angenommener oder abgelehnter Stand folgt. */
+    private const AWAITING_DECISION = "o.status = 'submitted' AND NOT EXISTS (SELECT 1 FROM offers newer
+        WHERE COALESCE(newer.revision_root_id, newer.id) = COALESCE(o.revision_root_id, o.id)
+          AND newer.revision_number > o.revision_number AND newer.status <> 'draft')";
+
     /** Nur die jeweils neueste Revision einer Angebotskette erscheint in Listen. */
     private const LATEST_REVISION = 'NOT EXISTS (SELECT 1 FROM offers newer
         WHERE COALESCE(newer.revision_root_id, newer.id) = COALESCE(o.revision_root_id, o.id)
@@ -91,8 +96,12 @@ final readonly class OfferRepository
     {
         $customer = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
         $number = 'COALESCE(o.offer_number, root.offer_number)';
+        // „In Entscheidung“ (awaiting): je Angebotskette der neueste nicht als Entwurf geführte Stand,
+        // sofern er abgegeben ist. Eine neue Revision im Entwurf ersetzt den abgegebenen Stand erst mit
+        // ihrer Abgabe; angenommene oder abgelehnte Folgestände beenden die Entscheidung.
+        $awaiting = $query->filter('status') === 'awaiting';
         $page = (new Paginator($this->pdo))
-            ->where(self::LATEST_REVISION)
+            ->where($awaiting ? self::AWAITING_DECISION : self::LATEST_REVISION)
             ->search($query, ['o.list_title', $customer, 'p.name', 'p.project_number', $number, 'ord.order_number']);
         if ($projectId !== null) {
             $page->where('o.project_id = :project_id', ['project_id' => $projectId]);

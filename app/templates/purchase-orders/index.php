@@ -31,6 +31,7 @@
         </select>
         <select data-delivery-filter aria-label="Lieferstatus">
             <option value="">Alle Lieferstatus</option>
+            <option value="open">Nicht vollständig geliefert</option>
             <option value="pending">Ausstehend</option>
             <option value="partial">Teilgeliefert</option>
             <option value="delivered">Geliefert</option>
