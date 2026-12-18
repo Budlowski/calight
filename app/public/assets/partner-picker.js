@@ -264,68 +264,141 @@
   }
 
   /**
-   * Neuen Ansprechpartner anlegen oder eine bestehende Person verknüpfen (Beziehung zum
-   * Kontakt des Geschäftspartners). Liefert die Kontakt-ID der Person.
+   * Ansprechpartner zuordnen: bestehende Person verknüpfen (Beziehung zum Kontakt des
+   * Geschäftspartners) oder neue Person anlegen. Beide Wege stehen gleichrangig als Umschalter
+   * oben im Dialog; voreingestellt ist das Verknüpfen, sofern erlaubt (mode = "link" | "create").
+   * Liefert die Kontakt-ID der Person.
    */
-  function personDialog(partner) {
+  function personDialog(partner, { mode = "" } = {}) {
     const form = document.createElement("form");
     form.className = "form-stack partner-dialog";
     form.noValidate = true;
     const caps = partner.capabilities || {};
+    const canLink = Boolean(caps.linkPerson && partner.contactId);
+    const canCreate = Boolean(caps.createPerson);
+    let current = canLink && (mode !== "create" || !canCreate) ? "link" : "create";
     form.innerHTML = `
+      ${canLink && canCreate ? `<div class="segmented" role="radiogroup" aria-label="Art der Zuordnung">
+        <label><input type="radio" name="mode" value="link"${current === "link" ? " checked" : ""}> <span>Vorhandenen Kontakt verknüpfen</span></label>
+        <label><input type="radio" name="mode" value="create"${current === "create" ? " checked" : ""}> <span>Neue Person anlegen</span></label>
+      </div>` : ""}
+      <div data-mode-link hidden>
+        <label><span class="field-label">Person suchen <span aria-hidden="true">*</span></span>
+          <div class="suggest-select"><input type="search" data-person-search autocomplete="off" placeholder="Name, Ort, E-Mail oder Telefon …"><button class="suggest-clear" type="button" aria-label="Suche leeren" hidden>×</button><div hidden></div></div></label>
+        <p class="muted" data-person-selected>Bestehende Person aus den Kontakten wählen; sie wird mit ${Calight.esc(partner.name)} verknüpft.</p>
+      </div>
       <div class="dialog-form-grid">
-        ${fieldHtml("given_name", "Vorname")}
-        ${fieldHtml("family_name", "Nachname <span aria-hidden=\"true\">*</span>")}
+        <span data-mode-create hidden>${fieldHtml("given_name", "Vorname")}</span>
+        <span data-mode-create hidden>${fieldHtml("family_name", "Nachname <span aria-hidden=\"true\">*</span>")}</span>
         <span class="span-all">${fieldHtml("function", "Funktion (optional)", ' placeholder="z. B. Bauleitung"')}</span>
-        ${fieldHtml("email", "E-Mail (optional)", ' type="email"')}
-        ${fieldHtml("phone", "Telefon (optional)", ' type="tel"')}
+        <span data-mode-create hidden>${fieldHtml("email", "E-Mail (optional)", ' type="email"')}</span>
+        <span data-mode-create hidden>${fieldHtml("phone", "Telefon (optional)", ' type="tel"')}</span>
         <label class="check-inline span-all"><input type="checkbox" name="primary"> Hauptansprechpartner</label>
       </div>
       <div class="notice partner-duplicates" data-duplicates hidden></div>
       ${errorBox()}`;
+    const assigned = new Set((partner.persons || []).map((person) => person.id));
+    let selected = null;
+    const selectedText = form.querySelector("[data-person-selected]");
+    const searchInput = form.querySelector("[data-person-search]");
     return new Promise((resolve) => {
       let result = null;
-      const link = async (personId) => {
+      let primaryButton = null;
+      const applyMode = () => {
+        form.querySelector("[data-mode-link]").hidden = current !== "link";
+        form.querySelectorAll("[data-mode-create]").forEach((element) => { element.hidden = current !== "create"; });
+        if (current === "link") form.querySelector("[data-duplicates]").hidden = true;
+        if (primaryButton) primaryButton.textContent = current === "link" ? "Verknüpfen" : "Anlegen und zuordnen";
+        form.querySelector("[data-picker-error]").hidden = true;
+      };
+      const relate = async (personId) => {
+        await Calight.api(`/api/contacts/${encodeURIComponent(partner.contactId)}/relations`, {
+          method: "POST", body: { person_id: personId, function: form.elements.function.value.trim(), primary: form.elements.primary.checked },
+        });
+        result = personId;
+      };
+      // Dublettenhinweis im Anlegemodus: „Verknüpfen“ übernimmt die bestehende Person direkt.
+      duplicateHint(form, {
+        kind: () => "individual", canRead: canLink && current === "create", useLabel: "Stattdessen verknüpfen",
+        onUse: async (personId) => {
+          try {
+            await relate(personId);
+            form.closest("dialog")?.querySelector("header button")?.click();
+          } catch (error) {
+            showError(form, error.message);
+          }
+        },
+      });
+      if (canLink) {
+        Calight.suggest({
+          input: searchInput, list: form.querySelector("[data-mode-link] .suggest-select > div"), clear: form.querySelector("[data-mode-link] .suggest-clear"),
+          load: (query) => Calight.api(`/api/contacts/search?q=${encodeURIComponent(query)}&kind=individual`)
+            .then((found) => found.filter((contact) => contact.id !== partner.contactId && !assigned.has(contact.id))),
+          render: (contact) => `<span><strong>${Calight.esc(contact.displayName)}</strong><small class="muted"> ${Calight.esc([contact.organization, contact.city, contact.phone, contact.email].filter(Boolean).join(" · "))}</small></span>`,
+          empty: "Keine passende Person gefunden – ggf. neu anlegen.",
+          choose: (contact) => {
+            selected = contact;
+            searchInput.value = contact.displayName;
+            selectedText.innerHTML = `Ausgewählt: <strong>${Calight.esc(contact.displayName)}</strong>${contact.organization ? ` · ${Calight.esc(contact.organization)}` : ""}`;
+            form.querySelector("[data-picker-error]").hidden = true;
+          },
+        });
+        searchInput.addEventListener("input", () => {
+          if (selected && searchInput.value !== selected.displayName) {
+            selected = null;
+            selectedText.textContent = `Bestehende Person aus den Kontakten wählen; sie wird mit ${partner.name} verknüpft.`;
+          }
+        });
+      }
+      form.addEventListener("change", (event) => {
+        if (event.target.name !== "mode") return;
+        current = event.target.value;
+        applyMode();
+        form.querySelector(current === "link" ? "[data-person-search]" : '[name="given_name"]')?.focus();
+      });
+      const submit = async () => {
+        if (current === "link") {
+          if (!selected) {
+            showError(form, "Bitte eine Person aus den Suchergebnissen wählen.");
+            return false;
+          }
+          try {
+            await relate(selected.id);
+            return true;
+          } catch (error) {
+            showError(form, error.message);
+            return false;
+          }
+        }
+        const values = Object.fromEntries(new FormData(form));
+        if (!nameOf({ ...values, kind: "individual" })) {
+          showError(form, "Bitte Vor- oder Nachnamen angeben.");
+          return false;
+        }
         try {
-          await Calight.api(`/api/contacts/${encodeURIComponent(partner.contactId)}/relations`, {
-            method: "POST", body: { person_id: personId, function: form.elements.function.value.trim(), primary: form.elements.primary.checked },
-          });
-          result = personId;
-          form.closest("dialog")?.querySelector("header button")?.click();
+          const card = quickCard({ ...values, kind: "individual", function: "" });
+          const created = await Calight.api("/api/contacts", { method: "POST", body: {
+            card, client_id: clientIdOf(form), relate_to: partner.contactId, relation_function: String(values.function ?? "").trim(), relation_primary: Boolean(values.primary),
+          } });
+          result = created.id;
+          return true;
         } catch (error) {
           showError(form, error.message);
+          return false;
         }
       };
-      duplicateHint(form, { kind: () => "individual", canRead: caps.assign, useLabel: "Verknüpfen", onUse: link });
-      CalightModal.openOver({
+      const opened = CalightModal.openOver({
         title: `Ansprechpartner für ${partner.name}`,
         content: form,
-        initialFocus: '[name="given_name"]',
+        initialFocus: current === "link" ? "[data-person-search]" : '[name="given_name"]',
         actions: [
           { label: "Abbrechen", value: null },
-          ...(caps.createPerson ? [{
-            label: "Anlegen und zuordnen", primary: true,
-            onClick: async () => {
-              const values = Object.fromEntries(new FormData(form));
-              if (!nameOf({ ...values, kind: "individual" })) {
-                showError(form, "Bitte Vor- oder Nachnamen angeben.");
-                return false;
-              }
-              try {
-                const card = quickCard({ ...values, kind: "individual", function: "" });
-                const created = await Calight.api("/api/contacts", { method: "POST", body: {
-                  card, client_id: clientIdOf(form), relate_to: partner.contactId, relation_function: String(values.function ?? "").trim(), relation_primary: Boolean(values.primary),
-                } });
-                result = created.id;
-                return true;
-              } catch (error) {
-                showError(form, error.message);
-                return false;
-              }
-            },
-          }] : []),
+          ...(canLink || canCreate ? [{ label: "", primary: true, onClick: submit }] : []),
         ],
-      }).then(() => resolve(result));
+      });
+      primaryButton = form.closest("dialog")?.querySelector("[data-modal-primary]") || null;
+      applyMode();
+      opened.then(() => resolve(result));
     });
   }
 

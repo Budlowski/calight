@@ -37,7 +37,9 @@
       + (objectAvailable.length
         ? `<optgroup label="Ansprechpartner des Kunden">${available.map(option).join("")}</optgroup><optgroup label="Ansprechpartner am Objekt">${objectAvailable.map(option).join("")}</optgroup>`
         : available.map(option).join(""))
-      + (partner?.capabilities?.createPerson || partner?.capabilities?.linkPerson ? '<option value="__new">Neuen Ansprechpartner anlegen oder verknüpfen …</option>' : "");
+      + (partner?.capabilities?.linkPerson || partner?.capabilities?.createPerson
+        ? `<optgroup label="Weitere">${partner.capabilities.linkPerson ? '<option value="__link">Vorhandenen Kontakt verknüpfen …</option>' : ""}${partner.capabilities.createPerson ? '<option value="__new">Neue Person anlegen …</option>' : ""}</optgroup>`
+        : "");
   }
 
   async function save(next) {
@@ -66,8 +68,8 @@
     event.preventDefault();
     let id = select.value;
     if (!id) return;
-    if (id === "__new") {
-      id = await CalightPartnerPicker.personDialog(partner);
+    if (id === "__new" || id === "__link") {
+      id = await CalightPartnerPicker.personDialog(partner, { mode: id === "__new" ? "create" : "link" });
       select.value = "";
       if (!id) return;
       await loadPartner();
