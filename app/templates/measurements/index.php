@@ -9,7 +9,7 @@
     </div>
     <div class="notice" data-message role="status" hidden></div>
     <div class="overview-toolbar">
-        <input type="search" data-search placeholder="Nummer, Bezeichnung, Auftrag oder Kunde durchsuchen">
+        <input type="search" data-search placeholder="Nummer, Bezeichnung, Notizen, Auftrag oder Kunde durchsuchen">
         <select data-status-filter aria-label="Status">
             <option value="">Alle Status</option>
             <option value="draft">Entwurf</option>

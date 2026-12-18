@@ -103,7 +103,7 @@ final class ListViewTest extends TestCase
             $offerService->submitOffer($offer, $etag, null, '2026-11-09', true);
             $offerService->changeStatus($offer, 'submitted', 'commissioned');
             $offerOrder = $orderService->createFromOffer($offer);
-            $regie = $orderService->createRegie(['customerId' => $customer, 'title' => 'Störung', 'orderDate' => '2026-11-10']);
+            $regie = $orderService->createRegie(['customerId' => $customer, 'title' => 'Störung', 'description' => 'Unterverteilung Praxis 2.OG prüfen', 'orderDate' => '2026-11-10']);
             $orderService->changeStatus($offerOrder['id'], 'open', 'in_progress');
 
             $all = $orderService->page(['sort' => 'total', 'dir' => 'asc'], ['id' => 'office', 'role' => 'office']);
@@ -116,6 +116,8 @@ final class ListViewTest extends TestCase
             $this->assertSame($offerOrder['id'], $technician['items'][0]['id']);
             $this->assertSame(1, $orderService->page(['type' => 'regie'], ['id' => 'office', 'role' => 'office'])['total']);
             $this->assertSame($regie['id'], $orderService->page(['q' => 'störung'], ['id' => 'office', 'role' => 'office'])['items'][0]['id']);
+            $byDescription = $orderService->page(['q' => 'unterverteilung'], ['id' => 'office', 'role' => 'office']);
+            $this->assertSame([$regie['id']], array_column($byDescription['items'], 'id'), 'Suche über die Auftragsbeschreibung.');
         });
     }
 
@@ -171,10 +173,11 @@ final class ListViewTest extends TestCase
             $service = new CustomerProjectService(new CustomerProjectRepository($pdo), new NumberRangeRepository($pdo));
             $active = $service->createProject(['name' => 'Werk Ehningen', 'objectType' => 'site', 'siteStreet' => 'Industriestraße', 'siteCity' => 'Ehningen', 'status' => 'active', 'autoProjectNumber' => true]);
             $service->createProject(['name' => 'Altbau', 'objectType' => 'building', 'status' => 'archived', 'autoProjectNumber' => true]);
-            $service->createProject(['name' => 'Sonderobjekt', 'status' => 'active', 'autoProjectNumber' => true]);
+            $special = $service->createProject(['name' => 'Sonderobjekt', 'description' => 'Zufahrt über Hinterhof', 'status' => 'active', 'autoProjectNumber' => true]);
 
             $this->assertSame(3, $service->projectPage([])['total']);
             $this->assertSame($active['id'], $service->projectPage(['q' => 'ehningen'])['items'][0]['id'], 'Suche über die Objektadresse.');
+            $this->assertSame([$special['id']], array_column($service->projectPage(['q' => 'hinterhof'])['items'], 'id'), 'Suche über die Objektbeschreibung.');
             $this->assertSame(1, $service->projectPage(['status' => 'archived'])['total']);
             $this->assertSame(1, $service->projectPage(['type' => 'site'])['total']);
             $this->assertSame(3, $service->projectPage(['type' => 'unbekannt'])['total'], 'Ungültige Filter werden ignoriert.');
