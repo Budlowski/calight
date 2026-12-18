@@ -151,7 +151,7 @@ final readonly class Bootstrap
         $cardDavBooks = $this->cardDavBooks($root, $cardDavSync, $modules);
         $customerProjects = new CustomerProjectController(
             $view,
-            new CustomerProjectService(new CustomerProjectRepository($this->pdo), $numberRanges, $contactBookAccess),
+            $customerProjectService = new CustomerProjectService(new CustomerProjectRepository($this->pdo), $numberRanges, $contactBookAccess),
             $offerService,
             $orderService,
             $contactManagement,
@@ -173,6 +173,9 @@ final readonly class Bootstrap
         $timeApprovals=new TimeApprovalService(new TimeApprovalRepository($this->pdo),new TimeTrackingRepository($this->pdo),$timeTracking,new OperationalSettingsService($this->pdo),new DocumentSettingsRepository($this->pdo),$documentStore,null,$dailyReportService);
         // Mobiles Frontend: dieselben Dienste, nur lesende Projektionen ohne kaufmännische Werte.
         $mobileWorkspace=new MobileWorkspace($modules,$orderService,$measurementService,$dailyReportService,$workReportService,$materialRequestService,$documentService,$timeTracking,$timeApprovals);
+
+        // Startseite „Übersicht“: bündelt die Listen der Fachdienste (keine eigene Statuslogik).
+        $dashboard=new DashboardService($this->pdo,$modules,$offerService,$orderService,$measurementService,$customerProjectService,$purchaseOrderService,$materialRequestService,$workReportService,$dailyReportService,$timeTracking,$timeApprovals);
 
         return new Application(
             new Router(),
@@ -212,6 +215,7 @@ final readonly class Bootstrap
             new \App\Http\ContactController($view, $contactManagement, new ContactBookService($contactRepository, $cardDavSync, $cardDavBooks), $offerService, $orderService, $purchaseOrderService,
                 new ContactPickerService($this->pdo, new BusinessPartnerInfo($this->pdo), $contactManagementAccess, $contactService),
                 $this->cardDavConnections($root, $modules), $cardDavSync, $cardDavBooks),
+            $dashboard,
         );
     }
 }

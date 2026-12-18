@@ -94,6 +94,7 @@ final readonly class Application
         private ?NumberRangeController $numberRangeController = null,
         private ?\App\Security\LoginThrottle $loginThrottle = null,
         private ?\App\Http\ContactController $contactController = null,
+        private ?DashboardService $dashboard = null,
     ) {
         $this->registerRoutes();
     }
@@ -245,7 +246,7 @@ final readonly class Application
         });
 
         $this->router->add('GET', '/dashboard', fn (): Response => $this->protected(
-            fn (): Response => $this->view->render('dashboard/index')
+            fn (): Response => $this->view->render('dashboard/index', ['dashboard' => $this->dashboard?->overview(Session::user() ?? [])])
         ));
 
 
