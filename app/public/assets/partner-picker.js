@@ -232,10 +232,8 @@
     return new Promise((resolve) => {
       let result = null;
       const input = form.querySelector("input");
-      Calight.suggest({
+      contactSearch({
         input, list: form.querySelector(".suggest-select > div"), clear: form.querySelector(".suggest-clear"),
-        load: (query) => Calight.api(`/api/contacts/search?q=${encodeURIComponent(query)}`),
-        render: (contact) => `<span><strong>${Calight.esc(contact.displayName)}</strong><small class="muted"> ${Calight.esc([contact.kind === "org" ? "Organisation" : "Person", contact.city].filter(Boolean).join(" · "))}</small></span>`,
         choose: async (contact) => {
           try {
             result = await ensureRole(type, contact.id);
@@ -247,6 +245,21 @@
       });
       CalightModal.openOver({ title: `Vorhandenen Kontakt als ${noun.one} führen`, content: form, initialFocus: "input", actions: [{ label: "Abbrechen", value: null }] })
         .then(() => resolve(result));
+    });
+  }
+
+  /**
+   * Zentrale Suche bestehender Kontakte (alle aktiven Kontakte lesbarer Bücher, unabhängig von
+   * Geschäftsrollen) – für die Rollenvergabe und die objektbezogenen Ansprechpartner.
+   */
+  function contactSearch({ input, list, clear = null, choose, onError = null }) {
+    Calight.suggest({
+      input, list, clear, onError,
+      load: (query) => Calight.api(`/api/contacts/search?q=${encodeURIComponent(query)}`),
+      render: (contact) => `<span><strong>${Calight.esc(contact.displayName)}</strong><small class="muted"> ${Calight.esc([
+        contact.kind === "org" ? "Organisation" : "Person", contact.kind === "org" ? "" : contact.organization, contact.city, contact.phone, contact.email,
+      ].filter(Boolean).join(" · "))}</small></span>`,
+      choose,
     });
   }
 
@@ -516,5 +529,5 @@
     }
   }
 
-  globalThis.CalightPartnerPicker = Object.freeze({ attach, details, personDialog, partnerInfo, label, personLabel, addressLabel, quickCard, TYPES, takeNewIntent, preselect });
+  globalThis.CalightPartnerPicker = Object.freeze({ attach, details, personDialog, contactSearch, partnerInfo, label, personLabel, addressLabel, quickCard, TYPES, takeNewIntent, preselect });
 })();

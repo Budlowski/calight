@@ -366,6 +366,10 @@ final readonly class MobileWorkspace
             'site' => $this->site($context),
             'customerAddress' => $this->customerAddress($context),
             'contacts' => $this->contacts($context),
+            'objectContacts' => array_map(static fn (array $contact): array => [
+                'name' => $contact['name'], 'organization' => $contact['organization'], 'function' => $contact['roleName'], 'note' => $contact['note'],
+                'primary' => $contact['primary'], 'phone' => $contact['phone'], 'mobile' => $contact['mobile'], 'email' => $contact['email'],
+            ], $context['objectContacts'] ?? []),
             'services' => $services,
             'dailyReports' => $dailyReports,
             'workReports' => $workReports,

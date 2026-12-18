@@ -88,6 +88,22 @@ $relatedSections = [
                 </li>
             <?php endif; ?>
         </ul>
+        <?php if (($detail['objectContacts'] ?? []) !== []): ?>
+            <h3>Ansprechpartner am Objekt</h3>
+            <ul class="mobile-contact-list">
+                <?php foreach ($detail['objectContacts'] as $contact): ?>
+                    <li>
+                        <strong><?= $escape($contact['name']) ?></strong><?php if ($contact['organization'] !== ''): ?> <span class="muted">· <?= $escape($contact['organization']) ?></span><?php endif; ?> <span class="muted">· <?= $escape($contact['function']) ?><?= $contact['primary'] ? ' · Hauptansprechpartner' : '' ?></span>
+                        <?php if ($contact['note'] !== ''): ?><small class="muted"><?= $escape($contact['note']) ?></small><?php endif; ?>
+                        <span class="mobile-contact-actions">
+                            <?php if ($contact['mobile'] !== ''): ?><a class="button button-light" href="<?= $escape($mobilePhoneHref($contact['mobile'])) ?>">Mobil <?= $escape($contact['mobile']) ?></a><?php endif; ?>
+                            <?php if ($contact['phone'] !== '' && $contact['phone'] !== $contact['mobile']): ?><a class="button button-light" href="<?= $escape($mobilePhoneHref($contact['phone'])) ?>">Telefon <?= $escape($contact['phone']) ?></a><?php endif; ?>
+                            <?php if ($contact['email'] !== ''): ?><a class="button button-light" href="mailto:<?= $escape($contact['email']) ?>"><?= $escape($contact['email']) ?></a><?php endif; ?>
+                        </span>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        <?php endif; ?>
     </section>
 
     <section class="mobile-card" aria-labelledby="mobile-services-heading">

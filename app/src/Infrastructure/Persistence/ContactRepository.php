@@ -99,7 +99,7 @@ final readonly class ContactRepository
             $conditions[] = 'c.kind = :kind';
             $parameters['kind'] = $kind;
         }
-        $statement = $this->pdo->prepare('SELECT c.id, c.kind, c.display_name, c.organization, c.primary_city, c.primary_email, c.book_id
+        $statement = $this->pdo->prepare('SELECT c.id, c.kind, c.display_name, c.organization, c.primary_city, c.primary_email, c.primary_phone, c.book_id
             FROM contacts c WHERE ' . implode(' AND ', array_map(static fn (string $c): string => '(' . $c . ')', $conditions)) . '
             ORDER BY c.sort_name COLLATE NOCASE, c.id LIMIT ' . max(1, min(50, $limit)));
         $statement->execute($parameters);
@@ -190,7 +190,7 @@ final readonly class ContactRepository
      *
      * Übernommene Kontakte (contact_migration_map) bleiben als Herkunftsnachweis erhalten.
      *
-     * @return array{roles:int,relations:int,documents:int,migrated:int}
+     * @return array{roles:int,relations:int,documents:int,migrated:int,processes:int,objects:int}
      */
     public function references(string $contactId): array
     {
@@ -200,12 +200,14 @@ final readonly class ContactRepository
             (SELECT COUNT(*) FROM attachment_links WHERE target_type = \'contact\' AND target_id = :e) AS documents,
             (SELECT COUNT(*) FROM contact_migration_map WHERE contact_id = :f) AS migrated,
             (SELECT COUNT(*) FROM offers WHERE contact_person_id = :g) + (SELECT COUNT(*) FROM work_reports WHERE contact_person_id = :h)
-              + (SELECT COUNT(*) FROM purchase_orders WHERE contact_person_id = :i) + (SELECT COUNT(*) FROM order_contacts WHERE contact_id = :j) AS processes');
+              + (SELECT COUNT(*) FROM purchase_orders WHERE contact_person_id = :i) + (SELECT COUNT(*) FROM order_contacts WHERE contact_id = :j) AS processes,
+            (SELECT COUNT(*) FROM project_contacts WHERE contact_id = :k) AS objects');
         $statement->execute(['a' => $contactId, 'b' => $contactId, 'c' => $contactId, 'd' => $contactId, 'e' => $contactId, 'f' => $contactId,
-            'g' => $contactId, 'h' => $contactId, 'i' => $contactId, 'j' => $contactId]);
+            'g' => $contactId, 'h' => $contactId, 'i' => $contactId, 'j' => $contactId, 'k' => $contactId]);
         $row = $statement->fetch(PDO::FETCH_ASSOC) ?: [];
         return ['roles' => (int) ($row['roles'] ?? 0), 'relations' => (int) ($row['relations'] ?? 0),
-            'documents' => (int) ($row['documents'] ?? 0), 'migrated' => (int) ($row['migrated'] ?? 0), 'processes' => (int) ($row['processes'] ?? 0)];
+            'documents' => (int) ($row['documents'] ?? 0), 'migrated' => (int) ($row['migrated'] ?? 0), 'processes' => (int) ($row['processes'] ?? 0),
+            'objects' => (int) ($row['objects'] ?? 0)];
     }
 
     /** Physisches Löschen eines unverknüpften Kontakts samt Protokoll und Vorschaubild. */

@@ -103,7 +103,7 @@ final readonly class OrderRepository
      * und Ansprechpartner des Auftragskunden. Enthält keine kaufmännischen Werte und keine weiteren
      * Vorgänge oder Kunden des Objekts (Objekte sind kundenunabhängig).
      *
-     * @return array{project:array<string,mixed>|null,customer:array<string,mixed>|null,contacts:list<array<string,mixed>>}
+     * @return array{project:array<string,mixed>|null,customer:array<string,mixed>|null,contacts:list<array<string,mixed>>,objectContacts:list<array<string,mixed>>}
      */
     public function executionContext(string $orderId): array
     {
@@ -117,7 +117,7 @@ final readonly class OrderRepository
         $statement->execute(['id' => $orderId]);
         $row = $statement->fetch();
         if (!is_array($row)) {
-            return ['project' => null, 'customer' => null, 'contacts' => []];
+            return ['project' => null, 'customer' => null, 'contacts' => [], 'objectContacts' => []];
         }
         // Kundendaten und Ansprechpartner aus den verknüpften Kontakten (Reihenfolge der Beziehung).
         $partners = new BusinessPartnerInfo($this->pdo);
@@ -135,6 +135,11 @@ final readonly class OrderRepository
                 'city' => $row['city'], 'country' => $row['country'], 'phone' => $row['phone'], 'email' => $row['email'],
             ],
             'contacts' => $this->mobileContacts($orderId, $partners) ?: $partners->contactPersons((string) $row['customer_id'], 5),
+            // Objektbezogene Ansprechpartner (Migration 0063) als eigene Gruppe; archivierte entfallen.
+            'objectContacts' => $row['project_id'] !== null ? array_values(array_filter(
+                (new \App\Application\ProjectContacts($this->pdo))->forProject((string) $row['project_id']),
+                static fn (array $contact): bool => $contact['contactStatus'] !== 'archived',
+            )) : [],
         ];
     }
 

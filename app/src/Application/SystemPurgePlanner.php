@@ -52,7 +52,7 @@ final class SystemPurgePlanner
     /** Tabelle => Bereich (für verständliche Konfliktmeldungen). */
     private const TABLE_AREAS = [
         'customers' => 'customers', 'customer_contacts' => 'customers', 'customer_addresses' => 'customers',
-        'projects' => 'projects', 'project_legacy_customers' => 'projects',
+        'projects' => 'projects', 'project_legacy_customers' => 'projects', 'project_contacts' => 'projects',
         'offers' => 'offers',
         'orders' => 'orders', 'order_status_history' => 'orders', 'order_project_history' => 'orders', 'order_employees' => 'orders', 'order_addenda' => 'orders', 'order_contacts' => 'orders',
         'measurements' => 'measurements', 'measurement_items' => 'measurements', 'measurement_source_totals' => 'measurements',
@@ -78,7 +78,7 @@ final class SystemPurgePlanner
     /** Verständliche Tabellenbezeichnungen für die Vorschau. */
     public const TABLE_LABELS = [
         'customers' => 'Kunden', 'customer_contacts' => 'Ansprechpartner', 'customer_addresses' => 'Kundenadressen',
-        'projects' => 'Objekte', 'project_legacy_customers' => 'Frühere Kundenbezüge von Objekten', 'offers' => 'Angebote/Nachträge (alle Revisionen)', 'orders' => 'Aufträge',
+        'projects' => 'Objekte', 'project_legacy_customers' => 'Frühere Kundenbezüge von Objekten', 'project_contacts' => 'Ansprechpartner von Objekten', 'offers' => 'Angebote/Nachträge (alle Revisionen)', 'orders' => 'Aufträge',
         'order_status_history' => 'Auftragsstatusverlauf', 'order_project_history' => 'Objektverlauf von Aufträgen', 'order_employees' => 'Mitarbeiterzuordnungen zu Aufträgen', 'order_addenda' => 'Angenommene Nachträge', 'order_contacts' => 'Ansprechpartner von Aufträgen',
         'measurements' => 'Aufmaße', 'measurement_items' => 'Aufmaßpositionen', 'measurement_source_totals' => 'Aufmaßsummen',
         'work_reports' => 'Rapporte', 'work_report_labor' => 'Rapport-Stundenpositionen', 'work_report_materials' => 'Rapport-Materialpositionen',
@@ -314,6 +314,7 @@ final class SystemPurgePlanner
             case 'projects':
                 $this->add('projects');
                 $this->add('project_legacy_customers');
+                $this->add('project_contacts');
                 break;
             case 'orders':
                 $this->add('orders');
@@ -424,6 +425,9 @@ final class SystemPurgePlanner
                 $this->add('contact_photos');
                 $this->add('contact_remote');
                 $this->add('carddav_tombstones');
+                // Objektbezogene Ansprechpartner (0063) verweisen auf Kontakte; die Zuordnungen
+                // entfallen mit ihnen (in der Vorschau aufgeführt), die Objekte bleiben erhalten.
+                $this->add('project_contacts', 'contact_id IN ' . self::selectedValues('contacts', 'id'));
                 break;
         }
     }

@@ -110,7 +110,7 @@ final readonly class ContactManagementService
         }
         return array_map(static fn (array $row): array => [
             'id' => $row['id'], 'kind' => $row['kind'], 'displayName' => $row['display_name'], 'organization' => $row['organization'],
-            'city' => $row['primary_city'], 'email' => $row['primary_email'],
+            'city' => $row['primary_city'], 'email' => $row['primary_email'], 'phone' => $row['primary_phone'],
         ], $this->repository->search(mb_substr($term, 0, 100), $kind, ContactBookAccess::condition($role)));
     }
 
@@ -188,7 +188,7 @@ final readonly class ContactManagementService
         $localTargets = array_filter($writeBooks, static fn (array $b): bool => $b['kind'] === 'local');
         $roles = $this->roles->rolesOf($id);
         $references = $this->repository->references($id);
-        $referenced = $references['roles'] + $references['relations'] + $references['documents'] + $references['migrated'] + $references['processes'] > 0;
+        $referenced = array_sum($references) > 0;
         $canArchive = $external ? RolePermissions::allows($role, 'contacts.write') && $contact['status'] !== 'source_missing'
             && $this->access->hasWriteRight($role, (string) $contact['book_id']) : $canWrite;
 
@@ -224,6 +224,8 @@ final readonly class ContactManagementService
             'customer' => $this->customerShape($roles['customer']),
             'supplier' => $this->supplierShape($roles['supplier']),
             'relations' => $relations, 'hiddenRelations' => $hidden,
+            // Objektbezogene Rollen (Migration 0063) nur mit Leserecht für Objekte.
+            'objects' => RolePermissions::allows($role, 'projects.read') ? (new ProjectContacts($this->repository->pdo()))->forContact($id) : null,
             'references' => $references,
             'permissions' => [
                 'write' => $canWrite, 'roles' => $canRoles, 'archive' => $canArchive,
@@ -465,6 +467,7 @@ final readonly class ContactManagementService
             $references['relations'] > 0 ? 'Beziehungen zu anderen Kontakten' : null,
             $references['documents'] > 0 ? 'verknüpfte Dokumente' : null,
             $references['processes'] > 0 ? 'Ansprechpartner in Geschäftsvorgängen' : null,
+            $references['objects'] > 0 ? 'Ansprechpartner von Objekten' : null,
             $references['migrated'] > 0 ? 'Übernahmenachweis aus den bisherigen Kunden- und Lieferantendaten' : null,
         ]);
         if ($reasons !== []) {
