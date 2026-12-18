@@ -63,7 +63,7 @@ final class PurchaseOrderTest extends TestCase
 
             // Lieferant aus der Kontaktverwaltung (Kontakt mit Anschrift + Lieferantenrolle mit Kundennummer).
             $supplier = ['id' => self::insertSupplier($pdo, [
-                'name' => 'Kabelwerk Ost GmbH', 'street' => 'Hafenstraße', 'house_number' => '12a', 'postal_code' => '04109',
+                'supplier_number' => '70002', 'name' => 'Kabelwerk Ost GmbH', 'street' => 'Hafenstraße', 'house_number' => '12a', 'postal_code' => '04109',
                 'city' => 'Leipzig', 'country' => 'Deutschland', 'customer_number' => 'KD-778899',
             ])];
             $this->assertSame(['KD-778899', '12a'], [(string) (new \App\Application\BusinessPartnerInfo($pdo))->supplier($supplier['id'])['customer_number'], (string) (new \App\Application\BusinessPartnerInfo($pdo))->supplier($supplier['id'])['house_number']]);
