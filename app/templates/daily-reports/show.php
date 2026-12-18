@@ -45,11 +45,6 @@ $mobile=(bool)($mobile??false); ?>
         <p class="field-error" data-error hidden></p>
     </form>
 
-    <section class="card report-extra-section" data-lifecycle hidden aria-labelledby="report-lifecycle-heading">
-        <div class="step-section-heading"><div><h2 id="report-lifecycle-heading">Verlauf und archivierte Fassungen</h2></div></div>
-        <div data-lifecycle-content></div>
-    </section>
-
     <section class="card report-extra-section" aria-labelledby="report-attachments-heading">
         <div class="step-section-heading">
             <span class="step-section-number">5</span>
@@ -71,6 +66,11 @@ $mobile=(bool)($mobile??false); ?>
             <?php if ($moduleEnabled('procurement')): ?><div class="step-section-actions"><button class="button button-light button-small" type="button" data-add-material data-icon="plus">Material anfordern</button></div><?php endif; ?>
         </div>
         <div data-material-requests></div>
+    </section>
+
+    <section class="card report-extra-section" data-lifecycle hidden aria-labelledby="report-lifecycle-heading">
+        <div class="step-section-heading"><div><h2 id="report-lifecycle-heading">Verlauf und archivierte Fassungen</h2></div></div>
+        <div data-lifecycle-content></div>
     </section>
 </div>
 <script src="/assets/material-requests.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/material-requests.js')) ?>" defer></script>
