@@ -2317,7 +2317,7 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 
 /* Übersicht (Dashboard): Kopfband mit Tagesblatt, Kennzahlen-Leiste, Handlungsbedarf, offene Vorgänge,
    Arbeitswoche und zuletzt Geändertes. Lebendiger als Detailseiten, aber mit den Werkbank-Tokens. */
-.dash { display: grid; gap: var(--space-5); max-width: 1320px; }
+.dash { display: grid; gap: var(--space-5); }
 .icon-chevron-right { --icon-url: url('/assets/icons/lucide/chevron-right.svg'); }
 .dash-icon.has-ui-icon { display: inline-flex; align-items: center; justify-content: center; }
 .dash-hero { position: relative; display: flex; align-items: stretch; justify-content: space-between; gap: var(--space-6); overflow: hidden; padding: 26px 28px 54px; border-radius: var(--radius-md); background-color: var(--navy); background-image: linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px), linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px); background-size: 96px 96px, 96px 96px, 24px 24px, 24px 24px; background-position: -1px -1px; color: #fff; }

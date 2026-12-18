@@ -2,6 +2,7 @@
 // Persönliches Dashboard für den Arbeitsbeginn. Alle Daten stammen aus DashboardService
 // (Rechte, Modulschalter und Sichtbarkeit serverseitig geprüft); das Template formatiert nur.
 $title = 'Übersicht';
+$contentClass = 'content-wide';
 $data = is_array($dashboard ?? null) ? $dashboard : null;
 $now = new DateTimeImmutable();
 $hour = (int) $now->format('G');
