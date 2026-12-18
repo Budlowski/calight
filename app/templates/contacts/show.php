@@ -290,7 +290,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <?php endif; ?>
         <?php if ($contact['objects'] !== null): ?>
             <section class="card" aria-labelledby="contact-objects-title">
-                <div class="section-heading"><div><h2 id="contact-objects-title">Objekte</h2><span class="muted"><?= count($contact['objects']) ?> Zuordnungen</span></div></div>
+                <div class="section-heading"><div><h2 id="contact-objects-title">Objekte</h2><span class="muted"><?= $escape($countLabel(count($contact['objects']), 'Zuordnung', 'Zuordnungen')) ?></span></div></div>
                 <?php if ($contact['objects'] === []): ?>
                     <p class="empty-state">Keinem Objekt als Ansprechpartner zugeordnet. Zuordnung erfolgt in der Objektbearbeitung.</p>
                 <?php else: ?>

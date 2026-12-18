@@ -2127,3 +2127,62 @@ small > .contact-book-tag { margin-left: 8px; font-size: inherit; }
     .project-contact-table .project-contact-star { position: absolute; top: 8px; left: 4px; width: auto; }
     .project-contact-table .project-contact-actions { position: absolute; top: 8px; right: 4px; width: auto; }
 }
+
+/* Objektdetail und Objekteditor (Abschluss Kapitel 4): kompakter Kopf, Ansprechpartnerkarten, einheitliche Abschnitte. */
+.record-detail-page:has(.project-header-card) { gap: 16px; }
+.project-header-card { display: grid; gap: var(--space-2); }
+.project-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.project-header-main { display: grid; gap: 4px; min-width: 0; }
+.project-header-main h1 { margin: 0; overflow-wrap: anywhere; }
+.project-address { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 0; }
+.project-description { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+details.project-description { white-space: normal; }
+details.project-description > summary { display: flex; flex-wrap: wrap; gap: 4px 8px; cursor: pointer; list-style: none; }
+details.project-description > summary::-webkit-details-marker { display: none; }
+.project-description-preview { color: var(--muted); }
+.project-description-toggle { color: var(--primary, #1f6f99); font-weight: 600; }
+details.project-description[open] .project-description-preview { display: none; }
+details.project-description[open] .project-description-toggle::after { content: " (einklappen)"; }
+details.project-description > p { margin: var(--space-1, 4px) 0 0; white-space: pre-line; }
+.project-legacy-note { margin: 0; font-size: var(--font-small); }
+.project-section .section-heading h2 { font-size: 16px; }
+.project-section .empty-state { padding: 4px 0; margin: 0; text-align: left; }
+.project-section .offer-detail-row { grid-template-columns: minmax(0, 1fr) 140px 90px 120px; }
+.project-section .offer-detail-row .status-badge { justify-self: start; }
+.project-section .offer-detail-row time { text-align: right; }
+.project-person-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.project-person { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: white; }
+.project-person.is-primary { border-color: #9cc3d8; background: #f2f8fb; box-shadow: inset 3px 0 0 #3d84ad; }
+.project-person-body { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.project-person-name { display: grid; gap: 0; min-width: 0; }
+.project-person-name strong, .project-person-name span { overflow-wrap: anywhere; }
+.project-person-roles { display: flex; flex-wrap: wrap; gap: 4px; }
+.project-role-badge { background: #eef2f5; color: #50626f; font-weight: 600; }
+.project-person-communication { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.project-person-communication li { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.project-person-communication a { min-width: 0; overflow-wrap: anywhere; }
+.project-person .project-contact-note { margin: 0; }
+.project-editor { max-width: 1180px; }
+.project-editor-card h1 { margin: 0; font-size: 20px; }
+.project-editor-grid .form-grid-wide { grid-column: 1 / -1; }
+.project-editor-address { display: grid; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.project-editor-address legend { padding: 0; margin-bottom: var(--space-2); font-size: 15px; font-weight: 700; }
+.project-address-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+.project-address-street { grid-column: span 3; }
+.project-address-grid label:nth-child(4) { grid-column: span 2; }
+.project-contact-table { table-layout: fixed; width: 100%; }
+.project-contact-col-star { width: 48px; }
+.project-contact-col-name { width: 34%; }
+.project-contact-col-role { width: 24%; }
+.project-contact-col-actions { width: 52px; }
+@media (max-width: 800px) {
+    .project-header { flex-direction: column; }
+    .project-section .offer-detail-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .project-section .offer-detail-row > span:not(.status-badge) { display: none; }
+    .project-section .offer-detail-row time { grid-column: 2; }
+    .project-person-grid { grid-template-columns: minmax(0, 1fr); }
+    .project-person-communication a { display: inline-flex; align-items: center; min-height: 36px; }
+    .project-editor-grid, .project-address-grid { grid-template-columns: minmax(0, 1fr); }
+    .project-address-street, .project-address-grid label:nth-child(4) { grid-column: auto; }
+    .project-contact-table { table-layout: auto; }
+}

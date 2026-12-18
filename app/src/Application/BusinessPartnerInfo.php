@@ -103,7 +103,7 @@ final readonly class BusinessPartnerInfo
      *
      * @return list<array<string,mixed>>
      */
-    public function contactPersons(string $customerId, ?int $limit = null): array
+    public function contactPersons(string $customerId, ?int $limit = null, bool $businessOnly = false): array
     {
         $statement = $this->pdo->prepare('SELECT p.id, p.vcard, p.display_name, rel.function, rel.sort_order, rel.is_primary, rel.id AS relation_id
             FROM customers r JOIN contact_relations rel ON rel.target_contact_id = r.contact_id AND rel.ended_at IS NULL
@@ -118,11 +118,25 @@ final readonly class BusinessPartnerInfo
                 'id' => $row['id'], 'relation_id' => $row['relation_id'], 'customer_id' => $customerId,
                 'salutation' => $salutation, 'first_name' => $first, 'last_name' => $last,
                 'display_name' => $row['display_name'], 'function' => $row['function'],
-                'email' => $card?->email() ?? '', 'phone' => $card?->phone() ?? '', 'mobile' => $card?->mobile() ?? '',
+                ...self::communication($card, $businessOnly),
                 'sort_order' => (int) $row['sort_order'], 'is_primary' => (int) $row['is_primary'],
             ];
         }
         return $result;
+    }
+
+    /**
+     * Telefon, Mobil und E-Mail einer Karte. Mit $businessOnly (Monteure ohne Kontaktzugriff) nur
+     * geschäftliche bzw. nicht ausdrücklich private Werte, nie Fax.
+     *
+     * @return array{phone:string,mobile:string,email:string}
+     */
+    public static function communication(?VCardDocument $card, bool $businessOnly = false): array
+    {
+        if ($card === null) {
+            return ['phone' => '', 'mobile' => '', 'email' => ''];
+        }
+        return $businessOnly ? $card->businessCommunication() : ['phone' => $card->phone(), 'mobile' => $card->mobile(), 'email' => $card->email()];
     }
 
     /**
@@ -228,7 +242,7 @@ final readonly class BusinessPartnerInfo
      *
      * @return list<array{id:string,name:string,function:string,primary:bool,phone?:string,mobile?:string,email?:string}>
      */
-    public function persons(string $contactId, bool $withCommunication = false): array
+    public function persons(string $contactId, bool $withCommunication = false, bool $businessOnly = false): array
     {
         $statement = $this->pdo->prepare("SELECT p.id, p.display_name, p.vcard, rel.function, rel.is_primary
             FROM contact_relations rel JOIN contacts p ON p.id = rel.person_contact_id
@@ -241,7 +255,7 @@ final readonly class BusinessPartnerInfo
                 'primary' => (int) $row['is_primary'] === 1];
             if ($withCommunication) {
                 $card = self::document((string) $row['vcard']);
-                $person += ['phone' => $card?->phone() ?? '', 'mobile' => $card?->mobile() ?? '', 'email' => $card?->email() ?? ''];
+                $person += self::communication($card, $businessOnly);
             }
             $result[] = $person;
         }
@@ -254,7 +268,7 @@ final readonly class BusinessPartnerInfo
      *
      * @return array{id:string,name:string,function:string,phone:string,mobile:string,email:string,archived:bool,related:bool}|null
      */
-    public function person(string $personId, ?string $targetContactId = null): ?array
+    public function person(string $personId, ?string $targetContactId = null, bool $businessOnly = false): ?array
     {
         $statement = $this->pdo->prepare('SELECT p.id, p.display_name, p.vcard, p.status, rel.function, rel.ended_at, rel.id AS relation_id
             FROM contacts p LEFT JOIN contact_relations rel ON rel.person_contact_id = p.id AND rel.target_contact_id = :target
@@ -266,7 +280,7 @@ final readonly class BusinessPartnerInfo
         }
         $card = self::document((string) $row['vcard']);
         return ['id' => (string) $row['id'], 'name' => (string) $row['display_name'], 'function' => (string) ($row['function'] ?? ''),
-            'phone' => $card?->phone() ?? '', 'mobile' => $card?->mobile() ?? '', 'email' => $card?->email() ?? '',
+            ...self::communication($card, $businessOnly),
             'archived' => $row['status'] === 'archived', 'related' => $row['relation_id'] !== null && $row['ended_at'] === null];
     }
 
@@ -374,7 +388,7 @@ final readonly class BusinessPartnerInfo
      * Eine beschädigte vCard darf einen Vorgang nie unlesbar machen: Dann bleiben nur Name und
      * Index (Anzeige aus der letzten bekannten Fassung).
      */
-    private static function document(string $vcard): ?VCardDocument
+    public static function document(string $vcard): ?VCardDocument
     {
         try {
             return VCardDocument::parse($vcard);

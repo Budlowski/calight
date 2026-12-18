@@ -24,6 +24,8 @@ final readonly class View
         }
 
         $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        // Anzahl mit passender Einzahl/Mehrzahl, z. B. $countLabel(1, 'Auftrag', 'Aufträge') = „1 Auftrag“.
+        $countLabel = static fn (int $count, string $one, string $many): string => $count . ' ' . ($count === 1 ? $one : $many);
         $csrfToken = Session::csrfToken();
         $currentUser = Session::user();
         $flashMessages = Session::consumeFlash();

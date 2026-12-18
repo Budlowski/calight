@@ -122,7 +122,7 @@
     const positions = allPositions();
     const entered = positions.filter((position) => positionState(position).current !== 0n).length;
     const overruns = positions.filter((position) => positionState(position).overrun).length;
-    root.querySelector("[data-position-summary]").textContent = `${positions.length} Positionen · ${entered} mit Menge in diesem Aufmaß${overruns ? ` · ${overruns} über der vereinbarten Menge` : ""}`;
+    root.querySelector("[data-position-summary]").textContent = `${Calight.format.count(positions.length, "Position", "Positionen")} · ${entered} mit Menge in diesem Aufmaß${overruns ? ` · ${overruns} über der vereinbarten Menge` : ""}`;
   }
 
   function allPositions(nodes = measurement.sources.flatMap((source) => source.nodes)) {
