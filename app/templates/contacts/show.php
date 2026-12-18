@@ -106,7 +106,7 @@ if (!$archived && $contact['kind'] === 'individual') {
     }
 }
 $purchaseStatusLabels = ['draft' => 'Entwurf', 'ordered' => 'Bestellt', 'cancelled' => 'Storniert'];
-$tabs = ['overview' => 'Übersicht', 'relations' => 'Rollen und Beziehungen (' . (count($activeRelations) + count($contact['objects'] ?? [])) . ')',
+$tabs = ['overview' => 'Übersicht', 'relations' => 'Rollen & Beziehungen (' . (count($activeRelations) + count($contact['objects'] ?? [])) . ')',
     'processes' => 'Vorgänge (' . $processCount . ')', 'documents' => 'Dokumente'];
 $canManage = $permissions['roles'] && !$archived;
 $relationRow = static function (array $relation, bool $actions) use ($escape, $telHref): string {
@@ -305,13 +305,14 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
             <?php endforeach; ?>
         </div>
 
+        <div class="contact-role-grid<?= $isOrg ? ' contact-grid-single' : '' ?>">
         <section class="card">
             <div class="section-heading">
-                <div><h2><span class="section-icon" data-icon="users" aria-hidden="true"></span>Ansprechpartner</h2><span class="muted"><?= count($persons) ?> aktiv</span></div>
+                <div><h2><span class="section-icon" data-icon="users" aria-hidden="true"></span>Ansprechpartner</h2></div>
                 <?php if ($canManage): ?>
                     <div class="contact-section-actions">
-                        <button class="button button-light" type="button" data-link-person data-icon="link">Bestehende Person verknüpfen</button>
-                        <a class="button button-light" href="/contacts/new?kind=individual&amp;relate_to=<?= $escape(rawurlencode($contact['id'])) ?>" data-icon="user-plus">Neue Person</a>
+                        <button class="button button-light button-small" type="button" data-link-person data-icon="link">Bestehende Person verknüpfen</button>
+                        <a class="button button-light button-small" href="/contacts/new?kind=individual&amp;relate_to=<?= $escape(rawurlencode($contact['id'])) ?>" data-icon="user-plus">Neue Person</a>
                     </div>
                 <?php endif; ?>
             </div>
@@ -322,16 +323,17 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <?php if (!$isOrg): ?>
             <section class="card">
                 <div class="section-heading">
-                    <div><h2><span class="section-icon" data-icon="building" aria-hidden="true"></span>Ansprechpartner bei</h2><span class="muted"><?= count($memberships) ?> aktiv</span></div>
-                    <?php if ($canManage): ?><button class="button button-light" type="button" data-link-target data-icon="link">Zuordnen</button><?php endif; ?>
+                    <div><h2><span class="section-icon" data-icon="link" aria-hidden="true"></span>Ansprechpartner bei</h2></div>
+                    <?php if ($canManage): ?><button class="button button-light button-small" type="button" data-link-target data-icon="link">Zuordnen</button><?php endif; ?>
                 </div>
                 <?php if ($memberships === []): ?><p class="empty-state">Diese Person ist keinem anderen Kontakt zugeordnet.</p><?php endif; ?>
                 <div class="contact-relation-list"><?php foreach ($memberships as $relation) { echo $relationRow($relation, $canManage); } ?></div>
             </section>
         <?php endif; ?>
+        </div>
         <?php if ($contact['objects'] !== null): ?>
             <section class="card" aria-labelledby="contact-objects-title">
-                <div class="section-heading"><div><h2 id="contact-objects-title"><span class="section-icon" data-icon="building" aria-hidden="true"></span>Objekte</h2><span class="muted"><?= $escape($countLabel(count($contact['objects']), 'Zuordnung', 'Zuordnungen')) ?></span></div></div>
+                <div class="section-heading"><div><h2 id="contact-objects-title"><span class="section-icon" data-icon="building" aria-hidden="true"></span>Objekte</h2></div></div>
                 <?php if ($contact['objects'] === []): ?>
                     <p class="empty-state">Keinem Objekt als Ansprechpartner zugeordnet. Zuordnung erfolgt in der Objektbearbeitung.</p>
                 <?php else: ?>

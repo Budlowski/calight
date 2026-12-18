@@ -2422,3 +2422,5 @@ details.card[open].order-history-card > summary.section-heading { margin-bottom:
  * Karten direkt unter den Reitern ohne zusätzlichen Abstand. */
 .contact-role-card .section-heading > div:first-child { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--space-2); }
 .contact-tab-panel:not([hidden]) { margin-top: 0; }
+
+.contact-role-grid.contact-grid-single { grid-template-columns: minmax(0, 1fr); }
