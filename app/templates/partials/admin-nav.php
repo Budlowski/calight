@@ -33,10 +33,6 @@ $groups = $adminArea === 'master-data'
             ['key' => 'employees', 'label' => 'Mitarbeiter', 'href' => '/master-data/employees', 'visible' => $can('employees.manage', 'costs.read')],
             ['key' => 'cost-centers', 'label' => 'Kostenstellen', 'href' => '/master-data/cost-centers', 'visible' => $costCenters && $can('master_data.read')],
         ],
-        'Geschäftspartner' => [
-            // Lieferanten werden seit Phase 4.2 als Geschäftsrolle unter „Kontakte“ gepflegt.
-            ['key' => 'suppliers', 'label' => 'Lieferanten', 'href' => '/contacts?role=supplier', 'visible' => $can('contacts.read')],
-        ],
     ]
     : [
         'Allgemein' => [
