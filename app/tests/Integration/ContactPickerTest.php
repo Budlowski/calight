@@ -183,6 +183,7 @@ final class ContactPickerTest extends TestCase
             $this->assertTrue($service->partnerSelection($offerId)['customerChangeable']);
 
             // Sperre eines anderen Benutzers verhindert den Wechsel.
+            $pdo->exec("INSERT INTO users(id,username,password_hash,display_name,role,active,created_at,updated_at) VALUES('u-admin','admin-test','hash','Admin','admin',1,'2026-11-01T00:00:00Z','2026-11-01T00:00:00Z')");
             (new \App\Application\DocumentLockService($pdo, new \App\Infrastructure\Persistence\DocumentLockRepository($pdo)))->acquire('offer', $offerId, ['id' => 'u-admin', 'role' => 'admin', 'displayName' => 'Admin']);
             $this->assertSame(409, $put(['customerId' => $setup['customer'], 'contactPersonId' => '', 'addressKey' => ''])->status);
             $pdo->exec('DELETE FROM document_locks');

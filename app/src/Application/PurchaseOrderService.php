@@ -1063,6 +1063,7 @@ final readonly class PurchaseOrderService
             'supplierNumber' => is_array($snapshot) ? (string) ($snapshot['number'] ?? '') : (string) ($row['supplier_number'] ?? ''),
             'externalReference' => $row['external_reference'],
             'title' => $row['title'],
+            'expectedDeliveryDate' => $row['expected_delivery_date'] ?? null,
             'orderDate' => $row['order_date'],
             'orderId' => $row['order_id'],
             'jobNumber' => $row['order_id'] !== null ? $row['job_number'] : null,
