@@ -150,7 +150,7 @@ final class VCardDocumentTest extends TestCase
 
     public function testCombinedPhoneTypesStayCompatible(): void
     {
-        $source = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:tel-1\r\nFN:Eva Klein\r\n"
+        $source = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:tel-1\r\nFN:Eva Klein\r\nN:Klein;Eva;;;\r\n"
             . "TEL;TYPE=WORK,CELL,PREF:0170 1\r\nTEL;TYPE=HOME,VOICE:0711 2\r\nitem1.TEL;TYPE=IPHONE:0170 3\r\nitem1.X-ABLabel:Dienst\r\n"
             . "TEL;TYPE=WORK,FAX:0711 4\r\nTEL;TYPE=HOME,FAX:0711 5\r\nTEL;TYPE=X-EIGEN:0711 6\r\nEND:VCARD\r\n";
         $card = VCardDocument::parse($source);

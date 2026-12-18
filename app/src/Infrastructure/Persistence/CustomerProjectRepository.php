@@ -9,6 +9,12 @@ use PDO;
 
 final readonly class CustomerProjectRepository
 {
+    /** Sortierbare Spalten der Objektübersicht mit natürlicher Richtung. */
+    public const PROJECT_SORTS = ['updated' => 'desc', 'number' => 'asc', 'name' => 'asc', 'type' => 'asc', 'status' => 'asc', 'city' => 'asc'];
+    public const PROJECT_FILTERS = ['status', 'type'];
+    /** Objekttypen (projects.object_type); dienen nur der Organisation und Filterung. */
+    public const OBJECT_TYPES = ['building', 'site', 'facility', 'project', 'other'];
+
     public function __construct(private PDO $pdo)
     {
     }

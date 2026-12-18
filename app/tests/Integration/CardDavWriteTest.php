@@ -287,7 +287,9 @@ final class CardDavWriteTest extends TestCase
             $this->assertSame($bookId, $this->row($pdo, $id)['book_id']);
             $this->assertSame(1, count($this->writes($server, 'PUT')), 'Eine Ressource angelegt.');
             $vcard = $server['cards'][$this->mapping($pdo, $id)['href']] ?? '';
-            $this->assertTrue(is_string($vcard) && !str_contains($vcard, (string) $pdo->query("SELECT customer_number FROM customers WHERE contact_id = '{$id}'")->fetchColumn()), 'Kundennummer bleibt lokal.');
+            $number = (string) $pdo->query("SELECT customer_number FROM customers WHERE contact_id = '{$id}'")->fetchColumn();
+            // Nur ganze Werte prüfen: kurze Nummern können zufällig in UID oder REV vorkommen.
+            $this->assertTrue($number !== '' && is_string($vcard) && preg_match('/[:;]' . preg_quote($number, '/') . '\r?$/m', $vcard) !== 1, 'Kundennummer bleibt lokal.');
 
             // Modul aus: keine Schnellanlage, Anlage ohne Buchwahl wird abgelehnt (nichts lokal, nichts extern).
             $env['modules']->setEnabled('carddav', false, true, self::ADMIN);
