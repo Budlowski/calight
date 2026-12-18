@@ -2417,3 +2417,8 @@ h2:has(> .section-icon) { display: flex; align-items: center; gap: var(--space-2
 details.card:not([open]) > summary.section-heading { margin: 0; padding-bottom: 0; border-bottom: 0; }
 .order-history-card .section-heading { margin-bottom: 0; }
 details.card[open].order-history-card > summary.section-heading { margin-bottom: var(--space-3); }
+
+/* Kontakt: Rollenkarte mit Titel und Statusbadge in einer Zeile (nicht zentriert);
+ * Karten direkt unter den Reitern ohne zusätzlichen Abstand. */
+.contact-role-card .section-heading > div:first-child { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--space-2); }
+.contact-tab-panel:not([hidden]) { margin-top: 0; }

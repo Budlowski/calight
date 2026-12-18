@@ -106,7 +106,7 @@ if (!$archived && $contact['kind'] === 'individual') {
     }
 }
 $purchaseStatusLabels = ['draft' => 'Entwurf', 'ordered' => 'Bestellt', 'cancelled' => 'Storniert'];
-$tabs = ['overview' => 'Übersicht', 'relations' => 'Beziehungen (' . (count($activeRelations) + count($contact['objects'] ?? [])) . ')', 'roles' => 'Geschäftsrollen',
+$tabs = ['overview' => 'Übersicht', 'relations' => 'Rollen und Beziehungen (' . (count($activeRelations) + count($contact['objects'] ?? [])) . ')',
     'processes' => 'Vorgänge (' . $processCount . ')', 'documents' => 'Dokumente'];
 $canManage = $permissions['roles'] && !$archived;
 $relationRow = static function (array $relation, bool $actions) use ($escape, $telHref): string {
@@ -264,6 +264,47 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
     </div>
 
     <div class="tab-panel contact-tab-panel" id="contact-panel-relations" role="tabpanel" data-contact-panel="relations" hidden>
+        <?php // Geschäftsrollen (Kunde/Lieferant) und Beziehungen in einem Reiter. ?>
+        <div class="contact-role-grid">
+            <?php foreach (['customer' => ['Kunde', $customer, 'Kundennummer'], 'supplier' => ['Lieferant', $supplier, 'Lieferantennummer']] as $type => [$label, $role, $numberLabel]): ?>
+                <section class="card contact-role-card" data-role-card="<?= $escape($type) ?>">
+                    <div class="section-heading">
+                        <div><h2><span class="section-icon" data-icon="<?= $type === 'customer' ? 'user-check' : 'truck' ?>" aria-hidden="true"></span><?= $escape($label) ?></h2>
+                            <span class="status-badge <?= $roleState($role) === 'active' ? 'status-active' : 'status-archived' ?>"><?= $roleState($role) === 'active' ? 'Aktive Rolle' : ($role === null ? 'Keine Rolle' : 'Rolle beendet') ?></span></div>
+                        <?php if ($canManage): ?>
+                            <div class="contact-section-actions">
+                                <?php if ($role === null): ?>
+                                    <button class="button button-light button-small" type="button" data-role-action="<?= $escape($type) ?>:assign" data-icon="plus"><?= $type === 'customer' ? 'Als Kunde führen' : 'Als Lieferant führen' ?></button>
+                                <?php elseif ($roleState($role) === 'active'): ?>
+                                    <button class="button button-light button-small" type="button" data-role-action="<?= $escape($type) ?>:update" data-icon="square-pen">Bearbeiten</button>
+                                <?php else: ?>
+                                    <button class="button button-light button-small" type="button" data-role-action="<?= $escape($type) ?>:reactivate" data-icon="refresh-cw">Reaktivieren</button>
+                                <?php endif; ?>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                    <?php if ($role === null): ?>
+                        <p class="muted">Nicht als <?= $escape($label) ?> geführt.</p>
+                    <?php else: ?>
+                        <dl class="project-facts contact-role-facts">
+                            <div><dt><?= $escape($numberLabel) ?></dt><dd><?= $escape((string) ($role['number'] ?: '–')) ?></dd></div>
+                            <?php if ($type === 'customer'): ?>
+                                <?php if ($role['vatId'] !== ''): ?><div><dt>Umsatzsteuer-ID</dt><dd><?= $escape($role['vatId']) ?></dd></div><?php endif; ?>
+                                <?php if (($role['invoiceEmail'] ?? '') !== ''): ?><div><dt>Rechnungs-E-Mail</dt><dd><a href="mailto:<?= $escape($role['invoiceEmail']) ?>"><?= $escape($role['invoiceEmail']) ?></a></dd></div><?php endif; ?>
+                                <?php if (($role['ourSupplierNumber'] ?? '') !== ''): ?><div><dt>Unsere Lieferantennr. beim Kunden</dt><dd><?= $escape($role['ourSupplierNumber']) ?></dd></div><?php endif; ?>
+                            <?php else: ?>
+                                <?php if ($role['customerNumber'] !== ''): ?><div><dt>Unsere Kundennr. beim Lieferanten</dt><dd><?= $escape($role['customerNumber']) ?></dd></div><?php endif; ?>
+                                <?php if (($role['orderEmail'] ?? '') !== ''): ?><div><dt>Bestell-E-Mail</dt><dd><a href="mailto:<?= $escape($role['orderEmail']) ?>"><?= $escape($role['orderEmail']) ?></a></dd></div><?php endif; ?>
+                                <?php if ($role['orderRecipient'] !== ''): ?><div><dt>Bestell-Empfängerzusatz</dt><dd><?= $escape($role['orderRecipient']) ?></dd></div><?php endif; ?>
+                            <?php endif; ?>
+                            <?php if ($role['endedAt'] !== null): ?><div><dt>Beendet am</dt><dd><?= $escape((new DateTimeImmutable($role['endedAt']))->format('d.m.Y')) ?></dd></div><?php endif; ?>
+                        </dl>
+                        <?php if (($role['notes'] ?? '') !== ''): ?><p class="order-description" data-notes><strong>Interne Notiz (nur Calight):</strong> <?= nl2br($escape($role['notes'])) ?></p><?php endif; ?>
+                    <?php endif; ?>
+                </section>
+            <?php endforeach; ?>
+        </div>
+
         <section class="card">
             <div class="section-heading">
                 <div><h2><span class="section-icon" data-icon="users" aria-hidden="true"></span>Ansprechpartner</h2><span class="muted"><?= count($persons) ?> aktiv</span></div>
@@ -316,48 +357,6 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 <div class="contact-relation-list"><?php foreach ($endedRelations as $relation) { echo $relationRow($relation, false); } ?></div>
             </details>
         <?php endif; ?>
-    </div>
-
-    <div class="tab-panel contact-tab-panel" id="contact-panel-roles" role="tabpanel" data-contact-panel="roles" hidden>
-        <div class="contact-role-grid">
-            <?php foreach (['customer' => ['Kunde', $customer, 'Kundennummer'], 'supplier' => ['Lieferant', $supplier, 'Lieferantennummer']] as $type => [$label, $role, $numberLabel]): ?>
-                <section class="card contact-role-card" data-role-card="<?= $escape($type) ?>">
-                    <div class="section-heading">
-                        <div><h2><span class="section-icon" data-icon="<?= $type === 'customer' ? 'user-check' : 'truck' ?>" aria-hidden="true"></span><?= $escape($label) ?></h2>
-                            <span class="status-badge <?= $roleState($role) === 'active' ? 'status-active' : 'status-archived' ?>"><?= $roleState($role) === 'active' ? 'Aktive Rolle' : ($role === null ? 'Keine Rolle' : 'Rolle beendet') ?></span></div>
-                        <?php if ($canManage): ?>
-                            <div class="contact-section-actions">
-                                <?php if ($role === null): ?>
-                                    <button class="button button-light button-small" type="button" data-role-action="<?= $escape($type) ?>:assign" data-icon="plus"><?= $type === 'customer' ? 'Als Kunde führen' : 'Als Lieferant führen' ?></button>
-                                <?php elseif ($roleState($role) === 'active'): ?>
-                                    <button class="button button-light button-small" type="button" data-role-action="<?= $escape($type) ?>:update" data-icon="square-pen">Bearbeiten</button>
-                                <?php else: ?>
-                                    <button class="button button-light button-small" type="button" data-role-action="<?= $escape($type) ?>:reactivate" data-icon="refresh-cw">Reaktivieren</button>
-                                <?php endif; ?>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-                    <?php if ($role === null): ?>
-                        <p class="muted">Nicht als <?= $escape($label) ?> geführt.</p>
-                    <?php else: ?>
-                        <dl class="project-facts contact-role-facts">
-                            <div><dt><?= $escape($numberLabel) ?></dt><dd><?= $escape((string) ($role['number'] ?: '–')) ?></dd></div>
-                            <?php if ($type === 'customer'): ?>
-                                <?php if ($role['vatId'] !== ''): ?><div><dt>Umsatzsteuer-ID</dt><dd><?= $escape($role['vatId']) ?></dd></div><?php endif; ?>
-                                <?php if (($role['invoiceEmail'] ?? '') !== ''): ?><div><dt>Rechnungs-E-Mail</dt><dd><a href="mailto:<?= $escape($role['invoiceEmail']) ?>"><?= $escape($role['invoiceEmail']) ?></a></dd></div><?php endif; ?>
-                                <?php if (($role['ourSupplierNumber'] ?? '') !== ''): ?><div><dt>Unsere Lieferantennr. beim Kunden</dt><dd><?= $escape($role['ourSupplierNumber']) ?></dd></div><?php endif; ?>
-                            <?php else: ?>
-                                <?php if ($role['customerNumber'] !== ''): ?><div><dt>Unsere Kundennr. beim Lieferanten</dt><dd><?= $escape($role['customerNumber']) ?></dd></div><?php endif; ?>
-                                <?php if (($role['orderEmail'] ?? '') !== ''): ?><div><dt>Bestell-E-Mail</dt><dd><a href="mailto:<?= $escape($role['orderEmail']) ?>"><?= $escape($role['orderEmail']) ?></a></dd></div><?php endif; ?>
-                                <?php if ($role['orderRecipient'] !== ''): ?><div><dt>Bestell-Empfängerzusatz</dt><dd><?= $escape($role['orderRecipient']) ?></dd></div><?php endif; ?>
-                            <?php endif; ?>
-                            <?php if ($role['endedAt'] !== null): ?><div><dt>Beendet am</dt><dd><?= $escape((new DateTimeImmutable($role['endedAt']))->format('d.m.Y')) ?></dd></div><?php endif; ?>
-                        </dl>
-                        <?php if (($role['notes'] ?? '') !== ''): ?><p class="order-description" data-notes><strong>Interne Notiz (nur Calight):</strong> <?= nl2br($escape($role['notes'])) ?></p><?php endif; ?>
-                    <?php endif; ?>
-                </section>
-            <?php endforeach; ?>
-        </div>
     </div>
 
     <div class="tab-panel contact-tab-panel" id="contact-panel-processes" role="tabpanel" data-contact-panel="processes" hidden>

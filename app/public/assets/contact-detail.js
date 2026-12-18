@@ -18,7 +18,8 @@
   // -------------------------------------------------------------------------
   const tabs = [...root.querySelectorAll("[data-contact-tab]")];
   function showTab(key) {
-    const tab = tabs.find((item) => item.dataset.contactTab === key) || tabs[0];
+    // „#roles“ (früherer eigener Reiter Geschäftsrollen) führt in den gemeinsamen Reiter.
+    const tab = tabs.find((item) => item.dataset.contactTab === (key === "roles" ? "relations" : key)) || tabs[0];
     tabs.forEach((item) => {
       const active = item === tab;
       item.classList.toggle("active", active);
@@ -93,7 +94,7 @@
         danger: true,
       });
       if (!ok) return;
-      return api(`${url}/end`, { method: "POST", body: {} }).then(() => reload("roles"), fail);
+      return api(`${url}/end`, { method: "POST", body: {} }).then(() => reload("relations"), fail);
     }
     if (action === "reactivate") {
       const ok = await CalightModal.confirm({
@@ -102,7 +103,7 @@
         confirmLabel: "Reaktivieren",
       });
       if (!ok) return;
-      return api(`${url}/reactivate`, { method: "POST", body: {} }).then(() => reload("roles"), fail);
+      return api(`${url}/reactivate`, { method: "POST", body: {} }).then(() => reload("relations"), fail);
     }
     const form = roleForm(type, action);
     Calight.createDialog({
@@ -113,7 +114,7 @@
       submit: async () => {
         const body = Object.fromEntries([...new FormData(form).entries()].map(([key, entry]) => [key, String(entry).trim()]));
         await api(url, { method: action === "assign" ? "POST" : "PUT", body });
-        reload("roles");
+        reload("relations");
       },
     });
   }
