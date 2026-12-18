@@ -104,7 +104,7 @@ $openMaterial=count($materialRequests??[]);
     <section class="card order-contacts-card" data-order-contacts data-order-id="<?= $escape($order['id']) ?>" data-customer-id="<?= $escape((string)$order['customerId']) ?>"
         data-contacts="<?= $escape(json_encode($order['contacts'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>"
         data-object-contacts="<?= $escape(json_encode(array_values(array_filter($order['objectContacts'] ?? [], static fn (array $c): bool => $c['assignable'])), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>"<?= $canWriteOrders ? ' data-editable="1"' : '' ?>>
-        <div class="section-heading"><div><h2><span class="section-icon" data-icon="users" aria-hidden="true"></span><span data-contacts-title>Ansprechpartner (<?= count($order['contacts']) ?>)</span></h2></div></div>
+        <div class="section-heading"><div><h2><span class="section-icon" data-icon="users" aria-hidden="true"></span><span data-contacts-title>Ansprechpartner (<?= count($order['contacts']) ?>)</span></h2></div><?php if ($canWriteOrders): ?><button class="button button-light button-small" type="button" data-contacts-open data-icon="plus" aria-expanded="false">Zuordnen</button><?php endif; ?></div>
         <div class="notice" data-contacts-message role="status" hidden></div>
         <?php $contactCard = require dirname(__DIR__) . '/partials/contact-card.php'; $canOpenContacts = \App\Http\Session::can('contacts.read'); ?>
         <ul class="project-person-grid order-contact-cards" data-contacts-list>
@@ -117,9 +117,10 @@ $openMaterial=count($materialRequests??[]);
         </ul>
         <?php if ($order['contacts'] === []): ?><p class="empty-state" data-contacts-empty>Keine Ansprechpartner zugeordnet.</p><?php endif; ?>
         <?php if ($canWriteOrders): ?>
-            <form class="order-contact-add" data-contacts-add novalidate>
+            <form class="order-contact-add" data-contacts-add novalidate hidden>
                 <label><span class="visually-hidden">Ansprechpartner hinzufügen</span><select name="personId"><option value="">Ansprechpartner hinzufügen …</option></select></label>
-                <button class="button button-light" type="submit" data-icon="plus">Zuordnen</button>
+                <button class="button button-small" type="submit" data-icon="plus">Zuordnen</button>
+                <button class="button button-light button-small" type="button" data-contacts-close>Abbrechen</button>
             </form>
         <?php endif; ?>
         <?php if (($order['objectContacts'] ?? []) !== []): ?>

@@ -69,6 +69,17 @@
     render();
   }
 
+  // Auswahl nur bei Bedarf: kleiner Knopf „Zuordnen“ im Kopf blendet sie ein (wie im Kontaktdetail).
+  const opener = root.querySelector("[data-contacts-open]");
+  const toggleForm = (open) => {
+    form.hidden = !open;
+    opener?.setAttribute("aria-expanded", String(open));
+    if (open) select.focus();
+    else select.value = "";
+  };
+  opener?.addEventListener("click", () => toggleForm(form.hidden));
+  root.querySelector("[data-contacts-close]")?.addEventListener("click", () => { toggleForm(false); opener?.focus(); });
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     let id = select.value;
@@ -81,6 +92,7 @@
     }
     // Der erste Ansprechpartner wird Hauptansprechpartner; die Funktion stammt aus der Beziehung.
     await save([...contacts, { id, primary: contacts.length === 0 }]);
+    toggleForm(false);
   });
   list.addEventListener("click", (event) => {
     const primary = event.target.closest("[data-primary]");
