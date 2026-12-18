@@ -76,6 +76,31 @@ Nur lokale Lucide-SVGs (`assets/icons/lucide`, CSS-Klasse `.icon-<name>`), Grö�
 
 Reine Icon-Buttons brauchen `aria-label` und `title`.
 
+### Abschnittssymbole
+
+Detailseiten gliedern ihre Bereiche über eine Kopfmarke im Kreis vor der `h2`:
+
+- **Feste Reihenfolge** (Arbeitsablauf, z. B. Tagesbericht, Bestellung): Schrittnummer `.step-section-number`.
+- **Ohne feste Reihenfolge** (z. B. Objekt, Auftrag): Symbol `<h2><span class="section-icon" data-icon="…" aria-hidden="true"></span>Titel</h2>`. Untertitel rücken automatisch unter den Titel ein.
+
+Pro Seite nur eine der beiden Formen. Das Symbol entspricht dem der Hauptnavigation:
+
+| Bereich | Icon |
+|---|---|
+| Ansprechpartner | `users` |
+| Zugeordnete Mitarbeiter | `user-check` |
+| Angebote, Auftragsgrundlage | `file-text` |
+| Aufträge | `clipboard-list` |
+| Nachträge | `file-plus` |
+| Arbeitsstunden | `clock-3` |
+| Tagesberichte | `calendar-days` |
+| Rapporte | `clipboard-check` |
+| Aufmaße | `ruler` |
+| Materialanforderungen | `package` |
+| Bestellungen | `shopping-cart` |
+| Dokumente | `files` |
+| Verlauf | `history` |
+
 ## Suchfelder für Stammdaten
 
 - Listen-Suchfelder: `type="search"`, Platzhalter „<Felder> durchsuchen“, volle Breite auf dem Smartphone.

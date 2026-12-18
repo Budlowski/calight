@@ -104,7 +104,7 @@ $openMaterial=count($materialRequests??[]);
     <section class="card order-contacts-card" data-order-contacts data-order-id="<?= $escape($order['id']) ?>" data-customer-id="<?= $escape((string)$order['customerId']) ?>"
         data-contacts="<?= $escape(json_encode($order['contacts'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>"
         data-object-contacts="<?= $escape(json_encode(array_values(array_filter($order['objectContacts'] ?? [], static fn (array $c): bool => $c['assignable'])), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>"<?= $canWriteOrders ? ' data-editable="1"' : '' ?>>
-        <div class="section-heading"><div><h2>Ansprechpartner (<?= count($order['contacts']) ?>)</h2></div></div>
+        <div class="section-heading"><div><h2><span class="section-icon" data-icon="users" aria-hidden="true"></span>Ansprechpartner (<?= count($order['contacts']) ?>)</h2></div></div>
         <div class="notice" data-contacts-message role="status" hidden></div>
         <ul class="order-contact-list" data-contacts-list>
             <?php foreach ($order['contacts'] as $contact): ?>
@@ -131,7 +131,7 @@ $openMaterial=count($materialRequests??[]);
     </section>
     <?php if ($canWriteOrders): // Sichtbarkeit für Monteure: Zuordnung nur über die Mitarbeiter-ID (Büro, orders.write). ?>
     <section class="card order-employees-card" data-order-employees data-order-id="<?= $escape($order['id']) ?>">
-        <div class="section-heading"><div><h2>Zugeordnete Mitarbeiter</h2><span class="muted">Steuert, welche Monteure den Auftrag sehen (ab „In Bearbeitung“).</span></div></div>
+        <div class="section-heading"><div><h2><span class="section-icon" data-icon="user-check" aria-hidden="true"></span>Zugeordnete Mitarbeiter</h2><span class="muted">Steuert, welche Monteure den Auftrag sehen (ab „In Bearbeitung“).</span></div></div>
         <div class="notice" data-employees-message role="status" hidden></div>
         <ul class="order-employee-list" data-employees-list><li class="muted">Wird geladen …</li></ul>
         <form class="order-employee-add" data-employees-add hidden>
@@ -141,7 +141,7 @@ $openMaterial=count($materialRequests??[]);
     </section>
     <?php endif; ?>
     </div>
-    <details class="card order-history-card"><summary class="section-heading"><h2>Auftragsverlauf (<?= count($order['history']) + count($order['projectHistory']) ?>)</h2></summary><div class="order-status-history">
+    <details class="card order-history-card"><summary class="section-heading"><h2><span class="section-icon" data-icon="history" aria-hidden="true"></span>Auftragsverlauf (<?= count($order['history']) + count($order['projectHistory']) ?>)</h2></summary><div class="order-status-history">
         <?php foreach($order['projectHistory'] as $history): $oldProject=trim((string)($history['previous_project_number']??'').' · '.(string)($history['previous_project_name']??''),' ·')?:'Kein Objekt';$newProject=trim((string)($history['new_project_number']??'').' · '.(string)($history['new_project_name']??''),' ·')?:'Kein Objekt'; ?><div class="order-status-entry"><span class="status-badge">Objekt</span><span><?= $escape($oldProject.' → '.$newProject) ?> · <?= $escape((string)$history['changed_by_name']) ?></span><time datetime="<?= $escape($history['changed_at']) ?>"><?= $escape((new DateTimeImmutable($history['changed_at']))->format('d.m.Y H:i')) ?></time></div><?php endforeach; ?>
         <?php foreach($order['history'] as $history): ?><div class="order-status-entry"><span class="status-badge status-<?= $escape($history['new_status']) ?>"><?= $escape($labels[$history['new_status']]??$history['new_status']) ?></span><span><?= $history['previous_status']===null?'Auftrag angelegt':$escape(($labels[$history['previous_status']]??$history['previous_status']).' → '.($labels[$history['new_status']]??$history['new_status'])) ?><?= ($history['change_kind']??'')==='revert'?' <strong>(Rücknahme)</strong>':'' ?><?= ($history['changed_by_name']??null)!==null?' · '.$escape((string)$history['changed_by_name']):'' ?><?php if(($history['reason']??'')!==''): ?><br><small class="muted">Begründung: <?= $escape((string)$history['reason']) ?></small><?php endif; ?><?php $confirmed=json_decode((string)($history['open_items_json']??'[]'),true); if(is_array($confirmed)&&$confirmed!==[]): ?><br><small class="muted">Bestätigt trotz offener Vorgänge: <?= $escape(implode(', ',array_map(static fn(array $i):string=>$i['count'].' × '.$i['label'],$confirmed))) ?></small><?php endif; ?></span><time datetime="<?= $escape($history['changed_at']) ?>"><?= $escape((new DateTimeImmutable($history['changed_at']))->format('d.m.Y H:i')) ?></time></div><?php endforeach; ?>
     </div></details>
@@ -150,7 +150,7 @@ $openMaterial=count($materialRequests??[]);
     <div class="tab-panel order-panel" id="order-panel-services" role="tabpanel" data-order-panel="services" hidden>
     <?php if($order['orderType']==='offer'): ?>
     <section class="card order-basis-card">
-        <div class="section-heading"><div><h2>Auftragsgrundlage</h2><span class="muted">Der bei Auftragserstellung archivierte Angebotsstand bleibt unverändert.</span></div></div>
+        <div class="section-heading"><div><h2><span class="section-icon" data-icon="file-text" aria-hidden="true"></span>Auftragsgrundlage</h2><span class="muted">Der bei Auftragserstellung archivierte Angebotsstand bleibt unverändert.</span></div></div>
         <p>Angebot <?= $escape($order['sourceOfferNumber']) ?><?= $order['sourceRevision']>0?' · Revision '.$escape((string)$order['sourceRevision']):'' ?></p>
         <a class="button button-light" data-icon="eye" href="/offers/<?= $escape(rawurlencode($order['sourceOfferId'])) ?>">Angebotsstand anzeigen</a>
         <p class="muted order-basis-note"><?= $escape((string)count($order['basis']['nodes']??[])) ?> Hauptelemente wurden als Auftragsgrundlage archiviert.</p>
@@ -158,14 +158,14 @@ $openMaterial=count($materialRequests??[]);
     <?php else: ?><section class="notice">Direkter Regieauftrag ohne ursprüngliche Auftragssumme. Spätere Rapporte und Ist-Erfassungen erzeugen hier keinen fiktiven Vertragsumsatz.</section><?php endif; ?>
 
     <section class="card order-change-orders">
-        <div class="section-heading"><div><h2>Nachträge</h2><span class="muted">Zusätzliche Leistungen werden erst nach Annahme Bestandteil des Auftrags.</span></div><?php if($canWriteOrders): ?><button class="button" type="button" data-create-change-order data-icon="plus">Nachtrag anlegen</button><?php endif; ?></div>
+        <div class="section-heading"><div><h2><span class="section-icon" data-icon="file-plus" aria-hidden="true"></span>Nachträge</h2><span class="muted">Zusätzliche Leistungen werden erst nach Annahme Bestandteil des Auftrags.</span></div><?php if($canWriteOrders): ?><button class="button" type="button" data-create-change-order data-icon="plus">Nachtrag anlegen</button><?php endif; ?></div>
         <?php if($order['changeOrders']===[]): ?><p class="empty-state">Noch keine Nachträge vorhanden.</p><?php else: ?><div class="offer-detail-list"><?php foreach($order['changeOrders'] as $changeOrder): ?><div class="offer-detail-row order-change-order-row"><a class="offer-detail-main" href="/offers/<?= $escape(rawurlencode((string)$changeOrder['id'])) ?>"><strong><?= $escape($changeOrder['title']) ?></strong><small><?= $escape($changeOrder['offerNumber']?:'Nachtragsentwurf ohne Nummer') ?><?= $changeOrder['revision']>0?' · Revision '.$escape((string)$changeOrder['revision']):'' ?></small></a><span class="status-badge status-<?= $escape($changeOrder['status']) ?>"><?= $escape($offerLabels[$changeOrder['status']]??$changeOrder['status']) ?></span><strong class="order-change-order-total"><?= $escape($money($changeOrder['netTotal'])) ?></strong><span class="order-change-order-scope"><?php if($changeOrder['accepted']): ?>Im Auftragsumfang<?= $changeOrder['acceptedRevision']>0?' · Revision '.$escape((string)$changeOrder['acceptedRevision']):'' ?><?php elseif($changeOrder['status']==='submitted'): ?>Annahme ausstehend<?php elseif($changeOrder['status']==='rejected'): ?>Nicht übernommen<?php else: ?>Noch nicht abgegeben<?php endif; ?></span><a class="table-action" data-icon="eye" href="/offers/<?= $escape(rawurlencode((string)$changeOrder['id'])) ?>">Ansehen</a></div><?php endforeach; ?></div><?php endif; ?>
     </section>
     </div>
 <?php if($showExecution): ?>
     <div class="tab-panel order-panel" id="order-panel-execution" role="tabpanel" data-order-panel="execution" hidden>
     <section class="card order-hours">
-        <div class="section-heading"><div><h2>Arbeitsstunden</h2><span class="muted">Zentrale Stundenbasis: jede Buchung genau einmal. Vorläufig = noch nicht festgeschrieben (einschließlich Entwürfen).</span></div></div>
+        <div class="section-heading"><div><h2><span class="section-icon" data-icon="clock-3" aria-hidden="true"></span>Arbeitsstunden</h2><span class="muted">Zentrale Stundenbasis: jede Buchung genau einmal. Vorläufig = noch nicht festgeschrieben (einschließlich Entwürfen).</span></div></div>
         <dl class="order-kpi-grid">
             <div><dt>Gesamt</dt><dd><?= $escape($hours($orderHours['hours'])) ?></dd><small><?= $escape($hours($orderHours['approvedHours'])) ?> festgeschrieben · <?= $escape($hours($orderHours['provisionalHours'])) ?> vorläufig</small></div>
             <div><dt>davon aus Rapporten</dt><dd><?= $escape($hours($orderHours['bySource']['work_report']??'0')) ?></dd></div>
@@ -175,14 +175,14 @@ $openMaterial=count($materialRequests??[]);
         </dl>
     </section>
     <section class="card order-daily-reports">
-        <div class="section-heading"><div><h2>Tagesberichte</h2><span class="muted"><?= $escape((string)($dailyReportTotal??count($dailyReports??[]))) ?> Berichte · <?= $escape($hours($orderHours['bySource']['daily_report']??'0')) ?> Tagesberichtstunden</span></div><?php if($workTracking&&$canWriteReports&&$acceptsNewWork): ?><a class="button" data-icon="plus" href="/daily-reports?create_for=<?= $escape(rawurlencode((string)$order['id'])) ?>">Bericht anlegen</a><?php endif; ?></div>
+        <div class="section-heading"><div><h2><span class="section-icon" data-icon="calendar-days" aria-hidden="true"></span>Tagesberichte</h2><span class="muted"><?= $escape((string)($dailyReportTotal??count($dailyReports??[]))) ?> Berichte · <?= $escape($hours($orderHours['bySource']['daily_report']??'0')) ?> Tagesberichtstunden</span></div><?php if($workTracking&&$canWriteReports&&$acceptsNewWork): ?><a class="button" data-icon="plus" href="/daily-reports?create_for=<?= $escape(rawurlencode((string)$order['id'])) ?>">Bericht anlegen</a><?php endif; ?></div>
         <?php if(($dailyReports??[])===[]): ?><p class="empty-state">Noch keine Tagesberichte vorhanden.</p><?php else: ?><div class="offer-detail-list"><?php foreach($dailyReports as $report): ?><div class="offer-detail-row order-report-row"><a class="offer-detail-main" href="/daily-reports/<?= $escape(rawurlencode((string)$report['id'])) ?>"><strong><?= $escape($report['title']?:'Tagesbericht vom '.(new DateTimeImmutable($report['report_date']))->format('d.m.Y')) ?></strong><small><?= $escape($report['employee_names']?:'Keine Arbeitszeiten') ?></small></a><span><?= $escape(number_format((float)$report['total_hours'],3,',','.')) ?> h</span><time datetime="<?= $escape($report['report_date']) ?>"><?= $escape((new DateTimeImmutable($report['report_date']))->format('d.m.Y')) ?></time><a class="table-action" data-icon="eye" href="/daily-reports/<?= $escape(rawurlencode((string)$report['id'])) ?>">Ansehen</a></div><?php endforeach; ?></div><?php if(($dailyReportTotal??0)>count($dailyReports)): ?><p class="order-report-more"><a href="/daily-reports?order=<?= $escape(rawurlencode((string)$order['id'])) ?>">Alle <?= $escape((string)$dailyReportTotal) ?> Tagesberichte anzeigen</a></p><?php endif; ?><?php endif; ?>
     </section>
 
     <?php if (($workReports ?? null) !== null): $workReportLabels = ['draft' => 'Entwurf', 'submitted' => 'Eingereicht', 'processed' => 'Bearbeitet']; ?>
     <section class="card order-work-reports">
         <div class="section-heading">
-            <div><h2>Rapporte</h2><span class="muted">Leistungsnachweise für Regiearbeiten · <?= $escape($countLabel(count($workReports), 'Rapport', 'Rapporte')) ?></span></div>
+            <div><h2><span class="section-icon" data-icon="clipboard-check" aria-hidden="true"></span>Rapporte</h2><span class="muted">Leistungsnachweise für Regiearbeiten · <?= $escape($countLabel(count($workReports), 'Rapport', 'Rapporte')) ?></span></div>
             <?php if ($workTracking && $acceptsNewWork && \App\Http\Session::can('workreports.write')): ?><button class="button" type="button" data-create-work-report="<?= $escape($order['id']) ?>" data-icon="plus">Rapport anlegen</button><?php endif; ?>
         </div>
         <div class="notice" data-work-report-message role="status" hidden></div>
@@ -205,7 +205,7 @@ $openMaterial=count($materialRequests??[]);
 <?php if($showMaterial): ?>
     <div class="tab-panel order-panel" id="order-panel-material" role="tabpanel" data-order-panel="material" hidden>
     <section class="card order-material-requests" data-order-material data-order-id="<?= $escape($order['id']) ?>" data-order-label="<?= $escape($order['orderNumber'].' · '.$order['title']) ?>">
-        <div class="section-heading"><div><h2>Materialanforderungen</h2><span class="muted">Offener Materialbedarf zu diesem Auftrag</span></div><div class="order-detail-actions"><a class="button button-light" href="/material-requests?order=<?= $escape(rawurlencode((string)$order['id'])) ?>&amp;status=all">Alle anzeigen</a><?php if($procurement&&$acceptsNewWork&&\App\Http\Session::can('reports.write')): ?><button class="button" type="button" data-add-material data-icon="plus">Material anfordern</button><?php endif; ?></div></div>
+        <div class="section-heading"><div><h2><span class="section-icon" data-icon="package" aria-hidden="true"></span>Materialanforderungen</h2><span class="muted">Offener Materialbedarf zu diesem Auftrag</span></div><div class="order-detail-actions"><a class="button button-light" href="/material-requests?order=<?= $escape(rawurlencode((string)$order['id'])) ?>&amp;status=all">Alle anzeigen</a><?php if($procurement&&$acceptsNewWork&&\App\Http\Session::can('reports.write')): ?><button class="button" type="button" data-add-material data-icon="plus">Material anfordern</button><?php endif; ?></div></div>
         <div class="notice" data-material-message role="status" hidden></div>
         <div data-material-requests></div>
         <script type="application/json" data-material-json><?= json_encode($materialRequests ?? [], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR) ?></script>
@@ -213,7 +213,7 @@ $openMaterial=count($materialRequests??[]);
 
     <?php if($purchaseOrders!==null&&($procurement||$purchaseTotal>0)): ?>
     <section class="card order-purchase-orders">
-        <div class="section-heading"><div><h2>Bestellungen</h2><span class="muted"><?= $escape((string)$purchaseTotal) ?> Bestellungen zu diesem Auftrag</span></div><a class="button button-light" href="/purchase-orders?order=<?= $escape(rawurlencode((string)$order['id'])) ?>">Alle anzeigen</a></div>
+        <div class="section-heading"><div><h2><span class="section-icon" data-icon="shopping-cart" aria-hidden="true"></span>Bestellungen</h2><span class="muted"><?= $escape((string)$purchaseTotal) ?> Bestellungen zu diesem Auftrag</span></div><a class="button button-light" href="/purchase-orders?order=<?= $escape(rawurlencode((string)$order['id'])) ?>">Alle anzeigen</a></div>
         <?php if($purchaseItems===[]): ?><p class="empty-state">Noch keine Bestellungen vorhanden.</p><?php else: ?><div class="offer-detail-list"><?php foreach($purchaseItems as $purchase): ?>
             <div class="offer-detail-row order-measurement-row">
                 <a class="offer-detail-main" href="/purchase-orders/<?= $escape(rawurlencode((string)$purchase['id'])) ?>"><strong><?= $escape($purchase['orderNumber']?:'Entwurf ohne Nummer') ?></strong><small><?= $escape($purchase['supplierName']) ?><?= ($purchase['title']??'')!==''?' · '.$escape($purchase['title']):'' ?></small></a>
@@ -232,7 +232,7 @@ $openMaterial=count($materialRequests??[]);
     <?php if (($measurementOverview ?? null) !== null): $mo = $measurementOverview; $measurementLabels = ['draft' => 'Entwurf', 'completed' => 'Abgeschlossen']; ?>
     <section class="card order-measurements">
         <div class="section-heading">
-            <div><h2>Aufmaße</h2><span class="muted"><?php if ($mo['measurable']): ?><?= $escape((string) $mo['progress']['started']) ?> von <?= $escape($countLabel((int) $mo['progress']['positions'], 'Position', 'Positionen')) ?> begonnen · <?= $escape((string) $mo['progress']['complete']) ?> vollständig<?= $mo['progress']['overrun'] > 0 ? ' · ' . $escape((string) $mo['progress']['overrun']) . ' über der vereinbarten Menge' : '' ?><?= ($commercial??true) ? ' · ' . $escape($money($mo['completedNetTotal'])) . ' netto abgeschlossen' : '' ?><?php else: ?>Keine verbindlichen Leistungspositionen (direkter Regieauftrag ohne angenommenen Nachtrag)<?php endif; ?></span></div>
+            <div><h2><span class="section-icon" data-icon="ruler" aria-hidden="true"></span>Aufmaße</h2><span class="muted"><?php if ($mo['measurable']): ?><?= $escape((string) $mo['progress']['started']) ?> von <?= $escape($countLabel((int) $mo['progress']['positions'], 'Position', 'Positionen')) ?> begonnen · <?= $escape((string) $mo['progress']['complete']) ?> vollständig<?= $mo['progress']['overrun'] > 0 ? ' · ' . $escape((string) $mo['progress']['overrun']) . ' über der vereinbarten Menge' : '' ?><?= ($commercial??true) ? ' · ' . $escape($money($mo['completedNetTotal'])) . ' netto abgeschlossen' : '' ?><?php else: ?>Keine verbindlichen Leistungspositionen (direkter Regieauftrag ohne angenommenen Nachtrag)<?php endif; ?></span></div>
             <?php if ($mo['measurable'] && $acceptsNewWork && \App\Http\Session::can('measurements.write')): ?><button class="button" type="button" data-create-measurement="<?= $escape($order['id']) ?>" data-icon="plus">Aufmaß anlegen</button><?php endif; ?>
         </div>
         <div class="notice" data-measurement-message role="status" hidden></div>

@@ -2387,3 +2387,13 @@ details.card[open] > summary.section-heading::after { content: "▾"; }
 .view-switch .icon-button, .overview-toolbar .view-switch .icon-button { width: calc(var(--control-height) - 6px); height: auto; min-width: 0; min-height: 0; flex: 0 0 auto; border-radius: calc(var(--radius) - 1px); }
 .view-switch .icon-button:not(.is-active) { color: var(--muted); }
 .view-switch .icon-button:not(.is-active):hover { background: rgb(255 255 255 / 60%); color: var(--primary); }
+
+/* Abschnittssymbol im Kreis (Gegenstück zur Schrittnummer .step-section-number): ordnet die
+ * Bereiche von Detailseiten ohne feste Reihenfolge, z. B. Objekt und Auftrag. */
+.icon-history { --icon-url: url('/assets/icons/lucide/history.svg'); }
+.icon-file-plus { --icon-url: url('/assets/icons/lucide/file-plus.svg'); }
+.section-icon { display: inline-flex; width: 26px; height: 26px; flex: 0 0 26px; align-items: center; justify-content: center; border-radius: 50%; background: #58778b; color: #fff; }
+.section-icon.has-ui-icon { gap: 0; }
+.section-icon .ui-icon { width: 14px; height: 14px; flex-basis: 14px; }
+h2:has(> .section-icon) { display: flex; align-items: center; gap: var(--space-2); }
+.section-heading > div:has(> h2 > .section-icon) > .muted, .step-section-heading > div:has(> h2 > .section-icon) > small { padding-left: calc(26px + var(--space-2)); }
