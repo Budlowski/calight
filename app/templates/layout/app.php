@@ -15,7 +15,7 @@
 $pageModule = \App\Application\ModuleService::moduleForPath((string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/'));
 $pageReadOnly = $pageModule !== null && !$moduleEnabled($pageModule);
 ?>
-<body<?= $currentUser !== null ? ' data-user-id="'.$escape((string)$currentUser['id']).'"' : '' ?><?= $pageReadOnly ? ' data-module-readonly="1"' : '' ?>>
+<body<?= $currentUser !== null ? ' data-user-id="'.$escape((string)$currentUser['id']).'"' : '' ?><?= $pageReadOnly ? ' data-module-readonly="1"' : '' ?><?= \App\Http\Session::can('contacts.read') ? ' data-contacts-read="1"' : '' ?>>
 <?php
 // Kundenansichten (z. B. Unterschrift) zeigen bewusst keine Calight-Navigation.
 $showShell = $currentUser !== null && !($bareLayout ?? false);

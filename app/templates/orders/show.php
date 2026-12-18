@@ -34,7 +34,7 @@ $money=static function(?string $value):string{
         </div>
         <?php if(!$acceptsNewWork): ?><details class="notice notice-warning order-status-notice notice-compact"><summary>Auftrag <?= $escape(mb_strtolower($labels[$order['status']])) ?>: keine neuen Erfassungen</summary><p>Dieser Auftrag ist <?= $escape(mb_strtolower($labels[$order['status']])) ?>. Neue Zeitbuchungen, Tagesberichte, Rapporte, Aufmaße und Materialanforderungen sind nicht mehr möglich. Bestehende Entwürfe und Korrekturen <?= $order['status']==='invoiced'?'sind gesperrt':'bleiben möglich' ?>; Lieferantenrechnungen, Gutschriften, Lieferungen und Kostenkorrekturen bleiben zulässig.</p></details><?php endif; ?>
         <dl class="project-facts">
-            <div><dt>Kunde</dt><dd><?= $escape($order['customerName']) ?></dd></div>
+            <div><dt>Kunde</dt><dd><?php if (\App\Http\Session::can('contacts.read')): ?><a href="/customers/<?= $escape(rawurlencode((string)$order['customerId'])) ?>"><?= $escape($order['customerName']) ?></a><?php else: ?><?= $escape($order['customerName']) ?><?php endif; ?></dd></div>
             <div><dt>Objekt</dt><dd data-order-project><?= $escape(trim((string)($order['projectNumber']??'').' · '.(string)($order['projectName']??''),' ·')?:'Ohne Objekt') ?></dd></div>
             <div><dt>Auftragsdatum</dt><dd><?= $escape((new DateTimeImmutable($order['orderDate']))->format('d.m.Y')) ?></dd></div>
         </dl>
@@ -106,13 +106,16 @@ $openMaterial=count($materialRequests??[]);
         data-object-contacts="<?= $escape(json_encode(array_values(array_filter($order['objectContacts'] ?? [], static fn (array $c): bool => $c['assignable'])), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>"<?= $canWriteOrders ? ' data-editable="1"' : '' ?>>
         <div class="section-heading"><div><h2><span class="section-icon" data-icon="users" aria-hidden="true"></span><span data-contacts-title>Ansprechpartner (<?= count($order['contacts']) ?>)</span></h2></div></div>
         <div class="notice" data-contacts-message role="status" hidden></div>
-        <ul class="order-contact-list" data-contacts-list>
+        <?php $contactCard = require dirname(__DIR__) . '/partials/contact-card.php'; $canOpenContacts = \App\Http\Session::can('contacts.read'); ?>
+        <ul class="project-person-grid order-contact-cards" data-contacts-list>
             <?php foreach ($order['contacts'] as $contact): ?>
-                <li><span><strong><?= $escape($contact['name']) ?></strong><?php if ($contact['function'] !== ''): ?> <span class="muted">· <?= $escape($contact['function']) ?></span><?php endif; ?><?php if ($contact['primary']): ?> <span class="status-badge status-active">Hauptansprechpartner</span><?php endif; ?><?php if ($contact['inactive']): ?> <span class="status-badge status-archived">nicht mehr zugeordnet</span><?php endif; ?></span>
-                    <span class="order-contact-links"><?php foreach (array_filter([$contact['mobile'], $contact['phone']]) as $phone): ?><a href="tel:<?= $escape(preg_replace('/[^0-9+]/', '', $phone)) ?>" data-icon="phone"><?= $escape($phone) ?></a><?php endforeach; ?><?php if ($contact['email'] !== ''): ?><a href="mailto:<?= $escape($contact['email']) ?>" data-icon="mail"><?= $escape($contact['email']) ?></a><?php endif; ?></span></li>
+                <?= $contactCard(['contactId' => $contact['id'], 'name' => $contact['name'], 'canOpen' => $canOpenContacts, 'primary' => $contact['primary'],
+                    'badges' => [...($contact['primary'] ? [['Hauptansprechpartner', 'status-active']] : []), ...($contact['function'] !== '' ? [[$contact['function'], 'project-role-badge']] : []),
+                        ...($contact['inactive'] ? [['nicht mehr zugeordnet', 'status-archived']] : [])],
+                    'phones' => [$contact['mobile'], $contact['phone']], 'email' => $contact['email']], $escape) ?>
             <?php endforeach; ?>
-            <?php if ($order['contacts'] === []): ?><li class="muted">Keine Ansprechpartner zugeordnet.</li><?php endif; ?>
         </ul>
+        <?php if ($order['contacts'] === []): ?><p class="empty-state" data-contacts-empty>Keine Ansprechpartner zugeordnet.</p><?php endif; ?>
         <?php if ($canWriteOrders): ?>
             <form class="order-contact-add" data-contacts-add novalidate>
                 <label><span class="visually-hidden">Ansprechpartner hinzufügen</span><select name="personId"><option value="">Ansprechpartner hinzufügen …</option></select></label>
@@ -121,10 +124,11 @@ $openMaterial=count($materialRequests??[]);
         <?php endif; ?>
         <?php if (($order['objectContacts'] ?? []) !== []): ?>
             <h3 class="order-object-contacts-heading">Ansprechpartner am Objekt</h3>
-            <ul class="order-contact-list">
+            <ul class="project-person-grid order-contact-cards">
                 <?php foreach ($order['objectContacts'] as $contact): ?>
-                    <li><span><strong><?= $escape($contact['name']) ?></strong><?php if ($contact['organization'] !== ''): ?> <span class="muted">· <?= $escape($contact['organization']) ?></span><?php endif; ?> <span class="muted">· <?= $escape($contact['function']) ?></span><?php if ($contact['primary']): ?> <span class="status-badge status-active">Hauptansprechpartner</span><?php endif; ?><?php if ($contact['note'] !== ''): ?><small class="muted project-contact-note"><?= $escape($contact['note']) ?></small><?php endif; ?></span>
-                        <span class="order-contact-links"><?php foreach (array_unique(array_filter([$contact['mobile'], $contact['phone']])) as $phone): ?><a href="tel:<?= $escape(preg_replace('/[^0-9+]/', '', $phone)) ?>" data-icon="phone"><?= $escape($phone) ?></a><?php endforeach; ?><?php if ($contact['email'] !== ''): ?><a href="mailto:<?= $escape($contact['email']) ?>" data-icon="mail"><?= $escape($contact['email']) ?></a><?php endif; ?></span></li>
+                    <?= $contactCard(['contactId' => $contact['id'], 'name' => $contact['name'], 'organization' => $contact['organization'], 'canOpen' => $canOpenContacts,
+                        'primary' => $contact['primary'], 'badges' => [...($contact['primary'] ? [['Hauptansprechpartner', 'status-active']] : []), [$contact['function'], 'project-role-badge']],
+                        'phones' => [$contact['mobile'], $contact['phone']], 'email' => $contact['email'], 'notes' => $contact['note'] !== '' ? [$contact['note']] : []], $escape) ?>
                 <?php endforeach; ?>
             </ul>
         <?php endif; ?>

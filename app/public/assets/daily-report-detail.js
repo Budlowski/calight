@@ -182,7 +182,7 @@
         ? `<a href="${Calight.paths.order(report.order_id)}">${esc(report.order_number)} · ${esc(report.order_title)}</a>${assigned}`
         : report.cost_center_id ? `${esc(report.cost_center_number)} · ${esc(report.cost_center_name)} <small class="muted">Kostenstelle</small>${assigned}`
           : '<span class="muted">Ohne Zuordnung</span>'}</dd>`,
-      report.customer_id ? `<dt>Kunde</dt><dd>${esc(report.customer_name)}${report.customer_number ? ` <span class="muted">(${esc(report.customer_number)})</span>` : ""}</dd>` : "",
+      report.customer_id ? `<dt>Kunde</dt><dd>${Calight.partnerLink("customer", report.customer_id, report.customer_name)}${report.customer_number ? ` <span class="muted">(${esc(report.customer_number)})</span>` : ""}</dd>` : "",
       report.project_id ? `<dt>Objekt</dt><dd>${esc([report.project_number, report.project_name].filter(Boolean).join(" · "))}</dd>` : "",
     ];
     const events = report.orderEvents || [];

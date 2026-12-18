@@ -600,6 +600,47 @@
     });
   }
 
-  globalThis.Calight = Object.freeze({ ui, paths, moduleReadOnly, readOnly, esc, api, format, exact, collator, normalize, matches, notify, createDialog, suggest, searchableSelect, suggestPlacement,
+  /**
+   * Kontakte und Geschäftspartner verlinken (nur Büro-Oberfläche mit Recht contacts.read, siehe
+   * data-contacts-read im Layout). Kunden/Lieferanten über ihre Rollen-ID: /customers/{id} bzw.
+   * /suppliers/{id} leiten nach Prüfung des Kontaktbuchrechts auf den Kontakt weiter.
+   */
+  const canOpenContacts = () => ui === "office" && typeof document !== "undefined" && document.body?.dataset.contactsRead === "1";
+  function partnerLink(type, roleId, text) {
+    if (!roleId || !canOpenContacts()) return esc(text);
+    return `<a href="/${type === "supplier" ? "suppliers" : "customers"}/${segment(roleId)}">${esc(text)}</a>`;
+  }
+  const initials = (name) => {
+    const words = String(name || "").trim().split(/\s+/u).filter((word) => /[\p{L}\p{N}]/u.test(word));
+    if (!words.length) return "?";
+    return (words[0].charAt(0) + (words.length > 1 ? words[words.length - 1].charAt(0) : "")).toLocaleUpperCase("de");
+  };
+
+  /**
+   * Kontaktkarte, gleiches Markup wie templates/partials/contact-card.php. person: contactId, name,
+   * organization, canOpen, hasPhoto, primary, badges [[Text, Klasse]], phones, email, notes; actions
+   * ist fertiges HTML (z. B. Knöpfe) und erscheint am Kartenende.
+   */
+  function contactCard(person, { actions = "" } = {}) {
+    const open = Boolean(person.canOpen ?? canOpenContacts()) && Boolean(person.contactId);
+    const tel = (phone) => `tel:${String(phone).replace(/[^0-9+]/g, "")}`;
+    const copy = (value, label) => `<button class="icon-button contact-copy" type="button" data-icon="copy" data-copy="${esc(value)}" title="${esc(label)} kopieren" aria-label="${esc(label)} kopieren"></button>`;
+    const phones = [...new Set((person.phones || []).filter(Boolean))];
+    const badges = (person.badges || []).map(([text, css]) => `<span class="status-badge ${esc(css)}">${esc(text)}</span>`).join("");
+    return `<li class="project-person${person.primary ? " is-primary" : ""}">`
+      + (open && person.hasPhoto
+        ? `<img class="contact-avatar" src="/api/contacts/${segment(person.contactId)}/photo" alt="" loading="lazy" width="36" height="36">`
+        : `<span class="contact-avatar" aria-hidden="true">${esc(initials(person.name))}</span>`)
+      + `<div class="project-person-body"><div class="project-person-name"><strong>${open ? `<a href="/contacts/${segment(person.contactId)}">${esc(person.name)}</a>` : esc(person.name)}</strong>`
+      + (person.organization ? `<span class="muted">${esc(person.organization)}</span>` : "") + "</div>"
+      + (badges ? `<div class="project-person-roles">${badges}</div>` : "")
+      + (phones.length || person.email ? `<ul class="project-person-communication">${phones.map((phone) => `<li><a href="${esc(tel(phone))}" data-icon="phone">${esc(phone)}</a>${copy(phone, "Telefonnummer")}</li>`).join("")}`
+        + (person.email ? `<li><a href="mailto:${esc(person.email)}" data-icon="mail">${esc(person.email)}</a>${copy(person.email, "E-Mail-Adresse")}</li>` : "") + "</ul>" : "")
+      + [...new Set(person.notes || [])].map((note) => `<p class="muted project-contact-note">${esc(note)}</p>`).join("")
+      + (actions ? `<div class="project-person-actions">${actions}</div>` : "")
+      + "</div></li>";
+  }
+
+  globalThis.Calight = Object.freeze({ ui, paths, partnerLink, contactCard, moduleReadOnly, readOnly, esc, api, format, exact, collator, normalize, matches, notify, createDialog, suggest, searchableSelect, suggestPlacement,
     costTargetOptions, costTargetSelect, parseCostTarget, workLocationFields, readWorkLocation, syncContactsDue, copyText, toast });
 })();

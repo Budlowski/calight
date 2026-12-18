@@ -85,7 +85,7 @@
       order.supplierSnapshot?.customerNumber ? `unsere Kd.-Nr. ${esc(order.supplierSnapshot.customerNumber)}` : "",
     ].filter(Boolean).join(" · ");
     const facts = [
-      ["Lieferant", esc(order.supplierName) + (supplierNotes ? ` <small>${supplierNotes}</small>` : "")],
+      ["Lieferant", Calight.partnerLink("supplier", order.supplierId, order.supplierName) + (supplierNotes ? ` <small>${supplierNotes}</small>` : "")],
       ["Art", (order.origin === "external" ? "Externe Bestellung" : "Interne Bestellung") + externalRef],
       ["Auftrag / Kostenstelle", order.orderId ? `<a href="/orders/${encodeURIComponent(order.orderId)}">${esc(order.jobNumber)}</a> <small>${esc(order.jobTitle)}</small>`
         : order.costCenterId ? `${esc(order.costCenterNumber)} <small>${esc(order.costCenterName)} · Kostenstelle</small>` : muted("Ohne Zuordnung")],

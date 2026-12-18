@@ -85,6 +85,13 @@ final class CustomerDetailViewTest extends TestCase
             $edit = $application->handle($this->get('/customers/' . $customer['id'] . '/edit'));
             $this->assertSame([303, '/contacts/' . $contactId . '/edit'], [$edit->status, $edit->headers['Location'] ?? null]);
             $this->assertSame(404, $application->handle($this->get('/customers/00000000-0000-4000-8000-000000000000/edit'))->status);
+
+            // Lieferantenname in Bestellungen verlinkt ebenso über die Rollen-ID auf den Kontakt.
+            $supplier = self::insertSupplier($pdo, ['supplier_number' => '70001', 'name' => 'Großhandel Link AG']);
+            $supplierContact = (string) $pdo->query('SELECT contact_id FROM suppliers WHERE id = ' . $pdo->quote($supplier))->fetchColumn();
+            $toSupplier = $application->handle($this->get('/suppliers/' . $supplier));
+            $this->assertSame([303, '/contacts/' . $supplierContact], [$toSupplier->status, $toSupplier->headers['Location'] ?? null]);
+            $this->assertSame(404, $application->handle($this->get('/suppliers/00000000-0000-4000-8000-000000000000'))->status);
         });
     }
 

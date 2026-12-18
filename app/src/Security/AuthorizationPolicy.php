@@ -94,6 +94,8 @@ final class AuthorizationPolicy
         // Frühere Kundenseiten und -API (Phase 4.5): Weiterleitung bzw. Ablehnung, Rechte der Kontaktverwaltung.
         if (preg_match('#^/customers/[^/]+/edit$#', $path) === 1) return ['contacts.read', 'contacts.write'];
         if (str_starts_with($path, '/customers') || str_starts_with($path, '/api/customers')) return $write ? ['contacts.read', 'contacts.write'] : ['contacts.read'];
+        // Lieferantenlink aus Vorgängen: nur Weiterleitung auf den Kontakt (Buchrecht prüft der Dienst).
+        if (preg_match('#^/suppliers/[^/]+$#', $path) === 1 && !$write) return ['contacts.read'];
         if (str_starts_with($path, '/projects') || str_starts_with($path, '/api/projects')) return [$write ? 'projects.write' : 'projects.read'];
         if (str_starts_with($path, '/api/offer-calculation/save-')) return ['offers.write','master_data.write','costs.read'];
         if (str_starts_with($path, '/api/offer-calculation')) return [$write ? 'offers.write' : 'offers.read', 'costs.read'];

@@ -16,7 +16,7 @@ final readonly class MeasurementRepository
     public const LIST_FILTERS = ['status', 'order'];
 
     private const CUSTOMER_NAME = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
-    private const SELECT = 'm.*, o.order_number, o.title AS order_title, o.status AS order_status, c.customer_number, %s AS customer_name,
+    private const SELECT = 'm.*, o.order_number, o.title AS order_title, o.status AS order_status, o.customer_id, c.customer_number, %s AS customer_name,
         u.display_name AS creator_name, cu.display_name AS completed_by_name, corrected.measurement_number AS corrected_number,
         (SELECT COUNT(*) FROM measurement_items i WHERE i.measurement_id = m.id) AS item_count';
     private const FROM = 'measurements m JOIN orders o ON o.id = m.order_id JOIN customers c ON c.id = o.customer_id
