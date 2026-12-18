@@ -88,11 +88,131 @@
   const normalize = (value) => String(value ?? "").toLocaleLowerCase("de-DE");
   const matches = (query, ...fields) => !query || normalize(fields.filter(Boolean).join(" ")).includes(query);
 
+  // ---------------------------------------------------------------------------------------------
+  // Toasts: kurze Rückmeldungen unten rechts im Fenster (docs/ui-guidelines.md, „Meldungen“).
+  // Calight.toast(text, { type: "success"|"info"|"warning"|"error", sticky, duration, persistAcrossReload })
+  // Erfolg 4 s, Information 5 s, Warnung 8 s, Fehler 10 s; sticky bleibt bis zum Schließen.
+  // Gleiche Meldungen werden nicht gestapelt (der vorhandene Toast wird neu gestartet).
+  // ---------------------------------------------------------------------------------------------
+  const TOAST_DURATIONS = { success: 4000, info: 5000, warning: 8000, error: 10000 };
+  const TOAST_ICONS = { success: "check", info: "info", warning: "triangle-alert", error: "circle-alert" };
+  const TOAST_STORAGE = "calight.toast.pending";
+  let toastRegion = null;
+
+  function toastContainer() {
+    if (toastRegion?.isConnected) return toastRegion;
+    toastRegion = document.createElement("section");
+    toastRegion.className = "toast-region";
+    toastRegion.setAttribute("aria-label", "Benachrichtigungen");
+    // Zwei Live-Regionen: Fehler unterbrechen (assertive), sonstige Meldungen höflich (polite).
+    toastRegion.innerHTML = '<ol class="toast-list" role="status" aria-live="polite"></ol><ol class="toast-list" role="alert" aria-live="assertive"></ol>';
+    document.body.append(toastRegion);
+    return toastRegion;
+  }
+
+  // Fixierte Aktionsleisten (z. B. Speichern/Abbrechen) dürfen nicht verdeckt werden.
+  function toastOffset() {
+    let offset = 0;
+    document.querySelectorAll(".contact-form-actions, [data-toast-avoid], .mobile-tabbar, #daily-report-form > .form-actions").forEach((bar) => {
+      const rect = bar.getBoundingClientRect();
+      if (rect.height && rect.bottom >= innerHeight - 2 && rect.top < innerHeight) offset = Math.max(offset, innerHeight - rect.top);
+    });
+    toastRegion.style.setProperty("--toast-offset", `${Math.round(offset)}px`);
+  }
+
+  function toast(text, { type = "success", sticky = false, duration = null, persistAcrossReload = false } = {}) {
+    const message = String(text ?? "").trim();
+    if (!message || typeof document === "undefined" || !document.body) return null;
+    if (persistAcrossReload) {
+      // Nach Weiterleitung/Neuladen anzeigen (z. B. „Empfänger geändert.“).
+      try { sessionStorage.setItem(TOAST_STORAGE, JSON.stringify({ text: message, type })); } catch { /* privat: ohne Speicher */ }
+      return null;
+    }
+    const kind = TOAST_DURATIONS[type] ? type : "info";
+    const region = toastContainer();
+    toastOffset();
+    const list = region.querySelectorAll(".toast-list")[kind === "error" ? 1 : 0];
+    const existing = [...region.querySelectorAll(".toast")].find((item) => item.dataset.type === kind && item.dataset.text === message);
+    if (existing) {
+      existing.restart?.();
+      return existing;
+    }
+    const item = document.createElement("li");
+    item.className = `toast toast-${kind}`;
+    item.dataset.type = kind;
+    item.dataset.text = message;
+    item.innerHTML = `<span class="ui-icon icon-${TOAST_ICONS[kind]}" aria-hidden="true"></span><p class="toast-text"></p>
+      <button class="toast-close" type="button" aria-label="Meldung schließen" title="Schließen"><span aria-hidden="true">×</span></button>`;
+    item.querySelector(".toast-text").textContent = message;
+    const wait = sticky ? 0 : duration ?? TOAST_DURATIONS[kind];
+    let timer = 0;
+    let remaining = wait;
+    let started = 0;
+    const close = () => {
+      clearTimeout(timer);
+      item.classList.add("is-leaving");
+      const remove = () => item.remove();
+      if (matchMedia?.("(prefers-reduced-motion: reduce)").matches) remove();
+      else setTimeout(remove, 180);
+    };
+    const run = () => {
+      if (!wait) return;
+      clearTimeout(timer);
+      started = Date.now();
+      timer = setTimeout(close, remaining);
+    };
+    const pause = () => {
+      if (!wait || !timer) return;
+      clearTimeout(timer);
+      timer = 0;
+      remaining = Math.max(1200, remaining - (Date.now() - started));
+    };
+    item.restart = () => { remaining = wait; run(); item.classList.remove("is-pulse"); void item.offsetWidth; item.classList.add("is-pulse"); };
+    // Automatisches Ausblenden pausiert bei Hover und Tastaturfokus.
+    item.addEventListener("mouseenter", pause);
+    item.addEventListener("mouseleave", run);
+    item.addEventListener("focusin", pause);
+    item.addEventListener("focusout", run);
+    item.querySelector(".toast-close").addEventListener("click", close);
+    list.append(item);
+    // Höchstens fünf sichtbare Meldungen; die älteste nicht dauerhafte weicht.
+    const all = region.querySelectorAll(".toast:not(.is-leaving)");
+    if (all.length > 5) [...all].find((entry) => entry !== item && entry.dataset.type !== "error")?.querySelector(".toast-close").click();
+    run();
+    return item;
+  }
+
+  /**
+   * Rückmeldung zu einer Aktion. Erfolg und Information erscheinen als Toast; Fehler ebenfalls,
+   * außer in Dialogen oder bei Hinweisflächen mit data-notice="inline". Warnungen bleiben als
+   * dauerhafter Hinweis im Kontext (fachliche Hinweise, Schreibschutz, Voraussetzungen).
+   */
   function notify(element, text, type = "error") {
-    if (!element) return;
-    element.textContent = text;
-    element.className = `notice notice-${type}`;
-    element.hidden = false;
+    const inline = !element ? false : element.dataset?.notice === "inline" || Boolean(element.closest?.("dialog"));
+    if (type === "warning" || inline || typeof document === "undefined" || !document.body) {
+      if (!element) return;
+      element.textContent = text;
+      element.className = `notice notice-${type}`;
+      element.hidden = false;
+      return;
+    }
+    if (element) element.hidden = true;
+    toast(text, { type });
+  }
+
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("DOMContentLoaded", () => {
+      // Flash-Meldungen nach klassischen Formularen/Weiterleitungen und vorgemerkte Meldungen.
+      document.querySelectorAll("[data-flash]").forEach((flash) => {
+        toast(flash.textContent, { type: flash.dataset.flash });
+        flash.remove();
+      });
+      try {
+        const pending = JSON.parse(sessionStorage.getItem(TOAST_STORAGE) || "null");
+        sessionStorage.removeItem(TOAST_STORAGE);
+        if (pending?.text) toast(pending.text, { type: pending.type });
+      } catch { /* ohne Speicher */ }
+    });
   }
 
   // Standardablauf für Neuanlage-Dialoge: Validierung, Doppelklickschutz,
@@ -481,5 +601,5 @@
   }
 
   globalThis.Calight = Object.freeze({ ui, paths, moduleReadOnly, readOnly, esc, api, format, exact, collator, normalize, matches, notify, createDialog, suggest, searchableSelect, suggestPlacement,
-    costTargetOptions, costTargetSelect, parseCostTarget, workLocationFields, readWorkLocation, syncContactsDue, copyText });
+    costTargetOptions, costTargetSelect, parseCostTarget, workLocationFields, readWorkLocation, syncContactsDue, copyText, toast });
 })();
