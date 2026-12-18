@@ -38,6 +38,13 @@
     lastLockActivity = Date.now();
   const isChangeOrder = root.dataset.documentType === "change_order";
   const isReadOnly = () => lifecycleStatus !== "draft" || permissionReadOnly || !lockGranted;
+  // Ergebnisse von Aktionen als Toast (Calight.toast); die Statuszeile zeigt nur den Zustand
+  // (gespeichert, ungespeichert, schreibgeschützt) und laufende Vorgänge („… wird erzeugt“).
+  function report(text, type = "success") {
+    Calight.toast(text, { type });
+    if (!isReadOnly()) status.textContent = dirty ? "Ungespeicherte Änderungen" : "Gespeichert";
+    else if (status.textContent.endsWith("…")) status.textContent = "";
+  }
   const openNodes = new Set(),
     pricePreviews = new Map(),
     library = { services: [], costItems: [], trailingTexts: [] },
@@ -155,7 +162,7 @@
       const inactiveFor = Date.now() - lastLockActivity;
       if (inactiveFor >= 120000) {
         lockGranted = false; lockToken = ""; clearInterval(lockRenewTimer);
-        applyReadOnlyState(); status.textContent = "Bearbeitungssperre wegen Inaktivität abgelaufen – schreibgeschützt";
+        applyReadOnlyState(); status.textContent = "Bearbeitungssperre wegen Inaktivität abgelaufen – schreibgeschützt"; Calight.toast(status.textContent, { type: "warning" });
         return;
       }
       if (inactiveFor > 75000) return;
@@ -168,7 +175,7 @@
         if (!response.ok) throw new Error();
       } catch {
         lockGranted = false; lockToken = ""; clearInterval(lockRenewTimer);
-        applyReadOnlyState(); status.textContent = "Bearbeitungssperre abgelaufen – schreibgeschützt";
+        applyReadOnlyState(); status.textContent = "Bearbeitungssperre abgelaufen – schreibgeschützt"; Calight.toast(status.textContent, { type: "warning" });
       }
     }, 45000);
   }
@@ -465,9 +472,9 @@
   function exactLibraryEntry(items, label, value) {
     const matches = items.filter((item) => label(item) === value);
     if (matches.length === 1) return matches[0];
-    status.textContent = matches.length
+    report(matches.length
       ? "Die Auswahl ist nicht eindeutig. Bitte eine eindeutige Artikel- oder Positionsnummer verwenden."
-      : "Der ausgewählte Stammdatensatz wurde nicht gefunden.";
+      : "Der ausgewählte Stammdatensatz wurde nicht gefunden.", "warning");
     return null;
   }
   function componentReference(c) {
@@ -839,7 +846,7 @@
       refreshCalculations();
     } catch (e) {
       if (request === calculationRequest && revision === stateRevision)
-        status.textContent = e.message;
+        report(e.message, "error");
     }
   }
   function refreshComponentSummaries(row, position) {
@@ -987,7 +994,7 @@
   }
   async function confirmMasterChanges(heading, changes) {
     if (changes.length === 0) {
-      status.textContent = `${heading}: keine Änderungen gefunden.`;
+      report(`${heading}: keine Änderungen gefunden.`, "info");
       return false;
     }
     const visible = changes.slice(0, 20),
@@ -1055,9 +1062,9 @@
       updates.forEach((update) => Object.assign(update.component, update.next));
       markDirty();
       render();
-      status.textContent = `${updates.length} Artikelverknüpfung${updates.length === 1 ? "" : "en"} aktualisiert.`;
+      report(`${updates.length} Artikelverknüpfung${updates.length === 1 ? "" : "en"} aktualisiert.`);
     } catch (error) {
-      status.textContent = error.message;
+      report(error.message, "error");
     }
   }
   async function refreshPositionMasterData() {
@@ -1123,9 +1130,9 @@
       }
       markDirty();
       render();
-      status.textContent = `${updates.length} Stammposition${updates.length === 1 ? "" : "en"} aktualisiert.`;
+      report(`${updates.length} Stammposition${updates.length === 1 ? "" : "en"} aktualisiert.`);
     } catch (error) {
-      status.textContent = error.message;
+      report(error.message, "error");
     }
   }
   function titleScopeOptions() {
@@ -1207,7 +1214,7 @@
     if (!proceed) return;
     const { components, value } = matching();
     if (!components.length) {
-      status.textContent = "Keine passenden Kalkulationsbausteine gefunden.";
+      report("Keine passenden Kalkulationsbausteine gefunden.", "info");
       return;
     }
     const confirmed = await CalightModal.confirm({
@@ -1219,7 +1226,7 @@
     for (const component of components) component.markupPercent = value;
     markDirty();
     render();
-    status.textContent = `${components.length} Kalkulationsbaustein${components.length === 1 ? " wurde" : "e wurden"} aktualisiert.`;
+    report(`${components.length} Kalkulationsbaustein${components.length === 1 ? " wurde" : "e wurden"} aktualisiert.`);
   }
   async function overwriteWorkStatus() {
     if (isReadOnly()) return;
@@ -1257,7 +1264,7 @@
     if (!proceed) return;
     const selected = matching();
     if (!selected.length) {
-      status.textContent = "Keine Position benötigt eine Statusänderung.";
+      report("Keine Position benötigt eine Statusänderung.", "info");
       return;
     }
     const label = {
@@ -1274,7 +1281,7 @@
     for (const position of selected) position.workStatus = workStatus.value;
     markDirty();
     render();
-    status.textContent = `${selected.length} Position${selected.length === 1 ? " wurde" : "en wurden"} aktualisiert.`;
+    report(`${selected.length} Position${selected.length === 1 ? " wurde" : "en wurden"} aktualisiert.`);
   }
   document.querySelector("[data-refresh-article-master]").onclick =
     refreshArticleMasterData;
@@ -1289,7 +1296,7 @@
     const file = importFile.files[0];
     if (!file) return;
     if (file.size > 5_000_000) {
-      status.textContent = "Die JSON-Datei darf höchstens 5 MB groß sein.";
+      report("Die JSON-Datei darf höchstens 5 MB groß sein.", "error");
       return;
     }
     try {
@@ -1336,7 +1343,7 @@
         throw new Error((result.details || []).join(" ") || result.error);
       location.reload();
     } catch (error) {
-      status.textContent = `Import fehlgeschlagen: ${error.message}`;
+      report(`Import fehlgeschlagen: ${error.message}`, "error");
     } finally {
       importFile.value = "";
     }
@@ -1427,11 +1434,11 @@
         }
         if (blocking) {
           await CalightModal.open({title:`${isChangeOrder ? "Nachtrags" : "Angebots"}prüfung`,content,actions:[{label:"Schließen",value:null,primary:true}]});
-          status.textContent = `${isChangeOrder ? "Nachtrags" : "Angebots"}prüfung fehlgeschlagen`;
+          report(`${isChangeOrder ? "Nachtrags" : "Angebots"}prüfung fehlgeschlagen`, "error");
         } else {
           const confirmed = await CalightModal.confirm({title:`${isChangeOrder ? "Nachtrags" : "Angebots"}prüfung bestätigen`,content,confirmLabel:"Warnungen bestätigen und abgeben"});
           if (confirmed) await performSubmission({ ...payload, confirmIncomplete: true });
-          else status.textContent = "Abschluss abgebrochen";
+          else report("Abschluss abgebrochen", "info");
         }
         return;
       }
@@ -1443,7 +1450,7 @@
         );
       location.reload();
     } catch (error) {
-      status.textContent = error.message;
+      report(error.message, "error");
     }
   }
   async function changeLifecycleStatus(nextStatus) {
@@ -1476,7 +1483,7 @@
         throw new Error((result.details || []).join(" ") || result.error);
       location.reload();
     } catch (error) {
-      status.textContent = error.message || "Status konnte nicht geändert werden.";
+      report(error.message || "Status konnte nicht geändert werden.", "error");
     }
   }
   async function copyCurrentOffer() {
@@ -1489,7 +1496,7 @@
       if (!response.ok) throw new Error(result.error || `${isChangeOrder ? "Nachtrag" : "Angebot"} konnte nicht kopiert werden.`);
       location.assign(result.url);
     } catch (error) {
-      status.textContent = error.message;
+      report(error.message, "error");
     }
   }
   async function createRevision() {
@@ -1509,13 +1516,13 @@
       if (!response.ok) throw new Error((result.details || []).join(" ") || result.error || "Revision konnte nicht erstellt werden.");
       location.assign(result.url);
     } catch (error) {
-      status.textContent = error.message;
+      report(error.message, "error");
     }
   }
   async function createOrder(){
     if(!(await CalightModal.confirm({title:"Auftrag anlegen",content:"Aus genau dieser angenommenen Angebotsrevision wird eine unveränderliche Auftragsgrundlage erstellt.",confirmLabel:"Auftrag erstellen"})))return;
     const response=await fetch(`/api/offers/${encodeURIComponent(root.dataset.offerId)}/order`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRF-Token":root.dataset.csrf},body:"{}"}),result=await responsePayload(response);
-    if(!response.ok){status.textContent=(result.details||[]).join(" ")||result.error||"Auftrag konnte nicht erstellt werden.";return;}
+    if(!response.ok){report((result.details||[]).join(" ")||result.error||"Auftrag konnte nicht erstellt werden.","error");return;}
     location.assign(`/orders/${encodeURIComponent((result.data??result).id)}`);
   }
   root.querySelector("[data-submit-offer]")?.addEventListener("click", submitOffer);
@@ -1570,9 +1577,9 @@
         window.open(url, "_blank", "noopener");
         setTimeout(() => URL.revokeObjectURL(url), 60000);
       }
-      status.textContent = dirty ? "Ungespeicherte Änderungen" : "PDF erzeugt";
+      report("PDF erzeugt.");
     } catch (error) {
-      status.textContent = error.message;
+      report(error.message, "error");
     }
   }
   document.querySelector("[data-pdf-preview]").onclick = () => pdf(false);
@@ -1600,7 +1607,7 @@
       });
       costItemDialog.close();
       await reloadLibrary();
-      status.textContent = `Stammartikel ${saved.articleNumber || saved.name} angelegt.`;
+      report(`Stammartikel ${saved.articleNumber || saved.name} angelegt.`);
       if (
         await CalightModal.confirm({
           title: "Stammartikel verknüpfen",
@@ -1885,7 +1892,7 @@
         );
         render();
       } catch (x) {
-        status.textContent = x.message;
+        report(x.message, "error");
       }
       return;
     } else if (e.target.closest("[data-cancel-prices]")) {
@@ -1929,7 +1936,7 @@
       }
       output.innerHTML = `<div class="notice notice-error">Mögliche Dublette: ${result.duplicates.map((d) => `${esc(d.articleNumber || "ohne Nr.")} · ${esc(d.shortText)}`).join(", ")}<div class="form-actions"><button class="button button-light" type="button" data-save-new>Trotzdem neu anlegen</button>${result.duplicates.map((d) => `<button class="button button-light" type="button" data-update-existing="${d.id}">Bestehende Stammposition aktualisieren</button>`).join("")}</div></div>`;
     } catch (x) {
-      status.textContent = x.message;
+      report(x.message, "error");
     }
   }
   function clearDragState() {
@@ -2077,11 +2084,12 @@
       history.replaceCurrent(historySnapshot());
       savedHistoryState = comparableHistoryState();
       dirty = false;
-      status.textContent = "Gespeichert";
+      report(`${isChangeOrder ? "Nachtrag" : "Angebot"} gespeichert.`);
       updateHistoryControls();
       scheduleCalculation();
     } catch (x) {
-      status.textContent = x.message;
+      report(x.message, "error");
+      status.textContent = "Nicht gespeichert";
     } finally {
       saveButton.disabled = false;
     }
@@ -2103,8 +2111,8 @@
   root.querySelector("[data-lock-takeover]")?.addEventListener("click", async (event) => {
     if (!(await CalightModal.confirm({ title: "Bearbeitungssperre übernehmen", content: `Die Sperre von ${lockOwner || "einem anderen Benutzer"} übernehmen? Dessen weitere Speicherzugriffe werden abgewiesen.`, confirmLabel: "Sperre übernehmen", danger: true }))) return;
     event.currentTarget.disabled = true;
-    try { await requestLock(true); event.currentTarget.hidden = true; render(); status.textContent = "Bearbeitungssperre übernommen"; }
-    catch (error) { status.textContent = error.message; event.currentTarget.disabled = false; }
+    try { await requestLock(true); event.currentTarget.hidden = true; render(); report("Bearbeitungssperre übernommen."); }
+    catch (error) { report(error.message, "error"); event.currentTarget.disabled = false; }
   });
   window.addEventListener("pagehide", () => {
     if (!lockToken) return;
