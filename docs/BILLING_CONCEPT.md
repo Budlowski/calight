@@ -1225,3 +1225,156 @@ Filter „Abrechnungsstand“, nur mit Preisrecht: noch nicht bewertet, noch abr
 - Abrechnungsaufstellung bzw. Leistungsnachweis als gemeinsames PDF (5.7). Heute wird je Rapport das vorhandene Rapport-PDF verlinkt.
 - Der Listenfilter „Abrechnungsstand“ nutzt eine SQL-Fassung derselben Regeln (Toleranz 0,0005 Mengeneinheiten); maßgeblich ist `WorkReportBillingState`.
 - Sammelrechnungen über mehrere Aufträge (5.6).
+
+## 22. Zwischenphase 5.4.1 – Auftragsverwaltung, Leistungsstand und Aufmaße
+
+Anlass ist ein Praxistest (Elektro-Rohinstallation, Auftragssumme 4.936,08 €, zwei Teilaufmaße). Die Phase ändert keine Abrechnungsregeln, sondern schafft die Grundlage für 5.5: eine zentrale Leistungsstandsberechnung, ein echtes Leistungsverzeichnis im Auftrag und brauchbare Aufmaßdokumente. Abgleich mit dem Bestand: Aufmaßmodell (2.4), Mehrmengenbestätigung und Nachlassverteilung bleiben unverändert; neu ist nur, was unten aufgeführt ist.
+
+### 22.1 Informationsarchitektur des Auftrags
+
+Fünf Hauptbereiche ohne verschachtelte Reiter:
+
+| Bereich | Inhalt (einklappbare Abschnitte) |
+|---|---|
+| Übersicht | Handlungsbedarf, Auftragsdaten, Vertragswerte, Leistungsstand, Abrechnung, Ausführung und Kosten; Ansprechpartner, Mitarbeiter, Verlauf |
+| Leistungen | Leistungsverzeichnis, Aufmaße mit Gesamtaufmaß, Nachträge, ursprüngliche Auftragsgrundlage |
+| Ausführung | Rapporte, Tagesberichte, Arbeitszeiten, Materialanforderungen, Bestellungen |
+| Abrechnung | unverändert (Phase 5.2–5.4) |
+| Dokumente | unverändert |
+
+- Frühere Direktlinks bleiben gültig: `#measurements` führt auf „Leistungen › Aufmaße“, `#material` auf „Ausführung › Materialanforderungen“, `#execution`, `#billing` und `#documents` unverändert.
+- Kennzahlen sind Navigationsziele (`bereich:abschnitt[:filter]`, z. B. Mehrmengen → Leistungsverzeichnis mit Filter „Mit Mehrmenge“).
+- Abschnitte ohne Daten und ohne Anlegeaktion entfallen. Leere Abschnitte mit Anlegeaktion sind eingeklappt.
+- Rechte und Module wie bisher. Monteure sehen Mengen und Positionszähler, aber keine Werte, Prozentanteile nach Wert, Vertrags- oder Abrechnungsangaben. Kalkulierte Stunden und Kosten der Grundlage sind interne Kalkulation und erfordern `costs.read`.
+- Regieaufträge ohne Leistungsverzeichnis zeigen statt des Leistungsstands die bewerteten Rapporte; es gibt keinen fiktiven Vertragsumsatz.
+- Der Kopfbereich enthält keine doppelten Stammdaten mehr; diese stehen unter „Auftragsdaten“.
+
+### 22.2 Zentrale Leistungsstandsberechnung
+
+`Domain\Order\OrderProgress` ist die einzige Berechnung. Sie wird verwendet von Übersicht, Leistungsverzeichnis, Gesamtaufmaß, PDFs und `MeasurementService::forOrder()::summary`. Es werden keine Summen oder Status gespeichert.
+
+Je Normalposition (M = aufgemessen, V = vereinbart):
+- innerhalb des Vertrags = min(M, V)
+- offener Rest = max(V − M, 0)
+- Mehrmenge = max(M − V, 0)
+
+Beträge werden je Zeile mit dem verbindlichen EP berechnet und kaufmännisch auf Cent gerundet. Der offene Wert ergibt sich als „vereinbart − innerhalb“, damit beide exakt zusammenpassen.
+
+Kennzahlen:
+- **Gewichteter Fortschritt** = Wert innerhalb des Vertrags / Vertragswert. Mehrmengen gleichen Mindermengen nicht aus. Zusätzlich wird „aufgemessen / Vertragswert“ getrennt ausgewiesen.
+- **Prognose Endwert** = Vertragswert + Mehrmengen + ausgeführte Bedarfs-/Alternativpositionen. Es ist ein Hinweiswert, keine Abrechnung.
+
+Sonderfälle:
+
+| Fall | Regel |
+|---|---|
+| Nachlass/Aufschlag | anteilig je Quelle auf die Normalpositionen, gleiche Formel wie beim Aufmaß; Positions- und Titelwerte ohne Nachlass, Quellsumme mit ausgewiesenem Anteil |
+| Pauschalpositionen | normale Menge (1 psch) |
+| Bedarf/Alternative | nicht im Vertragswert, nicht im Fortschritt, keine Mehrmenge; Ausführung getrennt als „Bedarfs-/Alternativpositionen ausgeführt“ |
+| Nachträge | angenommene Nachträge sind eigene Quellen (markiert); offene/abgelehnte erscheinen nicht |
+| Nullpreis | Mengenstatus bestimmbar; wertgewichteter Fortschritt nur, wenn der Vertragswert positiv ist |
+| Vereinbarte Menge 0 | jede Menge ist Mehrmenge; kein Mengenfortschritt |
+| Negative Positionen | gehen mit Vorzeichen in die Werte ein; ist der Vertragswert ≤ 0, ist der Fortschritt „nicht bestimmbar“ (mit Begründung) |
+| Korrekturaufmaße | gehen mit ihrem Vorzeichen in die Summe ein und sind in den Beiträgen je Position als Korrektur gekennzeichnet |
+| Positionen ohne verbindlichen EP | werden wie bisher nicht in das Leistungsverzeichnis übernommen (`OrderBasisPositions`) |
+
+Bekannte Abweichung: Die Nettosummen der einzelnen Aufmaße runden den anteiligen Nachlass je Aufmaß. Die Leistungsstandsberechnung rechnet kumulativ. Bei Nachlass können beide Werte um Cent abweichen (siehe 16.4).
+
+### 22.3 Automatischer Status „Offen“ → „In Bearbeitung“
+
+`OrderWorkRules::startExecution()` läuft in der Transaktion des auslösenden Ereignisses. Auslöser sind:
+- ein abgeschlossenes Aufmaß;
+- ein eingereichter Rapport;
+- ein eingereichter Tagesbericht mit Auftrag.
+
+Der Wechsel wirkt atomar nur auf offene Aufträge und erzeugt einen Verlaufseintrag (`change_kind = advance`, Begründung „Automatisch: …“).
+
+Kein Auslöser sind:
+- Entwürfe;
+- Auftragsanlage beim Einreichen eines Rapports ohne Auftrag (`createOrder`): Die Freigabe solcher Aufträge bleibt Sache des Büros, siehe Sichtbarkeitsregel.
+
+Es gibt keine automatische Rückstufung, keinen automatischen Abschluss und keinen automatischen kaufmännischen Abschluss. Ist alles aufgemessen, erscheint unter Handlungsbedarf nur der Hinweis, den operativen Abschluss zu prüfen.
+
+### 22.4 Aufmaße
+
+- **Live-Summen** im Entwurf: gleiche Regeln wie der Server (Zeilenrundung, anteiliger Nachlass); verbindlich bleibt die Serverberechnung.
+- **Restmengen übernehmen** je Position, je Titel und für alle Positionen:
+  - nur in leere Felder;
+  - nie negative Reste;
+  - keine automatische Mehrmenge;
+  - nicht in Korrekturaufmaßen.
+- **Mehrmengenbestätigung:** Zu bestätigen sind nur neue bzw. erhöhte Mehrmengen, also positive Menge in diesem Aufmaß und Gesamtmenge über der vereinbarten. Bereits bestätigte Mehrmengen früherer Aufmaße bleiben sichtbar („+50 m bestätigt“), ohne erneute Bestätigung. Der Bestätigungsdialog zeigt „bisher bestätigt“ und „neu“. Die Anzeige erfolgt ohne überflüssige Nachkommastellen und mit Einheit („+18 Stk“).
+- **Leistungszeitraum** (Migration `0070`, optional): `service_from`/`service_to`, getrennt vom Aufmaßdatum. Er ist nach dem Abschluss unveränderlich (Trigger `calight_measurement_service_period`) und wird in PDFs und im Gesamtaufmaß ausgewiesen. Für 5.5 dient er als Leistungszeitraum der Abrechnung.
+- **Gesamtaufmaß** (`GET /api/measurements/order/{id}/summary-proof-pdf` bzw. `/summary-pdf`; bewertet nur mit `commercial.read`):
+  - kumuliert aus abgeschlossenen Aufmaßen, optional „bis einschließlich Aufmaß X“ oder bis zu einem Stichtag (Aufmaßdatum);
+  - listet die einbezogenen Teilaufmaße und je Position die Beiträge;
+  - optional mit Unterschriftsfeldern;
+  - erzeugt keine Mengen und wird nicht archiviert, weil es eine Auswertung mit Stand ist.
+- **PDF-Überarbeitung:**
+  - Das bewertete Aufmaß zeigt EP, Betrag, Titelsummen, anteiligen Nachlass und Nettosumme. Vorher unterschied es sich vom Nachweis nur durch die Summentabelle.
+  - Kopfbereich: Auftrag, Angebot, Objekt, Einsatzort und Leistungszeitraum.
+  - Der Tabellenkopf wird nach jedem Seitenumbruch wiederholt; Mehrmengen erscheinen als „+X Einheit“.
+  - Archivierte frühere Stände bleiben unverändert abrufbar. Das neue Layout erhält einen eigenen Archivstand (Layoutkennung im Prüfwert).
+
+### 22.5 Mehr- und Mindermengen – Entscheidung
+
+Umgesetzt in 5.4.1 ist nur die **Sichtbarkeit**:
+- Mehrmengen und offene Reste je Position;
+- Filter im Leistungsverzeichnis;
+- Handlungsbedarf „Mehrmengen – kaufmännische Behandlung prüfen“;
+- Prognose.
+
+Die **kaufmännische Behandlung** wird nicht provisorisch umgesetzt, sondern mit 5.5. Sie braucht eine eigene, historisierte Entscheidung je Position, die die Abrechnung aus Aufmaßen unmittelbar verwendet. Ein Zwischenmodell müsste später ersetzt werden.
+
+Zielmodell (5.5): Je Positionsschlüssel gibt es nur hinzufügbare Entscheidungen. Eine Änderung erfolgt als neue Entscheidung, die vorherige gilt als ersetzt.
+
+Mehrmenge:
+
+| Entscheidung | Bedeutung |
+|---|---|
+| zum Vertragspreis | abrechenbar zum EP |
+| abweichender Preis | mit Begründung |
+| Nachtrag erforderlich | nicht abrechenbar, bis ein Nachtrag angenommen ist |
+| in Klärung | |
+| nicht berechenbar | |
+
+Mindermenge bzw. entfallene Position:
+
+| Entscheidung |
+|---|
+| noch auszuführen |
+| mit Mindermenge abgeschlossen |
+| entfallen |
+| in Klärung |
+
+Regeln:
+- Die Entscheidung ist getrennt von der Mengenbestätigung im Aufmaß.
+- Die ursprüngliche Auftragssumme und historische Aufmaße bleiben unverändert.
+- Keine Doppelzählung mit Nachträgen: Eine Mehrmenge mit „Nachtrag erforderlich“ fließt nach Annahme des Nachtrags nicht zusätzlich in die Prognose ein.
+- „Entfallen“ und „mit Mindermenge abgeschlossen“ senken den offenen Rest, nicht den Vertragswert. Der Fortschritt wird zusätzlich als „bereinigt“ ausgewiesen.
+
+### 22.6 Verbindliche Anforderungen an 5.5 (Abrechnung aus Aufmaßen)
+
+1. Abrechnung aus einem oder mehreren abgeschlossenen Aufmaßen oder aus dem Gesamtaufmaß. Alternativ: alle offenen Leistungen übernehmen.
+2. Auswahl einzelner Positionen und Teilmengen; die abrechenbare Menge ist höchstens aufgemessen − abgerechnet − reserviert.
+3. Reservierung beim Vorbereiten und Doppelabrechnungsschutz per Dienst und Trigger. Es gilt dasselbe Muster wie bei Rapporten: Belegzeilen plus `billing_allocations` mit eigener Positionsreferenz.
+4. Mehrmengen nur gemäß Entscheidung (22.5); Abschläge bleiben getrennt und werden erst in der Schlussrechnung verrechnet (5.5/5.8).
+5. Korrekturaufmaße: eine Unterschreitung bereits abgerechneter Mengen nur mit Hinweis bzw. Bestätigung. Abgerechnete Mengen werden nie still geändert.
+6. Leistungszeitraum automatisch aus den Leistungszeiträumen bzw. Aufmaßdaten der verwendeten Aufmaße.
+7. Positionen werden nie neu eingegeben, sondern stets aus Grundlage, Nachträgen und Aufmaßen übernommen.
+8. Nachvollziehbare Verbindung Aufmaß → Abrechnung → externe Rechnung, in beide Richtungen sichtbar (Aufmaßdetail: Spalte „abgerechnet“).
+9. Nachträgliche Zuordnung von Aufmaßleistungen zu bereits erfassten Rechnungen (wie 5.4).
+10. Kumulativ gerundeter Nachlass (8.5); Rundungsabweichungen werden ausgewiesen.
+11. Herstellerneutral: keine Annahmen über die externe Buchhaltungssoftware.
+
+### 22.7 Später (nur Konzept)
+
+Die schnelle Direkteingabe der Menge je Position bleibt erhalten. Die folgenden Punkte sind optionale Erweiterungen:
+- Mengenermittlung mit Rechenansätzen;
+- Raum-/Geschosszuordnung;
+- mehrere Rechenzeilen je Position;
+- einfache Formeln;
+- Fotos/Anlagen je Position;
+- Bemerkung je Aufmaßposition (benötigt eine additive Spalte an `measurement_items`, Ausgabe im PDF);
+- optimierte mobile Erfassung;
+- Unterschriftsfelder im Einzelaufmaß-PDF (heute nur im Gesamtaufmaß, weil Einzelaufmaße je Stand archiviert werden).
