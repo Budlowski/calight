@@ -1378,3 +1378,78 @@ Die schnelle Direkteingabe der Menge je Position bleibt erhalten. Die folgenden 
 - Bemerkung je Aufmaßposition (benötigt eine additive Spalte an `measurement_items`, Ausgabe im PDF);
 - optimierte mobile Erfassung;
 - Unterschriftsfelder im Einzelaufmaß-PDF (heute nur im Gesamtaufmaß, weil Einzelaufmaße je Stand archiviert werden).
+
+## 23. Zwischenphase 5.4.2 – UI-Konsolidierung der Auftragsverwaltung
+
+Phase 5.4.2 ist eine reine Konsolidierung der Oberfläche. Sie bringt keine neue Abrechnungslogik und keine Migration. Alle Werte stammen weiterhin aus `OrderProgress`, `BillingCalculator` und `PlannedEffort`.
+
+### 23.1 Übersicht
+
+- **Auftragskopf:** Nummer und Titel, operativer Status, kaufmännischer Status (nur mit Berechtigung, ab „Abgeschlossen“), Auftragsart, Kunde, Objekt, Auftragsdatum und Angebot. Der Kopf bleibt in allen Bereichen sichtbar. Die Statusaktion heißt „Auftrag abschließen“.
+- **Kennzahlenzeile** im Dashboard-Stil mit höchstens fünf Kennzahlen, je nach Auftragsart und Berechtigung:
+  - Angebotsauftrag: Auftragswert (ursprünglich + Nachträge), Aufgemessen, Leistungsfortschritt, Bereits abgerechnet, Prognose.
+  - Regieauftrag: bewertete Rapporte, noch abrechenbar, abgerechnet.
+  - Monteure: Mengen bzw. Positionen statt Werten.
+- **Handlungsbedarf** im Stil von `dash-todo`. Er zeigt nur Punkte, bei denen etwas zu tun ist, jeweils mit Direktziel; ohne solche Punkte entfällt der Bereich. Die Punkte sind:
+  - Auftrag nicht freigegeben, obwohl Rapporte eingereicht sind;
+  - Mengenüberschreitungen (Ziel: LV mit Filter „Mehrmenge“);
+  - Rapporte zur Bewertung;
+  - Aufmaßentwürfe;
+  - offene Nachträge;
+  - vorbereitete Abrechnungen und Entwürfe, mit Hinweis auf eine fehlende Rechnungsanschrift;
+  - Beträge ohne Leistungszuordnung;
+  - ungeprüfter Altbestand;
+  - als dezente Hinweise: „alle Positionen aufgemessen“ und „noch keine Arbeitszeiten erfasst“.
+- **Drei Auswertungsbereiche** im Stil der Kalkulationsübersicht:
+  1. **Leistungsstand.** Bezugsgröße ist der aktuelle Vertragswert: grün = innerhalb des Vertrags, grau = offen. Mehrmengen stehen in einer eigenen orangefarbenen Zeile auf derselben Skala (Praxisfall: 90,80 %, +467,26 €).
+  2. **Abrechnungsstand.** Bezugsgröße ist der Auftragswert bzw. bei Überschreitung die berechnete Summe. Die Begriffe sind: Auftragswert, bereits abgerechnet (davon Abschläge), vorbereitet, **Restlicher Auftragswert** (ersetzt „Noch abrechenbar (Vertrag)“), über dem Auftragswert berechnet, Rapportleistungen noch abrechenbar, ohne Zuordnung. Bis 5.5 wird kein abrechenbarer Betrag aus Vertrags- oder Aufmaßwerten abgeleitet. Aufgemessene Leistungen erscheinen nur als Information (auch im Reiter „Abrechnung“). Ohne vereinbarte Summe (Regie) dienen die abrechenbaren Rapportleistungen als Bezugsgröße.
+  3. **Ausführung und Kosten.** Leistungsfortschritt und Stundenverbrauch werden als zwei gleich skalierte Balken gezeigt. Die Skala reicht bis zum größeren Wert, mindestens 100 %. Der Anteil über 100 % ist orange. Kennzahlen: kalkuliert, erfasst, verbleibend bzw. überschritten. Es gibt keine Gewinn- oder Verlustaussage.
+
+### 23.2 Kalkulierte Stunden und Kosten (`PlannedEffort`)
+
+Kalkulierte Stunden und Kosten ergeben sich als Summe aus der Auftragsgrundlage und allen angenommenen Nachträgen (`calculation.analysis` des jeweiligen unveränderlichen Stands).
+- Fehlt einer Quelle die Auswertung, ist das Ergebnis als unvollständig gekennzeichnet und die Quelle wird genannt.
+- Ohne jede auswertbare Quelle ist das Budget unbekannt (`null`): Es wird weder 0 h noch 0 % angezeigt.
+- Sichtbar nur mit `costs.read`.
+- Regieaufträge zeigen kein Stundenbudget.
+
+Für Phase 6 (Nachkalkulation) heißt das: Die Planbasis ist die Kalkulation der Stände. Nachträge ohne Auswertung bleiben ausgewiesen, statt sie zu schätzen.
+
+### 23.3 Leistungsverzeichnis
+
+- Eigene Spalte für die Einheit.
+- Je Titel ein wertgewichteter Fortschritt: innerhalb des Vertrags / vereinbarter Titelwert, aus `OrderProgress`. Er bleibt auch bei eingeklapptem Titel sichtbar. Praxisfall: Titel 1 86,93 %, Titel 2 95,55 %.
+- Werkzeugleiste und Tabellenkopf bleiben beim Scrollen sichtbar (breite Bildschirme).
+- Ein Chevron je Position öffnet die Beiträge der einzelnen Aufmaße.
+- Ist ein Filter aktiv, weist ein Hinweis darauf hin, dass sich die Summen weiter auf den gesamten Auftrag beziehen.
+- Suche, Filter und eingeklappte Titel bleiben je Auftrag in der Sitzung erhalten (`sessionStorage`); ein Filter-Direktlink hat Vorrang.
+
+### 23.4 Aufmaße
+
+- **Gesamtaufmaß als Dialog.** Der Stand ist eindeutig wählbar: alle Aufmaße, bis Aufmaß oder bis Stichtag. Unterschriftsfelder sind optional. Ausgaben: „Nachweis ohne Preise“ und „Bewertet“ (nur mit `commercial.read`).
+- **Abgeschlossenes Aufmaß als Dokument.** Statt eines gesperrten Formulars zeigt die Ansicht das Datum, den Leistungszeitraum und Bemerkungen (nur wenn vorhanden). Standardmäßig sind nur die Positionen dieses Aufmaßes sichtbar; ein Filter blendet alle Vertragspositionen ein.
+- **Kumulierter Stand** aus `MeasurementService::detail()['cumulative']`: bisher, dieses Aufmaß, kumuliert, davon Mehrmengen.
+  - Der Stand ist historisch: Als „bisher“ zählen nur vorher abgeschlossene Aufmaße, spätere ändern die Ansicht nicht.
+  - Die Werte sind für Monteure gesperrt.
+  - Praxisfall AM2: 2.984,20 / 1.964,94 / 4.949,14 / 467,26.
+- **Für 5.5 vorgesehen:** ein Abrechnungsstatus je Aufmaß (nicht / teilweise / vollständig abgerechnet) aus den Zuordnungen nach 22.6. Er wird erst mit der Aufmaßabrechnung eingeführt und nicht vorher gespeichert.
+
+### 23.5 Ausführung
+
+- Kurzübersicht mit Direktaktionen über die vorhandenen Wege: Rapport-Dialog, Tagesbericht anlegen, Zeitauswertung des Auftrags, Material.
+- Aktionen stehen im Abschnittskopf und bleiben auch bei eingeklapptem Abschnitt erreichbar.
+- „Material und Bestellungen“ ist ein gemeinsamer Abschnitt.
+- Welche Abschnitte geöffnet sind, merkt sich das Gerät je Auftrag (`localStorage`); Direktlinks haben Vorrang.
+- Es gibt keinen neuen Erfassungsweg. Eine Arbeitszeiterfassung mit vorbelegtem Auftrag existiert nicht, daher führt die Aktion zur Zeitauswertung.
+
+### 23.6 Automatisch angelegte Aufträge
+
+Ein Auftrag, den ein Monteur beim Einreichen eines Rapports automatisch anlegt, bleibt ausdrücklich „Offen“. Andere Ereignisse geben ihn ebenfalls nicht frei. Büronutzer mit `orders.write` sehen im Handlungsbedarf „Auftrag noch nicht freigegeben“; der Hinweis führt zur Statusaktion im Kopf, ohne sie auszulösen.
+
+### 23.7 Kleinere Bereinigungen
+
+- Die Abrechnungsliste zeigt keine Zusätze „· geändert“ bzw. „· vorbereitet“ mehr. Die Bedeutung des Datums steht im Tooltip (Rechnungsdatum, vorbereitet am, zuletzt geändert).
+- Mitarbeiter werden als „Name · Nr. X“ angezeigt.
+- „Rapporte übernehmen“ ist nur aktiv, wenn übernehmbare Rapportleistungen vorliegen; sonst ist die Aktion deaktiviert und mit Hinweis versehen.
+- Eine einzelne weitere Aktion im Aufmaß steht direkt als Schaltfläche da.
+- Ungültige Icon-Namen (`alert-triangle`, `list-checks`) wurden ersetzt.
