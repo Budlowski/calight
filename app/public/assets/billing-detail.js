@@ -2,6 +2,8 @@
 // unveränderlicher Stand), Rechnung erfassen, verwerfen, Referenzdaten berichtigen, Rechnungs-PDF
 // und Verlauf. „Entwurf speichern“ und „Vorbereiten“ stehen gemeinsam in der Kopfleiste; vor dem
 // Vorbereiten werden ungespeicherte Eingaben gespeichert, bei Fehlern bleiben sie erhalten.
+// Phase 5.4: Rapportleistungen übernehmen (Herkunft je Zeile), Leistungsnachweise und nachträgliche
+// Leistungszuordnung zu erfassten Rechnungen.
 (() => {
   "use strict";
 
@@ -77,19 +79,26 @@
     if (!lines.length) return '<p class="empty-state">Keine Positionen.</p>';
     const total = lines.reduce((sum, line) => sum + exact.toUnits(line.lineTotal, 2), 0n);
     return `<div class="measurement-table-wrap"><table class="measurement-totals billing-lines-table">${colgroup(false)}${head(false)}
-      <tbody>${lines.map((line, index) => `<tr><td>${index + 1}</td><td>${esc(line.kindLabel)}</td><td class="billing-line-text">${esc(line.description)}</td>
+      <tbody>${lines.map((line, index) => `<tr><td>${index + 1}</td><td>${sourceLabel(line)}</td><td class="billing-line-text">${esc(line.description)}</td>
         <td class="m-num">${line.quantity !== null ? esc(format.number(line.quantity, 3)) : ""}</td><td>${esc(line.unit)}</td>
         <td class="m-num">${line.unitPrice !== null ? esc(B.money(line.unitPrice)) : ""}</td><td class="m-num">${esc(B.money(line.lineTotal))}</td></tr>`).join("")}</tbody>
       <tfoot><tr class="billing-total-row"><th colspan="6">Summe netto</th><th class="m-num">${esc(B.money(exact.fromUnits(total, 2)))}</th></tr></tfoot></table></div>`;
   }
+
+  /** Art bzw. Herkunft einer Zeile; Rapportleistungen verweisen auf ihren Rapport. */
+  const sourceLabel = (line) => (line.kind === "work_report_item" && line.workReportId
+    ? `<a href="/work-reports/${encodeURIComponent(line.workReportId)}">Rapport ${esc(line.workReportNumber || "")}</a>${line.stale ? '<small class="billing-hint">Bewertung geändert</small>' : ""}`
+    : esc(line.kindLabel));
 
   // --- Entwurf bearbeiten ---------------------------------------------------
   const decimalText = (value) => (value === null || value === undefined || value === "" ? "" : String(value).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "").replace(".", ","));
   const moneyText = (value) => (value === null || value === undefined || value === "" ? "" : String(value).replace(".", ","));
 
   const lineRow = (line, kinds) => {
+    if (line.kind === "work_report_item") return reportLineRow(line);
     const progress = line.kind === "progress_amount";
-    const entries = Object.entries(kinds);
+    // Rapportleistungen entstehen nur über „Rapporte übernehmen“, nie durch Umstellen der Art.
+    const entries = Object.entries(kinds).filter(([key]) => key !== "work_report_item");
     const kind = entries.length > 1
       ? `<select name="kind" aria-label="Art">${entries.map(([key, label]) => `<option value="${esc(key)}"${key === line.kind ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>`
       : `<input type="hidden" name="kind" value="${esc(entries[0]?.[0] ?? line.kind)}"><span class="muted">${esc(entries[0]?.[1] ?? "")}</span>`;
@@ -104,8 +113,23 @@
       <td><button class="icon-button icon-button-danger" type="button" data-remove-line data-icon="trash" title="Position entfernen" aria-label="Position entfernen"></button></td>
     </tr>`;
   };
+  /** Rapportleistung: Herkunft fest, Einheit und Preis aus der Leistungsbewertung; Menge für Teilabrechnung änderbar. */
+  const reportLineRow = (line) => `<tr data-line data-report-line>
+      <td class="billing-line-number" data-line-number></td>
+      <td><input type="hidden" name="kind" value="work_report_item"><input type="hidden" name="workReportItemId" value="${esc(line.workReportItemId)}">
+        <a href="/work-reports/${encodeURIComponent(line.workReportId)}" target="_blank" rel="noopener">Rapport ${esc(line.workReportNumber || "")}</a>
+        ${line.stale ? '<small class="billing-hint">Bewertung geändert – bitte entfernen und neu übernehmen</small>' : ""}</td>
+      <td><textarea name="description" rows="2" maxlength="500" aria-label="Beschreibung">${esc(line.description ?? "")}</textarea></td>
+      <td><input name="quantity" inputmode="decimal" value="${esc(decimalText(line.quantity))}" aria-label="Menge">${line.availableQuantity !== null && line.availableQuantity !== undefined
+        ? `<small class="muted">verfügbar ${esc(B.quantityText(line.availableQuantity))}</small>` : ""}</td>
+      <td><input name="unit" value="${esc(line.unit ?? "")}" aria-label="Einheit" readonly tabindex="-1"></td>
+      <td><input name="unitPrice" value="${esc(moneyText(line.unitPrice))}" aria-label="Einzelpreis (aus der Leistungsbewertung)" readonly tabindex="-1"></td>
+      <td class="m-num"><span data-line-total></span></td>
+      <td><button class="icon-button icon-button-danger" type="button" data-remove-line data-icon="trash" title="Position entfernen" aria-label="Position entfernen"></button></td>
+    </tr>`;
   const validDecimal = (value) => value !== "" && exact.DECIMAL_PATTERN.test(value);
   const readLine = (row) => ({
+    workReportItemId: row.querySelector("[name=workReportItemId]")?.value || undefined,
     kind: row.querySelector("[name=kind]").value,
     description: row.querySelector("[name=description]").value.trim(),
     quantity: row.querySelector("[name=quantity]") ? B.amountInput(row.querySelector("[name=quantity]").value) : "",
@@ -168,7 +192,8 @@
       <div class="measurement-table-wrap"><table class="measurement-totals billing-lines-table billing-lines-edit">${colgroup(true)}${head(true)}
         <tbody data-lines>${lines.map((line) => lineRow(line, kinds)).join("")}</tbody>
         <tfoot><tr class="billing-total-row"><th colspan="6">Summe netto</th><th class="m-num" data-draft-total></th><th></th></tr></tfoot></table></div>
-      <div><button class="button button-light button-small" type="button" data-add-line data-icon="plus">Position hinzufügen</button></div>
+      <div class="form-actions billing-line-actions"><button class="button button-light button-small" type="button" data-add-line data-icon="plus">Position hinzufügen</button>
+        ${billing.permissions.addWorkReports ? '<button class="button button-light button-small" type="button" data-add-reports data-icon="clipboard-check">Rapporte übernehmen</button>' : ""}</div>
       ${B.field("Interne Bemerkung (optional)", `<textarea name="notes" rows="2" maxlength="2000">${esc(billing.notes)}</textarea>`)}
       <p class="field-error" data-draft-error hidden></p>
     </form>`;
@@ -185,6 +210,7 @@
       previewTotals(editor);
     });
     editor.addEventListener("click", (event) => {
+      if (event.target.closest("[data-add-reports]")) addReports(editor).catch(showDraftError);
       if (event.target.closest("[data-add-line]")) {
         editor.querySelector("[data-lines]").insertAdjacentHTML("beforeend", lineRow({ kind: firstKind }, kinds));
         editor.querySelector("[data-lines] [data-line]:last-child [name=description]").focus();
@@ -203,6 +229,44 @@
       save().catch(showDraftError);
     });
     previewTotals(editor);
+  }
+
+  /**
+   * Rapporte übernehmen: verfügbare Leistungen des Auftrags auswählen und als Rapportzeilen anhängen.
+   * Bereits im Entwurf enthaltene Positionen werden nicht doppelt übernommen; gespeichert wird mit dem Entwurf.
+   */
+  async function addReports(editor) {
+    const overview = await api(`/api/billings/order/${encodeURIComponent(billing.order.id)}/work-reports`);
+    const present = new Set([...editor.querySelectorAll("[name=workReportItemId]")].map((input) => input.value));
+    const offered = overview.reports.filter((report) => report.selectable && report.items.some((item) => item.availableQuantity !== "0.000" && !present.has(item.id)));
+    if (overview.reviewPending) throw new Error("Der Abrechnungsstand dieses Auftrags ist noch ungeprüft. Bitte zuerst bestehende Rechnungen klären.");
+    if (!offered.length) throw new Error("Es gibt keine weiteren abrechenbaren Rapportleistungen zu diesem Auftrag.");
+    const content = document.createElement("div");
+    content.className = "form-stack";
+    content.innerHTML = `${B.reportTable(offered, { selected: offered.length === 1 ? [offered[0].id] : [], evaluate: false })}
+      <small class="muted">Übernommen wird je Position die noch verfügbare Menge; für eine Teilabrechnung die Menge anschließend anpassen.</small>`;
+    B.bindReportSelection(content);
+    const ok = await CalightModal.open({ title: "Rapporte übernehmen", content, wide: true, actions: [{ label: "Abbrechen", value: false }, { label: "Übernehmen", value: true, primary: true }] });
+    if (!ok) return;
+    const chosen = offered.filter((report) => B.selectedReports(content).includes(report.id));
+    if (!chosen.length) return;
+    const body = editor.querySelector("[data-lines]");
+    // Vorbereitete leere Eingabezeile ersetzen.
+    body.querySelectorAll("[data-line]").forEach((row) => { if (blank(readLine(row))) row.remove(); });
+    for (const report of chosen) {
+      for (const item of report.items) {
+        if (item.availableQuantity === "0.000" || present.has(item.id)) continue;
+        body.insertAdjacentHTML("beforeend", reportLineRow({ workReportItemId: item.id, workReportId: report.id, workReportNumber: report.number,
+          description: item.description, quantity: item.availableQuantity, availableQuantity: item.availableQuantity, unit: item.unit, unitPrice: item.unitPrice }));
+      }
+      // Leistungszeitraum um die tatsächlichen Leistungstage erweitern.
+      if (!editor.elements.periodFrom.value || report.workDate < editor.elements.periodFrom.value) editor.elements.periodFrom.value = report.workDate;
+      const to = report.workDateTo || report.workDate;
+      if (!editor.elements.periodTo.value || to > editor.elements.periodTo.value) editor.elements.periodTo.value = to;
+    }
+    setDirty(true);
+    previewTotals(editor);
+    Calight.toast(`${chosen.length === 1 ? "Rapport" : "Rapporte"} übernommen. Bitte den Entwurf speichern.`);
   }
 
   const showDraftError = (exception) => {
@@ -283,6 +347,31 @@
     container.innerHTML = `${linesTable(billing.lines)}${billing.notes ? `<p class="muted">Interne Bemerkung: ${esc(billing.notes)}</p>` : ""}`;
   }
 
+  /** Leistungsnachweise (verknüpfte Rapporte) und nachträgliche Leistungszuordnungen. */
+  function renderSources() {
+    const section = root.querySelector("[data-sources-section]");
+    const p = billing.permissions;
+    section.hidden = !billing.workReports.length && !billing.allocations.length && !p.allocate;
+    if (section.hidden) return;
+    root.querySelector("[data-sources-actions]").innerHTML = p.allocate
+      ? '<button class="button button-light button-small" type="button" data-allocate data-icon="link">Rapportleistungen zuordnen</button>' : "";
+    const reports = billing.workReports.length ? `<div class="offer-detail-list">${billing.workReports.map((report) => `<div class="offer-detail-row">
+        <a class="offer-detail-main" href="/work-reports/${encodeURIComponent(report.id)}"><strong>Rapport ${esc(report.number)}</strong><small>${esc(B.period(report.workDate, report.workDateTo || report.workDate))}${report.superseded ? " · durch Korrektur ersetzt" : ""}</small></a>
+        <a class="table-action" data-icon="file-down" href="${esc(report.pdfUrl)}" target="_blank" rel="noopener">Leistungsnachweis (PDF)</a></div>`).join("")}</div>`
+      : '<p class="empty-state">Keine Rapporte verknüpft.</p>';
+    const allocations = billing.allocations.length ? `<h3>Nachträglich zugeordnete Leistungen <small class="muted">${esc(B.money(billing.allocatedNetTotal))} netto · Rechnungsbetrag unverändert</small></h3>
+      <div class="measurement-table-wrap"><table class="measurement-totals billing-allocation-table"><thead><tr><th>Rapport</th><th>Leistung</th><th class="m-num">Menge</th><th class="m-num">Betrag</th><th>Zugeordnet</th><th></th></tr></thead>
+      <tbody>${billing.allocations.map((entry) => `<tr class="${entry.direction === "reverse" || entry.reversed ? "billing-discarded" : ""}">
+        <td><a href="/work-reports/${encodeURIComponent(entry.workReportId)}">${esc(entry.workReportNumber)}</a></td>
+        <td class="billing-line-text">${esc(entry.description || "")}${entry.direction === "reverse" ? '<small class="billing-hint">Aufhebung</small>' : ""}${entry.reason ? `<small class="muted">${esc(entry.reason)}</small>` : ""}</td>
+        <td class="m-num">${entry.direction === "reverse" ? "−" : ""}${esc(B.quantityText(entry.quantity))} ${esc(entry.unit || "")}</td>
+        <td class="m-num">${entry.direction === "reverse" ? "−" : ""}${esc(B.money(entry.amount))}</td>
+        <td>${esc(entry.userName)}<small class="muted">${esc(format.dateTime(entry.at))}</small></td>
+        <td>${p.allocate && entry.direction === "allocate" && !entry.reversed ? `<button class="table-action" type="button" data-reverse="${esc(entry.id)}" data-icon="x">Aufheben</button>` : ""}</td>
+      </tr>`).join("")}</tbody></table></div>` : "";
+    root.querySelector("[data-sources]").innerHTML = reports + allocations;
+  }
+
   function renderFiles() {
     const section = root.querySelector("[data-files-section]");
     section.hidden = billing.status === "draft" && !billing.files.length;
@@ -310,6 +399,7 @@
   function render() {
     renderHeader();
     renderContent();
+    renderSources();
     renderFiles();
     renderHistory();
   }
@@ -334,6 +424,27 @@
         await api(`/api/billings/${encodeURIComponent(id)}`, { method: "DELETE", body: { version: billing.version } });
         setDirty(false);
         location.assign(billing.order ? `/orders/${encodeURIComponent(billing.order.id)}#billing` : "/billings");
+      }
+    } catch (exception) {
+      fail(exception);
+    }
+  });
+
+  root.querySelector("[data-sources-section]").addEventListener("click", async (event) => {
+    const target = event.target.closest("button");
+    if (!target) return;
+    try {
+      if (target.matches("[data-allocate]")) {
+        await B.allocationDialog({ orderId: billing.order.id, billingId: id, onDone: () => reload("Leistungen zugeordnet.").catch(fail) });
+      } else if (target.matches("[data-reverse]")) {
+        const reasonForm = document.createElement("form");
+        reasonForm.className = "form-stack";
+        reasonForm.innerHTML = `<p>Die Zuordnung bleibt sichtbar und wird durch eine Gegenbuchung aufgehoben. Die Leistung ist danach wieder abrechenbar.</p>${B.field("Begründung", '<textarea name="reason" rows="2" maxlength="500" required></textarea>', { required: true })}`;
+        const confirmed = await CalightModal.open({ title: "Zuordnung aufheben", content: reasonForm, initialFocus: "[name=reason]",
+          actions: [{ label: "Abbrechen", value: false }, { label: "Aufheben", value: true, primary: true, validate: true }] });
+        if (!confirmed) return;
+        await api(`/api/billings/${encodeURIComponent(id)}/allocations/${encodeURIComponent(target.dataset.reverse)}/reverse`, { method: "POST", body: { reason: reasonForm.elements.reason.value.trim() } });
+        await reload("Zuordnung aufgehoben.");
       }
     } catch (exception) {
       fail(exception);

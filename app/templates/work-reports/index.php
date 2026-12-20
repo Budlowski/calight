@@ -21,6 +21,17 @@
             <option value="confirmed">Vom Kunden bestätigt</option>
             <option value="none">Ohne Bestätigung</option>
         </select>
+        <?php if ($canProcess): ?>
+        <select data-billing-filter aria-label="Abrechnungsstand">
+            <option value="">Alle Abrechnungsstände</option>
+            <option value="not_evaluated">Noch nicht bewertet</option>
+            <option value="open">Noch abrechenbar</option>
+            <option value="billable">Abrechenbar (noch nichts abgerechnet)</option>
+            <option value="partial">Teilweise abgerechnet oder vorbereitet</option>
+            <option value="billed">Vollständig abgerechnet oder vorbereitet</option>
+            <option value="not_billable">Nicht abrechenbar / vertraglich enthalten</option>
+        </select>
+        <?php endif; ?>
         <select data-customer-filter aria-label="Kunde"><option value="">Alle Kunden</option></select>
         <select data-assignment-filter aria-label="Auftragszuordnung">
             <option value="">Mit und ohne Auftrag</option>

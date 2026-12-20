@@ -1,7 +1,8 @@
 // Auftragsreiter „Abrechnung“ (Phase 5.2, überarbeitet in 5.2.1): Kennzahlen aus BillingCalculator
 // passend zur Auftragsart, bewertete Rapporte als gesonderte Information, Belege, Prüfstand des
-// Altbestands [E11] und Rechnungsempfänger. Unbekannte Werte werden nie als 0 € angezeigt; offene
-// oder noch abrechenbare Leistungen werden erst mit der Rapport-/Aufmaßintegration ermittelt.
+// Altbestands [E11] und Rechnungsempfänger. Unbekannte Werte werden nie als 0 € angezeigt.
+// Phase 5.4: abrechenbare Leistungen aus Rapporten mit Auswahl („Auswahl abrechnen“) und
+// nachträglicher Zuordnung zu erfassten Rechnungen.
 (() => {
   "use strict";
 
@@ -13,6 +14,7 @@
   const orderNumber = panel.dataset.billingOrderNumber;
   const orderTitle = panel.dataset.billingOrderTitle;
   let data = null;
+  let showBilled = false;
 
   function render() {
     const s = data.summary;
@@ -28,6 +30,7 @@
     panel.innerHTML = `
       ${message.join("")}
       <section class="order-value-summary billing-summary" aria-label="Abrechnungsstand">${metrics(s).join("")}</section>
+      ${reportSection()}
       <section class="card">
         <div class="section-heading">
           <div><h2><span class="section-icon" data-icon="badge-euro" aria-hidden="true"></span>Abrechnungen und Rechnungen (${data.billings.length})</h2><span class="muted">${esc(s.state.label)}</span></div>
@@ -52,6 +55,29 @@
       ${data.review.reviewedAt ? `<p class="muted">Abrechnungsstand geprüft am ${esc(format.dateTime(data.review.reviewedAt))}${data.review.reviewedByName ? ` von ${esc(data.review.reviewedByName)}` : ""}.</p>` : ""}`;
   }
 
+  /** Abrechenbare Leistungen aus Rapporten (Phase 5.4): Auswahl, Bewertung, Zuordnung. */
+  function reportSection() {
+    const overview = data.workReportBilling;
+    if (!overview || !overview.reports.length) return "";
+    const done = ["billed", "not_billable", "included"];
+    const visible = overview.reports.filter((report) => showBilled || (!done.includes(report.billingStatus) && !report.superseded));
+    const hidden = overview.reports.length - visible.length;
+    const canBill = overview.permissions.create;
+    const invoices = data.billings.some((billing) => billing.status === "booked");
+    return `<section class="card form-stack" data-report-section>
+      <div class="section-heading">
+        <div><h2><span class="section-icon" data-icon="clipboard-check" aria-hidden="true"></span>Abrechenbare Leistungen aus Rapporten</h2>
+          <span class="muted">${esc(B.money(overview.totals.availableAmount))} noch abrechenbar${overview.totals.pendingCount ? ` · ${esc(format.count(overview.totals.pendingCount, "Rapport", "Rapporte"))} noch nicht bewertet` : ""}</span></div>
+        <div class="form-actions">
+          ${hidden || showBilled ? `<label class="check-inline"><input type="checkbox" data-show-billed${showBilled ? " checked" : ""}> Vollständig abgerechnete anzeigen${hidden ? ` (${hidden})` : ""}</label>` : ""}
+          ${canBill ? '<button class="button" type="button" data-bill-selection data-icon="check" disabled>Auswahl abrechnen</button>' : ""}
+        </div>
+      </div>
+      ${overview.reviewPending ? '<p class="notice notice-warning">Vor der Abrechnung von Rapporten bitte bestehende externe Rechnungen dieses Altauftrags klären: erfassen, Rapportleistungen zuordnen („Rechnung zuordnen“) und den Abrechnungsstand als geprüft markieren.</p>' : ""}
+      <div data-report-table>${B.reportTable(visible, { selectable: canBill, evaluate: overview.permissions.evaluate, allocate: invoices && data.permissions.record })}</div>
+    </section>`;
+  }
+
   /**
    * Kennzahlen nach Auftragsart: mit vereinbarter Summe Vertragswerte und Restwert; ohne Summe
    * (Regie) keine Platzhalter, sondern bewertete Rapporte, Berechnetes und Vorbereitetes.
@@ -62,13 +88,15 @@
       + (s.progressNetTotal !== "0.00" ? ` · davon Abschläge ${esc(B.money(s.progressNetTotal))}` : "")
       + (s.unassignedNetTotal !== "0.00" ? ` · ${esc(B.money(s.unassignedNetTotal))} ohne Leistungszuordnung` : "");
     const tiles = [];
-    const reports = data.workReports;
+    const reports = data.workReportBilling?.totals;
+    const hasReports = Boolean(data.workReportBilling?.reports.length);
     if (s.currentContractNetTotal !== null) {
       tiles.push(tile("Auftragswert netto", esc(B.money(s.currentContractNetTotal)),
         `Auftrag ${esc(B.money(s.originalNetTotal))} + Nachträge ${esc(B.money(s.acceptedAddendaNetTotal))}`));
-    } else if (reports?.evaluatedCount) {
-      tiles.push(tile("Bewertete Rapporte", esc(B.money(reports.evaluatedNetTotal)),
-        `${esc(format.count(reports.evaluatedCount, "gültiger Rapport", "gültige Rapporte"))}${reports.pendingCount ? ` · ${esc(format.count(reports.pendingCount, "weiterer unbewertet", "weitere unbewertet"))}` : ""} · kein offener Betrag`));
+    } else if (hasReports) {
+      // Regie: bewertete Leistungen und noch abrechenbarer Anteil, jeweils aus den Rapporten nachvollziehbar.
+      tiles.push(tile("Bewertete Leistungen", esc(B.money(reports.evaluatedAmount)),
+        `abrechenbar ${esc(B.money(reports.billableAmount))}${reports.pendingCount ? ` · ${esc(format.count(reports.pendingCount, "Rapport", "Rapporte"))} noch nicht bewertet` : ""}`));
     }
     tiles.push(tile("Bereits berechnet", esc(B.money(s.invoicedNetTotal)), invoicedNote));
     if (s.counts.prepared || s.currentContractNetTotal !== null) tiles.push(tile("Zur Abrechnung vorbereitet", esc(B.money(s.preparedNetTotal))));
@@ -78,6 +106,9 @@
       const note = s.contractOverrunNetTotal && s.contractOverrunNetTotal !== "0.00"
         ? `${esc(B.money(s.contractOverrunNetTotal))} über dem Auftragswert berechnet` : `Auftragswert abzüglich berechneter Beträge${deviation}`;
       tiles.push(tile("Restlicher Auftragswert netto", remaining, note, true));
+    } else if (hasReports) {
+      tiles.push(tile("Noch abrechenbar", esc(B.money(reports.availableAmount)),
+        `Rapportleistungen: abgerechnet ${esc(B.money(reports.billedAmount))} · vorbereitet ${esc(B.money(reports.reservedAmount))}`, true));
     }
     return tiles;
   }
@@ -115,10 +146,33 @@
     });
   }
 
+  panel.addEventListener("change", (event) => {
+    if (event.target.matches("[data-show-billed]")) {
+      showBilled = event.target.checked;
+      render();
+      return;
+    }
+    const button = panel.querySelector("[data-bill-selection]");
+    const table = event.target.closest("[data-report-table]");
+    if (table && event.target.matches("[data-report-all]")) table.querySelectorAll("[data-report]").forEach((box) => (box.checked = event.target.checked));
+    if (button && table) {
+      const count = B.selectedReports(panel.querySelector("[data-report-table]")).length;
+      button.disabled = count === 0;
+      button.textContent = count > 1 ? `Auswahl abrechnen (${count})` : "Auswahl abrechnen";
+    }
+  });
+
   panel.addEventListener("click", async (event) => {
     const button = event.target.closest("button");
     if (!button) return;
     try {
+      if (button.matches("[data-bill-selection]")) {
+        const reportIds = B.selectedReports(panel.querySelector("[data-report-table]"));
+        if (reportIds.length) await B.billReports({ orderId, reportIds, openDrafts: data.workReportBilling.openDrafts, onDone: (billing) => location.assign(B.href(billing)) });
+      }
+      if (button.matches("[data-allocate-report]")) {
+        await B.allocationDialog({ orderId, reportId: button.dataset.allocateReport, onDone: () => { Calight.toast("Leistungen zugeordnet."); load().catch(fail); } });
+      }
       if (button.matches("[data-new]")) B.newDraftDialog({ order: order(), context: data, kinds: data.kinds, onDone: (billing) => location.assign(B.href(billing)) });
       if (button.matches("[data-record]")) B.recordDialog({ order: order(), context: data, kinds: data.kinds, onDone: () => { Calight.toast("Rechnung erfasst."); load().catch(fail); } });
       if (button.matches("[data-recipient]")) recipientDialog();

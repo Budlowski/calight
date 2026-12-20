@@ -64,7 +64,7 @@ $mobile = (bool) ($mobile ?? false); ?>
         <label><span class="field-label">Bemerkungen (optional)</span><textarea name="notes" rows="2" maxlength="5000"></textarea></label>
     </form>
 
-    <section class="card form-stack work-report-billing" data-billing-section hidden>
+    <section class="card form-stack work-report-billing" id="leistungsbewertung" data-billing-section hidden>
         <div class="step-section-heading">
             <span class="section-icon" data-icon="badge-euro" aria-hidden="true"></span>
             <div><h2>Leistungsbewertung</h2><small>Bewertung der Leistungen mit Verkaufspreisen – nur für das Büro sichtbar. Der Leistungsnachweis bleibt unverändert.</small></div>
@@ -74,7 +74,9 @@ $mobile = (bool) ($mobile ?? false); ?>
             </div>
         </div>
         <div class="notice" data-billing-message role="status" hidden></div>
+        <div class="work-report-billing-state" data-billing-state hidden></div>
         <div class="work-report-billing-bar">
+            <div class="work-report-mode" data-report-mode></div>
             <span class="measurement-dirty-hint" data-billing-dirty-hint hidden>Ungespeicherte Positionen</span>
             <div class="order-detail-actions" data-billing-actions></div>
         </div>
@@ -84,7 +86,8 @@ $mobile = (bool) ($mobile ?? false); ?>
             <div class="work-report-catalog-results" data-catalog-results role="listbox" hidden></div>
         </div>
         <div data-billing></div>
-        <div class="work-report-billing-total"><span>Nettobetrag</span><strong data-billing-total>0,00 €</strong></div>
+        <div class="work-report-billing-total"><span>Nettobetrag</span><strong data-billing-total>0,00 €</strong><small class="muted" data-billable-total></small></div>
     </section>
 </div>
+<?php if (!$mobile): ?><script src="/assets/billing-ui.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/billing-ui.js')) ?>" defer></script><?php endif; ?>
 <script src="/assets/work-report-detail.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/work-report-detail.js')) ?>" defer></script>

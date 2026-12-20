@@ -29,6 +29,14 @@
         </div>
         <div data-content></div>
     </section>
+    <section class="card form-stack" data-sources-section hidden>
+        <div class="step-section-heading">
+            <span class="section-icon" data-icon="clipboard-check" aria-hidden="true"></span>
+            <div><h2>Leistungsnachweise</h2><small>Verknüpfte Rapporte und nachträglich zugeordnete Leistungen</small></div>
+            <div class="step-section-actions" data-sources-actions></div>
+        </div>
+        <div data-sources></div>
+    </section>
     <section class="card form-stack" data-files-section hidden>
         <div class="step-section-heading">
             <span class="section-icon" data-icon="file-text" aria-hidden="true"></span>

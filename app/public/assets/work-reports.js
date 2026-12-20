@@ -152,6 +152,8 @@
       order: orderFilter,
       customer: customerFilter,
       assignment: root.querySelector("[data-assignment-filter]"),
+      // Abrechnungsstand (Phase 5.4), nur mit Preisrecht vorhanden.
+      ...(root.querySelector("[data-billing-filter]") ? { billing: root.querySelector("[data-billing-filter]") } : {}),
     },
     sortSelect: root.querySelector("[data-sort]"),
     count: root.querySelector("[data-count]"),

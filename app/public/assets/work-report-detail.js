@@ -45,6 +45,16 @@
     ? exact.lineCents(exact.toUnits(decimal(item.quantity), 3), decimal(item.unitPrice))
     : 0n);
   const money = (cents) => format.money(exact.fromUnits(cents, 2));
+  // Phase 5.4: abrechenbarer Anteil je Position (Abrechnungsart „Nach Aufwand“/„Pauschal“, sonst 0).
+  const BILLABLE_MODES = ["effort", "flat"];
+  const reportMode = () => report?.billingMode || "effort";
+  const billableTotal = (item) => {
+    if (!BILLABLE_MODES.includes(item.billingMode || reportMode())) return 0n;
+    const quantity = decimal(item.billableQuantity) !== "" ? decimal(item.billableQuantity) : decimal(item.quantity);
+    return exact.DECIMAL_PATTERN.test(quantity) && exact.DECIMAL_PATTERN.test(decimal(item.unitPrice))
+      ? exact.lineCents(exact.toUnits(quantity, 3), decimal(item.unitPrice)) : 0n;
+  };
+  let billingState = null;
   // Eingabewerte ohne überflüssige Nachkommanullen anzeigen: "3.500" -> "3,5", "10.000" -> "10".
   const inputValue = (value) => String(value ?? "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "").replace(".", ",");
 
@@ -201,11 +211,21 @@
     root.querySelector("[data-billing-tools]").hidden = !editable;
     root.querySelector("[data-catalog-box]").hidden = !editable;
     const types = report.billingTypes || {};
+    const modes = report.billingModes || {};
+    const modeOptions = (selected, inherit) => `${inherit ? `<option value="">wie Rapport (${esc(modes[reportMode()] || "")})</option>` : ""}${Object.entries(modes)
+      .map(([value, label]) => `<option value="${value}"${value === selected ? " selected" : ""}>${esc(label)}</option>`).join("")}`;
+    root.querySelector("[data-report-mode]").innerHTML = editable
+      ? `<label><span class="field-label">Abrechnungsart (Vorgabe für alle Positionen)</span><select data-report-mode-select>${modeOptions(reportMode(), false)}</select></label>`
+      : `<span class="muted">Abrechnungsart: ${esc(modes[reportMode()] || "Nach Aufwand")}</span>`;
     if (!billing.length) {
       billingBox.innerHTML = '<p class="empty-state">Noch keine Abrechnungspositionen. Übernehmen Sie den Leistungsnachweis oder fügen Sie Positionen hinzu.</p>';
     } else if (!editable) {
-      billingBox.innerHTML = `<div class="measurement-table-wrap"><table class="measurement-totals work-report-billing-table"><thead><tr><th>Art</th><th>Bezeichnung</th><th class="m-num">Menge</th><th>Einheit</th><th class="m-num">Einzelpreis</th><th class="m-num">Gesamt</th></tr></thead><tbody>${billing
-        .map((item) => `<tr><td>${esc(types[item.type] || item.type)}</td><td>${esc(item.description)}</td><td class="m-num">${display(item.quantity, 3)}</td><td>${esc(item.unit)}</td><td class="m-num">${format.money(item.unitPrice)}</td><td class="m-num">${money(lineTotal(item))}</td></tr>`).join("")}</tbody></table></div>`;
+      billingBox.innerHTML = `<div class="measurement-table-wrap"><table class="measurement-totals work-report-billing-table"><thead><tr><th>Art</th><th>Bezeichnung</th><th class="m-num">Menge</th><th class="m-num">Abrechenbar</th><th>Abrechnungsart</th><th>Einheit</th><th class="m-num">Einzelpreis</th><th class="m-num">Gesamt</th></tr></thead><tbody>${billing
+        .map((item) => {
+          const mode = item.billingMode || reportMode();
+          const billable = BILLABLE_MODES.includes(mode) ? (item.billableQuantity ?? item.quantity) : "0";
+          return `<tr><td>${esc(types[item.type] || item.type)}</td><td>${esc(item.description)}</td><td class="m-num">${display(item.quantity, 3)}</td><td class="m-num">${display(billable, 3)}</td><td>${esc(modes[mode] || mode)}${item.billingMode ? "" : ' <small class="muted">(Vorgabe)</small>'}</td><td>${esc(item.unit)}</td><td class="m-num">${format.money(item.unitPrice)}</td><td class="m-num">${money(lineTotal(item))}</td></tr>`;
+        }).join("")}</tbody></table></div>`;
     } else {
       billingBox.innerHTML = billing.map((item, index) => `
         <div class="work-report-row work-report-billing-row" data-billing-index="${index}">
@@ -214,6 +234,8 @@
           <label><span class="field-label">Menge</span><input data-billing-field="quantity" inputmode="decimal" value="${esc(inputValue(item.quantity))}"></label>
           <label><span class="field-label">Einheit</span><input data-billing-field="unit" maxlength="20" value="${esc(item.unit)}"></label>
           <label><span class="field-label">Einzelpreis €</span><input data-billing-field="unitPrice" inputmode="decimal" value="${esc(String(item.unitPrice).replace(".", ","))}" placeholder="0,00"></label>
+          <label><span class="field-label">Abrechnungsart</span><select data-billing-field="billingMode">${modeOptions(item.billingMode || "", true)}</select></label>
+          <label><span class="field-label">Abrechenbare Menge</span><input data-billing-field="billableQuantity" inputmode="decimal" value="${esc(inputValue(item.billableQuantity ?? ""))}" placeholder="= Menge" title="Leer = volle bewertete Menge; z. B. 4 von 6 h, Rest als Kulanz"></label>
           <div class="work-report-line-total"><span class="field-label">Gesamt</span><strong data-line-total>${money(lineTotal(item))}</strong></div>
           <div class="work-report-row-actions">
             <button class="icon-button" type="button" data-billing-move="-1" data-icon="arrow-up" title="Nach oben" aria-label="Position nach oben"${index === 0 ? " disabled" : ""}></button>
@@ -226,7 +248,11 @@
   }
 
   function renderBillingTotal() {
-    root.querySelector("[data-billing-total]").textContent = money(billing.reduce((sum, item) => sum + lineTotal(item), 0n));
+    const total = billing.reduce((sum, item) => sum + lineTotal(item), 0n);
+    const billable = billing.reduce((sum, item) => sum + billableTotal(item), 0n);
+    root.querySelector("[data-billing-total]").textContent = money(total);
+    // Abrechenbarer Anteil getrennt; die tatsächlichen Stunden bleiben für Zeiterfassung und Nachkalkulation erhalten.
+    root.querySelector("[data-billable-total]").textContent = billable === total ? "" : `davon abrechenbar ${money(billable)}`;
   }
 
   billingBox.addEventListener("input", (event) => {
@@ -240,9 +266,17 @@
     setDirty("billing", true);
   });
   billingBox.addEventListener("change", (event) => {
-    if (event.target.dataset.billingField !== "type") return;
-    billing[Number(event.target.closest("[data-billing-index]").dataset.billingIndex)].type = event.target.value;
+    const field = event.target.dataset.billingField;
+    if (field !== "type" && field !== "billingMode") return;
+    billing[Number(event.target.closest("[data-billing-index]").dataset.billingIndex)][field] = event.target.value;
+    renderBillingTotal();
     setDirty("billing", true);
+  });
+  root.querySelector("[data-report-mode]").addEventListener("change", (event) => {
+    if (!event.target.matches("[data-report-mode-select]")) return;
+    report = { ...report, billingMode: event.target.value };
+    setDirty("billing", true);
+    renderBilling();
   });
   billingBox.addEventListener("click", (event) => {
     const rowElement = event.target.closest("[data-billing-index]");
@@ -313,7 +347,51 @@
 
   const billingPayload = () => ({
     version: report.version,
-    items: billing.map((item) => ({ type: item.type, description: (item.description || "").trim(), quantity: decimal(item.quantity), unit: (item.unit || "").trim(), unitPrice: decimal(item.unitPrice), costItemId: item.costItemId || "" })),
+    billingMode: reportMode(),
+    items: billing.map((item) => ({ type: item.type, description: (item.description || "").trim(), quantity: decimal(item.quantity), unit: (item.unit || "").trim(),
+      unitPrice: decimal(item.unitPrice), costItemId: item.costItemId || "", billingMode: item.billingMode || "", billableQuantity: decimal(item.billableQuantity) })),
+  });
+
+  // ---------------------------------------------------------------------------
+  // Abrechnungsstand (Phase 5.4): nur mit Abrechnungsrecht, getrennt vom Bearbeitungsstatus
+  // ---------------------------------------------------------------------------
+  async function loadBillingState() {
+    billingState = null;
+    if (Calight.ui === "mobile" || !report.canProcess || report.status !== "processed" || !globalThis.CalightBilling) return renderBillingState();
+    try {
+      billingState = await api(`/api/billings/work-report/${encodeURIComponent(report.id)}`);
+    } catch {
+      billingState = null; // ohne Abrechnungsrecht oder bei deaktiviertem Modul keine Anzeige
+    }
+    renderBillingState();
+    renderHeader();
+  }
+
+  function renderBillingState() {
+    const box = root.querySelector("[data-billing-state]");
+    box.hidden = !billingState;
+    if (!billingState) return;
+    const B = CalightBilling;
+    const s = billingState;
+    const row = (label, value) => `<div><dt>${esc(label)}</dt><dd>${value}</dd></div>`;
+    box.innerHTML = `<div class="step-section-heading"><div><h3>Abrechnung</h3><small>${B.reportBillingBadge(s)}</small></div>
+        <div class="step-section-actions">
+          ${s.permissions.allocate ? '<button class="button button-light button-small" type="button" data-action="allocate" data-icon="link">Rechnung zuordnen</button>' : ""}
+          ${s.permissions.create ? '<button class="button button-small" type="button" data-action="bill" data-icon="badge-euro">Abrechnung vorbereiten</button>' : ""}</div></div>
+      ${!s.orderId ? '<p class="notice">Ohne Auftrag: Für die Abrechnung den Rapport zuerst einem Auftrag zuordnen.</p>' : ""}
+      ${s.reviewPending ? '<p class="notice notice-warning">Abrechnungsstand des Auftrags ungeprüft: Bitte zuerst bestehende Rechnungen klären (erfassen bzw. diesem Rapport zuordnen).</p>' : ""}
+      ${s.correctionOfBilled ? `<p class="notice notice-warning">Korrektur zu bereits abgerechnetem Rapport ${esc(s.correctionOfBilled.numbers.join(", "))} (${esc(B.money(s.correctionOfBilled.amount))} netto). Nur die Differenz bewusst abrechnen.</p>` : ""}
+      <dl class="billing-context">${row("Bewertet netto", esc(B.money(s.evaluatedAmount)))}${row("Abrechenbar", esc(B.money(s.billableAmount)))}
+        ${row("Zur Abrechnung vorbereitet", esc(B.money(s.reservedAmount)))}${row("Abgerechnet", esc(B.money(s.billedAmount)))}${row("Noch abrechenbar", `<strong>${esc(B.money(s.availableAmount))}</strong>`)}</dl>
+      ${s.billings.length ? `<div class="offer-detail-list">${s.billings.map((entry) => `<div class="offer-detail-row">
+          <a class="offer-detail-main" href="/billings/${encodeURIComponent(entry.id)}"><strong>${esc(entry.number || "Entwurf")} · ${esc(entry.title)}</strong>
+            <small>${esc(entry.kindLabel)} · ${esc(entry.sourceLabel)}${entry.externalNumber ? ` · Rechnung ${esc(entry.externalNumber)} vom ${esc(format.date(entry.externalDate))}` : ""}</small></a>
+          <span class="status-badge status-billing-${esc(entry.status)}">${esc(entry.statusLabel)}</span><strong>${esc(B.money(entry.amount))}</strong></div>`).join("")}</div>` : ""}`;
+  }
+
+  root.querySelector("[data-billing-state]").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-action]");
+    if (button) run(button, handlers[button.dataset.action]);
   });
 
   // ---------------------------------------------------------------------------
@@ -370,6 +448,8 @@
     actions.push(menu("Bestätigung", "clipboard-check", confirmation));
     if (report.canCorrect) more.push('<button type="button" data-action="correct" data-icon="copy">Korrekturrapport anlegen</button>');
     if (office && report.canAssignOrder) more.push('<button type="button" data-action="assign-order" data-icon="clipboard-list">Auftrag zuordnen …</button>');
+    // Phase 5.4: vollständig bewerteten Rapport direkt abrechnen (Entwurf ohne Zwischendialog).
+    if (office && billingState?.permissions.create) actions.unshift('<button class="button" type="button" data-action="bill" data-icon="badge-euro">Abrechnung vorbereiten</button>');
     actions.push(menu("Weitere Aktionen", "menu", more));
     root.querySelector("[data-actions]").innerHTML = actions.join("");
 
@@ -378,7 +458,9 @@
       billingActions.push('<button class="button button-light" type="button" data-action="save-billing" data-shortcut-save data-icon="save" title="Positionen speichern (Strg+S)">Positionen speichern</button>');
       billingActions.push('<button class="button" type="button" data-action="process" data-icon="clipboard-check">Bearbeitung abschließen …</button>');
     }
-    if (!Calight.moduleReadOnly && report.canProcess && report.status === "processed") billingActions.push('<button class="button button-light" type="button" data-action="reopen" data-icon="square-pen">Bearbeiten</button>');
+    // Reservierte oder abgerechnete Bewertungen bleiben gesperrt (Doppelabrechnungsschutz).
+    if (!Calight.moduleReadOnly && report.canProcess && report.status === "processed" && !report.billingLocked) billingActions.push('<button class="button button-light" type="button" data-action="reopen" data-icon="square-pen">Bearbeiten</button>');
+    if (report.status === "processed" && report.billingLocked) billingActions.push('<span class="muted" title="Änderungen über Korrekturrapport bzw. Korrektur der Abrechnung">Bewertung abgerechnet – gesperrt</span>');
     root.querySelector("[data-billing-actions]").innerHTML = billingActions.join("");
   }
 
@@ -436,6 +518,7 @@
     setDirty("proof", false);
     setDirty("billing", false);
     render();
+    loadBillingState();
   }
 
   // Bestätigungsstand mit Nachweisart; „versendet“ ist nur ein Hinweis, keine Bestätigung.
@@ -594,6 +677,13 @@
       if (!ok) return;
       adopt(await api(`/api/work-reports/${encodeURIComponent(report.id)}/process`, { method: "POST", body: { version: report.version } }));
       notifyBilling("Leistungsbewertung abgeschlossen.", "success");
+    },
+    async bill() {
+      await CalightBilling.billReports({ orderId: report.orderId, reportIds: [report.id], openDrafts: billingState?.openDrafts ?? [],
+        onDone: (created) => location.assign(CalightBilling.href(created)) });
+    },
+    async allocate() {
+      await CalightBilling.allocationDialog({ orderId: report.orderId, reportId: report.id, onDone: () => { Calight.toast("Leistungen der Rechnung zugeordnet."); loadBillingState(); } });
     },
     async reopen() {
       adopt(await api(`/api/work-reports/${encodeURIComponent(report.id)}/reopen`, { method: "POST", body: { version: report.version } }));

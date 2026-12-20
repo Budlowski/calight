@@ -1357,6 +1357,23 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 .status-billing-draft, .status-billing-muted, .status-billing-discarded { background-color: var(--status-neutral-bg); color: var(--status-neutral-fg); }
 .status-billing-prepared, .status-billing-flag { background-color: var(--status-warning-bg); color: var(--status-warning-fg); }
 .status-billing-booked { background-color: var(--status-success-bg); color: var(--status-success-fg); }
+/* Phase 5.4: Abrechnungsstatus von Rapporten (getrennt vom Bearbeitungsstatus). */
+.status-report-billing-not_evaluated, .status-report-billing-not_billable, .status-report-billing-included { background-color: var(--status-neutral-bg); color: var(--status-neutral-fg); }
+.status-report-billing-billable { background-color: var(--status-info-bg); color: var(--status-info-fg); }
+.status-report-billing-partial, .status-report-billing-prepared { background-color: var(--status-warning-bg); color: var(--status-warning-fg); }
+.status-report-billing-billed { background-color: var(--status-success-bg); color: var(--status-success-fg); }
+.billing-report-table td, .billing-allocation-table td { vertical-align: top; }
+.billing-report-table td small, .billing-allocation-table td small { display: block; }
+.billing-report-table .table-action, .billing-allocation-table .table-action { display: inline-flex; margin-top: var(--space-1); }
+.billing-col-check { width: 2.5rem; }
+.billing-allocation-table input[name=quantity] { width: 6rem; text-align: right; }
+.billing-dialog-reports { margin-top: var(--space-2); }
+.billing-line-actions { justify-content: flex-start; flex-wrap: wrap; }
+.billing-lines-edit input[readonly] { background: var(--surface-sunken); }
+.work-report-billing-state { padding: var(--space-3); border: 1px solid var(--hairline); border-radius: var(--radius-md); display: grid; gap: var(--space-3); }
+.work-report-billing-state h3 { margin: 0; }
+.work-report-mode select { min-width: 16rem; }
+.work-report-billing-total small { display: block; text-align: right; }
 .billing-discarded { opacity: .65; }
 .billing-description { padding: var(--space-2) var(--space-3); border: 1px solid var(--hairline); border-radius: var(--radius-md); background: var(--surface-sunken); }
 .billing-description summary { cursor: pointer; font-weight: 600; }

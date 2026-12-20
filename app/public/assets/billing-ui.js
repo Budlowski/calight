@@ -154,9 +154,9 @@
         rows.push(["Bereits berechnet", `${esc(money(summary.invoicedNetTotal))}<small>${esc(format.count(booked.length, "Rechnung", "Rechnungen"))}${summary.invoicedComplete ? "" : " · bekannte Teilsumme"}</small>`]);
       }
       if (summary.counts.prepared) rows.push(["Zur Abrechnung vorbereitet", esc(money(summary.preparedNetTotal))]);
-      const reports = context.workReports;
-      if (reports?.evaluatedCount) {
-        rows.push(["Bewertete Rapporte", `${esc(money(reports.evaluatedNetTotal))}<small>${esc(format.count(reports.evaluatedCount, "Rapport", "Rapporte"))} · werden nicht automatisch übernommen</small>`]);
+      const totals = context.workReportBilling?.totals;
+      if (totals && totals.evaluatedAmount !== "0.00") {
+        rows.push(["Rapportleistungen", `${esc(money(totals.availableAmount))} noch abrechenbar<small>bewertet ${esc(money(totals.evaluatedAmount))} · abgerechnet ${esc(money(totals.billedAmount))} · vorbereitet ${esc(money(totals.reservedAmount))}</small>`]);
       }
     } else {
       rows.push(["Rechnungsempfänger", recipientHtml(context.effectiveRecipient)]);
@@ -200,12 +200,138 @@
     };
   }
 
+  // --- Rapportabrechnung (Phase 5.4) ----------------------------------------
+  const workReportHref = (report, anchor = "") => `/work-reports/${encodeURIComponent(report.id)}${anchor}`;
+  const quantityText = (value) => format.number(value, 3).replace(/,?0+$/, "") || "0";
+  /** Abrechnungsstatus eines Rapports (getrennt vom Bearbeitungsstatus). */
+  const reportBillingBadge = (report) => `<span class="status-badge status-report-billing-${esc(report.billingStatus)}">${esc(report.billingStatusLabel)}</span>`;
+  const reportPeriod = (report) => (report.workDateTo && report.workDateTo !== report.workDate
+    ? `${format.date(report.workDate)} – ${format.date(report.workDateTo)}` : format.date(report.workDate));
+
+  /**
+   * Tabelle abrechenbarer Rapporte mit Einzel- und Gesamtauswahl. Nicht bewertete Rapporte führen
+   * direkt zur Leistungsbewertung; ausgewählt werden kann nur, was noch verfügbar ist.
+   */
+  function reportTable(reports, { selectable = true, selected = [], evaluate = false, allocate = false } = {}) {
+    if (!reports.length) return '<p class="empty-state">Keine Rapporte in dieser Ansicht.</p>';
+    const any = selectable && reports.some((report) => report.selectable);
+    return `<div class="measurement-table-wrap"><table class="measurement-totals billing-report-table">
+      <thead><tr>${any ? '<th class="billing-col-check"><input type="checkbox" data-report-all aria-label="Alle verfügbaren Rapporte auswählen"></th>' : ""}
+        <th>Rapport</th><th>Leistungszeitraum</th><th>Arbeiten</th><th>Bewertung</th><th class="m-num">Bewertet netto</th>
+        <th class="m-num">Abgerechnet</th><th class="m-num">Vorbereitet</th><th class="m-num">Noch abrechenbar</th><th>Abrechnungsstatus</th></tr></thead>
+      <tbody>${reports.map((report) => `<tr>
+        ${any ? `<td>${report.selectable ? `<input type="checkbox" data-report value="${esc(report.id)}"${selected.includes(report.id) ? " checked" : ""} aria-label="Rapport ${esc(report.number)} auswählen">` : ""}</td>` : ""}
+        <td><a href="${workReportHref(report)}">${esc(report.number)}</a>${report.superseded ? '<small class="muted">ersetzt</small>' : ""}</td>
+        <td>${esc(reportPeriod(report))}</td>
+        <td class="billing-line-text">${esc(report.title || "–")}${report.correctionOfBilled ? `<small class="billing-hint">Korrektur zu bereits abgerechnetem Rapport ${esc(report.correctionOfBilled.numbers.join(", "))}</small>` : ""}</td>
+        <td>${report.status === "processed" ? esc(report.billingModeLabel) : evaluate
+          ? `<a class="table-action" data-icon="square-pen" href="${workReportHref(report, "#leistungsbewertung")}">Bewerten</a>` : '<span class="muted">Noch nicht bewertet</span>'}</td>
+        <td class="m-num">${report.status === "processed" ? esc(money(report.evaluatedAmount)) : "–"}</td>
+        <td class="m-num">${esc(money(report.billedAmount))}</td>
+        <td class="m-num">${esc(money(report.reservedAmount))}</td>
+        <td class="m-num"><strong>${report.status === "processed" ? esc(money(report.availableAmount)) : "–"}</strong></td>
+        <td>${reportBillingBadge(report)}${allocate && report.status === "processed" && report.availableAmount !== "0.00"
+          ? `<button class="table-action" type="button" data-allocate-report="${esc(report.id)}" data-icon="link">Rechnung zuordnen</button>` : ""}</td>
+      </tr>`).join("")}</tbody></table></div>`;
+  }
+
+  /** Auswahlverhalten einer Rapporttabelle (Gesamtauswahl, Anzahl). */
+  function bindReportSelection(container, onChange = () => {}) {
+    container.addEventListener("change", (event) => {
+      const boxes = [...container.querySelectorAll("[data-report]")];
+      if (event.target.matches("[data-report-all]")) boxes.forEach((box) => (box.checked = event.target.checked));
+      const all = container.querySelector("[data-report-all]");
+      if (all) all.checked = boxes.length > 0 && boxes.every((box) => box.checked);
+      onChange(boxes.filter((box) => box.checked).map((box) => box.value));
+    });
+  }
+  const selectedReports = (container) => [...container.querySelectorAll("[data-report]:checked")].map((box) => box.value);
+
+  /** Vorauswahl: genau ein vollständig verfügbarer Rapport eines geprüften Regieauftrags. */
+  function preselectReports(overview, orderType) {
+    if (!overview || overview.reviewPending || orderType !== "regie") return [];
+    const candidates = overview.reports.filter((report) => report.selectable);
+    return candidates.length === 1 && candidates[0].fullyAvailable && !candidates[0].correctionOfBilled ? [candidates[0].id] : [];
+  }
+
+  /**
+   * Ausgewählte Rapporte abrechnen: neuer Entwurf oder (falls vorhanden) Übernahme in einen
+   * bestehenden Entwurf. Ohne bestehenden Entwurf entsteht der Entwurf direkt ohne Zwischendialog.
+   */
+  async function billReports({ orderId, reportIds, openDrafts = [], kind = "invoice", title = "", onDone }) {
+    let billingId = "";
+    if (openDrafts.length) {
+      const content = document.createElement("form");
+      content.className = "form-stack";
+      content.innerHTML = `<p>Zu diesem Auftrag gibt es bereits ${openDrafts.length === 1 ? "einen Entwurf" : "Entwürfe"}. Die Rapportleistungen können dort übernommen werden.</p>
+        <fieldset class="billing-choice"><legend>Übernehmen in</legend>${openDrafts.map((draft, index) => `
+          <label class="check-inline billing-choice-option"><input type="radio" name="target" value="${esc(draft.id)}"${index === 0 ? " checked" : ""}>
+            <span><strong>${esc(draft.title)}</strong><small class="muted">${esc(draft.kindLabel)} · ${esc(format.count(draft.lineCount, "Position", "Positionen"))} · geändert ${esc(format.date(draft.updatedAt))}</small></span></label>`).join("")}
+          <label class="check-inline billing-choice-option"><input type="radio" name="target" value=""><span>Neuen Entwurf anlegen</span></label></fieldset>`;
+      const ok = await CalightModal.open({ title: "Rapporte abrechnen", content, actions: [{ label: "Abbrechen", value: false }, { label: "Übernehmen", value: true, primary: true }] });
+      if (!ok) return null;
+      billingId = content.querySelector("[name=target]:checked")?.value ?? "";
+    }
+    const billing = await withConfirmation((confirm) => send("/api/billings/from-work-reports", { orderId, reportIds, billingId, kind, title, confirm }));
+    onDone?.(billing);
+    return billing;
+  }
+
+  /**
+   * Nachträgliche Leistungszuordnung zu einer erfassten Rechnung: keine neue Rechnung, kein
+   * zusätzlicher Erlös, Rechnungsbetrag unverändert. Aufruf aus Rapport, Auftrag, Abrechnungsseite
+   * und nach dem Erfassen einer Rechnung.
+   */
+  async function allocationDialog({ orderId, billingId = "", reportId = "", onDone }) {
+    const context = await api(`/api/billings/order/${encodeURIComponent(orderId)}`);
+    const invoices = context.billings.filter((billing) => billing.status === "booked" && billing.kind !== "write_off");
+    const reports = (context.workReportBilling?.reports ?? []).filter((report) => report.status === "processed"
+      && report.items.some((item) => item.availableQuantity !== "0.000") && (!reportId || report.id === reportId));
+    if (!invoices.length) throw new Error("Zu diesem Auftrag ist noch keine Rechnung erfasst. Bitte zuerst die Rechnung erfassen.");
+    if (!reports.length) throw new Error("Es gibt keine bewerteten Rapportleistungen, die noch zugeordnet werden können.");
+    const form = document.createElement("form");
+    form.className = "form-stack";
+    form.noValidate = true;
+    const invoiceLabel = (billing) => `${billing.externalNumber} vom ${format.date(billing.externalDate)} · ${money(billing.externalNetTotal)} netto`;
+    form.innerHTML = `
+      <p class="muted">Die Leistungen gelten anschließend als abgerechnet. Es entsteht keine neue Rechnung; Rechnungsbetrag und Belegdaten bleiben unverändert. Jede Zuordnung wird protokolliert und kann nur begründet aufgehoben werden.</p>
+      ${billingId ? facts([["Rechnung", esc(invoiceLabel(invoices.find((billing) => billing.id === billingId) ?? { externalNumber: "", externalDate: null, externalNetTotal: null }))]])
+        : field("Rechnung", `<select name="billingId" required>${invoices.map((billing) => `<option value="${esc(billing.id)}">${esc(invoiceLabel(billing))}</option>`).join("")}</select>`, { required: true })}
+      <div class="measurement-table-wrap"><table class="measurement-totals billing-allocation-table">
+        <thead><tr><th class="billing-col-check"></th><th>Rapport</th><th>Leistung</th><th class="m-num">Verfügbar</th><th class="m-num">Zuordnen</th><th>Einheit</th><th class="m-num">Einzelpreis</th></tr></thead>
+        <tbody>${reports.flatMap((report) => report.items.filter((item) => item.availableQuantity !== "0.000").map((item) => `<tr data-item="${esc(item.id)}">
+          <td><input type="checkbox" data-take checked aria-label="Leistung zuordnen"></td>
+          <td>${esc(report.number)}<small class="muted">${esc(reportPeriod(report))}</small></td>
+          <td class="billing-line-text">${esc(item.description)}</td>
+          <td class="m-num">${esc(quantityText(item.availableQuantity))}</td>
+          <td><input name="quantity" inputmode="decimal" value="${esc(quantityText(item.availableQuantity))}" aria-label="Zuzuordnende Menge"></td>
+          <td>${esc(item.unit)}</td><td class="m-num">${esc(money(item.unitPrice))}</td></tr>`)).join("")}</tbody></table></div>
+      ${field("Begründung / Hinweis (optional)", '<input name="reason" maxlength="500" autocomplete="off" placeholder="z. B. Rechnung vor Einführung der Abrechnungsverwaltung erstellt">', { span: true })}
+      <p class="field-error" data-dialog-error hidden></p>`;
+    Calight.createDialog({
+      title: "Rapportleistungen einer Rechnung zuordnen",
+      form,
+      wide: true,
+      submitLabel: "Zuordnen",
+      discardMessage: "Die Zuordnung abbrechen?",
+      submit: async () => {
+        const items = [...form.querySelectorAll("[data-item]")].filter((row) => row.querySelector("[data-take]").checked)
+          .map((row) => ({ itemId: row.dataset.item, quantity: amountInput(row.querySelector("[name=quantity]").value) }));
+        if (!items.length) throw new Error("Bitte mindestens eine Leistung auswählen.");
+        const target = billingId || form.elements.billingId.value;
+        const result = await withConfirmation((confirm) => send(`/api/billings/${encodeURIComponent(target)}/allocations`, { items, reason: form.elements.reason.value.trim(), confirm }));
+        onDone?.(result);
+      },
+    });
+    return true;
+  }
+
   // --- Abrechnung vorbereiten ------------------------------------------------
   /**
    * Neue Abrechnung vorbereiten (Entwurf ohne Nummer). Nach der Auftragswahl zeigt der Dialog den
    * Auftragskontext sowie bestehende Entwürfe und vorbereitete Abrechnungen; die Bezeichnung wird
-   * aus dem Auftrag vorbelegt. Hier setzt in Phase 5.4 die Auswahl abrechenbarer Rapport- und
-   * Aufmaßleistungen an (docs/BILLING_CONCEPT.md, Abschnitt 20).
+   * aus dem Auftrag vorbelegt. Abrechenbare Rapporte werden angeboten (Phase 5.4); genau ein
+   * vollständig verfügbarer Rapport eines geprüften Regieauftrags ist vorausgewählt.
    */
   function newDraftDialog({ order = null, context = null, kinds, onDone }) {
     const form = document.createElement("form");
@@ -219,11 +345,18 @@
         <label data-amount hidden><span class="field-label">Abschlagsbetrag netto</span><input name="amount" inputmode="decimal" placeholder="0,00"></label>
         ${field("Bezeichnung", '<input name="title" maxlength="200" autocomplete="off" placeholder="Leer = Auftragsbezeichnung">', { span: true })}
       </div>
+      <section class="form-stack billing-dialog-reports" data-reports hidden></section>
       <p class="field-error" data-dialog-error hidden></p>`;
     let creatable = true;
+    let overview = null;
+    const reportBox = form.querySelector("[data-reports]");
+    bindReportSelection(reportBox);
     let titleTouched = false;
     form.elements.title.addEventListener("input", () => (titleTouched = true));
-    const sync = () => (form.querySelector("[data-amount]").hidden = form.elements.kind.value !== "progress");
+    const sync = () => {
+      form.querySelector("[data-amount]").hidden = form.elements.kind.value !== "progress";
+      reportBox.hidden = !overview || form.elements.kind.value === "progress" || !overview.reports.some((report) => report.selectable || report.status === "submitted");
+    };
     form.elements.kind.addEventListener("change", sync);
     sync();
     const box = form.querySelector("[data-context]");
@@ -237,6 +370,13 @@
       if (!titleTouched) form.elements.title.value = data.order.title;
       const drafts = data.billings.filter((billing) => billing.status === "draft");
       const prepared = data.billings.filter((billing) => billing.status === "prepared");
+      overview = data.workReportBilling;
+      const offered = (overview?.reports ?? []).filter((report) => report.selectable || (report.status === "submitted" && !report.superseded));
+      reportBox.innerHTML = offered.length ? `<strong>Abrechenbare Leistungen aus Rapporten</strong>
+        ${overview.reviewPending ? '<p class="notice notice-warning">Abrechnungsstand ungeprüft: Bitte zuerst bestehende Rechnungen erfassen bzw. Rapporten zuordnen und den Stand als geprüft markieren.</p>' : ""}
+        ${reportTable(offered, { selectable: !overview.reviewPending, selected: preselectReports(overview, data.order.type), evaluate: overview.permissions.evaluate })}
+        <small class="muted">Übernommen werden Positionen, Mengen, Preise und der Leistungszeitraum; bereits vorbereitete oder abgerechnete Leistungen nicht erneut. Weitere Positionen können im Entwurf ergänzt werden.</small>` : "";
+      sync();
       box.innerHTML = `${contextHtml(data, "draft")}
         ${data.permissions.create ? "" : '<p class="notice notice-warning">Für diesen Auftrag können keine neuen Abrechnungen angelegt werden (kaufmännisch abgeschlossen, Modul deaktiviert oder keine Berechtigung).</p>'}
         ${drafts.length && data.permissions.create ? '<p class="notice">Es gibt bereits einen Entwurf zu diesem Auftrag. Bitte möglichst diesen weiterbearbeiten; ein weiterer Entwurf bleibt möglich.</p>' : ""}
@@ -254,6 +394,14 @@
       submit: async () => {
         if (!form.elements.orderId.value) throw new Error("Bitte einen Auftrag auswählen.");
         if (!creatable) throw new Error("Für diesen Auftrag können keine neuen Abrechnungen angelegt werden.");
+        const reportIds = reportBox.hidden ? [] : selectedReports(reportBox);
+        if (reportIds.length) {
+          // Mit Rapporten: Bezeichnung nur, wenn sie bewusst geändert wurde (sonst „Auftrag – Rapport …“).
+          const billing = await withConfirmation((confirm) => send("/api/billings/from-work-reports", { orderId: form.elements.orderId.value, reportIds,
+            kind: form.elements.kind.value, title: titleTouched ? form.elements.title.value.trim() : "", confirm }));
+          onDone?.(billing);
+          return;
+        }
         const billing = await api("/api/billings", { method: "POST", body: { orderId: form.elements.orderId.value, kind: form.elements.kind.value,
           title: form.elements.title.value.trim(), amount: amountInput(form.elements.amount.value) } });
         onDone?.(billing);
@@ -335,7 +483,9 @@
     };
     const box = form.querySelector("[data-context]");
     const choice = form.querySelector("[data-prepared-choice]");
+    let loaded = null;
     const show = contextLoader(form, context, (data) => {
+      loaded = data;
       box.hidden = !data;
       prepared = data ? data.billings.filter((billing) => billing.status === "prepared") : [];
       tolerance = data?.roundingTolerance ?? tolerance;
@@ -376,6 +526,14 @@
             title: form.elements.title.value.trim(), ...external, periodFrom: form.elements.periodFrom.value, periodTo: form.elements.periodTo.value,
             notes: form.elements.notes.value.trim(), confirm }, { file }));
         onDone?.(result);
+        // Phase 5.4: noch nicht abgerechnete Rapportleistungen direkt dieser Rechnung zuordnen (optional).
+        const open = loaded?.workReportBilling?.totals?.availableAmount;
+        if (!billing && result?.id && result.status === "booked" && open && open !== "0.00" && result.permissions?.allocate) {
+          setTimeout(async () => {
+            const ok = await CalightModal.confirm({ title: "Rapportleistungen zuordnen?", content: `Zu diesem Auftrag sind noch Rapportleistungen über ${money(open)} netto nicht abgerechnet. Sollen Leistungen dieser Rechnung zugeordnet werden? Der Rechnungsbetrag bleibt unverändert.`, confirmLabel: "Leistungen zuordnen" });
+            if (ok) await allocationDialog({ orderId: result.orderId, billingId: result.id, onDone }).catch((exception) => Calight.toast(exception.message, { type: "error" }));
+          }, 0);
+        }
       },
     });
   }
@@ -463,5 +621,6 @@
   }
 
   globalThis.CalightBilling = Object.freeze({ href, money, amountInput, statusBadge, flags, amount, amountText, amountHtml, numberLabel, period, send,
-    withConfirmation, field, facts, recipientHtml, today, recordDialog, newDraftDialog, bookDialog, correctDialog, discardDialog });
+    withConfirmation, field, facts, recipientHtml, today, recordDialog, newDraftDialog, bookDialog, correctDialog, discardDialog,
+    reportTable, bindReportSelection, selectedReports, reportBillingBadge, reportPeriod, quantityText, billReports, allocationDialog, workReportHref });
 })();
