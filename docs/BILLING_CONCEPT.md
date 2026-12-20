@@ -1,6 +1,6 @@
 # Abrechnungsmanagement – Bestandsanalyse und Konzept (Phase 5.0)
 
-**Stand:** 20.12.2026 · **Status:** Architektur und Phasenaufteilung freigegeben (20.12.2026); Entscheidungen E1–E18 getroffen (Abschnitt 18). Phase 5.1 (Statustrennung) ist umgesetzt (Migration `0065`, PHP-Tests auf OMV ausstehend); Abschnitte späterer Teilphasen bleiben bis zu ihrer Umsetzung Planung.
+**Stand:** 20.12.2026 · **Status:** Architektur und Phasenaufteilung freigegeben (20.12.2026); Entscheidungen E1–E18 getroffen (Abschnitt 18). Phase 5.1 (Statustrennung, Migrationen `0065`/`0066`) ist umgesetzt und abgenommen; Phase 5.2 (Abrechnungsverwaltung, Migration `0067`) ist umgesetzt (Stand und Abweichungen in Abschnitt 19, PHP-Tests auf OMV ausstehend). Abschnitte späterer Teilphasen bleiben bis zu ihrer Umsetzung Planung. Seit 20.12.2026 gilt die Architekturentscheidung „Unabhängigkeit von der Buchhaltungssoftware“ (Abschnitt 1.3) für die gesamte Phase 5.
 
 Kennzeichnung in diesem Dokument:
 
@@ -27,7 +27,7 @@ Damit entsteht zugleich die Erlösseite der späteren Nachkalkulation (Phase 6).
 
 ### 1.2 Systemgrenzen
 
-| Zuständig | Lexware Office (extern) | Calight |
+| Zuständig | Buchhaltungssoftware (extern, z. B. Lexware Office, sevdesk, manuell) | Calight |
 |---|---|---|
 | Rechnungsstellung, Rechnungsnummern | ✔ | – (nur Referenz) |
 | Endgültige Rechnungsbeträge, Umsatzsteuer, steuerliche Behandlung | ✔ | Übernahme des Nettobetrags als Referenz |
@@ -40,7 +40,17 @@ Damit entsteht zugleich die Erlösseite der späteren Nachkalkulation (Phase 6).
 
 Calight erzeugt **keine Rechnung** und **keine Rechnungsnummer**. Eine Abrechnungsaufstellung aus Calight ist ausdrücklich als „Abrechnungsaufstellung“ oder „Leistungsnachweis“ bezeichnet, nie als Rechnung (`AGENTS.md` 4.1, 4.18).
 
-Es gibt keine zwingende API-Anbindung: Lexware-Belege werden manuell referenziert. Eine spätere Lexware-API ist eine optionale Perspektive (Abschnitt 13.9).
+Es gibt keine zwingende API-Anbindung: externe Belege werden manuell referenziert. Spätere Schnittstellen zu Buchhaltungssoftware sind eine optionale Perspektive (Abschnitt 13.9).
+
+### 1.3 Architekturentscheidung: Unabhängigkeit von der Buchhaltungssoftware (verbindlich, 20.12.2026)
+
+Calight funktioniert vollständig unabhängig von der verwendeten Buchhaltungssoftware. Lexware Office ist nur ein Beispiel für ein mögliches externes Programm; ebenso müssen andere Programme (z. B. sevdesk) und manuell erstellte Rechnungen funktionieren. Für alle Teilphasen von Phase 5 und spätere Phasen gilt:
+
+- Oberfläche, Datenbank, Dienste, API/JSON, Meldungen, Tests und Dokumentation verwenden **herstellerneutrale Begriffe**. Bevorzugte Begriffe der Oberfläche: Externe Belegnummer, Rechnungsnummer, Belegdatum, Rechnungsbetrag, Rechnung erfassen, Externer Buchhaltungsbeleg, Rechnungs-PDF, Buchhaltungssoftware.
+- Technische Namen: `external_number`, `external_date`, `external_net_total`, `external_gross_total`, `external_reference`, `external_system` (optionale Angabe des Programms, nie Voraussetzung), dazu `external_issuer` (künftige Aussteller/Nummernkreise im Doppelschutz).
+- Die interne Abrechnungsnummer (`ABR…`) bleibt unabhängig von externen Belegnummern.
+- Keine Herstellerabhängigkeit und keine konkrete Schnittstelle in Phase 5. Künftige Schnittstellen (z. B. Lexware Office, sevdesk) werden austauschbar über das vorgesehene Modul `accounting` („Buchhaltungsanbindung“) angebunden; die Buchhaltungssoftware kann später optional in den Einstellungen hinterlegt werden.
+- Hersteller dürfen in der Dokumentation als Beispiel genannt werden.
 
 ---
 
@@ -186,7 +196,7 @@ Ergebnis: Die Vertragsseite ist **vollständig, unveränderlich und positionsgen
 | `PurchaseCostCalculator` | Fachliches Vorbild (Belegarten, Storno auf Original, Gesamt-Schlussrechnung abzüglich Teilrechnungen) für einen eigenen `BillingCalculator` auf der Erlösseite |
 | `OrderWorkRules` | Bleibt die einzige Sperrstelle und wird um den kaufmännischen Abschluss erweitert |
 | `order_status_history` + Revert-Trigger | Vorbild für Abschluss und Wiedereröffnung mit Begründung |
-| `DocumentArchive`, `LetterheadPdf`, `FileResponse`, `AttachmentStore` | Archivierte Abrechnungsaufstellung, Upload des Lexware-PDF |
+| `DocumentArchive`, `LetterheadPdf`, `FileResponse`, `AttachmentStore` | Archivierte Abrechnungsaufstellung, Upload des Rechnungs-PDF |
 | `NumberRangeRepository` | Interne Abrechnungsnummer |
 | `CalightListView`, `ListQuery`, `Paginator` | Liste „Abrechnungen“ mit serverseitigem Filter, Sortierung und Pagination |
 | `CalightModal`, Toasts, `.status-badge`, Kennzahlenleiste, Reiter der Auftragsdetailseite | UI ohne neue Komponenten |
@@ -201,7 +211,7 @@ Ergebnis: Die Vertragsseite ist **vollständig, unveränderlich und positionsgen
 ### 4.1 Drei getrennte Ebenen
 
 ```text
- Erbrachte Leistung          Abrechnung (Calight)            Externer Beleg (Lexware)
+ Erbrachte Leistung          Abrechnung (Calight)            Externer Beleg (Buchhaltungssoftware)
  ─────────────────           ────────────────────            ────────────────────────
  Auftragsposition  ─┐        Abrechnung ABR-2027-001  ──────▶ Rechnung RE-1234
    + Aufmaßmengen   ├──────▶   Zeilen mit Menge/Betrag        Datum, Nettobetrag, PDF
@@ -211,11 +221,11 @@ Ergebnis: Die Vertragsseite ist **vollständig, unveränderlich und positionsgen
 
 1. **Erbrachte Leistungen** [Bestand]: Auftragsgrundlage und Nachträge (Soll), abgeschlossene Aufmaße (erbrachte Mengen), bewertete Rapporte (Regieleistungen). Sie werden durch die Abrechnung nie verändert.
 2. **Abrechnung** [Vorschlag]: ein Calight-Vorgang mit interner Nummer und Zeilen, die auf Leistungen verweisen (Menge und/oder Betrag). Eine Abrechnung entspricht genau **einem** (geplanten) externen Beleg.
-3. **Externer Beleg** [Vorschlag]: Lexware-Belegnummer, Datum, tatsächlicher Nettobetrag und optional das PDF. Er wird als Teil der Abrechnung erfasst; einen eigenen Datensatztyp gibt es nicht (Abschnitt 7.2).
+3. **Externer Beleg** [Vorschlag]: externe Belegnummer, Belegdatum, tatsächlicher Nettobetrag und optional das PDF. Er wird als Teil der Abrechnung erfasst; einen eigenen Datensatztyp gibt es nicht (Abschnitt 7.2).
 
 ### 4.2 Grundsätze [Vorschlag]
 
-1. **Eine Abrechnung = ein externer Beleg.** Auch Korrekturen, Gutschriften und Stornos sind eigene Abrechnungen mit Bezug auf ihr Original. Das hält das Modell flach und deckt sich mit Lexware.
+1. **Eine Abrechnung = ein externer Beleg.** Auch Korrekturen, Gutschriften und Stornos sind eigene Abrechnungen mit Bezug auf ihr Original. Das hält das Modell flach und deckt sich mit üblicher Buchhaltungssoftware.
 2. **Mengen werden je Leistungsziel geführt, nicht je Nachweis.** Für eine Auftragsposition gilt: *abrechenbar* = aufgemessene Menge − effektiv abgerechnete Menge − reservierte Menge. Welche Aufmaße als Nachweis beiliegen, ist Dokumentation, keine Mengenquelle.
 3. **Erlöswirkung und Leistungswirkung sind getrennt.** Jede Korrektur sagt ausdrücklich, ob sie Leistungen wieder freigibt (Mengenwirkung) oder nur den Erlös mindert (Betragswirkung). Eine Erlösminderung gibt nie automatisch Leistungen frei.
 4. **Nicht-Berechnen ist eine bewusste Buchung.** Kulanz, „im Vertrag enthalten“ und Gewährleistung werden als interne Ausbuchung erfasst (Abrechnungsart `write_off`, ohne externen Beleg). So verschwinden sie aus „noch abrechenbar“, ohne als Erlös zu zählen.
@@ -236,19 +246,19 @@ Ergebnis: Die Vertragsseite ist **vollständig, unveränderlich und positionsgen
    - bei einer Schlussrechnung zusätzlich die zu verrechnenden Abschläge.
 3. Leistungen auswählen und Teilmengen anpassen (nie über die verfügbare Menge hinaus); manuelle Zeilen oder Pauschalen ergänzen.
 4. **„Vorbereiten“:** In einer Transaktion (`BEGIN IMMEDIATE`) prüft Calight erneut die Verfügbarkeit. Es reserviert die Mengen, vergibt die interne Nummer und schreibt die Zeilen und `prepared_net_total` fest. Es erzeugt die Abrechnungsaufstellung als archiviertes PDF.
-5. Rechnung in Lexware erstellen (manuell anhand der Aufstellung).
+5. Rechnung in der Buchhaltungssoftware erstellen (manuell anhand der Aufstellung).
 6. **„Externen Beleg erfassen“:**
-   - Lexware-Nummer, Rechnungsdatum und tatsächlichen Nettobetrag eintragen, optional das PDF hochladen.
+   - Rechnungsnummer, Belegdatum und tatsächlichen Nettobetrag eintragen, optional das PDF hochladen.
    - Weicht der Nettobetrag ab, ist eine Begründung Pflicht.
    - Die Reservierung wird zu „abgerechnet“. Die Abrechnung ist ab dann unveränderlich.
 7. Optional: **„Verwerfen“** einer vorbereiteten Abrechnung ohne externen Beleg. Die Reservierung wird aufgehoben; Nummer und Protokoll bleiben erhalten.
 
 ### 5.2 Nacherfassung (Rechnung ohne vorherige Vorbereitung)
 
-Typisch für Altbestand oder wenn direkt in Lexware fakturiert wurde:
+Typisch für Altbestand oder wenn direkt in der Buchhaltungssoftware fakturiert wurde:
 
 1. Im Auftrag oder unter „Abrechnungen“ wählen: „Bestehende Rechnung nacherfassen“.
-2. Lexware-Daten eintragen.
+2. Externe Belegdaten (Rechnungsnummer, Belegdatum, Rechnungsbetrag) eintragen.
 3. Optional Leistungen zuordnen (gleiche Auswahl wie in 5.1, Verfügbarkeit wird geprüft) oder als **Betragsbeleg ohne Leistungszuordnung** speichern.
 4. Ein Betragsbeleg mindert den vertraglich verbleibenden Betrag, aber keine Mengen. Der Auftrag erhält dann den Hinweis „Belege ohne Leistungszuordnung – offene Mengen ggf. zu hoch“.
 
@@ -373,7 +383,7 @@ Spalten: **O** = Offen, **B** = In Bearbeitung, **A** = Abgeschlossen (kaufmänn
 | Abrechnung anlegen/vorbereiten (Rechnung, Teil-, Abschlag, Schluss) | ✔ | ✔ | ✔ | ✖ | neu |
 | Nacherfassung externer Belege | ✔ | ✔ | ✔ | ✔² | neu |
 | Korrektur, Gutschrift, Storno, Ersatzrechnung | ✔ | ✔ | ✔ | ✔ | neu |
-| Berichtigung von Lexware-Referenzdaten | ✔ | ✔ | ✔ | ✔ | neu |
+| Berichtigung externer Referenzdaten | ✔ | ✔ | ✔ | ✔ | neu |
 | Ausbuchung (`write_off`) | ✔ | ✔ | ✔ | ✖ | neu |
 | Beschaffung (Bestellungen, Lieferungen, Lieferantenbelege, Zahlungen) | ✔ | ✔ | ✔ | ✔ | ✔ (unverändert) |
 | Auftragsdaten (Bezeichnung, Beschreibung, Objekt, Ansprechpartner, Mitarbeiter) | ✔ | ✔ | ✔ | ✔ | ✔ (unverändert) |
@@ -413,7 +423,7 @@ erDiagram
     work_report_billing_items |o--o{ billing_lines : "Rapportleistung"
     billing_lines }o--o| measurements : "optional Nachweis"
     billings ||--o{ billing_events : "Verlauf"
-    billings ||--o{ billing_files : "Aufstellung, Lexware-PDF"
+    billings ||--o{ billing_files : "Aufstellung, Rechnungs-PDF"
     orders ||--o{ order_billing_history : "Abschluss/Wiedereröffnung"
 ```
 
@@ -436,7 +446,7 @@ erDiagram
 | `release_mode` | bei Korrekturen: `none` · `partial` · `full` (Leistungsfreigabe) |
 | `period_from`, `period_to` | Leistungszeitraum |
 | `prepared_net_total` | Summe der Zeilen beim Vorbereiten (unveränderlich) |
-| `external_number`, `external_kind_label`, `external_date`, `external_net_total`, `external_gross_total` (optional, [E7]) | Lexware-Daten |
+| `external_number`, `external_kind_label`, `external_date`, `external_net_total`, `external_gross_total` (optional, [E7]) | Externe Belegdaten (herstellerneutral) |
 | `difference_reason` | Pflicht, wenn `external_net_total ≠ prepared_net_total` [E5] |
 | `notes` | Bemerkungen |
 | `version`, `created_*`, `prepared_*`, `booked_*`, `discarded_*`, `updated_at` | Konkurrenzschutz und Nachvollziehbarkeit |
@@ -456,7 +466,7 @@ erDiagram
 | `line_total` | Geld 2 Stellen, HalfUp. Vorzeichenregel siehe 8.4 |
 | `effect` | `billed` (abgerechnet) · `not_charged` (bei `write_off`: erledigt ohne Erlös) |
 
-**`billing_files`**: Aufstellungs-PDF (archiviert, Prüfsumme) und hochgeladenes Lexware-PDF (Inhaltstyp mit `finfo` geprüft), Ablage unter `APP_DOCUMENTS_PATH/billings/<id>/`.
+**`billing_files`**: Aufstellungs-PDF (archiviert, Prüfsumme) und hochgeladenes Rechnungs-PDF (Inhaltstyp mit `finfo` geprüft), Ablage unter `APP_DOCUMENTS_PATH/billings/<id>/`.
 
 **`billing_events`**: unveränderlicher Verlauf (Anlage, Vorbereiten, Verwerfen, Beleg erfasst, Referenzberichtigung mit `before_json`/`after_json`, Notizen) mit Benutzer und Zeitpunkt, ohne Beträge im Freitext (wie `purchase_order_history`).
 
@@ -473,7 +483,7 @@ erDiagram
 
 ### 7.4 Bewusst nicht vorgesehen
 
-- keine Rechnungspositionen-Kopie aus Lexware;
+- keine Kopie der Rechnungspositionen aus der Buchhaltungssoftware;
 - keine Zahlungen, Fälligkeiten oder Mahnstufen;
 - keine Steuerlogik;
 - kein eigener Belegeditor.
@@ -652,7 +662,7 @@ Anforderung ≤ verfügbar, sonst Abbruch mit Meldung je Ziel
 
 ### 8.8 Rundungsdifferenzen
 
-- `prepared_net_total` ist die Summe der gerundeten Zeilen; Lexware rundet unter Umständen anders.
+- `prepared_net_total` ist die Summe der gerundeten Zeilen; die Buchhaltungssoftware rundet unter Umständen anders.
 - Jede Abweichung wird angezeigt. Eine Begründung ist immer Pflicht; bis einschließlich 0,05 € ist „Rundungsdifferenz“ vorbelegt [E5].
 - Maßgeblich für den Erlös ist der externe Betrag. Die Leistungsmengen bleiben unverändert.
 
@@ -698,7 +708,7 @@ Der Standard ist nur Vorbelegung. Der Anwender sieht vor dem Speichern, welche L
 - Korrekturen sind bei kaufmännisch abgeschlossenen Aufträgen erlaubt (Sperrmatrix). Gibt eine Korrektur Leistungen frei (`partial`/`full`), muss der Auftrag vorher wieder geöffnet werden, außer die Ersatzrechnung wird **atomar in derselben Transaktion** erfasst und übernimmt alle freigegebenen Leistungen. Ohne diese Regel entstünden offene Leistungen an einem abgeschlossenen Auftrag [E14].
 - Ein storniertes Original bleibt sichtbar („storniert durch …“). Nichts wird gelöscht oder umnummeriert.
 
-### 9.4 Berichtigung falsch erfasster Lexware-Daten
+### 9.4 Berichtigung falsch erfasster externer Belegdaten
 
 Belegnummer, Datum, Nettobetrag und PDF eines `booked`-Belegs können berichtigt werden:
 
@@ -789,7 +799,7 @@ Alle Bausteine existieren bereits: Seitenkopf, `CalightListView`, Reiter, Kennza
 
 1. **Kennzahlenleiste:** Auftragswert · Erbracht · Effektiv abgerechnet · Vorbereitet · Noch abrechenbar · Verbleibend (unbekannte Werte als Hinweis).
 2. **Offene Leistungen** (Abschnittsüberschrift mit Anzahl): Positionen mit Menge aufgemessen/abgerechnet/offen und Rapporte mit offenem Betrag. Mehrfachauswahl und Aktion „Abrechnung erstellen“.
-3. **Abrechnungen und Belege:** chronologische Tabelle mit Nummer, Art, Lexware-Nummer, Datum, vorbereitet und tatsächlich, Status, Korrekturkette eingerückt („storniert durch …“).
+3. **Abrechnungen und Belege:** chronologische Tabelle mit Nummer, Art, Rechnungsnummer, Datum, vorbereitet und tatsächlich, Status, Korrekturkette eingerückt („storniert durch …“).
 4. **Kaufmännischer Abschluss:** Statuszeile und Aktion „Kaufmännisch abschließen“ bzw. „Wieder öffnen“ (Admin), Prüfdialog mit offenen Punkten.
 
 Die Kopfkarte des Auftrags zeigt zusätzlich das Abrechnungs-Badge. Der Statusschritt „Abgerechnet“ in der Statusleiste entfällt.
@@ -801,12 +811,12 @@ Eigene Detailseite `/billings/{id}`, kein Modal, weil die Formulare lang sind:
 - **Kopf:** Art, Empfänger (Partnerauswahl mit Anschriften, Vorbelegung aus dem Auftragskunden), Zeitraum, Bemerkung.
 - **Zeilen:** gruppiert nach Auftrag und Quelle. Mengenfeld mit Anzeige „verfügbar: 350,000 m“. Zeilen hinzufügen über „Offene Leistungen“, „Manuelle Zeile“, „Pauschale“.
 - **Aktionen:** Speichern (Entwurf), Vorbereiten, Aufstellung (PDF), Beleg erfassen, Verwerfen.
-- **Beleg erfassen:** Dialog mit Lexware-Nummer, Datum, Netto, PDF-Upload und Differenzanzeige mit Pflichtbegründung.
+- **Beleg erfassen:** Dialog mit Rechnungsnummer, Belegdatum, Netto, PDF-Upload und Differenzanzeige mit Pflichtbegründung.
 - **Korrekturbeleg:** aus einem gebuchten Beleg über das Kontextmenü „Korrektur / Gutschrift“, „Stornieren“, „Ersatzrechnung“. Grundauswahl mit Vorschau der Freigaben.
 
 ### 12.5 Liste „Abrechnungen“
 
-- Serverseitige Liste mit Suche (interne und Lexware-Nummer, Kunde, Auftrag).
+- Serverseitige Liste mit Suche (interne Nummer und Rechnungsnummer, Kunde, Auftrag).
 - Filter: Status, Art, Kunde, Zeitraum, „ohne Beleg“, „mit Differenz“.
 - Sortierung; Karten- und Tabellenansicht.
 - Primäraktion „Rechnung nacherfassen“. Die Neuanlage einer vorbereiteten Abrechnung startet vorzugsweise im Auftrag.
@@ -828,11 +838,11 @@ Eigene Detailseite `/billings/{id}`, kein Modal, weil die Formulare lang sind:
 
 ### 12.8 Dokumente
 
-Aufstellungs-PDF und Lexware-PDF erscheinen als neue Quellen in `DocumentService` (Rechte: `documents.read` + `billing.read`), mit Kontext Auftrag und Kunde.
+Aufstellungs-PDF und Rechnungs-PDF erscheinen als neue Quellen in `DocumentService` (Rechte: `documents.read` + `billing.read`), mit Kontext Auftrag und Kunde.
 
 ### 12.9 Einzelunternehmer-Pfad
 
-Minimalablauf ohne Vorbereitung: Auftrag abschließen → „Rechnung nacherfassen“ (Lexware-Nummer, Datum, Betrag, optional „alle offenen Leistungen zuordnen“) → „Kaufmännisch abschließen“. Drei Klicks und ein Formular. Die Vorbereitung ist ein Angebot, keine Pflicht.
+Minimalablauf ohne Vorbereitung: Auftrag abschließen → „Bestehende Rechnung erfassen“ (Rechnungsnummer, Belegdatum, Betrag, optional „alle offenen Leistungen zuordnen“) → „Kaufmännisch abschließen“. Drei Klicks und ein Formular. Die Vorbereitung ist ein Angebot, keine Pflicht.
 
 ---
 
@@ -853,12 +863,12 @@ Minimalablauf ohne Vorbereitung: Auftrag abschließen → „Rechnung nacherfass
 | `ModuleService`, `AuthorizationPolicy`, `RolePermissions` | Modul aktivierbar, Routen, Rechte |
 | Templates/JS mit Statusbeschriftungen | `invoiced` nur noch als historische Beschriftung |
 
-### 13.9 Perspektive Lexware-API (später, optional, Modul `lexware`)
+### 13.9 Perspektive Schnittstellen zu Buchhaltungssoftware (später, optional, Modul `accounting`)
 
-Lexware Office bietet eine öffentliche REST-API (API-Schlüssel je Organisation). Umfang, Belegarten, Ratenbegrenzung und Nutzungsbedingungen sind vor einer Umsetzung zu prüfen. Mögliche Ausbaustufen:
+Anbieter wie Lexware Office oder sevdesk bieten öffentliche REST-APIs. Schnittstellen werden austauschbar je Anbieter umgesetzt (Abschnitt 1.3). Umfang, Belegarten, Ratenbegrenzung und Nutzungsbedingungen sind vor einer Umsetzung zu prüfen. Mögliche Ausbaustufen:
 
 1. *Abgleich lesend:* Belegnummer, Datum, Betrag und Status zu bereits erfassten Calight-Abrechnungen abrufen und das PDF übernehmen.
-2. *Entwurf übertragen:* eine vorbereitete Abrechnung als Rechnungsentwurf in Lexware anlegen. Calight bleibt dabei nicht führend für Nummern und Steuern.
+2. *Entwurf übertragen:* eine vorbereitete Abrechnung als Rechnungsentwurf in der Buchhaltungssoftware anlegen. Calight bleibt dabei nicht führend für Nummern und Steuern.
 
 Das Datenmodell braucht dafür nur `external_id`/`external_source` an `billings` (ergänzbar). Calight bleibt ohne Anbindung voll nutzbar. Zugangsdaten werden nach dem CardDAV-Muster verschlüsselt gespeichert.
 
@@ -977,3 +987,41 @@ PHP-Tests werden vom Projektinhaber auf OMV ausgeführt. Je Teilphase sind neue 
 | E18 | Verrechnungssätze für Regieleistungen später; eigener offener Roadmap-Punkt | später |
 
 Ergänzend korrigiert (20.12.2026): Vorzeichen- und Grenzregeln aller Belegarten inklusive Auftraggebergutschrift (8.4, 9.1, 9.3), Leistungsarten ohne Doppelzählung (8.1), Trennung mengenmäßig offener Leistung und finanziell abrechenbarer Beträge bei Abschlägen (8.2, 8.4a), Darstellung unbekannter Beträge (8.3), kein Spiegelwert `orders.billing_state` (6.2, 16).
+
+---
+
+## 19. Umsetzungsstand Phase 5.2 (Abrechnungsverwaltung)
+
+**Umgesetzt (Migration `0067_billing`):**
+
+- Tabellen `billings`, `billing_lines`, `billing_events`, `billing_files`. Datenbanktrigger erzwingen die Statusübergänge, den unveränderlichen Stand ab dem Vorbereiten, unveränderliche Buchungsangaben, den Verlauf ohne Änderungen, Dateien ohne Löschen sowie die Sperren an kaufmännisch abgeschlossenen Aufträgen. Löschen ist nur über die Datenbereinigung (`system_purge_guard`) möglich.
+- Ergänzungen in `orders`: abweichender Rechnungsempfänger (`billing_recipient_customer_id`, `billing_recipient_address_key`) und Prüfstand des Altbestands (`billing_review_required`, `billing_reviewed_at`, `billing_reviewed_by_user_id`). Alle vor der Migration angelegten Aufträge gelten als „Abrechnungsstand ungeprüft“ [E11].
+- Nummernkreis `billing` („Abrechnungen“, Präfix `ABR`, Format `{K}{JJJJ}{MM}{NR}`), in Einstellungen → Nummernkreise und in der Datenbereinigung.
+- `BillingCalculator` (BigDecimal) für alle Kennzahlen: Auftragswert, berechnet, vorbereitet, Abschläge, ohne Leistungszuordnung, restlicher Auftragswert (nur bei vereinbarter Summe und vollständigem Datenstand, sonst ausdrücklich unbekannt), Überschreitung und Abrechnungszustand.
+- `BillingService`/`BillingController`: Übersicht, Abrechnungsseite, Auftragsreiter „Abrechnung“; Entwurf → Vorbereitet (Nummer, Snapshot) → Rechnung erfasst; Verwerfen mit Begründung; Nacherfassung bestehender Rechnungen (auch an abgeschlossenen Aufträgen); Berichtigung externer Referenzdaten mit Vorher-/Nachher-Werten; Rechnungs-PDF mit Ersetzen ohne Verlust.
+- Rechte `billing.read`/`billing.write` (Büro und Administratoren, jeweils zusätzlich `commercial.read`); Monteure haben keinen Zugriff. Modul `billing` implementiert und standardmäßig aktiv [E10]; das frühere vorgesehene Modul `lexware` heißt herstellerneutral `accounting` („Buchhaltungsanbindung“, nicht implementiert).
+- Rechnungs-PDFs in der Dokumentenübersicht (Typ „Rechnungs-PDF“, nur mit `documents.read`, `billing.read` und `commercial.read`; ersetzte Fassungen nur auf der Abrechnungsseite).
+- Datenbereinigung: Bereich „Abrechnungen“; Aufträge und Kunden lassen sich nur zusammen mit ihren Abrechnungen bereinigen.
+
+**Entscheidungen der Umsetzung:**
+
+| Thema | Umsetzung | Grund |
+|---|---|---|
+| Belegarten in 5.2 | Rechnung, Teilrechnung, Abschlagsrechnung | Korrekturen, Gutschriften, Storno, Ausbuchung folgen in 5.3, die Schlussrechnung in 5.6; das Datenmodell enthält sie bereits |
+| Zeilenarten im Editor | Leistung, Pauschale (Rechnung/Teilrechnung), Abschlagsbetrag (Abschlagsrechnung); Nacherfassung als „Betrag ohne Leistungszuordnung“ bzw. Abschlagsbetrag | Leistungsbezogene Zeilen (Rapport, Aufmaß, Position) folgen in 5.4/5.5; ohne sie gibt es in 5.2 noch keine Reservierung von Leistungen [E4] |
+| Nacherfassung an abgeschlossenen Aufträgen | erlaubt für Belege bis zum Abschlussdatum, gekennzeichnet „nach Abschluss erfasst“; Abschluss und Sperren bleiben unverändert | Altbestand ohne Wiedereröffnung nacherfassen; spätere Rechnungen erfordern die Wiedereröffnung |
+| Vorbereitete Abrechnungen beim Abschluss | sperren den kaufmännischen Abschluss (Dienst und Trigger) [E6]; Entwürfe erscheinen als offener Vorgang | keine ungeklärten Vorbereitungen nach Abschluss |
+| Prüfstand Altbestand [E11] | Aktion „Abrechnungsstand als geprüft markieren“ im Reiter; vorher keine Restwerte | ungeprüfte Bestände dürfen nie als vollständig erscheinen |
+| Doppelschutz | gleiche Rechnungsnummer (normalisiert: ohne Leer-, Binde- und Trennzeichen, Großschreibung) je `external_system`/`external_issuer` nur einmal (eindeutiger Index); gleicher Betrag und gleiches Datum am selben Auftrag nur nach Bestätigung | künftige Aussteller und Nummernkreise vorbereitet |
+| Warnungen | Abschläge bzw. Summe über dem aktuellen Auftragswert: Bestätigung, keine Sperre (8.6) | Mehrleistungen ohne Nachtrag bleiben abrechenbar |
+| Offene Leistung | wird in 5.2 nicht berechnet; der restliche Auftragswert ist ausdrücklich keine abrechenbare Leistung | keine scheinbar exakten Werte vor 5.4/5.5 |
+| Abrechnungsaufstellung als PDF | nicht in 5.2; `billing_files.kind = 'statement'` ist für 5.7 reserviert | [E17] |
+| Übersicht | ein Statusfilter (Offen, Entwürfe, Vorbereitet, Rechnung erfasst, Verworfen, Alle) statt Reiter | gleiche Bedienung wie die übrigen Listen, Filter in der URL |
+
+**Abweichungen vom Konzept und Gründe:**
+
+- **Rechnungsempfänger als Kundenrolle** (`recipient_customer_id`, Anschrift über `recipient_address_key`) statt Kontakt-ID: Die zentrale Geschäftspartnerauswahl (`ContactPickerService`, Zweck `billings`) arbeitet mit Kundenrollen und berücksichtigt Kontaktbuchrechte und Archivierung. Der Snapshot (Name, Kundennummer, Anschrift) entsteht beim Vorbereiten bzw. Erfassen. Objektkontakte werden nie automatisch übernommen.
+- **Auftrag im Kopf der Abrechnung** (`billings.order_id`) zusätzlich zur Zeilenzuordnung: In 5.2 bezieht sich jede Abrechnung auf genau einen Auftrag; Sammelrechnungen nutzen ab 5.6 die Zeilen (`billing_lines.order_id`) [E9].
+- **Herstellerneutrale Benennung** (Abschnitt 1.3) statt der Lexware-Begriffe der ursprünglichen Konzeptfassung; zusätzlich `external_system` und `external_issuer`.
+
+**Offen für spätere Teilphasen:** Korrekturen (5.3), Rapporte (5.4), Aufmaße (5.5), Schlussrechnung/Sammelrechnung (5.6), Abrechnungsaufstellung als PDF (5.7), Übersicht/Handlungsbedarf/CSV und Auftragslistenfilter nach Abrechnungszustand (5.8).

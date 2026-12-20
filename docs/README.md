@@ -139,11 +139,11 @@ Aufmaße und Rapporte sind eigenständige Leistungsnachweise. Tagesberichte sind
 | 4.5 | Konsolidierung der bisherigen Kunden- und Lieferantenverwaltung | Implementiert |
 | 4.6 | Objektbezogene Ansprechpartner (Eigentümer, Betreiber, Hausmeister …) | Implementiert |
 | – | Persönliche Übersicht (Dashboard) und projektweites Designsystem „Werkbank“ | Implementiert |
-| 5.0–5.9 | Abrechnungsmanagement: Abrechnungsvorbereitung, externe Lexware-Belege, Korrekturen, Teil-/Abschlags-/Schlussrechnungen, kaufmännischer Abschluss (keine Rechnungsstellung) | Konzept freigegeben ([BILLING_CONCEPT.md](BILLING_CONCEPT.md)), Umsetzung ab 5.1 |
+| 5.0–5.9 | Abrechnungsmanagement: Abrechnungsvorbereitung, externe Rechnungen aus beliebiger Buchhaltungssoftware, Korrekturen, Teil-/Abschlags-/Schlussrechnungen, kaufmännischer Abschluss (keine Rechnungsstellung) | 5.1 und 5.2 implementiert ([BILLING_CONCEPT.md](BILLING_CONCEPT.md)), weitere Teilphasen geplant |
 | 6 | Nachkalkulation und Wirtschaftlichkeit | Geplant |
 | 7.1–7.2 | Einsatzplanung und optionale CalDAV-Anbindung | Geplant |
 | 8.1–8.2 | Erweiterte Dokumentablage und optionales Kundenportal | Geplant |
-| 9.1–9.2 | Optionale Lexware-API und E-Mail-Versand | Geplant |
+| 9.1–9.2 | Optionale Schnittstellen zu Buchhaltungssoftware und E-Mail-Versand | Geplant |
 
 Die Reihenfolge und der Funktionsumfang können sich während der Entwicklung ändern.
 
@@ -153,9 +153,9 @@ Weitere technische und fachliche Details sind in [ROADMAP.md](ROADMAP.md) dokume
 
 Calight konzentriert sich auf Kalkulation, Angebotserstellung und perspektivisch die Auftragsabwicklung.
 
-Die Software soll bestehende Rechnungs- und Buchhaltungsprogramme wie Lexware ergänzen, nicht ersetzen.
+Die Software soll bestehende Rechnungs- und Buchhaltungsprogramme (z. B. Lexware Office, sevdesk) ergänzen, nicht ersetzen, und funktioniert unabhängig davon, welches Programm verwendet wird.
 
-Rechnungen werden weiterhin extern erstellt. Geplant ist lediglich die Möglichkeit, Rechnungsdaten und Abrechnungsstände innerhalb der Auftragsverwaltung nachzuhalten.
+Rechnungen werden weiterhin extern erstellt. Seit Phase 5.2 lassen sich Rechnungsnummern, Belegdaten, Beträge und Rechnungs-PDFs je Auftrag erfassen und Abrechnungen vorbereiten.
 
 ## Technik
 

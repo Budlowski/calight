@@ -4,7 +4,7 @@
 
 **Status:** Fachliche Zielplanung. Noch nicht implementierte Funktionen sind ausdrücklich als geplant gekennzeichnet.
 
-Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftragsabwicklung im Handwerk und Dienstleistungsbereich**. Sie unterstützt die Kalkulation und soll künftig die Ausführung, Leistungsnachweise und Nachkalkulation begleiten. Rechnungsstellung und Buchhaltung bleiben in externen Anwendungen wie Lexware.
+Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftragsabwicklung im Handwerk und Dienstleistungsbereich**. Sie unterstützt die Kalkulation und soll künftig die Ausführung, Leistungsnachweise und Nachkalkulation begleiten. Rechnungsstellung und Buchhaltung bleiben in externer Buchhaltungssoftware (z. B. Lexware Office, sevdesk) oder werden manuell erledigt; Calight ist von der verwendeten Software unabhängig.
 
 > Diese Roadmap ist ein Planungsdokument und keine Zusage bestimmter Veröffentlichungstermine. Der öffentlich sichtbare GitHub-Stand kann gegenüber lokalen Entwicklungsständen zurückliegen.
 
@@ -40,12 +40,13 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 4.5 | Technische Konsolidierung der Kontaktverwaltung: alte Kunden-/Lieferantenoberflächen und Schreibwege entfernt, einheitliche Rechte `contacts.*`, gemeinsames Standardbuch für Auswahl und Anlage | Implementiert (ohne Migration; Altspalten/-tabellen bleiben als Nachweis, `docs/CONTACTS_CONCEPT.md` Abschnitt 29); Anonymisierung (E8) offen |
 | 4.6 | Objektbezogene Ansprechpartner: bestehende Kontakte mit objektbezogenen Rollen (auch eigene Bezeichnung), Bemerkung und Hauptansprechpartner; Anzeige im Objekt, im Kontakt und als eigene Gruppe in Aufträgen (Büro und mobil); systemübergreifendes Abschlussreview Kapitel 4 | Implementiert (`0063`; `docs/CONTACTS_CONCEPT.md` Abschnitt 30); abschließende Optimierungen: Objektdetail/-editor, Monteure nur geschäftliche Kommunikationsdaten, Versionsprüfung (`0064`, Abschnitt 32); Abschluss Kapitel 4 nach Abnahme |
 | 5.0 | Abrechnungsmanagement: Bestandsanalyse und fachliches Gesamtkonzept | Konzept freigegeben (20.12.2026), Entscheidungen E1–E18: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) |
-| 5.1 | Trennung operativer Auftragsstatus / kaufmännischer Abschluss, Migration „Abgerechnet“ → Altbestand, Sperrmatrix zentral und per Trigger, Schutz vor unbemerktem Ersatz bewerteter Rapporte | Implementiert (`0065`), PHP-Tests und Migration auf OMV ausstehend |
-| 5.2–5.9 | Abrechnungsmanagement: Abrechnungen mit externen Lexware-Belegen, Korrekturen, Rapporte, Aufmaße, Abschlags-/Schlussrechnungen, Leistungsnachweise, Übersicht, Abnahme | Geplant (Reihenfolge und Entscheidungen in `BILLING_CONCEPT.md` Abschnitte 17 und 18) |
+| 5.1 | Trennung operativer Auftragsstatus / kaufmännischer Abschluss, Migration „Abgerechnet“ → Altbestand, Sperrmatrix zentral und per Trigger, Schutz vor unbemerktem Ersatz bewerteter Rapporte | Implementiert (`0065`, `0066`), auf OMV migriert, getestet und abgenommen (20.12.2026) |
+| 5.2 | Abrechnungsverwaltung: Menü „Abrechnungen“, Reiter „Abrechnung“ im Auftrag, Entwurf/Vorbereiten/Rechnung erfassen/Verwerfen, Nacherfassung bestehender Rechnungen (auch an abgeschlossenen Aufträgen), Abschlagsrechnungen als Beträge, Berichtigung mit Verlauf, Rechnungs-PDF, Prüfstand Altbestand, Modul `billing`, Rechte `billing.read`/`billing.write`; herstellerneutral | Implementiert (`0067`; `BILLING_CONCEPT.md` Abschnitt 19), PHP-Tests und Migration auf OMV ausstehend |
+| 5.3–5.9 | Abrechnungsmanagement: Korrekturen, Rapporte, Aufmaße, Schlussrechnungen, Leistungsnachweise, Übersicht, Abnahme | Geplant (Reihenfolge und Entscheidungen in `BILLING_CONCEPT.md` Abschnitte 17 und 18) |
 | 6 | Nachkalkulation und Wirtschaftlichkeit (Soll-/Ist-Vergleich, Ist-Kosten, Erlöse, Deckungsbeiträge, Prognosen) | Geplant, setzt Phase 5 voraus |
 | 7.1–7.2 | Einsatzplanung und optionale CalDAV-Anbindung (bisher Phase 5) | Geplant |
 | 8.1–8.2 | Erweiterte Dokumentablage und optionales Kundenportal (bisher Phase 6) | Geplant |
-| 9.1–9.2 | Optionale Lexware-API und E-Mail-Versand (bisher Phase 7) | Geplant |
+| 9.1–9.2 | Optionale Schnittstellen zu Buchhaltungssoftware (z. B. Lexware Office, sevdesk) und E-Mail-Versand (bisher Phase 7) | Geplant |
 | Übersicht | Persönliches Dashboard: Begrüßung mit Zusammenfassung, Kennzahlen mit gleich gefilterten Listen, gruppierter Handlungsbedarf, offene Vorgänge (Reiter „Alle“), eigene Arbeitswoche mit Wochenwechsel, zuletzt geändert; rollen- und modulabhängig, ausschließlich aus den bestehenden Modullisten (`DashboardService`). Neue Listenfilter: Angebote „In Entscheidung“ (`status=awaiting`: zuletzt abgegebener Stand je Angebotskette, bis eine Folgerevision abgegeben, angenommen oder abgelehnt ist), Aufträge „Laufend“ (`active`), Bestellungen „Nicht vollständig geliefert“ (`delivery=open`) | Implementiert (ohne Migration); PHP-Tests inkl. `DashboardTest` auf OMV bestanden (20.12.2026, 307 Tests); Angebotsgültigkeit, persönlicher Bearbeitungsverlauf und Umsatzstatistik bewusst nicht enthalten |
 | Angebot | Interner Positionsvermerk (`position.internalNote`, nur im Kalkulationsdruck), Empfängerwechsel regulärer Entwürfe (`docs/CONTACTS_CONCEPT.md` Abschnitt 33), Textelemente im Positionsraster des Editors | Implementiert (ohne Migration); PHP-Tests auf OMV bestanden (20.12.2026, 307 Tests) |
 | UX | Projektweite Vereinheitlichung von Layout, Navigation und Aktionen | Umgesetzt (Regeln in `docs/ui-guidelines.md`); offene Einzelpunkte dort dokumentiert |
@@ -76,7 +77,7 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 - **Einsatzplanung:** Terminliche Zuordnung von Mitarbeitern zu Aufträgen oder sonstigen Tätigkeiten; geplante Zeiten sind keine automatisch geleisteten Stunden.
 - **Nachkalkulation:** Wirtschaftliche Auswertung von Soll-Leistungen, Ist-Kosten und Erlösen.
 
-- **Abrechnung:** Rechnungen werden extern (Lexware) erstellt. Calight bereitet Abrechnungen vor, verhindert Doppelabrechnungen, referenziert externe Belege samt Korrekturen und führt den kaufmännischen Abschluss (Phase 5, [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md)).
+- **Abrechnung:** Rechnungen werden extern erstellt (beliebige Buchhaltungssoftware oder manuell). Calight bereitet Abrechnungen vor, verhindert Doppelabrechnungen, referenziert externe Belege samt Korrekturen und führt den kaufmännischen Abschluss (Phase 5, [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md)).
 
 ### Geplanter Geschäftsprozess
 
@@ -558,17 +559,19 @@ Verbindliche Planung: [`CONTACTS_CONCEPT.md`](CONTACTS_CONCEPT.md). Die frühere
 
 **Vor 4.1:** Bestandsabfragen auf einer Kopie des Produktivbestands (Konzept 10.2). Der Übernahmeschritt ist ein eigenständiger Konsolenbefehl `contacts:migrate` (entschieden).
 
-## Phase 5 – Abrechnungsmanagement (geplant)
+## Phase 5 – Abrechnungsmanagement (in Umsetzung: 5.1 und 5.2 umgesetzt)
 
 Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanalyse, Statusmodell, Sperrmatrix, Datenmodell, Berechnungsregeln, Migration, Entscheidungen E1–E18). Architektur und Phasenaufteilung am 20.12.2026 freigegeben; jede Teilphase wird einzeln freigegeben.
 
-**Grundsätze:** Lexware Office bleibt zuständig für Rechnungsstellung, Rechnungsnummern, endgültige Beträge, Umsatzsteuer, Buchhaltung, Zahlungen und Mahnwesen. Calight ermittelt abrechenbare Leistungen, stellt Abrechnungen zusammen, reserviert Leistungen, erzeugt Leistungsnachweise, ordnet externe Belege zu, bildet Korrekturen und Stornos ohne Überschreiben ab und führt den kaufmännischen Auftragsabschluss. Keine zwingende API-Anbindung, keine Cloudabhängigkeit. Eine Abrechnung entspricht genau einem externen Beleg; Erlösminderungen geben Leistungen nie automatisch frei; fehlende Werte gelten nie als 0 €.
+**Grundsätze:** Die externe Buchhaltungssoftware (beliebig, z. B. Lexware Office oder sevdesk, oder manuelle Rechnungen) bleibt zuständig für Rechnungsstellung, Rechnungsnummern, endgültige Beträge, Umsatzsteuer, Buchhaltung, Zahlungen und Mahnwesen. Calight ermittelt abrechenbare Leistungen, stellt Abrechnungen zusammen, reserviert Leistungen, erzeugt Leistungsnachweise, ordnet externe Belege zu, bildet Korrekturen und Stornos ohne Überschreiben ab und führt den kaufmännischen Auftragsabschluss. Keine zwingende API-Anbindung, keine Cloudabhängigkeit. Eine Abrechnung entspricht genau einem externen Beleg; Erlösminderungen geben Leistungen nie automatisch frei; fehlende Werte gelten nie als 0 €.
+
+**Architekturentscheidung (20.12.2026, verbindlich für alle Phasen):** Calight ist vollständig unabhängig von der verwendeten Buchhaltungssoftware. Oberfläche, Datenbank, Dienste, API, Meldungen, Tests und Dokumentation sind herstellerneutral (externe Belegnummer, Rechnungsnummer, Belegdatum, Rechnungsbetrag, Rechnungs-PDF; technisch `external_*`). Keine Herstellerabhängigkeit; künftige Schnittstellen austauschbar über das Modul `accounting` (`BILLING_CONCEPT.md` Abschnitt 1.3).
 
 | Teilphase | Inhalt |
 |---|---|
 | 5.0 | Bestandsanalyse und fachliches Gesamtkonzept (dieses Dokument und `BILLING_CONCEPT.md`) |
 | 5.1 | Trennung von Auftragsstatus (Offen, In Bearbeitung, Abgeschlossen) und kaufmännischem Abschluss; Migration bisher „Abgerechnet“ → abgeschlossen + kaufmännisch abgeschlossen (Altbestand) mit unveränderten Schutzmechanismen; `OrderWorkRules` auf Auftragszustand; Schließen bekannter Lücken (Rapportbewertung und Nachträge ohne Statusprüfung). Ohne Abrechnungsfunktion. |
-| 5.2 | Abrechnungsverwaltung (Menü „Abrechnungen“, Reiter „Abrechnung“ im Auftrag), externe Lexware-Belege, Nacherfassung bestehender Rechnungen, Vorbereiten/Reservieren, Abschlagsrechnungen als Betragsbelege, Modul `billing` aktivierbar, Rechte `billing.*` |
+| 5.2 | Abrechnungsverwaltung (Menü „Abrechnungen“, Reiter „Abrechnung“ im Auftrag), externe Rechnungen aus beliebiger Buchhaltungssoftware, Nacherfassung bestehender Rechnungen, Vorbereiten/Reservieren, Abschlagsrechnungen als Betragsbelege, Modul `billing` aktivierbar, Rechte `billing.*` |
 | 5.3 | Rechnungskorrekturen, Gutschriften, Stornos, Ersatzrechnungen, Abrechnungsgutschriften des Auftraggebers, Ausbuchung nicht berechneter Leistungen; Freigaberegeln je Grund |
 | 5.4 | Abrechnung aus Rapporten (Teilmengen, Sperre der Wiedereröffnung abgerechneter Bewertungen, Korrekturhinweise) |
 | 5.5 | Abrechnung aus Aufmaßen einschließlich Teilmengen, kumulativ gerundeter Nachlass, Schutz bei Aufmaßkorrekturen |
@@ -579,7 +582,7 @@ Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanaly
 
 **Spätere Ausbauten (nicht Teil von Phase 5):** operativer Auftragsstatus „Storniert“ (E1, erfordert Neuaufbau der Tabelle `orders`); Verrechnungssätze für Regieleistungen (E18).
 
-**Perspektive:** Optionale Lexware-API (Phase 9.1) erst nach Abschluss von Phase 5: zunächst lesender Abgleich von Belegdaten, später ggf. Übertragung vorbereiteter Abrechnungen als Entwurf.
+**Perspektive:** Optionale, austauschbare Schnittstellen zu Buchhaltungssoftware (Phase 9.1) erst nach Abschluss von Phase 5: zunächst lesender Abgleich von Belegdaten, später ggf. Übertragung vorbereiteter Abrechnungen als Entwurf.
 
 ## Phase 6 – Nachkalkulation und Wirtschaftlichkeit (geplant)
 
@@ -632,11 +635,11 @@ Die bestehende gemeinsame PDF-Ausgabe und Archivierung aus Phase 3.2.3 bleibt Gr
 
 ## Phase 9 – Optionale externe Integrationen (geplant, bisher Phase 7)
 
-### 9.1 Lexware-API
+### 9.1 Schnittstellen zu Buchhaltungssoftware
 
-- Optionaler Austausch abrechnungsrelevanter Auftrags-, Kunden-, Aufmaß- und Rapportdaten mit Lexware, soweit die tatsächlich verfügbare API dies unterstützt.
-- Externe Rechnungsnummern, Beträge, PDFs und Status den Abrechnungen aus Phase 5 zuordnen (Datenmodell vorbereitet, `BILLING_CONCEPT.md` Abschnitt 13.9); keine doppelte Rechnungserstellung oder unkontrollierte Synchronisation. Calight bleibt ohne Anbindung führend für die Abrechnungsvorbereitung, Lexware für Rechnungen.
-- Authentifizierung, API-Grenzen und verfügbare Funktionen erst vor Implementierung prüfen. Calight bleibt ohne Lexware-Anbindung voll nutzbar und ersetzt keine Buchhaltung.
+- Optionaler Austausch abrechnungsrelevanter Auftrags-, Kunden-, Aufmaß- und Rapportdaten mit einer Buchhaltungssoftware (z. B. Lexware Office, sevdesk) über austauschbare Anbindungen (Modul `accounting`), soweit die jeweilige API dies unterstützt.
+- Externe Rechnungsnummern, Beträge, PDFs und Status den Abrechnungen aus Phase 5 zuordnen (Datenmodell vorbereitet, `BILLING_CONCEPT.md` Abschnitt 13.9); keine doppelte Rechnungserstellung oder unkontrollierte Synchronisation. Calight bleibt ohne Anbindung führend für die Abrechnungsvorbereitung, die Buchhaltungssoftware für Rechnungen.
+- Authentifizierung, API-Grenzen und verfügbare Funktionen erst vor Implementierung prüfen. Calight bleibt ohne jede Anbindung voll nutzbar und ersetzt keine Buchhaltung.
 
 ### 9.2 E-Mail-Versand
 
@@ -682,7 +685,8 @@ Funktionsbereiche lassen sich global unter **Einstellungen → Module** schalten
 | Basissystem | `core` | immer aktiv |
 | Arbeitserfassung | `work_tracking` | implementiert, schaltbar |
 | Beschaffung | `procurement` | implementiert, schaltbar (inkl. Materialbedarf) |
-| Abrechnung, Nachkalkulation, CardDAV-Anbindung, Kalender, Lexware | `billing`, `job_costing`, `carddav`, `calendar`, `lexware` | vorgesehen, noch nicht aktivierbar (`contacts` heißt seit Phase 4.1 `carddav` „CardDAV-Anbindung“, standardmäßig aus; lokale Kontakte gehören zum Basissystem) |
+| Abrechnung | `billing` | implementiert (Phase 5.2), standardmäßig aktiv; deaktiviert: keine neuen Abrechnungen oder Erfassungen, Bestehendes lesbar, kaufmännischer Abschluss bleibt im Basissystem |
+| Nachkalkulation, CardDAV-Anbindung, Kalender, Buchhaltungsanbindung | `job_costing`, `carddav`, `calendar`, `accounting` | vorgesehen, noch nicht aktivierbar (`accounting` ersetzt seit Phase 5.2 den früheren Schlüssel `lexware`) (`contacts` heißt seit Phase 4.1 `carddav` „CardDAV-Anbindung“, standardmäßig aus; lokale Kontakte gehören zum Basissystem) |
 
 - Deaktiviert: lesende Aufrufe und Direktlinks bleiben möglich (Hinweis im Seitenkopf), schreibende Aufrufe der Modulrouten lehnt `Application::handle` mit 409 ab – zusätzlich zur Berechtigung. Keine Daten werden gelöscht; Einstellungen bleiben gespeichert und sind nach Reaktivierung wieder sichtbar.
 - Deaktivierung ist nach ausdrücklicher Bestätigung auch bei offenen Vorgängen möglich; der Dialog führt Entwürfe, offene Berichte, Freigaben, nicht eingereichte Arbeitszeiten, Bestellungen und Materialanforderungen auf. Nichts wird geändert, abgeschlossen oder storniert; nach Wiederaktivierung geht es regulär weiter. Dynamisch aufgebaute Seiten deaktivierter Module blenden alle Bearbeitungs-, Lösch- und Statusaktionen aus.
@@ -721,7 +725,7 @@ Beide Verwaltungsbereiche verwenden eine gemeinsame vertikale Unternavigation (`
 - **Mitarbeiter** (Stammdaten → Organisation): kein Konto, vorhandenes Konto verknüpfen oder – mit `users.manage` – neues Konto in derselben Transaktion anlegen. Ein Konto gehört höchstens zu einem Mitarbeiter und umgekehrt (`UNIQUE employees.user_id`); keine Zuordnung über Namen. Mitarbeiter- und Benutzerdeaktivierung bleiben getrennt, mit Hinweis auf die jeweils andere Seite. Kostensätze wirken nur auf künftige Buchungen.
 - Die CLI `php bin/console user:create` bleibt für die Ersteinrichtung verfügbar.
 
-Kontakte (seit Phase 4.2, Basissystem, ersetzt „Kunden“) unter Allgemein; Kalender (Modul) unter Allgemein; „Abrechnungen“ (Phase 5) unter Auftragsabwicklung und die Nachkalkulation (Phase 6) erscheinen erst mit ihrer Implementierung (eine eigene Gruppe „Kaufmännisch“ ist laut `BILLING_CONCEPT.md` E16 nicht vorgesehen). Lexware und weitere Integrationen gehören später unter Einstellungen.
+Kontakte (seit Phase 4.2, Basissystem, ersetzt „Kunden“) unter Allgemein; Kalender (Modul) unter Allgemein; „Abrechnungen“ (Phase 5) unter Auftragsabwicklung und die Nachkalkulation (Phase 6) erscheinen erst mit ihrer Implementierung (eine eigene Gruppe „Kaufmännisch“ ist laut `BILLING_CONCEPT.md` E16 nicht vorgesehen). Die Buchhaltungsanbindung und weitere Integrationen gehören später unter Einstellungen.
 
 Die Auftragsdetailseite ist in Reiter gegliedert: Übersicht (Summen, Kennzahlen, Statusverlauf), Leistungen (Auftragsgrundlage, Nachträge), Ausführung (Tagesberichte, Rapporte), Material (Materialbedarf, Bestellungen), Aufmaße, Dokumente. Reiter abgeschalteter Module erscheinen nur bei vorhandenen Daten und ohne Anlegeaktionen. Stunden kommen in Übersicht und Ausführung aus derselben Aggregation der zentralen Basis (`DailyReportService::orderHours`): gesamt, festgeschrieben, vorläufig sowie davon aus Rapporten, Tagesberichten und manuell; Bestell-Ist-Kosten nur mit `costs.read`, Bestellungen ohne bekannte Ist-Kosten werden gesondert genannt und nicht als 0 gewertet.
 
