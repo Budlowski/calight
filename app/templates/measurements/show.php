@@ -37,6 +37,9 @@ $mobile = (bool) ($mobile ?? false); ?>
 
     <div class="notice" data-message role="status" hidden></div>
 
+    <?php // Abgeschlossenes Aufmaß: Dokumentansicht statt gesperrtem Formular (Inhalt aus measurement-detail.js). ?>
+    <section class="card measurement-document-meta" data-document-meta hidden></section>
+
     <form class="card form-stack" data-head-form novalidate>
         <div class="form-grid measurement-head-grid">
             <label><span class="field-label">Bezeichnung <span aria-hidden="true">*</span></span><input name="title" maxlength="200" required></label>
@@ -53,12 +56,12 @@ $mobile = (bool) ($mobile ?? false); ?>
             <div class="measurement-filters">
                 <input type="search" data-position-search placeholder="Position oder Text suchen" aria-label="Positionen durchsuchen">
                 <select data-position-filter aria-label="Positionen filtern">
-                    <option value="all">Alle Positionen</option>
-                    <option value="entered">Nur mit Menge in diesem Aufmaß</option>
+                    <option value="all">Alle Vertragspositionen</option>
+                    <option value="entered">Nur Positionen dieses Aufmaßes</option>
                     <option value="open">Mit offener Menge</option>
                     <option value="overrun">Mit Mehrmenge</option>
                 </select>
-                <button class="button button-light" type="button" data-take-all-remainders data-icon="list-checks" hidden>Alle Restmengen übernehmen</button>
+                <button class="button button-light" type="button" data-take-all-remainders data-icon="clipboard-list" hidden>Alle Restmengen übernehmen</button>
             </div>
         </div>
         <p class="muted measurement-hint" data-hint></p>

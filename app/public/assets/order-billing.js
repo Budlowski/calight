@@ -41,10 +41,10 @@
         </div>
         ${data.billings.length ? `<div class="offer-detail-list">${data.billings.map((billing) => `
           <div class="offer-detail-row order-list-row billing-row${billing.status === "discarded" ? " billing-discarded" : ""}">
-            <a class="offer-detail-main" href="${B.href(billing)}"><strong>${esc(billing.title)}</strong><small>${esc(B.numberLabel(billing))} · ${esc(billing.kindLabel)}${billing.externalNumber ? ` · Rechnung ${esc(billing.externalNumber)}` : billing.status === "draft" ? " · geändert" : billing.preparedAt ? " · vorbereitet" : ""}</small></a>
+            <a class="offer-detail-main" href="${B.href(billing)}"><strong>${esc(billing.title)}</strong><small>${esc(B.numberLabel(billing))} · ${esc(billing.kindLabel)}${billing.externalNumber ? ` · Rechnung ${esc(billing.externalNumber)}` : ""}</small></a>
             <span class="purchase-status-stack">${B.statusBadge(billing)}${B.flags(billing)}</span>
             <strong class="order-list-amount">${B.amountHtml(billing)}</strong>
-            <time>${esc(format.date(billing.externalDate || (billing.status === "draft" ? billing.updatedAt : billing.preparedAt) || billing.updatedAt))}</time>
+            <time title="${billing.externalDate ? "Rechnungsdatum" : billing.status === "draft" ? "Zuletzt geändert" : billing.preparedAt ? "Vorbereitet am" : "Zuletzt geändert"}">${esc(format.date(billing.externalDate || (billing.status === "draft" ? billing.updatedAt : billing.preparedAt) || billing.updatedAt))}</time>
             <a class="table-action" data-icon="eye" href="${B.href(billing)}">Öffnen</a>
           </div>`).join("")}</div>` : '<p class="empty-state">Noch keine Abrechnungen oder erfassten Rechnungen.</p>'}
       </section>

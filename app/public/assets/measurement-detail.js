@@ -12,6 +12,7 @@
   const sourcesBox = root.querySelector("[data-sources]");
   const search = root.querySelector("[data-position-search]");
   const filter = root.querySelector("[data-position-filter]");
+  let filterInitialized = false;
   const TYPE_LABELS = { bedarf: "Bedarf", alternative: "Alternative" };
   const STATUS_LABELS = { draft: "Entwurf", completed: "Abgeschlossen" };
 
@@ -221,6 +222,21 @@
     return result;
   }
 
+  /**
+   * Kumulierter Stand zum Zeitpunkt dieses Aufmaßes (Server: nur vorher abgeschlossene Aufmaße zählen als „bisher“;
+   * spätere Aufmaße ändern die Ansicht nicht). Nur für abgeschlossene Aufmaße mit kaufmännischer Berechtigung.
+   */
+  function cumulativeTable() {
+    const c = measurement.cumulative;
+    if (!c || measurement.status !== "completed") return "";
+    return `<table class="measurement-totals measurement-cumulative"><caption>Kumulierter Stand des Auftrags</caption><tbody>
+        <tr><th scope="row">Bisher abgeschlossene Aufmaße</th><td class="m-num">${format.money(c.previousNetTotal)}</td></tr>
+        <tr><th scope="row">Dieses Aufmaß</th><td class="m-num">${format.money(c.currentNetTotal)}</td></tr>
+        <tr class="is-total"><th scope="row">Kumuliert</th><td class="m-num"><strong>${format.money(c.cumulativeNetTotal)}</strong></td></tr>
+        ${c.overrunValue !== null && Number(c.overrunValue) > 0 ? `<tr><th scope="row">davon Mehrmengen</th><td class="m-num measurement-overrun">${format.money(c.overrunValue)}</td></tr>` : ""}
+      </tbody></table>`;
+  }
+
   function renderTotals() {
     const card = root.querySelector("[data-totals-card]");
     const netField = root.querySelector("[data-net-total]")?.closest("div");
@@ -235,6 +251,7 @@
     root.querySelector("[data-totals]").innerHTML = totals.length
       ? `<div class="measurement-table-wrap"><table class="measurement-totals"><thead><tr><th>Grundlage</th><th class="m-num">Positionen</th><th class="m-num">Nachlass/Aufschlag</th><th class="m-num">Netto</th></tr></thead>
           <tbody>${rows}</tbody><tfoot><tr><th scope="row">Gesamt netto</th><td></td><td></td><td class="m-num"><strong>${moneyText(sum)}</strong></td></tr></tfoot></table></div>
+          ${cumulativeTable()}
           ${dirty ? '<p class="muted">Vorschau der Summen; verbindlich berechnet beim Speichern bzw. Abschluss.</p>' : ""}`
       : '<p class="empty-state">Noch keine Mengen erfasst.</p>';
     root.querySelector("[data-net-total]").textContent = totals.length ? moneyText(sum) : "–";
@@ -269,12 +286,29 @@
     // Seltene und destruktive Aktionen wie beim Rapport unter „Weitere Aktionen“.
     if (measurement.canCorrect) more.push('<button type="button" data-correct data-icon="copy">Korrekturaufmaß anlegen</button>');
     if (measurement.canEdit) more.push('<button type="button" data-delete data-icon="trash">Entwurf löschen</button>');
-    if (more.length) actions.push(`<details class="context-menu"><summary class="button button-light" data-icon="menu">Weitere Aktionen</summary><div class="context-menu-panel">${more.join("")}</div></details>`);
+    // Eine einzelne weitere Aktion steht direkt als Schaltfläche da; erst ab zwei Aktionen gibt es das Menü.
+    if (more.length === 1) actions.push(more[0].replace("<button ", '<button class="button button-light" '));
+    else if (more.length) actions.push(`<details class="context-menu"><summary class="button button-light" data-icon="menu">Weitere Aktionen</summary><div class="context-menu-panel">${more.join("")}</div></details>`);
     root.querySelector("[data-actions]").innerHTML = actions.join("");
 
     for (const name of ["title", "measurementDate", "serviceFrom", "serviceTo", "notes"]) {
       headForm.elements[name].value = measurement[name] ?? "";
       headForm.elements[name].disabled = !editable();
+    }
+    // Nicht bearbeitbar (abgeschlossen bzw. ohne Schreibrecht): Dokumentansicht statt gesperrtem Formular.
+    // Bezeichnung steht im Kopf; Leistungszeitraum und Bemerkungen nur, wenn vorhanden.
+    const meta = root.querySelector("[data-document-meta]");
+    headForm.hidden = !editable();
+    if (meta) {
+      meta.hidden = editable();
+      const period = measurement.serviceFrom
+        ? (measurement.serviceTo && measurement.serviceTo !== measurement.serviceFrom ? `${format.date(measurement.serviceFrom)} – ${format.date(measurement.serviceTo)}` : format.date(measurement.serviceFrom))
+        : "";
+      meta.innerHTML = `<dl class="project-facts measurement-meta">
+          <div><dt>Aufmaßdatum</dt><dd>${esc(format.date(measurement.measurementDate))}</dd></div>
+          ${period ? `<div><dt>Leistungszeitraum</dt><dd>${esc(period)}</dd></div>` : ""}
+          ${measurement.correctedNumber ? `<div><dt>Korrektur zu</dt><dd>${esc(measurement.correctedNumber)}</dd></div>` : ""}
+        </dl>${measurement.notes ? `<div class="measurement-meta-notes"><span class="field-label">Bemerkungen</span><p>${esc(measurement.notes)}</p></div>` : ""}`;
     }
     const takeAll = root.querySelector("[data-take-all-remainders]");
     if (takeAll) takeAll.hidden = !canTakeRemainder();
@@ -300,6 +334,8 @@
     measurement = await api(`/api/measurements/${encodeURIComponent(root.dataset.id)}`);
     quantities = {};
     for (const position of allPositions()) if (position.quantity !== "") quantities[position.key] = position.quantity;
+    // Abgeschlossene Aufmaße zeigen zunächst nur ihre eigenen Positionen (umschaltbar auf alle Vertragspositionen).
+    if (!filterInitialized) { filterInitialized = true; if (measurement.status === "completed") filter.value = "entered"; }
     setDirty(false);
     render();
   }

@@ -32,10 +32,17 @@ $money=static function(?string $value):string{
             <div class="order-heading-main">
                 <h1><span class="order-heading-number"><?= $escape($order['orderNumber']) ?></span><span aria-hidden="true"> · </span><span data-order-title><?= $escape($order['title']) ?></span></h1>
                 <div class="document-status-line"><span class="status-badge status-<?= $escape($order['status']) ?>" title="Operativer Status"><?= $escape($labels[$order['status']]) ?></span><?php if($canSeeBilling&&$order['status']==='completed'): ?><?php if($billingClosed): ?><span class="status-badge status-billing-closed" title="Kaufmännischer Status<?= $billingClosure['closedAt']?' · seit '.$escape((new DateTimeImmutable($billingClosure['closedAt']))->format('d.m.Y')):'' ?>"><?= $escape($billingClosure['label']) ?></span><?php else: ?><span class="status-badge status-billing-open" title="Kaufmännischer Status"><?= $escape(\App\Application\OrderWorkRules::BILLING_OPEN_LABEL) ?></span><?php endif; ?><?php endif; ?><span><?= $escape($order['orderType']==='offer'?'Angebotsauftrag':'Regieauftrag') ?></span></div>
+                <?php // Phase 5.4.2: Stammdaten dauerhaft im Kopf (auch beim Wechsel der Bereiche sichtbar). ?>
+                <dl class="order-head-facts">
+                    <div><dt>Kunde</dt><dd><?php if(\App\Http\Session::can('contacts.read')): ?><a href="/customers/<?= $escape(rawurlencode((string)$order['customerId'])) ?>"><?= $escape($order['customerName']) ?></a><?php else: ?><?= $escape($order['customerName']) ?><?php endif; ?></dd></div>
+                    <div><dt>Objekt</dt><dd data-order-project><?php if($order['projectId']!==null): ?><a href="/projects/<?= $escape(rawurlencode((string)$order['projectId'])) ?>"><?= $escape(trim((string)($order['projectNumber']??'').' · '.(string)($order['projectName']??''),' ·')) ?></a><?php else: ?><span class="muted">Ohne Objekt</span><?php endif; ?></dd></div>
+                    <div><dt>Auftragsdatum</dt><dd><?= $escape((new DateTimeImmutable($order['orderDate']))->format('d.m.Y')) ?></dd></div>
+                    <?php if($order['orderType']==='offer'&&($order['sourceOfferId']??null)!==null): ?><div><dt>Angebot</dt><dd><a href="/offers/<?= $escape(rawurlencode((string)$order['sourceOfferId'])) ?>"><?= $escape((string)$order['sourceOfferNumber']) ?><?= $order['sourceRevision']>0?' · Rev. '.$escape((string)$order['sourceRevision']):'' ?></a></dd></div><?php endif; ?>
+                </dl>
             </div>
             <div class="order-detail-actions">
                 <?php if($canWriteOrders): ?><button class="button button-light" type="button" data-edit-order data-icon="square-pen">Bearbeiten</button><?php endif; ?>
-                <?php if($canWriteOrders&&isset($next[$order['status']])): ?><button class="button" type="button" data-next-status="<?= $escape($next[$order['status']]) ?>" data-next-status-label="<?= $escape($labels[$next[$order['status']]]) ?>" data-icon="refresh-cw"><?= $escape($labels[$next[$order['status']]]) ?> setzen</button><?php endif; ?>
+                <?php if($canWriteOrders&&isset($next[$order['status']])): ?><button class="button" type="button" data-next-status="<?= $escape($next[$order['status']]) ?>" data-next-status-label="<?= $escape($labels[$next[$order['status']]]) ?>" data-icon="<?= $next[$order['status']]==='completed'?'clipboard-check':'refresh-cw' ?>"><?= $escape($next[$order['status']]==='completed'?'Auftrag abschließen':$labels[$next[$order['status']]].' setzen') ?></button><?php endif; ?>
                 <?php if($canCloseBilling): ?><button class="button" type="button" data-billing-close data-icon="clipboard-check">Kaufmännisch abschließen</button><?php endif; ?>
                 <?php if($billingClosed&&$isAdmin&&$billingClosure['kind']!==null): ?><button class="button button-light" type="button" data-billing-reopen="<?= $escape($billingClosure['kind']) ?>" data-icon="undo-2">Abrechnung wieder öffnen</button><?php endif; ?>
                 <?php if($canWriteOrders&&$isAdmin&&!$billingClosed&&$acceptsChanges&&isset($revert[$order['status']])): ?><button class="button button-light" type="button" data-revert-status="<?= $escape($revert[$order['status']]) ?>" data-revert-status-label="<?= $escape($labels[$revert[$order['status']]]) ?>" data-icon="undo-2">Zurück auf „<?= $escape($labels[$revert[$order['status']]]) ?>“</button><?php endif; ?>
@@ -56,10 +63,12 @@ $money=static function(?string $value):string{
 
 
 <?php
-// Phase 5.4.1: Informationsarchitektur des Auftrags. Fünf Hauptbereiche ohne verschachtelte Reiter:
-// Übersicht · Leistungen (Leistungsverzeichnis, Aufmaße, Nachträge, Grundlage) · Ausführung (Rapporte,
-// Tagesberichte, Zeiten, Material, Bestellungen) · Abrechnung · Dokumente. Unterbereiche sind einklappbar;
-// frühere Direktlinks (#measurements, #material) führen auf den passenden Bereich (order-detail.js).
+// Informationsarchitektur des Auftrags (Phase 5.4.1, überarbeitet in 5.4.2). Es gibt fünf Hauptbereiche
+// ohne verschachtelte Reiter: Übersicht · Leistungen · Ausführung · Abrechnung · Dokumente.
+// Alle Werte stammen aus den Fachdiensten (OrderProgress, BillingCalculator, PlannedEffort);
+// das Template formatiert nur und berechnet höchstens Balkenbreiten aus diesen Werten.
+// Ohne commercial.read sind alle Wertangaben bereits serverseitig entfernt (ConfidentialDataFilter);
+// Balken nach Wert werden dann nicht ausgegeben, auch nicht als Breite oder Attribut.
 $workTracking=$modulesActive['work_tracking']??true;
 $procurement=$modulesActive['procurement']??true;
 $hasExecutionData=($dailyReportTotal??0)>0||($workReports??[])!==[];
@@ -74,7 +83,6 @@ $tabs=array_filter([
     'overview'=>'Übersicht',
     'services'=>'Leistungen',
     'execution'=>$showExecution?'Ausführung':null,
-    // Abrechnung (Phase 5.2): nur mit Abrechnungs- und Verkaufsrecht; bei deaktiviertem Modul lesend.
     'billing'=>$showBilling?'Abrechnung':null,
     'documents'=>'Dokumente',
 ]);
@@ -86,144 +94,186 @@ $number=static function(?string $value,int $scale=3):string{
     return str_contains($text,',')?rtrim(rtrim($text,'0'),','):$text;
 };
 $hours=static fn(string $value):string=>$number($value,2).' h';
-$percent=static fn(?string $value):string=>$value===null?'–':$number($value,2).' %';
-// CSP-sichere Balkenbreiten (bar-pct-0 … bar-pct-100, wie in der Kalkulationsübersicht des Angebotseditors).
-$bar=static function(float $part,float $whole):string{if($whole<=0)return 'bar-pct-0';return 'bar-pct-'.max(0,min(100,(int)round($part/$whole*100)));};
+$percent=static fn(?string $value):string=>$value===null?'–':number_format((float)$value,2,',','.').' %';
+// CSP-sichere Balkenbreiten (bar-pct-0 … bar-pct-100) wie in der Kalkulationsübersicht des Angebotseditors.
+$bar=static function(float $part,float $whole):string{if($whole<=0||$part<=0)return 'bar-pct-0';return 'bar-pct-'.max(1,min(100,(int)round($part/$whole*100)));};
 $progress=$orderProgress??null;
 $totals=$progress['totals']??null;
 $mo=$measurementOverview??null;
 $billingSummary=$billingOverview['summary']??null;
 $reportBilling=$billingOverview['workReportBilling']['totals']??null;
+$hasReportBilling=($billingOverview['workReportBilling']['reports']??[])!==[];
+$planned=$plannedEffort??null;
 $measurementLabels=['draft'=>'Entwurf','completed'=>'Abgeschlossen'];
 $workReportLabels=['draft'=>'Entwurf','submitted'=>'Eingereicht','processed'=>'Bewertet'];
 $draftMeasurements=$mo!==null?count(array_filter($mo['measurements'],static fn(array $m):bool=>$m['status']==='draft')):0;
 $submittedReports=count(array_filter($workReports??[],static fn(array $r):bool=>$r['status']==='submitted'));
 $pendingAddenda=count(array_filter($order['changeOrders'],static fn(array $c):bool=>!$c['accepted']&&$c['status']==='submitted'));
-// Auftragsgrundlage: Anzahl Titel und Positionen statt „Hauptelemente“.
+$isOffer=$order['orderType']==='offer';
+$determinable=$totals!==null&&$commercial&&$totals['determinable'];
+// Auftragsgrundlage: Anzahl Titel und Positionen.
 $basisCounts=['titles'=>0,'positions'=>0];
 $countNodes=static function(array $nodes)use(&$countNodes,&$basisCounts):void{foreach($nodes as $node){if(!is_array($node))continue;if(($node['type']??'')==='title'){$basisCounts['titles']++;$countNodes(is_array($node['children']??null)?$node['children']:[]);}elseif(($node['type']??'')==='position')$basisCounts['positions']++;}};
 if(is_array($order['basis']['nodes']??null))$countNodes($order['basis']['nodes']);
 elseif($progress!==null)foreach($progress['sources'] as $source)if(!$source['addendum']){$walkCount=static function(array $nodes)use(&$walkCount,&$basisCounts):void{foreach($nodes as $node){if($node['kind']==='title'){$basisCounts['titles']++;$walkCount($node['children']);}else $basisCounts['positions']++;}};$walkCount($source['nodes']);}
 
-// Handlungsbedarf: nur tatsächlich vorhandene Hinweise, jeweils mit Ziel.
-$actions=[];
-if($pendingAddenda>0)$actions[]=['services:addenda',$countLabel($pendingAddenda,'Nachtrag wartet','Nachträge warten').' auf Annahme'];
-if($draftMeasurements>0)$actions[]=['services:measurements',$countLabel($draftMeasurements,'Aufmaßentwurf','Aufmaßentwürfe').' noch nicht abgeschlossen'];
-if($submittedReports>0)$actions[]=['execution:work-reports',$countLabel($submittedReports,'Rapport','Rapporte').' eingereicht, noch nicht bewertet'];
-if($openMaterial>0&&$showMaterial)$actions[]=['execution:material',$countLabel($openMaterial,'offene Materialanforderung','offene Materialanforderungen')];
-if($commercial&&$totals!==null&&(float)$totals['overrunValue']>0)$actions[]=['services:lv:overrun','Mehrmengen von '.$money($totals['overrunValue']).' netto – kaufmännische Behandlung prüfen (Vertragspreis, Nachtrag oder Klärung)'];
-if($billingSummary!==null&&($billingSummary['counts']['prepared']??0)>0)$actions[]=['billing',$countLabel((int)$billingSummary['counts']['prepared'],'vorbereitete Abrechnung','vorbereitete Abrechnungen').' noch nicht als Rechnung erfasst'];
-if($billingSummary!==null&&(float)$billingSummary['unassignedNetTotal']>0)$actions[]=['billing','Nicht zugeordnete Rechnungsbeträge: '.$money($billingSummary['unassignedNetTotal'])];
-if($reportBilling!==null&&(float)$reportBilling['availableAmount']>0)$actions[]=['billing','Bewertete Rapportleistungen noch nicht abgerechnet: '.$money($reportBilling['availableAmount'])];
-if(($billingOverview['review']['pending']??false)===true)$actions[]=['billing','Abrechnungsstand ungeprüft (übernommener Altbestand)'];
-if($totals!==null&&$totals['determinable']&&$totals['counts']['notStarted']===0&&$totals['counts']['partial']===0&&$order['status']==='in_progress')$actions[]=['services:lv','Alle vereinbarten Positionen sind aufgemessen – operativen Abschluss des Auftrags prüfen'];
+// Handlungsbedarf (Gestaltung wie im Dashboard): nur handlungsrelevante Hinweise mit Ziel; normale
+// Zwischenstände erzeugen keine Warnung. Stufen: warning (zu klären) bzw. info (dezenter Hinweis).
+// Ziele: „bereich:abschnitt[:filter]“ (order-detail.js) oder „#selector“ für Kopfaktionen.
+$attention=[];
+$add=static function(string $level,string $icon,string $title,string $detail,string $target,string $action)use(&$attention):void{$attention[]=compact('level','icon','title','detail','target','action');};
+if($order['status']==='open'&&$canWriteOrders&&count(array_filter($workReports??[],static fn(array $r):bool=>$r['status']!=='draft'))>0)
+    $add('warning','user-check','Auftrag noch nicht freigegeben','Es liegen eingereichte Rapporte vor; Monteure sehen den Auftrag erst ab „In Bearbeitung“.','#next-status','Status prüfen');
+if($totals!==null&&$totals['counts']['overrun']>0)
+    $add('warning','triangle-alert','Mengenüberschreitungen',$countLabel((int)$totals['counts']['overrun'],'Position','Positionen').($commercial?' · '.$money($totals['overrunValue']).' netto':''),'services:lv:overrun','Prüfen');
+if($submittedReports>0)$add('warning','clipboard-check','Rapporte zur Bewertung',$countLabel($submittedReports,'Rapport eingereicht','Rapporte eingereicht'),'execution:work-reports','Bewerten');
+if($draftMeasurements>0)$add('info','ruler','Aufmaßentwürfe',$countLabel($draftMeasurements,'Entwurf noch nicht abgeschlossen','Entwürfe noch nicht abgeschlossen'),'services:measurements','Öffnen');
+if($pendingAddenda>0)$add('info','file-plus','Nachträge offen',$countLabel($pendingAddenda,'Nachtrag wartet','Nachträge warten').' auf Annahme','services:addenda','Öffnen');
+if($billingSummary!==null){
+    $counts=$billingSummary['counts'];
+    if(($counts['prepared']??0)>0)$add('warning','badge-euro','Vorbereitete Abrechnungen',$countLabel((int)$counts['prepared'],'Abrechnung wartet','Abrechnungen warten').' auf die erfasste Rechnung','billing','Erfassen');
+    if(($counts['draft']??0)>0)$add('info','badge-euro','Abrechnungsentwürfe',$countLabel((int)$counts['draft'],'Entwurf','Entwürfe').' in Bearbeitung'.(($billingOverview['effectiveRecipient']??null)===null?' · Rechnungsanschrift fehlt':''),'billing','Öffnen');
+    if((float)$billingSummary['unassignedNetTotal']>0)$add('info','badge-euro','Rechnungsbeträge ohne Leistungszuordnung',$money($billingSummary['unassignedNetTotal']).' netto','billing','Zuordnen');
+    if(($billingOverview['review']['pending']??false)===true)$add('warning','history','Abrechnungsstand ungeprüft','Übernommener Altbestand: bestehende Rechnungen erfassen und Stand prüfen','billing','Prüfen');
+}
+if($totals!==null&&$totals['determinable']&&$totals['counts']['notStarted']===0&&$totals['counts']['partial']===0&&$order['status']==='in_progress')
+    $add('info','clipboard-check','Alle Positionen aufgemessen','Operativen Abschluss des Auftrags prüfen','services:lv','Ansehen');
+if($showWork&&$totals!==null&&$totals['counts']['started']>0&&(float)$orderHours['hours']===0.0)
+    $add('info','clock-3','Noch keine Arbeitszeiten erfasst','Leistungen sind bereits aufgemessen','execution','Ansehen');
+$attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warning':'info';
 ?>
     <nav class="tabs order-tabs" aria-label="Auftragsbereiche" role="tablist">
         <?php foreach($tabs as $key=>$label): ?><button class="tab-button<?= $key==='overview'?' active':'' ?>" type="button" role="tab" aria-selected="<?= $key==='overview'?'true':'false' ?>" aria-controls="order-panel-<?= $escape($key) ?>" data-order-tab="<?= $escape($key) ?>"><?= $escape($label) ?></button><?php endforeach; ?>
     </nav>
 
     <div class="tab-panel order-panel" id="order-panel-overview" role="tabpanel" data-order-panel="overview">
-    <?php if($actions!==[]): ?>
-    <section class="order-actions-needed" aria-labelledby="order-actions-title">
-        <h2 id="order-actions-title"><span class="section-icon" data-icon="alert-triangle" aria-hidden="true"></span>Handlungsbedarf</h2>
-        <ul><?php foreach($actions as [$target,$text]): ?><li><button class="link-button" type="button" data-order-tab-link="<?= $escape($target) ?>"><?= $escape($text) ?></button></li><?php endforeach; ?></ul>
+    <?php
+    // Zentrale Kennzahlenzeile: Auswahl nach Auftragsart, Datenlage und Berechtigung (höchstens fünf Werte).
+    $kpis=[];
+    if($commercial&&$isOffer){
+        $addendaText=(float)$order['acceptedAddendaNetTotal']!==0.0?'Ursprünglich '.$money($order['originalNetTotal']).' + Nachträge '.$money($order['acceptedAddendaNetTotal']):'ohne Nachträge';
+        $kpis[]=['Auftragswert netto',$order['currentContractNetTotal']===null?'–':$money($order['currentContractNetTotal']),$addendaText,'services:addenda'];
+        if($totals!==null){
+            $kpis[]=['Aufgemessen',$money($totals['measuredValue']),$determinable?$percent($totals['measuredShare']).' des Vertragswerts':'aus abgeschlossenen Aufmaßen','services:lv'];
+            $kpis[]=['Leistungsfortschritt',$determinable?$percent($totals['valueProgress']):'–',$determinable?'innerhalb des Vertrags, ohne Mehrmengen':'nicht bestimmbar','services:lv'];
+        }
+        if($billingSummary!==null)$kpis[]=['Bereits abgerechnet',$money($billingSummary['invoicedNetTotal']),$billingSummary['invoicedComplete']?$countLabel((int)$billingSummary['counts']['booked'],'erfasste Rechnung','erfasste Rechnungen'):'bekannte Teilsumme','billing'];
+        if($determinable)$kpis[]=['Prognose Endwert',$money($totals['forecastValue']),(float)$totals['overrunValue']>0?'inkl. Mehrmengen +'.$money($totals['overrunValue']):'entspricht dem Auftragswert','services:lv:overrun'];
+    }elseif($commercial){
+        if($reportBilling!==null&&$hasReportBilling){
+            $kpis[]=['Bewertete Rapporte',$money($reportBilling['evaluatedAmount']),'davon abrechenbar '.$money($reportBilling['billableAmount']),'execution:work-reports'];
+            $kpis[]=['Noch abrechenbar',$money($reportBilling['availableAmount']),'aus bewerteten Rapporten','billing'];
+        }
+        if($billingSummary!==null)$kpis[]=['Bereits abgerechnet',$money($billingSummary['invoicedNetTotal']),$billingSummary['invoicedComplete']?$countLabel((int)$billingSummary['counts']['booked'],'erfasste Rechnung','erfasste Rechnungen'):'bekannte Teilsumme','billing'];
+    }
+    if($showWork&&count($kpis)<5)$kpis[]=['Arbeitsstunden',$hours($orderHours['hours']),$planned!==null&&$planned['hours']!==null?'kalkuliert '.$hours($planned['hours']):$hours($orderHours['approvedHours']).' festgeschrieben','execution'];
+    if(!$commercial&&$totals!==null)array_unshift($kpis,['Positionen begonnen',$totals['counts']['started'].' / '.$totals['counts']['positions'],($totals['counts']['complete']+$totals['counts']['overrun']).' vollständig','services:lv']);
+    ?>
+    <?php if($kpis!==[]): ?>
+    <section class="order-ledger kpis-<?= count($kpis) ?>" aria-label="Kennzahlen">
+        <?php foreach($kpis as [$label,$value,$hint,$target]): ?>
+        <button class="order-kpi" type="button" data-order-tab-link="<?= $escape($target) ?>"><span class="order-kpi-label"><?= $escape($label) ?></span><strong class="order-kpi-value"><?= $escape($value) ?></strong><span class="order-kpi-hint"><?= $escape($hint) ?></span></button>
+        <?php endforeach; ?>
     </section>
     <?php endif; ?>
 
-    <div class="order-overview-sheet">
-        <section class="order-figure-block" aria-labelledby="order-data-title">
-            <h2 id="order-data-title">Auftragsdaten</h2>
-            <dl class="order-figures">
-                <div><dt>Kunde</dt><dd><?php if(\App\Http\Session::can('contacts.read')): ?><a href="/customers/<?= $escape(rawurlencode((string)$order['customerId'])) ?>"><?= $escape($order['customerName']) ?></a><?php else: ?><?= $escape($order['customerName']) ?><?php endif; ?></dd></div>
-                <div><dt>Objekt</dt><dd><?php if($order['projectId']!==null): ?><a href="/projects/<?= $escape(rawurlencode((string)$order['projectId'])) ?>"><?= $escape(trim((string)($order['projectNumber']??'').' · '.(string)($order['projectName']??''),' ·')) ?></a><?php else: ?>Ohne Objekt<?php endif; ?></dd></div>
-                <div><dt>Auftragsart</dt><dd><?= $escape($order['orderType']==='offer'?'Angebotsauftrag':'Regieauftrag') ?></dd></div>
-                <div><dt>Auftragsdatum</dt><dd><?= $escape((new DateTimeImmutable($order['orderDate']))->format('d.m.Y')) ?></dd></div>
-                <?php if($order['orderType']==='offer'&&($order['sourceOfferId']??null)!==null): ?><div><dt>Angebot</dt><dd><a href="/offers/<?= $escape(rawurlencode((string)$order['sourceOfferId'])) ?>"><?= $escape((string)$order['sourceOfferNumber']) ?><?= $order['sourceRevision']>0?' · Revision '.$escape((string)$order['sourceRevision']):'' ?></a></dd></div><?php endif; ?>
-                <div><dt>Operativer Status</dt><dd><?= $escape($labels[$order['status']]) ?></dd></div>
-                <?php if($canSeeBilling): ?><div><dt>Kaufmännisch</dt><dd><?= $escape($billingClosed?$billingClosure['label']:\App\Application\OrderWorkRules::BILLING_OPEN_LABEL) ?></dd></div><?php endif; ?>
-            </dl>
-        </section>
+    <?php if($attention!==[]): ?>
+    <section class="card dash-panel dash-attention order-attention" aria-labelledby="order-attention-title">
+        <div class="section-heading"><div><h2 id="order-attention-title"><span class="section-icon" data-icon="circle-alert" aria-hidden="true"></span>Handlungsbedarf</h2></div><span class="dash-count is-<?= $escape($attentionLevel) ?>"><?= count($attention) ?></span></div>
+        <ul class="dash-todo">
+            <?php foreach($attention as $item): ?>
+            <li class="dash-todo-item level-<?= $escape($item['level']) ?>"><span class="dash-icon dash-todo-mark" data-icon="<?= $escape($item['icon']) ?>" aria-hidden="true"></span><div class="dash-todo-text"><strong><?= $escape($item['title']) ?></strong><span><?= $escape($item['detail']) ?></span></div><button class="dash-link" type="button" <?= str_starts_with($item['target'],'#')?'data-order-focus="'.$escape(substr($item['target'],1)).'"':'data-order-tab-link="'.$escape($item['target']).'"' ?>><?= $escape($item['action']) ?><span class="dash-icon" data-icon="chevron-right" aria-hidden="true"></span></button></li>
+            <?php endforeach; ?>
+        </ul>
+    </section>
+    <?php endif; ?>
 
-        <?php if($commercial): ?>
-        <section class="order-figure-block" aria-labelledby="order-contract-title">
-            <h2 id="order-contract-title">Vertragswerte <small>netto</small></h2>
-            <dl class="order-figures order-figures-money">
-                <div><dt>Ursprüngliche Auftragssumme</dt><dd><?= $escape($order['originalNetTotal']===null?'Keine vereinbarte Summe':$money($order['originalNetTotal'])) ?></dd></div>
-                <div><dt>Angenommene Nachträge</dt><dd><button class="link-button" type="button" data-order-tab-link="services:addenda"><?= $escape($money($order['acceptedAddendaNetTotal'])) ?></button></dd></div>
-                <div class="is-total"><dt>Aktuelle Auftragssumme</dt><dd><?= $escape($order['currentContractNetTotal']===null?'Keine vereinbarte Summe':$money($order['currentContractNetTotal'])) ?></dd></div>
-                <?php if($totals!==null&&$totals['determinable']): ?><div><dt title="Aktuelle Auftragssumme zuzüglich bekannter Mehrmengen und ausgeführter Bedarfspositionen">Prognose Endwert</dt><dd><?= $escape($money($totals['forecastValue'])) ?></dd></div><?php endif; ?>
-            </dl>
-        </section>
-        <?php endif; ?>
-
+    <div class="order-analysis">
         <?php if($totals!==null): $c=$totals['counts']; ?>
-        <section class="order-figure-block" aria-labelledby="order-progress-title">
-            <h2 id="order-progress-title">Leistungsstand <small>aus abgeschlossenen Aufmaßen</small></h2>
-            <?php if($commercial&&$totals['determinable']): $contract=(float)$totals['contractValue'];$scale=$contract+(float)$totals['overrunValue']; ?>
-            <div class="offer-economy-bar order-progress-bar" role="img" aria-label="Ausgeführt <?= $escape($percent($totals['valueProgress'])) ?>, offen <?= $escape($money($totals['openValue'])) ?>, Mehrmengen <?= $escape($money($totals['overrunValue'])) ?>"><i class="done <?= $bar((float)$totals['withinValue'],$scale) ?>"></i><i class="open <?= $bar((float)$totals['openValue'],$scale) ?>"></i><i class="overrun <?= $bar((float)$totals['overrunValue'],$scale) ?>"></i></div>
-            <div class="offer-analysis-legend"><span><i class="done"></i>Ausgeführt <?= $escape($percent($totals['valueProgress'])) ?></span><span><i class="open"></i>Offen</span><?php if((float)$totals['overrunValue']>0): ?><span><i class="overrun"></i>Mehrmengen</span><?php endif; ?></div>
-            <?php endif; ?>
-            <dl class="order-figures order-figures-money">
+        <section class="order-analysis-panel" aria-labelledby="order-progress-title">
+            <h3 id="order-progress-title">Leistungsstand <small>aus abgeschlossenen Aufmaßen</small></h3>
+            <?php if($determinable): $contract=(float)$totals['contractValue']; ?>
+            <?php // Bezugsgröße ist immer der Vertragsumfang: grün innerhalb, grau offen; Mehrmengen in eigener Zeile. ?>
+            <div class="offer-analysis-bar-row"><span>Vertrag</span><span class="offer-analysis-bar order-bar" role="img" aria-label="Vertragsfortschritt <?= $escape($percent($totals['valueProgress'])) ?>"><i class="done <?= $bar((float)$totals['withinValue'],$contract) ?>"></i><i class="open <?= $bar((float)$totals['openValue'],$contract) ?>"></i></span><strong><?= $escape($percent($totals['valueProgress'])) ?></strong></div>
+            <?php if((float)$totals['overrunValue']>0): ?><div class="offer-analysis-bar-row"><span>Mehrmengen</span><span class="offer-analysis-bar order-bar" role="img" aria-label="Mehrmengen im Verhältnis zum Vertragswert"><i class="overrun <?= $bar((float)$totals['overrunValue'],$contract) ?>"></i></span><strong>+<?= $escape($percent((string)round((float)$totals['overrunValue']/$contract*100,2))) ?></strong></div><?php endif; ?>
+            <div class="offer-analysis-legend"><span><i class="done"></i>Innerhalb des Vertrags</span><span><i class="open"></i>Offen</span><?php if((float)$totals['overrunValue']>0): ?><span><i class="overrun"></i>Mehrmengen (zusätzlich)</span><?php endif; ?></div>
+            <?php elseif($totals['determinable']===false): ?><p class="muted order-analysis-note"><?= $escape((string)$totals['undeterminableReason']) ?></p><?php endif; ?>
+            <div class="order-analysis-metrics">
                 <?php if($commercial): ?>
-                <?php if($totals['determinable']): ?><div class="is-total"><dt title="Wert innerhalb der vereinbarten Mengen / Vertragswert; Mehrmengen gleichen Mindermengen nicht aus">Fortschritt (wertgewichtet)</dt><dd><?= $escape($percent($totals['valueProgress'])) ?></dd></div><?php else: ?><div><dt>Fortschritt</dt><dd class="muted"><?= $escape((string)$totals['undeterminableReason']) ?></dd></div><?php endif; ?>
-                <div><dt>Aufgemessener Wert</dt><dd><?= $escape($money($totals['measuredValue'])) ?><?php if($totals['determinable']): ?> <small class="muted"><?= $escape($percent($totals['measuredShare'])) ?> der Vertragssumme</small><?php endif; ?></dd></div>
-                <div><dt>Davon innerhalb des Vertrags</dt><dd><?= $escape($money($totals['withinValue'])) ?></dd></div>
-                <div><dt>Offener Vertragsumfang</dt><dd><button class="link-button" type="button" data-order-tab-link="services:lv:open"><?= $escape($money($totals['openValue'])) ?></button></dd></div>
-                <div><dt>Mehrmengen</dt><dd><?php if((float)$totals['overrunValue']>0): ?><button class="link-button" type="button" data-order-tab-link="services:lv:overrun"><?= $escape($money($totals['overrunValue'])) ?></button><?php else: ?><?= $escape($money($totals['overrunValue'])) ?><?php endif; ?></dd></div>
-                <?php if((float)$totals['optionalValue']!==0.0): ?><div><dt>Bedarfs-/Alternativpositionen ausgeführt</dt><dd><?= $escape($money($totals['optionalValue'])) ?></dd></div><?php endif; ?>
-                <?php if($reportBilling!==null&&(float)$reportBilling['evaluatedAmount']>0): ?><div><dt>Bewertete Rapporte</dt><dd><button class="link-button" type="button" data-order-tab-link="execution:work-reports"><?= $escape($money($reportBilling['evaluatedAmount'])) ?></button></dd></div><?php endif; ?>
+                <div class="offer-analysis-metric"><span>Vertragswert</span><strong><?= $escape($money($totals['contractValue'])) ?></strong></div>
+                <div class="offer-analysis-metric"><span>Innerhalb des Vertrags ausgeführt</span><strong><?= $escape($money($totals['withinValue'])) ?></strong></div>
+                <div class="offer-analysis-metric"><span>Offener Vertragsumfang</span><strong><?= $escape($money($totals['openValue'])) ?></strong></div>
+                <div class="offer-analysis-metric<?= (float)$totals['overrunValue']>0?' is-warning':'' ?>"><span>Mehrmengen</span><strong><?= (float)$totals['overrunValue']>0?'+':'' ?><?= $escape($money($totals['overrunValue'])) ?></strong></div>
+                <?php if((float)$totals['optionalValue']!==0.0): ?><div class="offer-analysis-metric"><span>Bedarfs-/Alternativpositionen</span><strong><?= $escape($money($totals['optionalValue'])) ?></strong></div><?php endif; ?>
+                <div class="offer-analysis-metric is-total"><span>Aufgemessen gesamt</span><strong><?= $escape($money($totals['measuredValue'])) ?></strong></div>
                 <?php endif; ?>
-                <div><dt>Positionen</dt><dd><button class="link-button" type="button" data-order-tab-link="services:lv"><?= $escape((string)$c['started']) ?> von <?= $escape((string)$c['positions']) ?> begonnen · <?= $escape((string)($c['complete']+$c['overrun'])) ?> vollständig</button><?php if($c['overrun']>0): ?> <small class="muted">davon <?= $escape((string)$c['overrun']) ?> mit Mehrmenge</small><?php endif; ?></dd></div>
-            </dl>
+                <div class="offer-analysis-metric"><span>Positionen begonnen / vollständig</span><strong><?= $escape($c['started'].' / '.($c['complete']+$c['overrun'])) ?> <small class="muted">von <?= $escape((string)$c['positions']) ?></small></strong></div>
+                <?php if($c['overrun']>0): ?><div class="offer-analysis-metric"><span>Davon mit Mehrmenge</span><strong><?= $escape((string)$c['overrun']) ?></strong></div><?php endif; ?>
+            </div>
         </section>
-        <?php elseif($order['orderType']!=='offer'&&$reportBilling!==null): ?>
-        <section class="order-figure-block" aria-labelledby="order-progress-title">
-            <h2 id="order-progress-title">Leistungsstand <small>Regieauftrag</small></h2>
-            <dl class="order-figures order-figures-money">
-                <div><dt>Bewertete Rapporte</dt><dd><button class="link-button" type="button" data-order-tab-link="execution:work-reports"><?= $escape($money($reportBilling['evaluatedAmount'])) ?></button></dd></div>
-                <div><dt>Davon abrechenbar</dt><dd><?= $escape($money($reportBilling['billableAmount'])) ?></dd></div>
-                <?php if(($reportBilling['pendingCount']??0)>0): ?><div><dt>Noch nicht bewertet</dt><dd><?= $escape($countLabel((int)$reportBilling['pendingCount'],'Rapport','Rapporte')) ?></dd></div><?php endif; ?>
-            </dl>
+        <?php elseif(!$isOffer&&$commercial&&$reportBilling!==null&&$hasReportBilling): ?>
+        <section class="order-analysis-panel" aria-labelledby="order-progress-title">
+            <h3 id="order-progress-title">Leistungsstand <small>Regieauftrag, aus Rapporten</small></h3>
+            <div class="order-analysis-metrics">
+                <div class="offer-analysis-metric"><span>Bewertete Rapporte</span><strong><?= $escape($money($reportBilling['evaluatedAmount'])) ?></strong></div>
+                <div class="offer-analysis-metric"><span>Davon abrechenbar</span><strong><?= $escape($money($reportBilling['billableAmount'])) ?></strong></div>
+                <?php if(($reportBilling['pendingCount']??0)>0): ?><div class="offer-analysis-metric is-warning"><span>Noch nicht bewertet</span><strong><?= $escape($countLabel((int)$reportBilling['pendingCount'],'Rapport','Rapporte')) ?></strong></div><?php endif; ?>
+            </div>
         </section>
         <?php endif; ?>
 
-        <?php if($billingSummary!==null): $current=$billingSummary['currentContractNetTotal']; ?>
-        <section class="order-figure-block" aria-labelledby="order-billing-title">
-            <h2 id="order-billing-title">Abrechnung <small>netto</small></h2>
-            <?php if($current!==null&&(float)$current>0): $base=max((float)$current,(float)$billingSummary['invoicedNetTotal']+(float)$billingSummary['preparedNetTotal']); ?>
-            <div class="offer-economy-bar order-progress-bar" role="img" aria-label="Abgerechnet <?= $escape($money($billingSummary['invoicedNetTotal'])) ?>, vorbereitet <?= $escape($money($billingSummary['preparedNetTotal'])) ?>"><i class="done <?= $bar((float)$billingSummary['invoicedNetTotal'],$base) ?>"></i><i class="prepared <?= $bar((float)$billingSummary['preparedNetTotal'],$base) ?>"></i></div>
+        <?php if($billingSummary!==null): $current=$billingSummary['currentContractNetTotal'];$invoiced=(float)$billingSummary['invoicedNetTotal'];$prepared=(float)$billingSummary['preparedNetTotal']; ?>
+        <section class="order-analysis-panel" aria-labelledby="order-billing-title">
+            <h3 id="order-billing-title">Abrechnungsstand <small>netto</small></h3>
+            <?php if($current!==null&&(float)$current>0): $base=max((float)$current,$invoiced+$prepared); ?>
+            <?php // Bezugsgröße: aktueller Auftragswert (bei Überschreitung die berechnete Summe). ?>
+            <div class="offer-analysis-bar-row"><span>Auftragswert</span><span class="offer-analysis-bar order-bar" role="img" aria-label="Abgerechnet und vorbereitet im Verhältnis zum Auftragswert"><i class="done <?= $bar($invoiced,$base) ?>"></i><i class="prepared <?= $bar($prepared,$base) ?>"></i></span><strong><?= $escape($percent((string)round($invoiced/(float)$current*100,2))) ?></strong></div>
+            <div class="offer-analysis-legend"><span><i class="done"></i>Abgerechnet</span><?php if($prepared>0): ?><span><i class="prepared"></i>Vorbereitet</span><?php endif; ?><span><i class="open"></i>Restlicher Auftragswert</span></div>
+            <?php elseif($current===null&&$reportBilling!==null&&$hasReportBilling&&(float)$reportBilling['billableAmount']>0): $base=(float)$reportBilling['billableAmount']; ?>
+            <div class="offer-analysis-bar-row"><span>Rapporte</span><span class="offer-analysis-bar order-bar" role="img" aria-label="Abrechnungsstand der abrechenbaren Rapportleistungen"><i class="done <?= $bar((float)$reportBilling['billedAmount'],$base) ?>"></i><i class="prepared <?= $bar((float)$reportBilling['reservedAmount'],$base) ?>"></i></span><strong><?= $escape($percent((string)round((float)$reportBilling['billedAmount']/$base*100,2))) ?></strong></div>
             <div class="offer-analysis-legend"><span><i class="done"></i>Abgerechnet</span><span><i class="prepared"></i>Vorbereitet</span><span><i class="open"></i>Noch abrechenbar</span></div>
             <?php endif; ?>
-            <dl class="order-figures order-figures-money">
-                <div class="is-total"><dt>Abgerechnet<?= $billingSummary['invoicedComplete']?'':' (bekannte Teilsumme)' ?></dt><dd><button class="link-button" type="button" data-order-tab-link="billing"><?= $escape($money($billingSummary['invoicedNetTotal'])) ?></button></dd></div>
-                <div><dt>Vorbereitet</dt><dd><?= $escape($money($billingSummary['preparedNetTotal'])) ?></dd></div>
-                <div><dt>Noch abrechenbar (Vertrag)</dt><dd><?= $escape($billingSummary['remainingContractNetTotal']!==null?$money($billingSummary['remainingContractNetTotal']):($billingSummary['remainingReason']==='no_contract'?'Keine vereinbarte Summe':'Nicht bestimmbar')) ?></dd></div>
-                <?php if((float)$billingSummary['unassignedNetTotal']>0): ?><div><dt>Nicht zugeordnet</dt><dd><?= $escape($money($billingSummary['unassignedNetTotal'])) ?></dd></div><?php endif; ?>
-                <?php if((float)$billingSummary['progressNetTotal']>0): ?><div><dt>Abschläge</dt><dd><?= $escape($money($billingSummary['progressNetTotal'])) ?> <small class="muted">davon offen <?= $escape($money($billingSummary['openProgressNetTotal'])) ?></small></dd></div><?php endif; ?>
-            </dl>
+            <div class="order-analysis-metrics">
+                <?php if($current!==null): ?><div class="offer-analysis-metric"><span>Auftragswert</span><strong><?= $escape($money($current)) ?></strong></div><?php endif; ?>
+                <div class="offer-analysis-metric"><span>Bereits abgerechnet<?= $billingSummary['invoicedComplete']?'':' (bekannte Teilsumme)' ?></span><strong><?= $escape($money($billingSummary['invoicedNetTotal'])) ?></strong></div>
+                <?php if((float)$billingSummary['progressNetTotal']>0): ?><div class="offer-analysis-metric"><span>davon Abschläge (offen <?= $escape($money($billingSummary['openProgressNetTotal'])) ?>)</span><strong><?= $escape($money($billingSummary['progressNetTotal'])) ?></strong></div><?php endif; ?>
+                <div class="offer-analysis-metric"><span>Zur Abrechnung vorbereitet</span><strong><?= $escape($money($billingSummary['preparedNetTotal'])) ?></strong></div>
+                <?php if($current!==null): ?><div class="offer-analysis-metric is-total"><span>Restlicher Auftragswert</span><strong><?= $escape($billingSummary['remainingContractNetTotal']!==null?$money($billingSummary['remainingContractNetTotal']):'nicht bestimmbar') ?></strong></div><?php endif; ?>
+                <?php if(($billingSummary['contractOverrunNetTotal']??null)!==null&&(float)$billingSummary['contractOverrunNetTotal']>0): ?><div class="offer-analysis-metric is-warning"><span>Über dem Auftragswert berechnet</span><strong><?= $escape($money($billingSummary['contractOverrunNetTotal'])) ?></strong></div><?php endif; ?>
+                <?php if($reportBilling!==null&&$hasReportBilling): ?><div class="offer-analysis-metric<?= $current===null?' is-total':'' ?>"><span>Rapportleistungen noch abrechenbar</span><strong><?= $escape($money($reportBilling['availableAmount'])) ?></strong></div><?php endif; ?>
+                <?php if((float)$billingSummary['unassignedNetTotal']>0): ?><div class="offer-analysis-metric is-warning"><span>Ohne Leistungszuordnung</span><strong><?= $escape($money($billingSummary['unassignedNetTotal'])) ?></strong></div><?php endif; ?>
+            </div>
+            <?php if($isOffer&&$totals!==null): ?><p class="muted order-analysis-note">Der restliche Auftragswert ist kein abrechenbarer Betrag. Aufgemessene Leistungen (<?= $escape($money($totals['measuredValue'])) ?>) sind noch keiner Abrechnung zugeordnet.</p><?php endif; ?>
         </section>
         <?php endif; ?>
 
-        <?php if($showExecution): $actual=(float)$orderHours['hours']; ?>
-        <section class="order-figure-block" aria-labelledby="order-execution-title">
-            <h2 id="order-execution-title">Ausführung und Kosten</h2>
-            <?php if(($plannedEffort??null)!==null&&(float)$plannedEffort['hours']>0): $plannedHours=(float)$plannedEffort['hours'];$scale=max($plannedHours,$actual); ?>
-            <div class="order-hours-compare" role="img" aria-label="Kalkuliert <?= $escape($hours($plannedEffort['hours'])) ?>, erfasst <?= $escape($hours($orderHours['hours'])) ?>">
-                <div class="offer-analysis-bar-row"><span>Kalkuliert</span><span class="offer-analysis-bar"><i class="planned <?= $bar($plannedHours,$scale) ?>"></i></span><strong><?= $escape($hours($plannedEffort['hours'])) ?></strong></div>
-                <div class="offer-analysis-bar-row"><span>Erfasst</span><span class="offer-analysis-bar"><i class="<?= $actual>$plannedHours?'over':'actual' ?> <?= $bar($actual,$scale) ?>"></i></span><strong><?= $escape($hours($orderHours['hours'])) ?></strong></div>
-            </div>
+        <?php if($showExecution): $actual=(float)$orderHours['hours'];$budget=$planned!==null&&$planned['hours']!==null&&(float)$planned['hours']>0?(float)$planned['hours']:null; ?>
+        <section class="order-analysis-panel" aria-labelledby="order-execution-title">
+            <h3 id="order-execution-title">Ausführung und Kosten</h3>
+            <?php if($budget!==null): $consumption=(float)$planned['consumption'];$progressValue=$determinable?(float)$totals['valueProgress']:null;$scale=max(100.0,$consumption,$progressValue??0.0); ?>
+            <?php // Zwei gleich skalierte Balken: Leistungsfortschritt und Stundenverbrauch; Überschreitung des Budgets orange. ?>
+            <?php if($progressValue!==null): ?><div class="offer-analysis-bar-row"><span>Leistung</span><span class="offer-analysis-bar order-bar"><i class="done <?= $bar($progressValue,$scale) ?>"></i></span><strong><?= $escape($percent($totals['valueProgress'])) ?></strong></div><?php endif; ?>
+            <div class="offer-analysis-bar-row"><span>Stunden</span><span class="offer-analysis-bar order-bar" role="img" aria-label="Stundenverbrauch <?= $escape($percent($planned['consumption'])) ?>"><i class="hours <?= $bar(min($consumption,100.0),$scale) ?>"></i><?php if($consumption>100): ?><i class="overrun <?= $bar($consumption-100,$scale) ?>"></i><?php endif; ?></span><strong<?= $consumption>100?' class="is-over"':'' ?>><?= $escape($percent($planned['consumption'])) ?></strong></div>
+            <?php if($scale>100): ?><p class="muted order-analysis-note">Skala bis <?= $escape(number_format($scale,0,',','.')) ?> %; der Anteil über 100 % ist orange.</p><?php endif; ?>
             <?php endif; ?>
-            <dl class="order-figures">
-                <?php if($showWork): ?><div><dt>Erfasste Arbeitsstunden</dt><dd><button class="link-button" type="button" data-order-tab-link="execution:hours"><?= $escape($hours($orderHours['hours'])) ?></button> <small class="muted"><?= $escape($hours($orderHours['approvedHours'])) ?> festgeschrieben</small></dd></div><?php endif; ?>
-                <?php if(($plannedEffort??null)!==null): ?><div><dt>Kalkulierte Kosten (Grundlage)</dt><dd><?= $escape($money($plannedEffort['costs'])) ?><?= $plannedEffort['complete']?'':' <small class="muted">Kostenbasis unvollständig</small>' ?></dd></div><?php endif; ?>
-                <?php if(isset($orderHours['costs'])): ?><div><dt>Bekannte Lohnkosten</dt><dd><?= $escape($money($orderHours['costs'])) ?><?= $orderHours['costsComplete']?'':' <small class="muted">ohne Buchungen ohne Kostensatz</small>' ?></dd></div><?php endif; ?>
-                <?php if(($purchaseCosts??null)!==null): $unknownCosts=count(array_filter($purchaseCosts['items'],static fn(array $item):bool=>$item['amount']===null)); ?><div><dt>Bekannte Bestellkosten</dt><dd><?= $escape($money($purchaseCosts['total'])) ?><?php if($unknownCosts>0): ?> <small class="muted"><?= $escape($countLabel($unknownCosts,'Bestellung','Bestellungen')) ?> ohne bekannte Kosten</small><?php endif; ?></dd></div><?php endif; ?>
-                <?php if(($workReports??null)!==null): ?><div><dt>Rapporte</dt><dd><button class="link-button" type="button" data-order-tab-link="execution:work-reports"><?= $escape((string)count($workReports)) ?></button></dd></div><?php endif; ?>
-                <?php if($showWork): ?><div><dt>Tagesberichte</dt><dd><button class="link-button" type="button" data-order-tab-link="execution:daily-reports"><?= $escape((string)($dailyReportTotal??0)) ?></button></dd></div><?php endif; ?>
-                <?php if($mo!==null): ?><div><dt>Aufmaße</dt><dd><button class="link-button" type="button" data-order-tab-link="services:measurements"><?= $escape((string)count($mo['measurements'])) ?></button></dd></div><?php endif; ?>
-                <?php if($showMaterial): ?><div><dt>Offene Materialanforderungen</dt><dd><button class="link-button" type="button" data-order-tab-link="execution:material"><?= $escape((string)$openMaterial) ?></button></dd></div><?php endif; ?>
-                <?php if($purchaseOrders!==null&&$showMaterial): ?><div><dt>Bestellungen</dt><dd><button class="link-button" type="button" data-order-tab-link="execution:purchase-orders"><?= $escape((string)$purchaseTotal) ?></button></dd></div><?php endif; ?>
-            </dl>
+            <div class="order-analysis-metrics">
+                <?php if($planned!==null): ?>
+                <div class="offer-analysis-metric"><span>Kalkulierte Stunden<?= $planned['complete']?'':' (unvollständig)' ?></span><strong><?= $escape($planned['hours']!==null?$hours($planned['hours']):'unbekannt') ?></strong></div>
+                <?php endif; ?>
+                <div class="offer-analysis-metric"><span>Erfasste Stunden</span><strong><?= $escape($hours($orderHours['hours'])) ?> <small class="muted"><?= $escape($hours($orderHours['approvedHours'])) ?> festgeschrieben</small></strong></div>
+                <?php if($budget!==null): $remaining=$budget-$actual; ?><div class="offer-analysis-metric<?= $remaining<0?' is-negative':'' ?>"><span><?= $remaining<0?'Budget überschritten um':'Verbleibendes Stundenbudget' ?></span><strong><?= $escape($hours((string)abs($remaining))) ?></strong></div><?php elseif($planned===null&&!$isOffer): ?><div class="offer-analysis-metric"><span>Stundenbudget</span><strong class="muted">keines (Regieauftrag)</strong></div><?php endif; ?>
+                <?php if($planned!==null&&$planned['costs']!==null): ?><div class="offer-analysis-metric"><span>Kalkulierte Kosten<?= $planned['costBasisComplete']?'':' (Kostenbasis unvollständig)' ?></span><strong><?= $escape($money($planned['costs'])) ?></strong></div><?php endif; ?>
+                <?php if(isset($orderHours['costs'])): ?><div class="offer-analysis-metric"><span>Bekannte Lohnkosten<?= $orderHours['costsComplete']?'':' (ohne Buchungen ohne Kostensatz)' ?></span><strong><?= $escape($money($orderHours['costs'])) ?></strong></div><?php endif; ?>
+                <?php if(($purchaseCosts??null)!==null): $unknownCosts=count(array_filter($purchaseCosts['items'],static fn(array $item):bool=>$item['amount']===null)); ?><div class="offer-analysis-metric"><span>Bekannte Bestellkosten<?= $unknownCosts>0?' ('.$countLabel($unknownCosts,'Bestellung','Bestellungen').' ohne Kosten)':'' ?></span><strong><?= $escape($money($purchaseCosts['total'])) ?></strong></div><?php endif; ?>
+            </div>
+            <?php if($planned!==null&&$planned['missing']!==[]): ?><p class="muted order-analysis-note">Ohne Kalkulationsauswertung: <?= $escape(implode(', ',$planned['missing'])) ?>.</p><?php endif; ?>
+            <p class="order-counts">
+                <?php if(($workReports??null)!==null): ?><button class="text-link" type="button" data-order-tab-link="execution:work-reports"><?= $escape($countLabel(count($workReports),'Rapport','Rapporte')) ?></button><?php endif; ?>
+                <?php if($showWork): ?><button class="text-link" type="button" data-order-tab-link="execution:daily-reports"><?= $escape($countLabel((int)($dailyReportTotal??0),'Tagesbericht','Tagesberichte')) ?></button><?php endif; ?>
+                <?php if($mo!==null): ?><button class="text-link" type="button" data-order-tab-link="services:measurements"><?= $escape($countLabel(count($mo['measurements']),'Aufmaß','Aufmaße')) ?></button><?php endif; ?>
+                <?php if($showMaterial): ?><button class="text-link" type="button" data-order-tab-link="execution:material"><?= $escape((string)$openMaterial) ?> Material offen</button><?php endif; ?>
+                <?php if($purchaseOrders!==null&&$showMaterial): ?><button class="text-link" type="button" data-order-tab-link="execution:material"><?= $escape($countLabel($purchaseTotal,'Bestellung','Bestellungen')) ?></button><?php endif; ?>
+            </p>
         </section>
         <?php endif; ?>
     </div>
@@ -286,14 +336,16 @@ if($totals!==null&&$totals['determinable']&&$totals['counts']['notStarted']===0&
     <?php
     // Leistungsverzeichnis des Auftrags: abgeleitet aus Auftragsgrundlage und angenommenen Nachträgen
     // (keine zweite bearbeitbare Kopie), Werte aus der zentralen Leistungsstandsberechnung.
-    $lvColumns=$commercial?11:7;
+    $lvColumns=$commercial?12:8;
     $renderLv=static function(array $nodes,array $parents)use(&$renderLv,$escape,$number,$money,$percent,$bar,$commercial,$lvColumns):string{
         $html='';
         foreach($nodes as $node){
             if($node['kind']==='title'){
                 $id='t'.substr(hash('sha1',implode('/',$parents).'/'.$node['number'].$node['name']),0,10);
-                $html.='<tr class="order-lv-title depth-'.min(count($parents),4).'" data-lv-title="'.$escape($id).'" data-lv-parents="'.$escape(implode(' ',$parents)).'"><th colspan="'.($commercial?7:$lvColumns).'" scope="rowgroup"><button class="order-lv-toggle" type="button" aria-expanded="true" data-lv-toggle="'.$escape($id).'"><span class="order-lv-caret" aria-hidden="true"></span>'.$escape(trim($node['number'].' '.$node['name'])).'</button></th>'
-                    .($commercial?'<td class="m-num">'.$escape($money($node['agreedValue'])).'</td><td class="m-num">'.$escape($money($node['measuredValue'])).'</td><td></td><td></td>':'').'</tr>';
+                $html.='<tr class="order-lv-title depth-'.min(count($parents),4).'" data-lv-title="'.$escape($id).'" data-lv-parents="'.$escape(implode(' ',$parents)).'"><th colspan="'.($commercial?8:$lvColumns).'" scope="rowgroup"><button class="order-lv-toggle" type="button" aria-expanded="true" data-lv-toggle="'.$escape($id).'"><span class="order-lv-caret" aria-hidden="true"></span>'.$escape(trim($node['number'].' '.$node['name'])).'</button></th>'
+                    // Wertgewichteter Fortschritt je Titel (innerhalb des Vertrags / vereinbarter Titelwert), auch eingeklappt sichtbar.
+                    .($commercial?'<td class="m-num">'.$escape($money($node['agreedValue'])).'</td><td class="m-num">'.$escape($money($node['measuredValue'])).'</td><td class="m-num order-lv-progress" colspan="2">'
+                        .($node['valueProgress']!==null?'<span class="order-lv-meter"><span class="offer-analysis-bar"><i class="done '.$bar(min((float)$node['valueProgress'],100.0),100).'"></i></span><small>'.$escape($percent($node['valueProgress'])).'</small></span>':'<span class="muted">–</span>').'</td>':'').'</tr>';
                 $html.=$renderLv($node['children'],[...$parents,$id]);
                 continue;
             }
@@ -307,9 +359,9 @@ if($totals!==null&&$totals['determinable']&&$totals['counts']['notStarted']===0&
             $overrun=(float)$node['overrunQuantity']>0&&!$node['optional']?'<span class="measurement-overrun">+'.$escape($number($node['overrunQuantity'])).' '.$escape($node['unit']).'</span>':'<span class="muted">–</span>';
             $progressCell=$node['quantityProgress']!==null&&!$node['optional']?'<span class="order-lv-meter"><span class="offer-analysis-bar"><i class="'.($status==='overrun'?'overrun':'done').' '.$bar(min((float)$node['quantityProgress'],100.0),100).'"></i></span><small>'.$escape($percent($node['quantityProgress'])).'</small></span>':'<span class="muted">–</span>';
             $html.='<tr class="order-lv-row status-lv-'.$escape($status).'" data-lv-row data-lv-flags="'.$escape(implode(' ',$flags)).'" data-lv-parents="'.$escape(implode(' ',$parents)).'" data-lv-text="'.$escape(mb_strtolower($node['number'].' '.$node['shortText'])).'">'
-                .'<td class="m-number"><button class="order-lv-detail-toggle" type="button" aria-expanded="false" aria-controls="'.$escape($detailId).'" title="Beiträge je Aufmaß anzeigen">'.$escape($node['number']).'</button></td>'
+                .'<td class="m-number"><button class="order-lv-detail-toggle" type="button" aria-expanded="false" aria-controls="'.$escape($detailId).'" aria-label="Beiträge der Aufmaße zu Position '.$escape($node['number']).' anzeigen"><span class="order-lv-chevron" aria-hidden="true"></span>'.$escape($node['number']).'</button></td>'
                 .'<td class="m-text"><span class="m-short" title="'.$escape($node['shortText']).'">'.$escape($node['shortText']).'</span>'.$type.(($node['sourceType']??'')==='addendum'?' <span class="status-badge order-lv-addendum">Nachtrag</span>':'').'</td>'
-                .'<td class="m-num">'.$escape($number($node['agreedQuantity'])).' '.$escape($node['unit']).'</td>'
+                .'<td class="m-num">'.$escape($number($node['agreedQuantity'])).'</td><td class="m-unit">'.$escape($node['unit']).'</td>'
                 .'<td class="m-num">'.$escape($number($node['measuredQuantity'])).'</td>'
                 .'<td class="m-num">'.($node['optional']?'<span class="muted">–</span>':$escape($number($node['openQuantity']))).'</td>'
                 .'<td class="m-num">'.$overrun.'</td>'
@@ -331,8 +383,8 @@ if($totals!==null&&$totals['determinable']&&$totals['counts']['notStarted']===0&
     $c=$totals['counts'];
     ?>
     <details class="card order-section" id="order-section-lv" open>
-        <summary class="section-heading"><h2><span class="section-icon" data-icon="list-checks" aria-hidden="true"></span>Leistungsverzeichnis</h2><span class="muted"><?= $escape($countLabel((int)$c['positions'],'Position','Positionen')) ?> · <?= $escape((string)$c['started']) ?> begonnen · <?= $escape((string)($c['complete']+$c['overrun'])) ?> vollständig<?= $commercial&&$totals['determinable']?' · Fortschritt '.$escape($percent($totals['valueProgress'])):'' ?></span></summary>
-        <div class="order-lv" data-order-lv>
+        <summary class="section-heading"><h2><span class="section-icon" data-icon="table" aria-hidden="true"></span>Leistungsverzeichnis</h2><span class="muted"><?= $escape($countLabel((int)$c['positions'],'Position','Positionen')) ?> · <?= $escape((string)$c['started']) ?> begonnen · <?= $escape((string)($c['complete']+$c['overrun'])) ?> vollständig<?= $commercial&&$totals['determinable']?' · Fortschritt '.$escape($percent($totals['valueProgress'])):'' ?></span></summary>
+        <div class="order-lv" data-order-lv data-lv-state="<?= $escape('calight-order-lv-'.$order['id']) ?>">
             <div class="order-lv-toolbar">
                 <label class="order-lv-search"><span class="visually-hidden">Positionen durchsuchen</span><input type="search" placeholder="Position oder Text suchen …" data-lv-search></label>
                 <label><span class="visually-hidden">Filter</span><select data-lv-filter>
@@ -347,22 +399,23 @@ if($totals!==null&&$totals['determinable']&&$totals['counts']['notStarted']===0&
                 </select></label>
                 <button class="button button-light button-small" type="button" data-lv-collapse-all data-icon="chevrons-up">Titel einklappen</button>
                 <button class="button button-light button-small" type="button" data-lv-expand-all data-icon="chevrons-down">Alle ausklappen</button>
+                <span class="order-lv-filter-note" data-lv-filter-note role="status" hidden>Filter aktiv · Summen gelten für den gesamten Auftrag</span>
             </div>
             <?php foreach($progress['sources'] as $source): ?>
             <section class="order-lv-source">
                 <h3><?= $escape($source['label']) ?><?php if($source['addendum']): ?> <span class="status-badge order-lv-addendum">Nachtrag</span><?php endif; ?></h3>
                 <div class="measurement-table-wrap"><table class="measurement-table order-lv-table">
-                    <thead><tr><th>Pos.</th><th>Leistung</th><th class="m-num">Vereinbart</th><th class="m-num">Ausgeführt</th><th class="m-num">Rest</th><th class="m-num">Mehrmenge</th><?php if($commercial): ?><th class="m-num">EP</th><th class="m-num">Vertrag</th><th class="m-num">Aufgemessen</th><?php endif; ?><th class="m-num" colspan="<?= $commercial?2:1 ?>">Fortschritt</th></tr></thead>
+                    <thead><tr><th>Pos.</th><th>Leistung</th><th class="m-num">Vereinbart</th><th class="m-unit">Einh.</th><th class="m-num">Ausgeführt</th><th class="m-num">Rest</th><th class="m-num">Mehrmenge</th><?php if($commercial): ?><th class="m-num">EP</th><th class="m-num">Vertrag</th><th class="m-num">Aufgemessen</th><?php endif; ?><th class="m-num" colspan="<?= $commercial?2:1 ?>">Fortschritt</th></tr></thead>
                     <tbody><?= $renderLv($source['nodes'],[]) ?></tbody>
                     <?php if($commercial): ?><tfoot>
-                        <?php if((float)$source['adjustmentValue']!==0.0): ?><tr><th colspan="7" scope="row">Nachlass/Aufschlag anteilig<?= $source['adjustmentLabel']!==''?' ('.$escape($source['adjustmentLabel']).')':'' ?></th><td class="m-num"><?= $escape($money($source['adjustmentValue'])) ?></td><td colspan="3"></td></tr><?php endif; ?>
-                        <tr><th colspan="7" scope="row">Summe <?= $escape($source['label']) ?></th><td class="m-num"><strong><?= $escape($money($source['contractValue'])) ?></strong></td><td class="m-num"><strong><?= $escape($money($source['measuredValue'])) ?></strong></td><td colspan="2" class="m-num muted">offen <?= $escape($money($source['openValue'])) ?><?= (float)$source['overrunValue']>0?' · Mehr '.$escape($money($source['overrunValue'])):'' ?></td></tr>
+                        <?php if((float)$source['adjustmentValue']!==0.0): ?><tr><th colspan="8" scope="row">Nachlass/Aufschlag anteilig<?= $source['adjustmentLabel']!==''?' ('.$escape($source['adjustmentLabel']).')':'' ?></th><td class="m-num"><?= $escape($money($source['adjustmentValue'])) ?></td><td colspan="3"></td></tr><?php endif; ?>
+                        <tr><th colspan="8" scope="row">Summe <?= $escape($source['label']) ?></th><td class="m-num"><strong><?= $escape($money($source['contractValue'])) ?></strong></td><td class="m-num"><strong><?= $escape($money($source['measuredValue'])) ?></strong></td><td colspan="2" class="m-num muted">offen <?= $escape($money($source['openValue'])) ?><?= (float)$source['overrunValue']>0?' · Mehr '.$escape($money($source['overrunValue'])):'' ?></td></tr>
                     </tfoot><?php endif; ?>
                 </table></div>
             </section>
             <?php endforeach; ?>
             <p class="empty-state" data-lv-empty hidden>Keine Positionen entsprechen dem Filter.</p>
-            <p class="muted order-lv-note">Ausgeführt = Summe abgeschlossener Aufmaße einschließlich Korrekturen. Rest und Mehrmenge je Position; Mehrmengen gleichen offene Mengen anderer Positionen nicht aus. Positionsnummer anklicken, um die Beiträge der einzelnen Aufmaße zu sehen.</p>
+            <details class="order-lv-help"><summary>Erläuterung</summary><p class="muted">Ausgeführt = abgeschlossene Aufmaße inkl. Korrekturen. Mehrmengen gleichen offene Mengen anderer Positionen nicht aus. Pfeil vor der Positionsnummer zeigt die Beiträge der einzelnen Aufmaße.</p></details>
         </div>
     </details>
     <?php elseif($order['orderType']!=='offer'): ?>
@@ -371,10 +424,11 @@ if($totals!==null&&$totals['determinable']&&$totals['counts']['notStarted']===0&
 
     <?php if($mo!==null&&($mo['measurable']||$mo['measurements']!==[])): $completedMeasurements=array_values(array_filter($mo['measurements'],static fn(array $m):bool=>$m['status']==='completed')); ?>
     <details class="card order-section order-measurements" id="order-section-measurements" open>
-        <summary class="section-heading"><h2><span class="section-icon" data-icon="ruler" aria-hidden="true"></span>Aufmaße (<?= count($mo['measurements']) ?>)</h2><span class="muted"><?= $escape($countLabel(count($completedMeasurements),'abgeschlossen','abgeschlossen')) ?><?= $draftMeasurements>0?' · '.$escape($countLabel($draftMeasurements,'Entwurf','Entwürfe')):'' ?><?= $commercial&&$mo['completedNetTotal']!==null?' · '.$escape($money($mo['completedNetTotal'])).' netto':'' ?></span></summary>
-        <div class="order-section-actions">
-            <?php if($mo['measurable']&&$acceptsNewWork&&\App\Http\Session::can('measurements.write')): ?><button class="button" type="button" data-create-measurement="<?= $escape($order['id']) ?>" data-icon="plus">Aufmaß anlegen</button><?php endif; ?>
-        </div>
+        <summary class="section-heading"><h2><span class="section-icon" data-icon="ruler" aria-hidden="true"></span>Aufmaße (<?= count($mo['measurements']) ?>)</h2><span class="muted"><?= $escape($countLabel(count($completedMeasurements),'abgeschlossen','abgeschlossen')) ?><?= $draftMeasurements>0?' · '.$escape($countLabel($draftMeasurements,'Entwurf','Entwürfe')):'' ?><?= $commercial&&$mo['completedNetTotal']!==null?' · '.$escape($money($mo['completedNetTotal'])).' netto':'' ?></span>
+            <span class="order-summary-actions">
+                <?php if($completedMeasurements!==[]): ?><button class="button button-light button-small" type="button" data-summary-dialog="<?= $escape($order['id']) ?>" data-summary-priced="<?= $commercial?'1':'0' ?>" data-summary-measurements="<?= $escape(json_encode(array_map(static fn(array $m):array=>['id'=>$m['id'],'label'=>$m['measurementNumber'].' · '.(new DateTimeImmutable($m['measurementDate']))->format('d.m.Y')],$completedMeasurements),JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)) ?>" data-icon="file-down">Gesamtaufmaß</button><?php endif; ?>
+                <?php if($mo['measurable']&&$acceptsNewWork&&\App\Http\Session::can('measurements.write')): ?><button class="button button-small" type="button" data-create-measurement="<?= $escape($order['id']) ?>" data-icon="plus">Aufmaß anlegen</button><?php endif; ?>
+            </span></summary>
         <div class="notice" data-measurement-message role="status" hidden></div>
         <?php if($mo['measurements']===[]): ?><p class="empty-state">Noch keine Aufmaße vorhanden.</p><?php else: ?>
         <div class="offer-detail-list"><?php foreach($mo['measurements'] as $measurement): ?>
@@ -387,22 +441,11 @@ if($totals!==null&&$totals['determinable']&&$totals['counts']['notStarted']===0&
             </div>
         <?php endforeach; ?></div>
         <?php endif; ?>
-        <?php if($completedMeasurements!==[]): ?>
-        <form class="order-summary-pdf" data-measurement-summary="<?= $escape($order['id']) ?>">
-            <strong>Gesamtaufmaß</strong>
-            <label>Stand<select name="until"><option value="">Alle abgeschlossenen Aufmaße</option><?php foreach($completedMeasurements as $measurement): ?><option value="<?= $escape($measurement['id']) ?>">bis einschließlich <?= $escape((string)$measurement['measurementNumber']) ?></option><?php endforeach; ?></select></label>
-            <label>Stichtag (optional)<input type="date" name="date"></label>
-            <label class="check-inline"><input type="checkbox" name="signatures" value="1"> Unterschriftsfelder</label>
-            <button class="button button-light button-small" type="button" data-summary-pdf="proof" data-icon="file-down">Nachweis ohne Preise</button>
-            <?php if($commercial): ?><button class="button button-light button-small" type="button" data-summary-pdf="priced" data-icon="file-down">Bewertet</button><?php endif; ?>
-        </form>
-        <?php endif; ?>
     </details>
     <?php endif; ?>
 
     <details class="card order-section order-change-orders" id="order-section-addenda"<?= $order['changeOrders']!==[]?' open':'' ?>>
-        <summary class="section-heading"><h2><span class="section-icon" data-icon="file-plus" aria-hidden="true"></span>Nachträge (<?= count($order['changeOrders']) ?>)</h2><span class="muted">Zusätzliche Leistungen werden erst nach Annahme Bestandteil des Auftrags.</span></summary>
-        <?php if($canWriteOrders&&$acceptsChanges): ?><div class="order-section-actions"><button class="button" type="button" data-create-change-order data-icon="plus">Nachtrag anlegen</button></div><?php endif; ?>
+        <summary class="section-heading"><h2><span class="section-icon" data-icon="file-plus" aria-hidden="true"></span>Nachträge (<?= count($order['changeOrders']) ?>)</h2><span class="muted">Erst nach Annahme Teil des Auftrags</span><?php if($canWriteOrders&&$acceptsChanges): ?><span class="order-summary-actions"><button class="button button-small" type="button" data-create-change-order data-icon="plus">Nachtrag anlegen</button></span><?php endif; ?></summary>
         <?php if($order['changeOrders']===[]): ?><p class="empty-state">Noch keine Nachträge vorhanden.</p><?php else: ?><div class="offer-detail-list"><?php foreach($order['changeOrders'] as $changeOrder): ?><div class="offer-detail-row order-list-row"><a class="offer-detail-main" href="/offers/<?= $escape(rawurlencode((string)$changeOrder['id'])) ?>"><strong><?= $escape($changeOrder['title']) ?></strong><small><?= $escape($changeOrder['offerNumber']?:'Nachtragsentwurf ohne Nummer') ?><?= $changeOrder['revision']>0?' · Revision '.$escape((string)$changeOrder['revision']):'' ?> · <?php if($changeOrder['accepted']): ?>Im Auftragsumfang<?= $changeOrder['acceptedRevision']>0?' (Revision '.$escape((string)$changeOrder['acceptedRevision']).')':'' ?><?php elseif($changeOrder['status']==='submitted'): ?>Annahme ausstehend<?php elseif($changeOrder['status']==='rejected'): ?>Nicht übernommen<?php else: ?>Noch nicht abgegeben<?php endif; ?></small></a><span class="status-badge status-<?= $escape($changeOrder['status']) ?>"><?= $escape($offerLabels[$changeOrder['status']]??$changeOrder['status']) ?></span><strong class="order-list-amount"><?= $commercial?$escape($money($changeOrder['netTotal'])):'' ?></strong><span></span><a class="table-action" data-icon="eye" href="/offers/<?= $escape(rawurlencode((string)$changeOrder['id'])) ?>">Öffnen</a></div><?php endforeach; ?></div><?php endif; ?>
     </details>
 
@@ -417,10 +460,32 @@ if($totals!==null&&$totals['determinable']&&$totals['counts']['notStarted']===0&
 
 <?php if($showExecution): ?>
     <div class="tab-panel order-panel" id="order-panel-execution" role="tabpanel" data-order-panel="execution" hidden>
+    <?php
+    // Ausführung: tägliche Arbeit am Auftrag. Direktaktionen nutzen die vorhandenen Dialoge bzw. Seiten
+    // (keine neuen Erfassungswege); Rechte und Auftragsstatus wie in den jeweiligen Abschnitten.
+    $canCreateReport=($workReports??null)!==null&&$workTracking&&$acceptsNewWork&&\App\Http\Session::can('workreports.write');
+    $canCreateDaily=$showWork&&$workTracking&&$canWriteReports&&$acceptsNewWork;
+    $canRequestMaterial=$procurement&&$acceptsNewWork&&\App\Http\Session::can('reports.write');
+    $orderParam=$escape(rawurlencode((string)$order['id']));
+    ?>
+    <section class="order-execution-strip" aria-label="Ausführung im Überblick">
+        <dl class="order-execution-facts">
+            <?php if($showWork): ?><div><dt>Arbeitszeit</dt><dd><strong><?= $escape($hours($orderHours['hours'])) ?></strong><?php if($budget??null): ?> <small class="muted">von <?= $escape($hours($planned['hours'])) ?> kalkuliert</small><?php endif; ?></dd></div><?php endif; ?>
+            <?php if(($workReports??null)!==null): ?><div><dt>Rapporte</dt><dd><strong><?= count($workReports) ?></strong><?= $submittedReports>0?' <small class="muted">'.$escape((string)$submittedReports).' zur Bewertung</small>':'' ?></dd></div><?php endif; ?>
+            <?php if($showWork): ?><div><dt>Tagesberichte</dt><dd><strong><?= $escape((string)($dailyReportTotal??0)) ?></strong></dd></div><?php endif; ?>
+            <?php if($showMaterial): ?><div><dt>Material offen</dt><dd><strong><?= $escape((string)$openMaterial) ?></strong><?= $purchaseOrders!==null?' <small class="muted">'.$escape($countLabel($purchaseTotal,'Bestellung','Bestellungen')).'</small>':'' ?></dd></div><?php endif; ?>
+        </dl>
+        <div class="order-execution-actions">
+            <?php if($canCreateReport): ?><button class="button button-small" type="button" data-create-work-report="<?= $escape($order['id']) ?>" data-icon="plus">Rapport</button><?php endif; ?>
+            <?php if($canCreateDaily): ?><a class="button button-light button-small" data-icon="plus" href="/daily-reports?create_for=<?= $orderParam ?>">Tagesbericht</a><?php endif; ?>
+            <?php if($showWork&&$workTracking): ?><a class="button button-light button-small" data-icon="clock-3" href="/time-tracking?view=report&amp;order=<?= $orderParam ?>">Zeitauswertung</a><?php endif; ?>
+            <?php if($showMaterial&&$canRequestMaterial): ?><button class="button button-light button-small" type="button" data-order-tab-link="execution:material" data-icon="package">Material</button><?php endif; ?>
+        </div>
+    </section>
+
     <?php if(($workReports??null)!==null): ?>
     <details class="card order-section order-work-reports" id="order-section-work-reports"<?= $workReports!==[]?' open':'' ?>>
-        <summary class="section-heading"><h2><span class="section-icon" data-icon="clipboard-check" aria-hidden="true"></span>Rapporte (<?= count($workReports) ?>)</h2><span class="muted">Leistungsnachweise für Regiearbeiten<?= $submittedReports>0?' · '.$escape((string)$submittedReports).' zur Bewertung':'' ?></span></summary>
-        <?php if($workTracking&&$acceptsNewWork&&\App\Http\Session::can('workreports.write')): ?><div class="order-section-actions"><button class="button" type="button" data-create-work-report="<?= $escape($order['id']) ?>" data-icon="plus">Rapport anlegen</button></div><?php endif; ?>
+        <summary class="section-heading"><h2><span class="section-icon" data-icon="clipboard-check" aria-hidden="true"></span>Rapporte (<?= count($workReports) ?>)</h2><span class="muted"><?= $submittedReports>0?$escape((string)$submittedReports).' zur Bewertung':'Leistungsnachweise' ?></span><?php if($canCreateReport): ?><span class="order-summary-actions"><button class="button button-small" type="button" data-create-work-report="<?= $escape($order['id']) ?>" data-icon="plus">Rapport anlegen</button></span><?php endif; ?></summary>
         <div class="notice" data-work-report-message role="status" hidden></div>
         <?php if($workReports===[]): ?><p class="empty-state">Noch keine Rapporte vorhanden.</p><?php else: ?>
         <div class="offer-detail-list"><?php foreach($workReports as $workReport): ?>
@@ -438,53 +503,57 @@ if($totals!==null&&$totals['determinable']&&$totals['counts']['notStarted']===0&
 
     <?php if($showWork): ?>
     <details class="card order-section order-daily-reports" id="order-section-daily-reports"<?= ($dailyReports??[])!==[]?' open':'' ?>>
-        <summary class="section-heading"><h2><span class="section-icon" data-icon="calendar-days" aria-hidden="true"></span>Tagesberichte (<?= $escape((string)($dailyReportTotal??count($dailyReports??[]))) ?>)</h2><span class="muted"><?= $escape($hours($orderHours['bySource']['daily_report']??'0')) ?> aus Tagesberichten</span></summary>
-        <?php if($workTracking&&$canWriteReports&&$acceptsNewWork): ?><div class="order-section-actions"><a class="button" data-icon="plus" href="/daily-reports?create_for=<?= $escape(rawurlencode((string)$order['id'])) ?>">Bericht anlegen</a></div><?php endif; ?>
-        <?php if(($dailyReports??[])===[]): ?><p class="empty-state">Noch keine Tagesberichte vorhanden.</p><?php else: ?><div class="offer-detail-list"><?php foreach($dailyReports as $report): ?><div class="offer-detail-row order-list-row"><a class="offer-detail-main" href="/daily-reports/<?= $escape(rawurlencode((string)$report['id'])) ?>"><strong><?= $escape($report['title']?:'Tagesbericht vom '.(new DateTimeImmutable($report['report_date']))->format('d.m.Y')) ?></strong><small><?= $escape($report['employee_names']?:'Keine Arbeitszeiten') ?></small></a><span></span><span class="order-list-amount"><?= $escape($hours((string)$report['total_hours'])) ?></span><time datetime="<?= $escape($report['report_date']) ?>"><?= $escape((new DateTimeImmutable($report['report_date']))->format('d.m.Y')) ?></time><a class="table-action" data-icon="eye" href="/daily-reports/<?= $escape(rawurlencode((string)$report['id'])) ?>">Öffnen</a></div><?php endforeach; ?></div><?php if(($dailyReportTotal??0)>count($dailyReports)): ?><p class="order-report-more"><a href="/daily-reports?order=<?= $escape(rawurlencode((string)$order['id'])) ?>">Alle <?= $escape((string)$dailyReportTotal) ?> Tagesberichte anzeigen</a></p><?php endif; ?><?php endif; ?>
+        <summary class="section-heading"><h2><span class="section-icon" data-icon="calendar-days" aria-hidden="true"></span>Tagesberichte (<?= $escape((string)($dailyReportTotal??count($dailyReports??[]))) ?>)</h2><span class="muted"><?= $escape($hours($orderHours['bySource']['daily_report']??'0')) ?></span><?php if($canCreateDaily): ?><span class="order-summary-actions"><a class="button button-small" data-icon="plus" href="/daily-reports?create_for=<?= $orderParam ?>">Bericht anlegen</a></span><?php endif; ?></summary>
+        <?php if(($dailyReports??[])===[]): ?><p class="empty-state">Noch keine Tagesberichte vorhanden.</p><?php else: ?><div class="offer-detail-list"><?php foreach($dailyReports as $report): ?><div class="offer-detail-row order-list-row"><a class="offer-detail-main" href="/daily-reports/<?= $escape(rawurlencode((string)$report['id'])) ?>"><strong><?= $escape($report['title']?:'Tagesbericht vom '.(new DateTimeImmutable($report['report_date']))->format('d.m.Y')) ?></strong><small><?= $escape($report['employee_names']?:'Keine Arbeitszeiten') ?></small></a><span></span><span class="order-list-amount"><?= $escape($hours((string)$report['total_hours'])) ?></span><time datetime="<?= $escape($report['report_date']) ?>"><?= $escape((new DateTimeImmutable($report['report_date']))->format('d.m.Y')) ?></time><a class="table-action" data-icon="eye" href="/daily-reports/<?= $escape(rawurlencode((string)$report['id'])) ?>">Öffnen</a></div><?php endforeach; ?></div><?php if(($dailyReportTotal??0)>count($dailyReports)): ?><p class="order-report-more"><a class="text-link" href="/daily-reports?order=<?= $orderParam ?>">Alle <?= $escape((string)$dailyReportTotal) ?> Tagesberichte anzeigen</a></p><?php endif; ?><?php endif; ?>
     </details>
 
     <details class="card order-section order-hours" id="order-section-hours">
-        <summary class="section-heading"><h2><span class="section-icon" data-icon="clock-3" aria-hidden="true"></span>Arbeitszeiten</h2><span class="muted"><?= $escape($hours($orderHours['hours'])) ?> gesamt · <?= $escape($hours($orderHours['approvedHours'])) ?> festgeschrieben · <?= $escape($hours($orderHours['provisionalHours'])) ?> vorläufig</span></summary>
+        <summary class="section-heading"><h2><span class="section-icon" data-icon="clock-3" aria-hidden="true"></span>Arbeitszeiten</h2><span class="muted"><?= $escape($hours($orderHours['hours'])) ?> gesamt · <?= $escape($hours($orderHours['provisionalHours'])) ?> vorläufig</span><?php if($workTracking): ?><span class="order-summary-actions"><a class="button button-light button-small" data-icon="clock-3" href="/time-tracking?view=report&amp;order=<?= $orderParam ?>">Zeitauswertung</a></span><?php endif; ?></summary>
         <dl class="order-figures order-figures-inline">
             <div><dt>Aus Rapporten</dt><dd><?= $escape($hours($orderHours['bySource']['work_report']??'0')) ?></dd></div>
             <div><dt>Aus Tagesberichten</dt><dd><?= $escape($hours($orderHours['bySource']['daily_report']??'0')) ?></dd></div>
             <div><dt>Manuell erfasst</dt><dd><?= $escape($hours($orderHours['bySource']['manual']??'0')) ?></dd></div>
-            <?php if(($plannedEffort??null)!==null): ?><div><dt>Kalkuliert (Grundlage)</dt><dd><?= $escape($hours($plannedEffort['hours'])) ?></dd></div><?php endif; ?>
+            <div><dt>Festgeschrieben</dt><dd><?= $escape($hours($orderHours['approvedHours'])) ?></dd></div>
+            <?php if($planned!==null): ?><div><dt>Kalkuliert<?= $planned['complete']?'':' (unvollständig)' ?></dt><dd><?= $escape($planned['hours']!==null?$hours($planned['hours']):'unbekannt') ?><?= $planned['consumption']!==null?' <small class="muted">'.$escape($percent($planned['consumption'])).' verbraucht</small>':'' ?></dd></div><?php endif; ?>
             <?php if(isset($orderHours['costs'])): ?><div><dt>Ist-Lohnkosten</dt><dd><?= $escape($money($orderHours['costs'])) ?><?= $orderHours['costsComplete']?'':' <small class="muted">ohne Buchungen ohne Kostensatz</small>' ?></dd></div><?php endif; ?>
         </dl>
-        <p class="muted">Zentrale Stundenbasis: jede Buchung genau einmal. Vorläufig = noch nicht festgeschrieben (einschließlich Entwürfen).</p>
+        <p class="muted">Jede Buchung zählt genau einmal. Vorläufig = noch nicht festgeschrieben.</p>
     </details>
     <?php endif; ?>
 
     <?php if($showMaterial): ?>
-    <details class="card order-section order-material-requests" id="order-section-material" data-order-material data-order-id="<?= $escape($order['id']) ?>" data-order-label="<?= $escape($order['orderNumber'].' · '.$order['title']) ?>"<?= $openMaterial>0?' open':'' ?>>
-        <summary class="section-heading"><h2><span class="section-icon" data-icon="package" aria-hidden="true"></span>Materialanforderungen (<?= $escape((string)$openMaterial) ?> offen)</h2><span class="muted">Offener Materialbedarf zu diesem Auftrag</span></summary>
-        <div class="order-section-actions"><a class="button button-light" href="/material-requests?order=<?= $escape(rawurlencode((string)$order['id'])) ?>&amp;status=all">Alle anzeigen</a><?php if($procurement&&$acceptsNewWork&&\App\Http\Session::can('reports.write')): ?><button class="button" type="button" data-add-material data-icon="plus">Material anfordern</button><?php endif; ?></div>
-        <div class="notice" data-material-message role="status" hidden></div>
-        <div data-material-requests></div>
-        <script type="application/json" data-material-json><?= json_encode($materialRequests ?? [], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR) ?></script>
+    <?php // Material und Bestellungen als ein Abschnitt; der Wurzelknoten trägt data-order-material für material-requests.js. ?>
+    <details class="card order-section order-material-requests" id="order-section-material" data-order-material data-order-id="<?= $escape($order['id']) ?>" data-order-label="<?= $escape($order['orderNumber'].' · '.$order['title']) ?>"<?= $openMaterial>0||$purchaseItems!==[]?' open':'' ?>>
+        <summary class="section-heading"><h2><span class="section-icon" data-icon="package" aria-hidden="true"></span>Material und Bestellungen</h2><span class="muted"><?= $escape((string)$openMaterial) ?> Anforderungen offen<?= $purchaseOrders!==null?' · '.$escape($countLabel($purchaseTotal,'Bestellung','Bestellungen')):'' ?></span><?php if($canRequestMaterial): ?><span class="order-summary-actions"><button class="button button-small" type="button" data-add-material data-icon="plus">Material anfordern</button></span><?php endif; ?></summary>
+        <div class="order-subsection">
+            <div class="order-subsection-head"><h3>Materialanforderungen</h3><a class="text-link" href="/material-requests?order=<?= $orderParam ?>&amp;status=all">Alle anzeigen</a></div>
+            <div class="notice" data-material-message role="status" hidden></div>
+            <div data-material-requests></div>
+            <script type="application/json" data-material-json><?= json_encode($materialRequests ?? [], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR) ?></script>
+        </div>
+        <?php if($purchaseOrders!==null&&($procurement||$purchaseTotal>0)): ?>
+        <div class="order-subsection" id="order-section-purchase-orders">
+            <div class="order-subsection-head"><h3>Bestellungen (<?= $escape((string)$purchaseTotal) ?>)</h3><a class="text-link" href="/purchase-orders?order=<?= $orderParam ?>">Alle anzeigen</a></div>
+            <?php if($purchaseItems===[]): ?><p class="empty-state">Noch keine Bestellungen vorhanden.</p><?php else: ?><div class="offer-detail-list"><?php foreach($purchaseItems as $purchase): ?>
+                <div class="offer-detail-row order-list-row">
+                    <a class="offer-detail-main" href="/purchase-orders/<?= $escape(rawurlencode((string)$purchase['id'])) ?>"><strong><?= $escape($purchase['orderNumber']?:'Entwurf ohne Nummer') ?></strong><small><?= $escape($purchase['supplierName']) ?><?= ($purchase['title']??'')!==''?' · '.$escape($purchase['title']):'' ?></small></a>
+                    <span class="status-badge status-po-status-<?= $escape($purchase['status']) ?>"><?= $escape($purchase['statusLabel']) ?></span>
+                    <span class="order-list-amount"><?= $escape($purchase['placed']?$purchase['deliveryLabel']:'') ?></span>
+                    <time datetime="<?= $escape((string)$purchase['orderDate']) ?>"><?= $purchase['orderDate']?$escape((new DateTimeImmutable($purchase['orderDate']))->format('d.m.Y')):'' ?></time>
+                    <a class="table-action" data-icon="eye" href="/purchase-orders/<?= $escape(rawurlencode((string)$purchase['id'])) ?>">Öffnen</a>
+                </div>
+            <?php endforeach; ?></div><?php endif; ?>
+        </div>
+        <?php endif; ?>
     </details>
-
-    <?php if($purchaseOrders!==null&&($procurement||$purchaseTotal>0)): ?>
-    <details class="card order-section order-purchase-orders" id="order-section-purchase-orders"<?= $purchaseItems!==[]?' open':'' ?>>
-        <summary class="section-heading"><h2><span class="section-icon" data-icon="shopping-cart" aria-hidden="true"></span>Bestellungen (<?= $escape((string)$purchaseTotal) ?>)</h2><span class="muted">Bestellungen zu diesem Auftrag</span></summary>
-        <div class="order-section-actions"><a class="button button-light" href="/purchase-orders?order=<?= $escape(rawurlencode((string)$order['id'])) ?>">Alle anzeigen</a></div>
-        <?php if($purchaseItems===[]): ?><p class="empty-state">Noch keine Bestellungen vorhanden.</p><?php else: ?><div class="offer-detail-list"><?php foreach($purchaseItems as $purchase): ?>
-            <div class="offer-detail-row order-list-row">
-                <a class="offer-detail-main" href="/purchase-orders/<?= $escape(rawurlencode((string)$purchase['id'])) ?>"><strong><?= $escape($purchase['orderNumber']?:'Entwurf ohne Nummer') ?></strong><small><?= $escape($purchase['supplierName']) ?><?= ($purchase['title']??'')!==''?' · '.$escape($purchase['title']):'' ?></small></a>
-                <span class="status-badge status-po-status-<?= $escape($purchase['status']) ?>"><?= $escape($purchase['statusLabel']) ?></span>
-                <span class="order-list-amount"><?= $escape($purchase['placed']?$purchase['deliveryLabel']:'') ?></span>
-                <time datetime="<?= $escape((string)$purchase['orderDate']) ?>"><?= $purchase['orderDate']?$escape((new DateTimeImmutable($purchase['orderDate']))->format('d.m.Y')):'' ?></time>
-                <a class="table-action" data-icon="eye" href="/purchase-orders/<?= $escape(rawurlencode((string)$purchase['id'])) ?>">Öffnen</a>
-            </div>
-        <?php endforeach; ?></div><?php endif; ?>
-    </details>
-    <?php endif; ?>
     <?php endif; ?>
     </div>
 <?php endif; ?>
 <?php if($showBilling): ?>
     <div class="tab-panel order-panel" id="order-panel-billing" role="tabpanel" data-order-panel="billing" hidden>
+        <?php if($isOffer&&$totals!==null&&$commercial): ?>
+        <p class="notice order-billing-measured" role="note"><strong>Aufgemessen: <?= $escape($money($totals['measuredValue'])) ?> netto</strong> aus <?= $escape($countLabel($mo!==null?count(array_filter($mo['measurements'],static fn(array $m):bool=>$m['status']==='completed')):0,'abgeschlossenem Aufmaß','abgeschlossenen Aufmaßen')) ?><?= (float)$totals['overrunValue']>0?', davon Mehrmengen '.$escape($money($totals['overrunValue'])):'' ?>. Nur zur Information: Die Abrechnung nach Aufmaß und die Entscheidung über Mehr- und Mindermengen folgen in Phase 5.5. <button class="text-link" type="button" data-order-tab-link="services:lv">Leistungsverzeichnis</button></p>
+        <?php endif; ?>
         <div class="form-stack" data-order-billing data-order-id="<?= $escape($order['id']) ?>" data-billing-order-number="<?= $escape((string)$order['orderNumber']) ?>" data-billing-order-title="<?= $escape((string)$order['title']) ?>"><p class="muted">Abrechnungsstand wird geladen …</p></div>
     </div>
 <?php endif; ?>

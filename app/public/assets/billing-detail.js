@@ -229,6 +229,24 @@
       save().catch(showDraftError);
     });
     previewTotals(editor);
+    checkReports(editor);
+  }
+
+  /** „Rapporte übernehmen“ nur aktiv, wenn übernehmbare Rapportleistungen vorliegen (gleiche Auswahl wie addReports). */
+  async function checkReports(editor) {
+    const button = editor.querySelector("[data-add-reports]");
+    if (!button) return;
+    try {
+      const overview = await api(`/api/billings/order/${encodeURIComponent(billing.order.id)}/work-reports`);
+      const present = new Set([...editor.querySelectorAll("[name=workReportItemId]")].map((input) => input.value));
+      const available = overview.reports.some((report) => report.selectable && report.items.some((item) => item.availableQuantity !== "0.000" && !present.has(item.id)));
+      const hint = overview.reviewPending ? "Abrechnungsstand noch ungeprüft" : available ? "" : "Keine weiteren abrechenbaren Rapportleistungen";
+      button.disabled = hint !== "";
+      button.title = hint;
+      if (hint) button.insertAdjacentHTML("afterend", `<small class="muted billing-reports-hint">${esc(hint)}</small>`);
+    } catch {
+      // Ohne Prüfergebnis bleibt die Aktion verfügbar; addReports meldet den Grund.
+    }
   }
 
   /**

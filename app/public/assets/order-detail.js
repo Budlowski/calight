@@ -29,6 +29,8 @@
     if(focus)element.querySelector('summary')?.focus({preventScroll:true});
   };
   root.querySelectorAll('[data-order-tab-link]').forEach(link=>link.addEventListener('click',()=>{const target=link.dataset.orderTabLink;history.replaceState(null,'',`#${target.split(':')[0]}`);openTarget(target,true);}));
+  // Handlungsbedarf mit Ziel in der Kopfzeile (z. B. Statuswechsel): nur fokussieren, nichts auslösen.
+  root.querySelectorAll('[data-order-focus]').forEach(link=>link.addEventListener('click',()=>{const target=root.querySelector(`[data-${CSS.escape(link.dataset.orderFocus)}]`);if(target){target.scrollIntoView({block:'center',behavior:'smooth'});target.focus({preventScroll:true});}}));
   openTarget(decodeURIComponent(location.hash.slice(1))||'overview');
 
   // Leistungsverzeichnis: Suche, Filter und einklappbare Titel (rein clientseitig, Daten vom Server).
@@ -57,30 +59,63 @@
       lv.querySelectorAll('.order-lv-source').forEach(source=>{source.hidden=![...source.querySelectorAll('[data-lv-row],[data-lv-title]')].some(row=>!row.hidden);});
       lv.querySelector('[data-lv-empty]').hidden=shown>0;
     };
-    search.addEventListener('input',applyLv);
-    lvFilter.addEventListener('change',applyLv);
+    // Zustand (Suche, Filter, eingeklappte Titel) je Auftrag in der Sitzung merken, damit er nach dem Öffnen
+    // eines Aufmaßes und „Zurück“ erhalten bleibt. Ein Filter-Direktlink (#services:lv:overrun) hat Vorrang.
+    const stateKey=lv.dataset.lvState;
+    const saveLv=()=>{try{sessionStorage.setItem(stateKey,JSON.stringify({q:search.value,f:lvFilter.value,c:[...collapsed]}));}catch{}};
+    const noteLv=()=>{lv.querySelector('[data-lv-filter-note]').hidden=!search.value.trim()&&!lvFilter.value;};
+    try{const saved=JSON.parse(sessionStorage.getItem(stateKey)||'null');if(saved){search.value=saved.q||'';if(!lvFilter.value&&[...lvFilter.options].some(option=>option.value===saved.f))lvFilter.value=saved.f||'';(saved.c||[]).forEach(id=>collapsed.add(id));}}catch{}
+    const updateLv=()=>{applyLv();noteLv();saveLv();};
+    search.addEventListener('input',updateLv);
+    lvFilter.addEventListener('change',updateLv);
+    updateLv();
     lv.addEventListener('click',event=>{
       const toggle=event.target.closest('[data-lv-toggle]');
-      if(toggle){const id=toggle.dataset.lvToggle;collapsed.has(id)?collapsed.delete(id):collapsed.add(id);applyLv();return;}
+      if(toggle){const id=toggle.dataset.lvToggle;collapsed.has(id)?collapsed.delete(id):collapsed.add(id);updateLv();return;}
       const detail=event.target.closest('.order-lv-detail-toggle');
       if(detail){const open=detail.getAttribute('aria-expanded')!=='true';detail.setAttribute('aria-expanded',String(open));document.getElementById(detail.getAttribute('aria-controls')).hidden=!open;return;}
-      if(event.target.closest('[data-lv-collapse-all]')){titles.forEach(title=>collapsed.add(title.dataset.lvTitle));applyLv();}
-      if(event.target.closest('[data-lv-expand-all]')){collapsed.clear();applyLv();}
+      if(event.target.closest('[data-lv-collapse-all]')){titles.forEach(title=>collapsed.add(title.dataset.lvTitle));updateLv();}
+      if(event.target.closest('[data-lv-expand-all]')){collapsed.clear();updateLv();}
     });
   }
 
-  // Gesamtaufmaß: kumuliert aus abgeschlossenen Aufmaßen, optional bis zu einem Aufmaß bzw. Stichtag.
-  const summaryForm=root.querySelector('[data-measurement-summary]');
-  summaryForm?.addEventListener('click',event=>{
-    const button=event.target.closest('[data-summary-pdf]');
-    if(!button)return;
-    const params=new URLSearchParams();
-    const {until,date,signatures}=summaryForm.elements;
-    if(until.value)params.set('until',until.value);
-    if(date.value)params.set('date',date.value);
-    if(signatures.checked)params.set('signatures','1');
-    const path=button.dataset.summaryPdf==='priced'?'summary-pdf':'summary-proof-pdf';
-    window.open(`/api/measurements/order/${encodeURIComponent(summaryForm.dataset.measurementSummary)}/${path}${params.size?`?${params}`:''}`,'_blank','noopener');
+  // Gesamtaufmaß: kumuliert aus abgeschlossenen Aufmaßen; Stand eindeutig wählbar (alle, bis Aufmaß, bis Stichtag).
+  const summaryButton=root.querySelector('[data-summary-dialog]');
+  summaryButton?.addEventListener('click',async()=>{
+    const measurements=JSON.parse(summaryButton.dataset.summaryMeasurements||'[]'),priced=summaryButton.dataset.summaryPriced==='1';
+    const content=document.createElement('form');content.className='form-stack order-summary-dialog';
+    const option=(value,label,extra='')=>`<label class="check-inline"><input type="radio" name="scope" value="${value}"${value==='all'?' checked':''}> ${label}</label>${extra}`;
+    const select=document.createElement('select');select.name='until';measurements.forEach(item=>select.add(new Option(`bis einschließlich ${item.label}`,item.id)));
+    content.innerHTML=`<fieldset class="form-stack"><legend>Stand</legend>${option('all','Alle abgeschlossenen Aufmaße')}${option('until','Bis Aufmaß','<span data-until></span>')}${option('date','Bis Stichtag (Aufmaßdatum)','<input type="date" name="date" aria-label="Stichtag" required>')}</fieldset><label class="check-inline"><input type="checkbox" name="signatures" value="1"> Unterschriftsfelder</label>`;
+    content.querySelector('[data-until]').replaceWith(select);
+    const sync=()=>{const scope=content.elements.scope.value;select.disabled=scope!=='until';content.elements.date.disabled=scope!=='date';};
+    content.addEventListener('change',sync);sync();
+    const validate=true; // deaktivierte Felder sind von der Pflichtprüfung ausgenommen
+    const actions=[{label:'Abbrechen',value:false},{label:'Nachweis ohne Preise',value:'proof',primary:!priced,validate}];
+    if(priced)actions.push({label:'Bewertet',value:'priced',primary:true,validate});
+    const choice=await CalightModal.open({title:'Gesamtaufmaß',content:Object.assign(document.createElement('div'),{}).appendChild(content).parentNode,actions,initialFocus:'[name=scope]'});
+    if(!choice)return;
+    const params=new URLSearchParams(),scope=content.elements.scope.value;
+    if(scope==='until')params.set('until',select.value);
+    if(scope==='date')params.set('date',content.elements.date.value);
+    if(content.elements.signatures.checked)params.set('signatures','1');
+    window.open(`/api/measurements/order/${encodeURIComponent(summaryButton.dataset.summaryDialog)}/${choice==='priced'?'summary-pdf':'summary-proof-pdf'}${params.size?`?${params}`:''}`,'_blank','noopener');
+  });
+  // Aktionen im Abschnittskopf (summary): sollen den Abschnitt nicht auf-/zuklappen. Links werden daher selbst geöffnet.
+  root.addEventListener('click',event=>{
+    const action=event.target.closest('.order-summary-actions a, .order-summary-actions button');
+    if(!action||!action.closest('summary'))return;
+    event.preventDefault();
+    if(action.tagName==='A')location.assign(action.href);
+  });
+  // Geöffnete Abschnitte je Auftrag merken (Gerät), ohne Direktlinks zu übersteuern.
+  const openKey=`calight-order-sections-${root.dataset.id||location.pathname}`;
+  let openState={};try{openState=JSON.parse(localStorage.getItem(openKey)||'{}');}catch{}
+  const targetSection=(decodeURIComponent(location.hash.slice(1)).split(':')[1])||'';
+  root.querySelectorAll('details.order-section[id]').forEach(section=>{
+    const key=section.id.replace('order-section-','');
+    if(key in openState&&key!==targetSection)section.open=openState[key];
+    section.addEventListener('toggle',()=>{openState[key]=section.open;try{localStorage.setItem(openKey,JSON.stringify(openState));}catch{}});
   });
   const request=async(url,options)=>{
     const response=await fetch(url,options),result=await response.json();

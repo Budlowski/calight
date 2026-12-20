@@ -16,7 +16,7 @@
     const editable = data.canEdit && !Calight.moduleReadOnly;
     list.innerHTML = data.assigned.length ? data.assigned.map((employee) => `
       <li class="order-employee">
-        <span><strong>${esc(employee.name)}</strong>${employee.personnelNumber ? ` <small class="muted">${esc(employee.personnelNumber)}</small>` : ""}
+        <span><strong>${esc(employee.name)}</strong>${employee.personnelNumber ? ` <small class="muted">· Nr. ${esc(employee.personnelNumber)}</small>` : ""}
           ${employee.hasLogin ? "" : ' <small class="muted">· ohne Benutzerkonto</small>'}${employee.active ? "" : ' <small class="muted">· inaktiv</small>'}</span>
         ${editable ? `<button class="icon-button icon-button-danger" type="button" data-remove-employee="${esc(employee.id)}" data-icon="trash" aria-label="${esc(employee.name)} entfernen" title="Zuordnung entfernen"></button>` : ""}
       </li>`).join("") : '<li class="muted">Noch keine Mitarbeiter zugeordnet.</li>';
