@@ -7,12 +7,14 @@ namespace App\Application;
 use App\Domain\Billing\BillingCalculator;
 use App\Domain\Billing\BillingConfirmationException;
 use App\Domain\Billing\BillingConflictException;
+use App\Domain\Billing\WorkReportBillingState;
 use App\Domain\Calculation\Decimal;
 use App\Domain\Order\OrderValidationException;
 use App\Http\AccessDeniedException;
 use App\Infrastructure\Persistence\AttachmentStore;
 use App\Infrastructure\Persistence\BillingRepository;
 use App\Infrastructure\Persistence\NumberRangeRepository;
+use App\Infrastructure\Persistence\WorkReportBillingRepository;
 use App\Security\RolePermissions;
 use App\Support\Clock;
 use App\Support\ListQuery;
@@ -64,7 +66,7 @@ final readonly class BillingService
         'file_replaced' => 'Rechnungs-PDF ersetzt',
     ];
     /** Zulässige Zeilenarten je Belegart im Abrechnungseditor (Phase 5.2). */
-    private const EDITOR_LINES = ['invoice' => ['manual', 'flat'], 'partial' => ['manual', 'flat'], 'progress' => ['progress_amount']];
+    private const EDITOR_LINES = ['invoice' => ['manual', 'flat', 'work_report_item'], 'partial' => ['manual', 'flat', 'work_report_item'], 'progress' => ['progress_amount']];
     /** Vorbelegte Begründung bis einschließlich 0,05 € Abweichung [E5]. */
     public const ROUNDING_TOLERANCE = '0.05';
     private const MAX_LINES = 200;
@@ -79,7 +81,11 @@ final readonly class BillingService
         private AttachmentStore $store,
         private ModuleService $modules,
     ) {
+        $this->reportBilling = new WorkReportBillingRepository($pdo);
     }
+
+    /** Rapportabrechnung (Phase 5.4): Verbrauch, Zuordnungen und Leistungszeitraum. */
+    private WorkReportBillingRepository $reportBilling;
 
     // -------------------------------------------------------------------------
     // Lesen
@@ -119,6 +125,13 @@ final readonly class BillingService
         $completable = $this->canWrite($actor) && $row['status'] === 'prepared';
         $orderOpen = $order !== null && $order['billing_closed_at'] === null;
         $recipient = $this->recipientView($row);
+        $allocations = $this->reportBilling->allocationsForBilling($id);
+        $sources = $this->lineSources($lines, $allocations);
+        $allocated = BigDecimal::zero();
+        foreach ($allocations as $allocation) {
+            $allocated = $allocation['direction'] === 'reverse' ? $allocated->minus((string) $allocation['amount']) : $allocated->plus((string) $allocation['amount']);
+        }
+        $reportNumbers = array_column($sources['reports'], 'number', 'id');
         return $item + [
             'version' => (int) $row['version'],
             'notes' => (string) $row['notes'],
@@ -137,7 +150,23 @@ final readonly class BillingService
                 'id' => $line['id'], 'kind' => $line['line_kind'], 'kindLabel' => self::LINE_LABELS[$line['line_kind']] ?? $line['line_kind'],
                 'description' => $line['description'], 'quantity' => $line['quantity'], 'unit' => $line['unit'], 'unitPrice' => $line['unit_price'],
                 'lineTotal' => $line['line_total'],
+                // Rapportleistung: dauerhafte Herkunft und (im Entwurf) noch verfügbare Menge.
+                'workReportId' => $line['work_report_id'], 'workReportNumber' => $line['work_report_id'] !== null ? ($reportNumbers[$line['work_report_id']] ?? null) : null,
+                'workReportItemId' => $line['work_report_billing_item_id'],
+                'availableQuantity' => $line['work_report_billing_item_id'] !== null ? ($sources['items'][$line['work_report_billing_item_id']]['availableQuantity'] ?? null) : null,
+                'stale' => $line['work_report_billing_item_id'] !== null && (($sources['items'][$line['work_report_billing_item_id']]['stale'] ?? true)
+                    || !BigDecimal::of((string) ($sources['items'][$line['work_report_billing_item_id']]['unitPrice'] ?? '0'))->isEqualTo((string) $line['unit_price'])),
             ], $lines),
+            // Leistungsnachweise (verknüpfte Rapporte) aus Positionen und nachträglichen Zuordnungen.
+            'workReports' => $sources['reports'],
+            'allocations' => array_map(static fn (array $allocation): array => [
+                'id' => $allocation['id'], 'direction' => $allocation['direction'], 'reversesId' => $allocation['reverses_allocation_id'],
+                'reversed' => (int) $allocation['reversed'] === 1,
+                'workReportId' => $allocation['work_report_id'], 'workReportNumber' => $allocation['report_number'],
+                'description' => $allocation['item_description'], 'quantity' => $allocation['quantity'], 'unit' => $allocation['unit'],
+                'amount' => $allocation['amount'], 'reason' => $allocation['reason'], 'userName' => $allocation['user_name'], 'at' => $allocation['created_at'],
+            ], $allocations),
+            'allocatedNetTotal' => Decimal::money($allocated),
             'lineKinds' => array_intersect_key(self::LINE_LABELS, array_flip(self::EDITOR_LINES[$row['kind']] ?? [])),
             'events' => array_map(static fn (array $event): array => [
                 'action' => $event['action'], 'label' => self::EVENT_LABELS[$event['action']] ?? $event['action'], 'note' => $event['note'],
@@ -160,6 +189,9 @@ final readonly class BillingService
                 'discard' => $completable,
                 'correct' => $writable && $row['status'] === 'booked',
                 'upload' => $writable && in_array($row['status'], ['prepared', 'booked'], true),
+                // Phase 5.4: Rapporte übernehmen (Entwurf) bzw. nachträglich zuordnen (erfasste Rechnung, auch nach dem Abschluss).
+                'addWorkReports' => $writable && $row['status'] === 'draft' && $orderOpen && in_array($row['kind'], ['invoice', 'partial'], true),
+                'allocate' => $writable && $row['status'] === 'booked' && $row['kind'] !== 'write_off' && $row['order_id'] !== null,
             ],
         ];
     }
@@ -175,7 +207,7 @@ final readonly class BillingService
         $this->requireRead($actor);
         $order = $this->billings->orderState($orderId) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
         $rows = $this->billings->forOrder($orderId);
-        $summary = BillingCalculator::orderSummary(self::contract($order), $rows, $this->billings->linesForOrder($orderId), self::orderState($order));
+        $summary = $this->summary($order, $rows);
         $writable = $this->canWrite($actor) && $this->modules->isEnabled('billing');
         $closed = $order['billing_closed_at'] !== null;
         $reviewPending = (int) $order['billing_review_required'] === 1 && $order['billing_reviewed_at'] === null;
@@ -201,6 +233,8 @@ final readonly class BillingService
             ],
             'summary' => $summary,
             'workReports' => $this->workReportEvaluation($orderId, $actor),
+            // Phase 5.4: abrechenbare Leistungen aus Rapporten (Stand je Rapport, Kennzahlen).
+            'workReportBilling' => $this->reportOverview($order, $actor),
             'effectiveRecipient' => $effectiveRecipient,
             'billings' => array_map($this->listItem(...), $rows),
             'review' => [
@@ -229,6 +263,14 @@ final readonly class BillingService
             'kinds' => array_intersect_key(self::KIND_LABELS, array_flip(self::KINDS)),
             'roundingTolerance' => self::ROUNDING_TOLERANCE,
         ];
+    }
+
+    /** Kennzahlen eines Auftrags (BillingCalculator, mit nachträglichen Zuordnungen). @param array<string,mixed> $order @param list<array<string,mixed>>|null $rows @return array<string,mixed> */
+    private function summary(array $order, ?array $rows = null): array
+    {
+        $orderId = (string) $order['id'];
+        return BillingCalculator::orderSummary(self::contract($order), $rows ?? $this->billings->forOrder($orderId), $this->billings->linesForOrder($orderId),
+            self::orderState($order), $this->reportBilling->allocatedByBilling($orderId));
     }
 
     /** Datei herunterladen (nur mit Abrechnungsrecht). @param array<string,mixed> $actor @return array{contents:string,name:string,mimeType:string} */
@@ -351,7 +393,9 @@ final readonly class BillingService
             if ($snapshot['addressStatus'] === 'missing') {
                 throw new OrderValidationException(['Die gewählte Anschrift des Rechnungsempfängers ist nicht mehr vorhanden. Bitte im Entwurf eine Anschrift auswählen.']);
             }
-            $this->confirmContractLimits($order, (string) $row['kind'], $total, ($input['confirm'] ?? false) === true);
+            // Rapportleistungen: Bewertung unverändert und noch verfügbar (exakt, in derselben Transaktion).
+            $warnings = $this->checkWorkReportLines($lines, $order);
+            $this->confirmContractLimits($order, (string) $row['kind'], $total, ($input['confirm'] ?? false) === true, $warnings);
             $number = $this->numberRanges->allocate('billing', 'billing', $id, Uuid::v4(), new DateTimeImmutable($now));
             if (!$this->billings->update($id, (int) $row['version'], [
                 'status' => 'prepared', 'billing_number' => $number, 'prepared_net_total' => Decimal::money($total),
@@ -428,6 +472,503 @@ final readonly class BillingService
             throw $exception;
         }
         return $this->detail($id, $actor);
+    }
+
+    // -------------------------------------------------------------------------
+    // Rapportabrechnung (Phase 5.4, docs/BILLING_CONCEPT.md Abschnitt 21)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Abrechenbare Leistungen eines Auftrags aus Rapporten: Stand je Rapport und Kennzahlen.
+     *
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function orderWorkReports(string $orderId, array $actor): array
+    {
+        $this->requireRead($actor);
+        $order = $this->billings->orderState($orderId) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
+        return $this->reportOverview($order, $actor);
+    }
+
+    /**
+     * Abrechnungsstand eines einzelnen Rapports (Anzeige am Rapport, nur mit Abrechnungsrecht).
+     *
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function workReportBilling(string $reportId, array $actor): array
+    {
+        $this->requireRead($actor);
+        $report = $this->reportBilling->reports([$reportId])[$reportId] ?? throw new OrderValidationException(['Rapport wurde nicht gefunden.']);
+        $state = $this->reportStates([$report])[$reportId];
+        $order = $report['order_id'] !== null ? $this->billings->orderState((string) $report['order_id']) : null;
+        $writable = $this->canWrite($actor) && $this->modules->isEnabled('billing');
+        $reviewPending = $order !== null && (int) $order['billing_review_required'] === 1 && $order['billing_reviewed_at'] === null;
+        $billings = [];
+        foreach ($this->reportBilling->billingsForReports([$reportId]) as $row) {
+            $amount = BigDecimal::zero();
+            foreach (explode('|', (string) $row['amounts']) as $value) {
+                $amount = $amount->plus($value);
+            }
+            $billings[] = [
+                'id' => $row['id'], 'number' => $row['billing_number'], 'title' => $row['title'], 'status' => $row['status'],
+                'statusLabel' => self::STATUS_LABELS[$row['status']] ?? $row['status'], 'kindLabel' => self::KIND_LABELS[$row['kind']] ?? $row['kind'],
+                'externalNumber' => $row['external_number'], 'externalDate' => $row['external_date'],
+                'source' => $row['source'], 'sourceLabel' => $row['source'] === 'allocation' ? 'Nachträglich zugeordnet' : 'Abrechnungsposition',
+                'amount' => Decimal::money($amount),
+            ];
+        }
+        return $this->reportEntry($report, $state) + [
+            'orderId' => $report['order_id'],
+            'orderNumber' => $order['order_number'] ?? null,
+            'billings' => $billings,
+            'openDrafts' => $order !== null ? $this->draftChoices((string) $order['id']) : [],
+            'reviewPending' => $reviewPending,
+            'orderClosed' => $order !== null && $order['billing_closed_at'] !== null,
+            'permissions' => [
+                'create' => $writable && $order !== null && $order['billing_closed_at'] === null && !$reviewPending && $this->reportSelectable($report, $state),
+                'allocate' => $writable && $order !== null && $report['status'] === 'processed' && BigDecimal::of($state['summary']['availableAmount'])->isPositive(),
+            ],
+        ];
+    }
+
+    /**
+     * Abrechnung aus Rapporten: neuer Entwurf (alles vorbelegt) oder Übernahme in einen bestehenden
+     * Entwurf. Übernommen wird je Position die noch verfügbare Menge; bereits reservierte oder
+     * abgerechnete Leistungen nie erneut. Entwürfe reservieren nichts – die verbindliche Prüfung
+     * erfolgt beim Vorbereiten.
+     *
+     * @param array<string,mixed> $input orderId, reportIds[], billingId (optional), kind, title, confirm
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function fromWorkReports(array $input, array $actor): array
+    {
+        $this->requireWrite($actor);
+        $reportIds = is_array($input['reportIds'] ?? null) ? array_values(array_unique(array_filter(array_map(static fn (mixed $id): string => is_scalar($id) ? trim((string) $id) : '', $input['reportIds'])))) : [];
+        if ($reportIds === [] || count($reportIds) > 50) {
+            throw new OrderValidationException(['Bitte mindestens einen (höchstens 50) Rapporte auswählen.']);
+        }
+        $existingId = trim((string) ($input['billingId'] ?? ''));
+        $id = $existingId !== '' ? $existingId : Uuid::v4();
+        $now = Clock::now();
+        $this->transaction(function () use ($input, $actor, $reportIds, $existingId, $id, $now): void {
+            $existing = $existingId !== '' ? $this->draft($existingId) : null;
+            if ($existing !== null && !in_array($existing['kind'], ['invoice', 'partial'], true)) {
+                throw new OrderValidationException(['Rapportleistungen können nur in Rechnungen und Teilrechnungen übernommen werden.']);
+            }
+            $order = $this->openOrder($existing !== null ? (string) $existing['order_id'] : (string) ($input['orderId'] ?? ''));
+            $this->assertReviewed($order);
+            $reports = $this->reportBilling->reports($reportIds);
+            $warnings = [];
+            foreach ($reportIds as $reportId) {
+                $report = $reports[$reportId] ?? throw new OrderValidationException(['Ein gewählter Rapport wurde nicht gefunden.']);
+                if ((string) $report['order_id'] !== (string) $order['id']) {
+                    throw new OrderValidationException(['Rapport ' . $report['report_number'] . ' gehört nicht zu diesem Auftrag.']);
+                }
+                if ($report['superseded_by_id'] !== null) {
+                    throw new OrderValidationException(['Rapport ' . $report['report_number'] . ' wurde durch eine Korrektur ersetzt. Bitte die gültige Fassung abrechnen.']);
+                }
+                if ($report['status'] !== 'processed') {
+                    throw new OrderValidationException(['Rapport ' . $report['report_number'] . ' ist noch nicht bewertet. Bitte zuerst die Leistungsbewertung abschließen.']);
+                }
+                $warnings = [...$warnings, ...$this->correctionWarnings($report)];
+            }
+            $this->confirmWarnings($warnings, ($input['confirm'] ?? false) === true);
+            uasort($reports, static fn (array $a, array $b): int => [$a['work_date'], $a['report_number']] <=> [$b['work_date'], $b['report_number']]);
+            $states = $this->reportStates(array_values($reports));
+            $current = $existing !== null ? $this->billings->lines($id) : [];
+            $present = array_flip(array_filter(array_map(static fn (array $line): ?string => $line['work_report_billing_item_id'] ?? null, $current)));
+            $lines = [];
+            $sort = count($current);
+            foreach ($reports as $reportId => $report) {
+                foreach ($states[$reportId]['items'] as $item) {
+                    // Doppelte Übernahme in denselben Entwurf: bereits enthaltene Positionen bleiben unverändert.
+                    if (isset($present[$item['id']]) || !BigDecimal::of($item['availableQuantity'])->isPositive()) {
+                        continue;
+                    }
+                    $lines[] = $this->line($id, (string) $order['id'], ++$sort, 'work_report_item', $item['description'], $item['availableQuantity'], $item['unit'], $item['unitPrice'], $item['availableAmount'], $now)
+                        + ['work_report_id' => $reportId, 'work_report_billing_item_id' => $item['id']];
+                }
+            }
+            if ($lines === []) {
+                throw new OrderValidationException([$existing !== null
+                    ? 'Die gewählten Rapportleistungen sind bereits in diesem Entwurf enthalten oder nicht mehr abrechenbar.'
+                    : 'Die gewählten Rapporte enthalten keine (weiteren) abrechenbaren Leistungen.']);
+            }
+            [$from, $to] = $this->reportBilling->period(array_keys($reports));
+            if ($existing === null) {
+                $kind = in_array($input['kind'] ?? 'invoice', ['invoice', 'partial'], true) ? (string) ($input['kind'] ?? 'invoice') : 'invoice';
+                $title = $this->text($input['title'] ?? '', 200, 'Bezeichnung');
+                [$recipientId, $addressKey] = $this->defaultRecipient($order);
+                $this->billings->insert([
+                    'id' => $id, 'kind' => $kind, 'status' => 'draft', 'origin' => 'prepared',
+                    'title' => $title !== '' ? $title : self::reportTitle((string) $order['title'], array_column($reports, 'report_number')),
+                    'customer_id' => $order['customer_id'], 'order_id' => $order['id'],
+                    'recipient_customer_id' => $recipientId, 'recipient_address_key' => $addressKey,
+                    'period_from' => $from, 'period_to' => $to,
+                    'created_by_user_id' => (string) $actor['id'], 'created_at' => $now, 'updated_at' => $now,
+                ]);
+                $this->billings->replaceLines($id, $lines);
+                $this->billings->addEvent($id, 'created', (string) $actor['id'], $now, 'Aus Rapporten: ' . implode(', ', array_column($reports, 'report_number')));
+                return;
+            }
+            // Bestehender Entwurf: Leistungszeitraum um die übernommenen Leistungstage erweitern.
+            $periodFrom = $existing['period_from'] !== null && ($from === null || $existing['period_from'] < $from) ? $existing['period_from'] : $from;
+            $periodTo = $existing['period_to'] !== null && ($to === null || $existing['period_to'] > $to) ? $existing['period_to'] : $to;
+            if (!$this->billings->update($id, isset($input['version']) ? $this->version($input) : (int) $existing['version'], ['period_from' => $periodFrom, 'period_to' => $periodTo, 'updated_at' => $now])) {
+                throw new BillingConflictException();
+            }
+            $this->billings->replaceLines($id, [...$current, ...$lines]);
+            $this->billings->addEvent($id, 'updated', (string) $actor['id'], $now, 'Rapporte übernommen: ' . implode(', ', array_column($reports, 'report_number')));
+        });
+        return $this->detail($id, $actor);
+    }
+
+    /**
+     * Nachträgliche Leistungszuordnung zu einer bereits erfassten Rechnung (auch nacherfasst, auch
+     * an kaufmännisch abgeschlossenen Aufträgen): keine neue Rechnung, kein zusätzlicher Erlös,
+     * Rechnungsbetrag und Belegzeilen unverändert. Jede Zuordnung bleibt mit Benutzer, Zeitpunkt und
+     * Begründung erhalten.
+     *
+     * @param array<string,mixed> $input items[{itemId, quantity}], reason, confirm
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function allocate(string $billingId, array $input, array $actor): array
+    {
+        $this->requireWrite($actor);
+        $reason = $this->text($input['reason'] ?? '', 500, 'Begründung');
+        $entries = is_array($input['items'] ?? null) && array_is_list($input['items']) ? $input['items'] : [];
+        if ($entries === [] || count($entries) > self::MAX_LINES) {
+            throw new OrderValidationException(['Bitte mindestens eine Rapportleistung zuordnen.']);
+        }
+        $now = Clock::now();
+        $this->transaction(function () use ($billingId, $entries, $reason, $input, $actor, $now): void {
+            $billing = $this->billings->find($billingId) ?? throw new OrderValidationException(['Abrechnung wurde nicht gefunden.']);
+            if ($billing['status'] !== 'booked' || $billing['kind'] === 'write_off' || $billing['order_id'] === null) {
+                throw new OrderValidationException(['Rapportleistungen können nur einer erfassten Rechnung zugeordnet werden.']);
+            }
+            $requested = $this->requestedItems($entries, (string) $billing['order_id'], true);
+            $total = BigDecimal::zero();
+            $rows = [];
+            foreach ($requested as $itemId => [$item, $quantity, $state]) {
+                $amount = $quantity->isEqualTo($state['availableQuantity']) ? BigDecimal::of($state['availableAmount']) : WorkReportBillingState::amount($quantity, (string) $item['unit_price']);
+                $total = $total->plus($amount);
+                $rows[] = [
+                    'id' => Uuid::v4(), 'billing_id' => $billingId, 'order_id' => $billing['order_id'], 'work_report_id' => $item['report_id'],
+                    'work_report_billing_item_id' => $itemId, 'direction' => 'allocate', 'reverses_allocation_id' => null,
+                    'quantity' => (string) $quantity->toScale(Decimal::QUANTITY_SCALE), 'unit_price' => (string) $item['unit_price'],
+                    'amount' => Decimal::money($amount), 'reason' => $reason, 'user_id' => (string) $actor['id'], 'created_at' => $now,
+                ];
+            }
+            // Zuordnung über den Rechnungsbetrag hinaus nur bewusst (z. B. gewährter Nachlass).
+            $capacity = BigDecimal::of((string) $billing['external_net_total'])->minus($this->assignedNetTotal($billingId));
+            if ($total->isGreaterThan($capacity)) {
+                $this->confirmWarnings([['key' => 'allocation_capacity', 'message' => 'Die zugeordneten Leistungen (' . Decimal::money($total) . ' €) übersteigen den noch nicht zugeordneten Rechnungsbetrag ('
+                    . Decimal::money($capacity->isNegative() ? BigDecimal::zero() : $capacity) . ' €). Der Rechnungsbetrag bleibt unverändert; die Leistungen gelten dennoch als abgerechnet.']], ($input['confirm'] ?? false) === true);
+            }
+            foreach ($rows as $row) {
+                $this->reportBilling->insertAllocation($row);
+            }
+        });
+        return $this->detail($billingId, $actor);
+    }
+
+    /** Zuordnung aufheben: begründete Gegenbuchung, die ursprüngliche Zuordnung bleibt sichtbar. @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
+    public function reverseAllocation(string $billingId, string $allocationId, array $input, array $actor): array
+    {
+        $this->requireWrite($actor);
+        $reason = $this->text($input['reason'] ?? '', 500, 'Begründung');
+        if ($reason === '') {
+            throw new OrderValidationException(['Bitte begründen, warum die Zuordnung aufgehoben wird.']);
+        }
+        $now = Clock::now();
+        $this->transaction(function () use ($billingId, $allocationId, $reason, $actor, $now): void {
+            $allocation = $this->reportBilling->allocation($allocationId);
+            if ($allocation === null || (string) $allocation['billing_id'] !== $billingId || $allocation['direction'] !== 'allocate') {
+                throw new OrderValidationException(['Zuordnung wurde nicht gefunden.']);
+            }
+            if ((int) $allocation['reversed'] === 1) {
+                throw new BillingConflictException();
+            }
+            $this->reportBilling->insertAllocation([
+                'id' => Uuid::v4(), 'billing_id' => $billingId, 'order_id' => $allocation['order_id'], 'work_report_id' => $allocation['work_report_id'],
+                'work_report_billing_item_id' => $allocation['work_report_billing_item_id'], 'direction' => 'reverse', 'reverses_allocation_id' => $allocationId,
+                'quantity' => $allocation['quantity'], 'unit_price' => $allocation['unit_price'], 'amount' => $allocation['amount'],
+                'reason' => $reason, 'user_id' => (string) $actor['id'], 'created_at' => $now,
+            ]);
+        });
+        return $this->detail($billingId, $actor);
+    }
+
+    /** @param array<string,mixed> $order @param array<string,mixed> $actor @return array<string,mixed> */
+    private function reportOverview(array $order, array $actor): array
+    {
+        $reports = $this->reportBilling->reportsForOrder((string) $order['id']);
+        $states = $this->reportStates($reports);
+        $sums = ['evaluatedAmount' => BigDecimal::zero(), 'billableAmount' => BigDecimal::zero(), 'reservedAmount' => BigDecimal::zero(), 'billedAmount' => BigDecimal::zero(), 'availableAmount' => BigDecimal::zero()];
+        $entries = [];
+        $pending = 0;
+        foreach ($reports as $report) {
+            $state = $states[(string) $report['id']];
+            $superseded = $report['superseded_by_id'] !== null;
+            foreach ($sums as $key => $value) {
+                // Ersetzte Fassungen zählen nur mit dem, was bereits reserviert oder abgerechnet ist.
+                if (!$superseded || in_array($key, ['reservedAmount', 'billedAmount'], true)) {
+                    $sums[$key] = $value->plus($state['summary'][$key]);
+                }
+            }
+            if (!$superseded && $report['status'] === 'submitted') {
+                $pending++;
+            }
+            if ($superseded && BigDecimal::of($state['summary']['reservedAmount'])->plus($state['summary']['billedAmount'])->isZero()) {
+                continue;
+            }
+            $entries[] = $this->reportEntry($report, $state);
+        }
+        $writable = $this->canWrite($actor) && $this->modules->isEnabled('billing');
+        $reviewPending = (int) $order['billing_review_required'] === 1 && $order['billing_reviewed_at'] === null;
+        return [
+            'reports' => $entries,
+            'totals' => array_map(static fn (BigDecimal $value): string => Decimal::money($value), $sums) + ['pendingCount' => $pending],
+            'openDrafts' => $this->draftChoices((string) $order['id']),
+            'reviewPending' => $reviewPending,
+            'modes' => WorkReportBillingState::MODES,
+            'permissions' => [
+                'create' => $writable && $order['billing_closed_at'] === null && !$reviewPending,
+                'evaluate' => RolePermissions::allows((string) ($actor['role'] ?? ''), 'workreports.process'),
+            ],
+        ];
+    }
+
+    /** @param array<string,mixed> $report @param array<string,mixed> $state @return array<string,mixed> */
+    private function reportEntry(array $report, array $state): array
+    {
+        $description = trim((string) preg_replace('/\s+/u', ' ', (string) ($report['description'] ?? '')));
+        $predecessor = $report['correction_of_id'] !== null ? $this->reportBilling->predecessorUsage((string) $report['correction_of_id']) : null;
+        return [
+            'id' => $report['id'], 'number' => $report['report_number'],
+            'workDate' => $report['labor_from'] ?? $report['work_date'], 'workDateTo' => $report['labor_to'] ?? $report['work_date_to'],
+            'title' => mb_strlen($description) > 120 ? mb_substr($description, 0, 119) . '…' : $description,
+            'status' => $report['status'], 'statusLabel' => $report['status'] === 'processed' ? 'Bewertet' : 'Eingereicht',
+            'billingMode' => $report['billing_mode'], 'billingModeLabel' => WorkReportBillingState::MODES[$report['billing_mode']] ?? $report['billing_mode'],
+            'superseded' => $report['superseded_by_id'] !== null,
+            'correctionOfBilled' => $predecessor,
+            'billingStatus' => $state['summary']['status'], 'billingStatusLabel' => $state['summary']['statusLabel'],
+            'selectable' => $this->reportSelectable($report, $state),
+        ] + $state['summary'] + ['items' => $state['items']];
+    }
+
+    /** @param array<string,mixed> $report @param array<string,mixed> $state */
+    private function reportSelectable(array $report, array $state): bool
+    {
+        return $report['status'] === 'processed' && $report['superseded_by_id'] === null && $report['order_id'] !== null
+            && BigDecimal::of($state['summary']['availableAmount'])->plus(self::availableQuantity($state['items']))->isPositive();
+    }
+
+    /** @param list<array<string,mixed>> $items */
+    private static function availableQuantity(array $items): BigDecimal
+    {
+        $total = BigDecimal::zero();
+        foreach ($items as $item) {
+            $total = $total->plus((string) $item['availableQuantity']);
+        }
+        return $total;
+    }
+
+    /**
+     * Stand je Rapport (Positionen und Summen) über WorkReportBillingState.
+     *
+     * @param list<array<string,mixed>> $reports
+     * @return array<string,array{items:list<array<string,mixed>>,summary:array<string,mixed>}>
+     */
+    private function reportStates(array $reports): array
+    {
+        $ids = array_map(static fn (array $report): string => (string) $report['id'], $reports);
+        $itemsByReport = $this->reportBilling->items($ids);
+        $itemIds = [];
+        foreach ($itemsByReport as $items) {
+            foreach ($items as $item) {
+                $itemIds[] = (string) $item['id'];
+            }
+        }
+        $usage = $this->reportBilling->usage($itemIds);
+        $result = [];
+        foreach ($reports as $report) {
+            $items = array_map(static fn (array $item): array => WorkReportBillingState::item($item, (string) $report['billing_mode'], $usage[(string) $item['id']] ?? []) + ['reportId' => (string) $report['id']],
+                $itemsByReport[(string) $report['id']] ?? []);
+            $result[(string) $report['id']] = ['items' => $items, 'summary' => WorkReportBillingState::report((string) $report['status'], $items)];
+        }
+        return $result;
+    }
+
+    /**
+     * Angeforderte Mengen je Bewertungsposition prüfen: gehört zum Auftrag, ist bewertet und noch
+     * verfügbar (exakt, innerhalb der laufenden Transaktion). Mehrfachnennungen werden addiert.
+     *
+     * @param list<mixed> $entries [{itemId, quantity}]
+     * @return array<string,array{0:array<string,mixed>,1:BigDecimal,2:array<string,mixed>}>
+     */
+    private function requestedItems(array $entries, string $orderId, bool $allowSuperseded): array
+    {
+        $requested = [];
+        foreach ($entries as $index => $entry) {
+            $label = 'Position ' . ($index + 1);
+            $itemId = is_array($entry) ? trim((string) ($entry['itemId'] ?? '')) : '';
+            $item = $itemId !== '' ? $this->reportBilling->item($itemId) : null;
+            if ($item === null || (string) $item['report_order_id'] !== $orderId) {
+                throw new OrderValidationException([$label . ': Die Rapportleistung gehört nicht zu diesem Auftrag oder wurde zwischenzeitlich neu bewertet. Bitte neu übernehmen.']);
+            }
+            if ($item['report_status'] !== 'processed' || (!$allowSuperseded && $item['superseded_by_id'] !== null)) {
+                throw new OrderValidationException([$label . ': Rapport ' . $item['report_number'] . ' ist nicht (mehr) bewertet oder wurde durch eine Korrektur ersetzt.']);
+            }
+            $quantity = $this->decimal($entry['quantity'] ?? '', Decimal::QUANTITY_SCALE, $label . ': Menge') ?? throw new OrderValidationException([$label . ': Bitte eine Menge angeben.']);
+            if (!BigDecimal::of($quantity)->isPositive()) {
+                throw new OrderValidationException([$label . ': Die Menge muss größer als 0 sein.']);
+            }
+            $requested[$itemId] = [$item, ($requested[$itemId][1] ?? BigDecimal::zero())->plus($quantity), []];
+        }
+        $usage = $this->reportBilling->usage(array_keys($requested));
+        foreach ($requested as $itemId => [$item, $quantity]) {
+            $state = WorkReportBillingState::item($item, (string) $item['report_billing_mode'], $usage[$itemId] ?? []);
+            if ($quantity->isGreaterThan($state['availableQuantity'])) {
+                throw new OrderValidationException(['Rapport ' . $item['report_number'] . ' – „' . $item['description'] . '“: noch abrechenbar ' . self::formatQuantity($state['availableQuantity'])
+                    . ' ' . $item['unit'] . ', angefordert ' . self::formatQuantity((string) $quantity) . ' ' . $item['unit'] . '. Bereits reservierte oder abgerechnete Leistungen werden nicht erneut abgerechnet.']);
+            }
+            $requested[$itemId][2] = $state;
+        }
+        return $requested;
+    }
+
+    private static function formatQuantity(string $value): string
+    {
+        $text = rtrim(rtrim(number_format((float) $value, 3, ',', '.'), '0'), ',');
+        return $text === '' ? '0' : $text;
+    }
+
+    /**
+     * Rapportzeilen eines Entwurfs beim Vorbereiten erneut prüfen: Bewertung unverändert (Position
+     * vorhanden, Preis gleich), Rapport gültig und Menge noch verfügbar.
+     *
+     * @param list<array<string,mixed>> $lines
+     * @return list<array{key:string,message:string}> Hinweise zu Korrekturrapporten (E13)
+     */
+    private function checkWorkReportLines(array $lines, array $order): array
+    {
+        $entries = [];
+        foreach ($lines as $line) {
+            if ($line['line_kind'] !== 'work_report_item') {
+                continue;
+            }
+            $item = $this->reportBilling->item((string) $line['work_report_billing_item_id']);
+            if ($item === null || !BigDecimal::of((string) $item['unit_price'])->isEqualTo((string) $line['unit_price'])) {
+                throw new OrderValidationException(['Die Bewertung eines übernommenen Rapports wurde zwischenzeitlich geändert („' . $line['description'] . '“). Bitte die Rapportposition entfernen und neu übernehmen.']);
+            }
+            $entries[] = ['itemId' => $line['work_report_billing_item_id'], 'quantity' => (string) $line['quantity']];
+        }
+        if ($entries === []) {
+            return [];
+        }
+        $this->assertReviewed($order);
+        $requested = $this->requestedItems($entries, (string) $order['id'], false);
+        $warnings = [];
+        $seen = [];
+        foreach ($requested as [$item]) {
+            if (isset($seen[(string) $item['report_id']]) || $item['correction_of_id'] === null) {
+                continue;
+            }
+            $seen[(string) $item['report_id']] = true;
+            $warnings = [...$warnings, ...$this->correctionWarnings(['report_number' => $item['report_number'], 'correction_of_id' => $item['correction_of_id']])];
+        }
+        return $warnings;
+    }
+
+    /** Korrekturrapport eines bereits abgerechneten Rapports (E13): nur bewusst abrechnen. @param array<string,mixed> $report @return list<array{key:string,message:string}> */
+    private function correctionWarnings(array $report): array
+    {
+        $usage = $report['correction_of_id'] !== null ? $this->reportBilling->predecessorUsage((string) $report['correction_of_id']) : null;
+        if ($usage === null) {
+            return [];
+        }
+        return [['key' => 'correction_billed', 'message' => 'Rapport ' . $report['report_number'] . ' korrigiert den bereits reservierten bzw. abgerechneten Rapport '
+            . implode(', ', $usage['numbers']) . ' (' . str_replace('.', ',', $usage['amount']) . ' € netto). Bitte nur die Differenz abrechnen und die übernommenen Positionen entsprechend anpassen.']];
+    }
+
+    /** Ungeprüfte Altaufträge: bestehende Rechnungen zuerst klären (zuordnen oder Prüfstand bestätigen). @param array<string,mixed> $order */
+    private function assertReviewed(array $order): void
+    {
+        if ((int) $order['billing_review_required'] === 1 && $order['billing_reviewed_at'] === null) {
+            throw new OrderValidationException(['Der Abrechnungsstand dieses Auftrags ist noch ungeprüft. Bitte zuerst bestehende Rechnungen erfassen bzw. Rapporten zuordnen und den Abrechnungsstand als geprüft bestätigen.']);
+        }
+    }
+
+    /** Leistungsbezogener Anteil eines gebuchten Belegs: Leistungszeilen und Zuordnungen. */
+    private function assignedNetTotal(string $billingId): BigDecimal
+    {
+        $total = BigDecimal::zero();
+        foreach ($this->billings->lines($billingId) as $line) {
+            if (($line['effect'] ?? 'billed') === 'billed' && in_array($line['line_kind'], BillingCalculator::PERFORMANCE_LINES, true)) {
+                $total = $total->plus((string) $line['line_total']);
+            }
+        }
+        foreach ($this->reportBilling->allocationsForBilling($billingId) as $allocation) {
+            $total = $allocation['direction'] === 'reverse' ? $total->minus((string) $allocation['amount']) : $total->plus((string) $allocation['amount']);
+        }
+        return $total;
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function draftChoices(string $orderId): array
+    {
+        return array_map(static fn (array $row): array => [
+            'id' => $row['id'], 'title' => $row['title'], 'kindLabel' => self::KIND_LABELS[$row['kind']] ?? $row['kind'],
+            'lineCount' => (int) $row['line_count'], 'updatedAt' => $row['updated_at'],
+        ], $this->reportBilling->openDrafts($orderId));
+    }
+
+    /** @param list<string> $numbers */
+    private static function reportTitle(string $orderTitle, array $numbers): string
+    {
+        $suffix = (count($numbers) === 1 ? 'Rapport ' : 'Rapporte ') . implode(', ', $numbers);
+        $title = trim($orderTitle) !== '' ? trim($orderTitle) . ' – ' . $suffix : $suffix;
+        return mb_strlen($title) > 200 ? mb_substr($title, 0, 199) . '…' : $title;
+    }
+
+    /**
+     * Herkunft der Rapportzeilen und Zuordnungen eines Belegs (Editor, Leistungsnachweise).
+     *
+     * @param list<array<string,mixed>> $lines
+     * @return array{items:array<string,array<string,mixed>>,reports:list<array<string,mixed>>}
+     */
+    private function lineSources(array $lines, array $allocations): array
+    {
+        $itemIds = [];
+        $reportIds = [];
+        foreach ($lines as $line) {
+            if ($line['line_kind'] === 'work_report_item') {
+                $itemIds[] = (string) $line['work_report_billing_item_id'];
+                $reportIds[(string) $line['work_report_id']] = true;
+            }
+        }
+        foreach ($allocations as $allocation) {
+            $reportIds[(string) $allocation['work_report_id']] = true;
+        }
+        $usage = $this->reportBilling->usage($itemIds);
+        $items = [];
+        foreach ($itemIds as $itemId) {
+            $item = $this->reportBilling->item($itemId);
+            $items[$itemId] = $item === null ? ['stale' => true] : WorkReportBillingState::item($item, (string) $item['report_billing_mode'], $usage[$itemId] ?? [])
+                + ['stale' => false, 'reportNumber' => $item['report_number'], 'superseded' => $item['superseded_by_id'] !== null];
+        }
+        $reports = array_map(static fn (array $report): array => [
+            'id' => $report['id'], 'number' => $report['report_number'], 'workDate' => $report['labor_from'] ?? $report['work_date'],
+            'workDateTo' => $report['labor_to'] ?? $report['work_date_to'], 'superseded' => $report['superseded_by_id'] !== null,
+            'pdfUrl' => '/api/work-reports/' . rawurlencode((string) $report['id']) . '/pdf',
+        ], array_values($this->reportBilling->reports(array_keys($reportIds))));
+        usort($reports, static fn (array $a, array $b): int => [$a['workDate'], $a['number']] <=> [$b['workDate'], $b['number']]);
+        return ['items' => $items, 'reports' => $reports];
     }
 
     // -------------------------------------------------------------------------
@@ -785,6 +1326,7 @@ final readonly class BillingService
         }
         $allowed = self::EDITOR_LINES[$kind];
         $lines = [];
+        $workItems = [];
         foreach ($input as $index => $row) {
             $position = $index + 1;
             if (!is_array($row)) {
@@ -800,6 +1342,21 @@ final readonly class BillingService
                 throw new OrderValidationException(["Position {$position}: Diese Positionsart ist für " . self::KIND_LABELS[$kind] . 'en nicht vorgesehen.']);
             }
             $description = $this->text($row['description'] ?? '', 500, "Position {$position}: Beschreibung");
+            if ($lineKind === 'work_report_item') {
+                // Rapportleistung: Herkunft bleibt dauerhaft erhalten; Einheit und Preis stammen aus der Leistungsbewertung.
+                $itemId = trim((string) ($row['workReportItemId'] ?? ''));
+                $item = $itemId !== '' ? $this->reportBilling->item($itemId) : null;
+                if ($item === null || (string) $item['report_order_id'] !== $orderId) {
+                    throw new OrderValidationException(["Position {$position}: Die Rapportleistung gehört nicht zu diesem Auftrag oder wurde zwischenzeitlich neu bewertet. Bitte neu übernehmen."]);
+                }
+                $quantity = $this->decimal($row['quantity'] ?? '', Decimal::QUANTITY_SCALE, "Position {$position}: Menge") ?? throw new OrderValidationException(["Position {$position}: Bitte eine Menge angeben."]);
+                $workItems[] = ['itemId' => $itemId, 'quantity' => $quantity];
+                $total = Decimal::money(WorkReportBillingState::amount(BigDecimal::of($quantity), (string) $item['unit_price']));
+                $lines[] = $this->line($billingId, $orderId, $sort, $lineKind, $description !== '' ? $description : (string) $item['description'],
+                    (string) BigDecimal::of($quantity)->toScale(Decimal::QUANTITY_SCALE), (string) $item['unit'], (string) $item['unit_price'], $total, $now)
+                    + ['work_report_id' => $item['report_id'], 'work_report_billing_item_id' => $itemId];
+                continue;
+            }
             if ($lineKind === 'progress_amount') {
                 $amount = $this->money($row['lineTotal'] ?? '', "Position {$position}: Betrag") ?? throw new OrderValidationException(["Position {$position}: Bitte einen Betrag angeben."]);
                 if (!BigDecimal::of($amount)->isPositive()) {
@@ -817,6 +1374,11 @@ final readonly class BillingService
             $unit = $this->text($row['unit'] ?? ($lineKind === 'flat' ? 'psch' : ''), 20, "Position {$position}: Einheit");
             $total = Decimal::money(BigDecimal::of($quantity)->multipliedBy($unitPrice)->toScale(Decimal::MONEY_SCALE, RoundingMode::HalfUp));
             $lines[] = $this->line($billingId, $orderId, $sort, $lineKind, $description, (string) BigDecimal::of($quantity)->toScale(Decimal::QUANTITY_SCALE), $unit, $unitPrice, $total, $now);
+        }
+        if ($workItems !== []) {
+            // Gleiche Position mehrfach im Entwurf: Mengen zusammen gegen die verfügbare Menge prüfen.
+            $this->assertReviewed($this->billings->orderState($orderId) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']));
+            $this->requestedItems($workItems, $orderId, false);
         }
         return $lines;
     }
@@ -970,18 +1532,18 @@ final readonly class BillingService
      *
      * @param array<string,mixed> $order
      */
-    private function confirmContractLimits(array $order, string $kind, BigDecimal $total, bool $confirmed): void
+    private function confirmContractLimits(array $order, string $kind, BigDecimal $total, bool $confirmed, array $warnings = []): void
     {
         if ($confirmed) {
             return;
         }
         $state = $this->billings->orderState((string) $order['id']) ?? $order;
-        $summary = BillingCalculator::orderSummary(self::contract($state), $this->billings->forOrder((string) $order['id']), $this->billings->linesForOrder((string) $order['id']), self::orderState($state));
+        $summary = $this->summary($state);
         if ($summary['currentContractNetTotal'] === null) {
+            $this->confirmWarnings($warnings, false);
             return;
         }
         $current = BigDecimal::of($summary['currentContractNetTotal']);
-        $warnings = [];
         if ($kind === 'progress' && BigDecimal::of($summary['progressNetTotal'])->plus($total)->isGreaterThan($current)) {
             $warnings[] = ['key' => 'progress', 'message' => 'Die Abschläge übersteigen mit dieser Abrechnung den aktuellen Auftragswert.'];
         }

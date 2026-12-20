@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application;
 
+use App\Domain\Billing\WorkReportBillingState;
 use App\Domain\Calculation\Decimal;
 use App\Domain\Calculation\PriceCalculator;
 use App\Domain\Order\OrderValidationException;
@@ -13,6 +14,7 @@ use App\Infrastructure\Persistence\OrderVisibility;
 use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Infrastructure\Persistence\OrderRepository;
 use App\Infrastructure\Persistence\ReportTimeBookings;
+use App\Infrastructure\Persistence\WorkReportBillingRepository;
 use App\Infrastructure\Persistence\WorkReportRepository;
 use App\Security\RolePermissions;
 use App\Support\Clock;
@@ -65,7 +67,11 @@ final readonly class WorkReportService
         private ?AttachmentStore $store = null,
         private ?OrderService $orderService = null,
     ) {
+        $this->billingUsage = new WorkReportBillingRepository($pdo);
     }
+
+    /** Abrechnungsverbrauch der Bewertungspositionen (Phase 5.4). */
+    private WorkReportBillingRepository $billingUsage;
 
     /**
      * Auswahllisten für die Erfassung: Kunden (nur Nummer und Name), Aufträge mit Kundenbezug,
@@ -98,7 +104,9 @@ final readonly class WorkReportService
     public function page(array $parameters, array $actor): array
     {
         $query = ListQuery::fromArray($parameters, WorkReportRepository::LIST_SORTS, 'updated', WorkReportRepository::LIST_FILTERS);
-        $page = $this->reports->page($query, $this->isTechnician($actor) ? (string) $actor['id'] : null, $this->canProcess($actor));
+        // Filter „Abrechnung“ (Phase 5.4) nur mit Preisrecht; Bedingung aus WorkReportBillingRepository.
+        $billingFilter = $this->canProcess($actor) && is_string($query->filter('billing')) ? WorkReportBillingRepository::listCondition((string) $query->filter('billing')) : null;
+        $page = $this->reports->page($query, $this->isTechnician($actor) ? (string) $actor['id'] : null, $this->canProcess($actor), $billingFilter);
         $page['items'] = array_map(fn (array $row): array => $this->summary($row, $actor), $page['items']);
         return $page;
     }
@@ -262,12 +270,21 @@ final readonly class WorkReportService
         // Kaufmännische Ebene nur mit Preisrecht – auch die API liefert sie sonst nicht aus.
         if ($this->canProcess($actor)) {
             $items = $this->reports->billingItems($id);
+            $reportMode = (string) ($row['billing_mode'] ?? 'effort');
             $result['billing'] = array_map(static fn (array $item): array => [
-                'type' => $item['item_type'], 'description' => $item['description'], 'quantity' => $item['quantity'], 'unit' => $item['unit'],
+                'id' => $item['id'], 'type' => $item['item_type'], 'description' => $item['description'], 'quantity' => $item['quantity'], 'unit' => $item['unit'],
                 'unitPrice' => $item['unit_price'], 'lineTotal' => $item['line_total'], 'costItemId' => $item['cost_item_id'],
+                // Abrechnungsart (leer = Vorgabe des Rapports) und abrechenbare Menge (leer = bewertete Menge).
+                'billingMode' => $item['billing_mode'] ?? null, 'billableQuantity' => $item['billable_quantity'] ?? null,
+                'billableAmount' => Decimal::money(WorkReportBillingState::amount(WorkReportBillingState::billableQuantity($item, $reportMode), (string) $item['unit_price'])),
             ], $items);
             $result['billingTotal'] = $this->sum(array_column($items, 'line_total'));
+            $result['billableTotal'] = $this->sum(array_column($result['billing'], 'billableAmount'));
             $result['billingTypes'] = self::BILLING_TYPES;
+            $result['billingMode'] = $reportMode;
+            $result['billingModes'] = WorkReportBillingState::MODES;
+            // Bereits reserviert oder abgerechnet: Bewertung gesperrt (Migration 0069).
+            $result['billingLocked'] = $this->billingUsed($id);
         }
         return $result;
     }
@@ -489,10 +506,14 @@ final readonly class WorkReportService
                 : 'Die kaufmännische Bearbeitung ist abgeschlossen. Bitte zuerst wieder öffnen.']);
         }
         $items = $this->validateBilling($input['items'] ?? [], $id);
+        $mode = (string) ($input['billingMode'] ?? ($report['billing_mode'] ?? 'effort'));
+        if (!array_key_exists($mode, WorkReportBillingState::MODES)) {
+            throw new OrderValidationException(['Bitte eine gültige Abrechnungsart wählen.']);
+        }
         $this->pdo->exec('BEGIN IMMEDIATE');
         try {
             $this->assertEvaluable($this->reports->find($id) ?? $report);
-            if (!$this->reports->replaceBilling($id, $this->version($input), $items, Clock::now())) {
+            if (!$this->reports->replaceBilling($id, $this->version($input), $items, Clock::now(), $mode)) {
                 throw new OrderValidationException(['Der Rapport wurde zwischenzeitlich geändert. Bitte neu laden.']);
             }
             $this->pdo->commit();
@@ -548,6 +569,10 @@ final readonly class WorkReportService
             $report = $this->accessibleReport($id, $actor);
             // Wiedereröffnen nur für gültige Fassungen kaufmännisch offener Aufträge (Phase 5.1).
             $this->assertEvaluable($report);
+            // Reservierte oder abgerechnete Bewertungen bleiben unverändert (Doppelabrechnungsschutz, Phase 5.4).
+            if ($this->billingUsed($id)) {
+                throw new OrderValidationException(['Die Leistungsbewertung ist bereits zur Abrechnung vorbereitet oder abgerechnet und kann nicht wieder geöffnet werden. Änderungen erfolgen über einen Korrekturrapport bzw. die Korrektur der Abrechnung.']);
+            }
             if (!$this->reports->reopen($id, $version, Clock::now())) {
                 throw new OrderValidationException(['Der Rapport wurde zwischenzeitlich geändert oder ist nicht abgeschlossen. Bitte neu laden.']);
             }
@@ -947,12 +972,30 @@ final readonly class WorkReportService
             if ($costItemId !== '' && $this->reports->costItem($costItemId) === null) {
                 throw new OrderValidationException([$label . ': Der Stammartikel wurde nicht gefunden.']);
             }
+            // Abrechnungsart je Position (leer = Vorgabe des Rapports) und abrechenbare Menge (leer = volle Menge).
+            $mode = trim((string) ($row['billingMode'] ?? ''));
+            if ($mode !== '' && !array_key_exists($mode, WorkReportBillingState::MODES)) {
+                throw new OrderValidationException([$label . ': Ungültige Abrechnungsart.']);
+            }
+            $billable = trim(str_replace(',', '.', (string) ($row['billableQuantity'] ?? '')));
+            if ($billable !== '') {
+                try {
+                    $billable = Decimal::parse($billable, Decimal::QUANTITY_SCALE, $label . ': Abrechenbare Menge');
+                } catch (\InvalidArgumentException $exception) {
+                    throw new OrderValidationException([$exception->getMessage()]);
+                }
+                if (BigDecimal::of($billable)->isNegative() || BigDecimal::of($billable)->isGreaterThan($quantity)) {
+                    throw new OrderValidationException([$label . ': Die abrechenbare Menge muss zwischen 0 und der bewerteten Menge liegen.']);
+                }
+                $billable = BigDecimal::of($billable)->isEqualTo($quantity) ? '' : (string) BigDecimal::of($billable)->toScale(Decimal::QUANTITY_SCALE);
+            }
             $result[] = [
                 'id' => Uuid::v4(), 'report_id' => $reportId, 'item_type' => $type, 'description' => $description,
                 'quantity' => $quantity, 'unit' => $unit, 'unit_price' => Decimal::money($price),
                 // Menge × Verkaufspreis, kaufmännisch auf Cent wie in der Angebotskalkulation.
                 'line_total' => Decimal::money(BigDecimal::of($quantity)->multipliedBy($price)),
                 'cost_item_id' => $costItemId !== '' ? $costItemId : null, 'sort_order' => $index,
+                'billing_mode' => $mode !== '' ? $mode : null, 'billable_quantity' => $billable !== '' ? $billable : null,
             ];
         }
         return $result;
@@ -1130,6 +1173,17 @@ final readonly class WorkReportService
             throw new OrderValidationException(['Dieser Rapport wurde durch eine Korrektur ersetzt und kann nicht mehr bewertet werden. Bitte die gültige Fassung bewerten.']);
         }
         $this->assertOrderOpenForEvaluation($report);
+    }
+
+    /** Ist die Bewertung reserviert, abgerechnet oder einer Rechnung zugeordnet (gleiche Regel wie Migration 0069)? */
+    private function billingUsed(string $reportId): bool
+    {
+        foreach ($this->billingUsage->billingsForReports([$reportId]) as $row) {
+            if ($row['source'] === 'allocation' || in_array($row['status'], ['prepared', 'booked'], true)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** @param array<string,mixed> $report */

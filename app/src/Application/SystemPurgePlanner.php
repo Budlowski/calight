@@ -67,7 +67,7 @@ final class SystemPurgePlanner
         'purchase_order_deliveries' => 'purchases', 'purchase_order_documents' => 'purchases', 'purchase_order_history' => 'purchases',
         'purchase_order_invoices' => 'purchases', 'purchase_order_items' => 'purchases', 'purchase_order_material_requests' => 'purchases',
         'purchase_order_payments' => 'purchases',
-        'billings' => 'billings', 'billing_lines' => 'billings', 'billing_events' => 'billings', 'billing_files' => 'billings',
+        'billings' => 'billings', 'billing_lines' => 'billings', 'billing_events' => 'billings', 'billing_files' => 'billings', 'billing_allocations' => 'billings',
         'material_requests' => 'materials',
         'attachments' => 'documents', 'attachment_links' => 'documents',
         'employees' => 'employees', 'suppliers' => 'suppliers', 'cost_items' => 'cost_items',
@@ -94,7 +94,7 @@ final class SystemPurgePlanner
         'purchase_order_deliveries' => 'Lieferungen', 'purchase_order_documents' => 'Bestellbelege', 'purchase_order_history' => 'Bestellprotokoll',
         'purchase_order_invoices' => 'Rechnungen und Gutschriften', 'purchase_order_items' => 'Bestellpositionen',
         'purchase_order_material_requests' => 'Verknüpfungen Bestellung–Materialanforderung', 'purchase_order_payments' => 'Zahlungen',
-        'billings' => 'Abrechnungen und erfasste Rechnungen', 'billing_lines' => 'Abrechnungspositionen', 'billing_events' => 'Abrechnungsverlauf', 'billing_files' => 'Rechnungs-PDFs',
+        'billings' => 'Abrechnungen und erfasste Rechnungen', 'billing_lines' => 'Abrechnungspositionen', 'billing_events' => 'Abrechnungsverlauf', 'billing_files' => 'Rechnungs-PDFs', 'billing_allocations' => 'Nachträgliche Leistungszuordnungen',
         'material_requests' => 'Materialanforderungen', 'attachments' => 'Dokumente', 'attachment_links' => 'Dokumentverknüpfungen',
         'generated_documents' => 'Archivierte PDF-Dokumente', 'document_locks' => 'Bearbeitungssperren', 'assigned_numbers' => 'Vergebene Nummern',
         'employees' => 'Mitarbeiter', 'suppliers' => 'Lieferanten', 'cost_items' => 'Artikel', 'service_templates' => 'Stammpositionen',
@@ -394,7 +394,7 @@ final class SystemPurgePlanner
                 }
                 break;
             case 'billings':
-                foreach (['billings', 'billing_lines', 'billing_events', 'billing_files'] as $table) {
+                foreach (['billings', 'billing_lines', 'billing_events', 'billing_files', 'billing_allocations'] as $table) {
                     $this->add($table);
                 }
                 break;

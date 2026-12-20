@@ -185,6 +185,15 @@ final readonly class Application
                 $message = 'Die Abrechnung ist in diesem Stand nicht mehr änderbar. Bitte die Seite neu laden.';
                 return Response::json(['error' => $message, 'details' => [$message]], 409);
             }
+            // Rapportabrechnung (Migration 0069): Doppelabrechnungsschutz und abgerechnete Bewertungen.
+            if (str_contains($exception->getMessage(), 'calight_work_report_billed')) {
+                $message = 'Die Leistungsbewertung dieses Rapports ist bereits zur Abrechnung vorbereitet oder abgerechnet und kann nicht mehr geändert werden.';
+                return Response::json(['error' => $message, 'details' => [$message]], 409);
+            }
+            if (str_contains($exception->getMessage(), 'calight_work_report_overbilled') || str_contains($exception->getMessage(), 'calight_billing_allocation_invalid')) {
+                $message = 'Die Rapportleistung ist zwischenzeitlich bereits reserviert oder abgerechnet worden. Bitte die Seite neu laden.';
+                return Response::json(['error' => $message, 'details' => [$message]], 409);
+            }
             if (str_contains($exception->getMessage(), 'calight_evaluated_replacement_unconfirmed')) {
                 $message = 'Der korrigierte Rapport ist bereits bewertet. Das Ersetzen muss ausdrücklich bestätigt werden.';
                 return Response::json(['error' => $message, 'details' => [$message]], 409);

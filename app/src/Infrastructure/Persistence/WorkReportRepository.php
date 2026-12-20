@@ -13,7 +13,7 @@ final readonly class WorkReportRepository
 {
     /** Sortierbare Spalten der Übersicht mit natürlicher Richtung; "total" nur mit Preisrecht. */
     public const LIST_SORTS = ['updated' => 'desc', 'date' => 'desc', 'number' => 'asc', 'order' => 'asc', 'customer' => 'asc', 'status' => 'asc', 'total' => 'desc'];
-    public const LIST_FILTERS = ['status', 'confirmation', 'order', 'customer', 'assignment'];
+    public const LIST_FILTERS = ['status', 'confirmation', 'order', 'customer', 'assignment', 'billing'];
 
     private const CUSTOMER_NAME = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
     private const SELECT = 'w.*, o.order_number, o.title AS order_title, o.status AS order_status, o.order_type, c.customer_number, %s AS customer_name,
@@ -36,7 +36,7 @@ final readonly class WorkReportRepository
      * @param bool $priceSort Sortierung nach Nettobetrag nur mit Preisrecht.
      * @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string}
      */
-    public function page(ListQuery $query, ?string $technicianId, bool $priceSort): array
+    public function page(ListQuery $query, ?string $technicianId, bool $priceSort, ?string $billingCondition = null): array
     {
         $page = (new Paginator($this->pdo))
             ->search($query, ['w.report_number', 'w.description', 'w.contact_person', 'w.work_location', 'o.order_number', 'o.title', self::CUSTOMER_NAME, 'c.customer_number', 'u.display_name']);
@@ -61,6 +61,10 @@ final readonly class WorkReportRepository
         }
         if ($query->filter('order') !== null) {
             $page->where('w.order_id = :work_order', ['work_order' => (string) $query->filter('order')]);
+        }
+        // Abrechnungsstand (Phase 5.4): feste SQL-Bedingung aus WorkReportBillingRepository::listCondition().
+        if ($billingCondition !== null) {
+            $page->where($billingCondition);
         }
         $sorts = [
             'updated' => 'w.updated_at',
@@ -199,20 +203,20 @@ final readonly class WorkReportRepository
     }
 
     /** Kaufmännische Positionen ersetzen; nur im Status „eingereicht“. @param list<array<string,mixed>> $items */
-    public function replaceBilling(string $id, int $version, array $items, string $at): bool
+    public function replaceBilling(string $id, int $version, array $items, string $at, string $billingMode = 'effort'): bool
     {
-        $statement = $this->pdo->prepare("UPDATE work_reports SET version = version + 1, updated_at = :at
+        $statement = $this->pdo->prepare("UPDATE work_reports SET billing_mode = :mode, version = version + 1, updated_at = :at
             WHERE id = :id AND version = :version AND status = 'submitted'");
-        $statement->execute(['at' => $at, 'id' => $id, 'version' => $version]);
+        $statement->execute(['mode' => $billingMode, 'at' => $at, 'id' => $id, 'version' => $version]);
         if ($statement->rowCount() !== 1) {
             return false;
         }
         $this->pdo->prepare('DELETE FROM work_report_billing_items WHERE report_id = :id')->execute(['id' => $id]);
         $insert = $this->pdo->prepare('INSERT INTO work_report_billing_items
-            (id, report_id, item_type, description, quantity, unit, unit_price, line_total, cost_item_id, sort_order)
-            VALUES (:id, :report_id, :item_type, :description, :quantity, :unit, :unit_price, :line_total, :cost_item_id, :sort_order)');
+            (id, report_id, item_type, description, quantity, unit, unit_price, line_total, cost_item_id, sort_order, billing_mode, billable_quantity)
+            VALUES (:id, :report_id, :item_type, :description, :quantity, :unit, :unit_price, :line_total, :cost_item_id, :sort_order, :billing_mode, :billable_quantity)');
         foreach ($items as $item) {
-            $insert->execute($item);
+            $insert->execute($item + ['billing_mode' => null, 'billable_quantity' => null]);
         }
         return true;
     }

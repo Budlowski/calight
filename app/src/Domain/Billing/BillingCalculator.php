@@ -82,9 +82,10 @@ final class BillingCalculator
      * @param list<array<string,mixed>> $billings Belege des Auftrags (billings-Zeilen)
      * @param list<array<string,mixed>> $lines Zeilen dieser Belege
      * @param array{reviewRequired:bool,reviewed:bool,closureKind:?string} $state
+     * @param array<string,string> $allocated nachträglich zugeordnete Leistungen je Beleg (Phase 5.4, netto)
      * @return array<string,mixed>
      */
-    public static function orderSummary(array $contract, array $billings, array $lines, array $state): array
+    public static function orderSummary(array $contract, array $billings, array $lines, array $state, array $allocated = []): array
     {
         $byId = [];
         foreach ($billings as $billing) {
@@ -110,6 +111,7 @@ final class BillingCalculator
         $unassigned = $zero;
         $performance = $zero;
         $deviation = $zero;
+        $allocatedTotal = $zero;
         $counts = ['draft' => 0, 'prepared' => 0, 'booked' => 0, 'discarded' => 0, 'progress' => 0, 'unassigned' => 0, 'difference' => 0, 'unknown' => 0];
         foreach ($billings as $billing) {
             $status = (string) $billing['status'];
@@ -137,7 +139,7 @@ final class BillingCalculator
                 // Abweichung erfasst − vorbereitet (z. B. Nachlass, Rundung, Nachberechnung); nur Information.
                 $deviation = $deviation->plus(BigDecimal::of((string) $billing['external_net_total'])->minus((string) $billing['prepared_net_total']));
             }
-            $hasUnassigned = false;
+            $ownUnassigned = $zero;
             foreach ($own as $line) {
                 if (($line['effect'] ?? 'billed') !== 'billed') {
                     continue;
@@ -147,11 +149,17 @@ final class BillingCalculator
                 } elseif ($line['line_kind'] === 'progress_deduction') {
                     $deducted = $deducted->plus(BigDecimal::of((string) $line['line_total'])->abs());
                 } elseif ($line['line_kind'] === 'unassigned_amount') {
-                    $unassigned = $unassigned->plus((string) $line['line_total']);
-                    $hasUnassigned = true;
+                    $ownUnassigned = $ownUnassigned->plus((string) $line['line_total']);
                 }
             }
-            if ($hasUnassigned) {
+            // Nachträgliche Leistungszuordnung (Phase 5.4): mindert nur den Anteil ohne Leistungszuordnung,
+            // nie den Rechnungsbetrag; sie erhöht die abgerechnete Leistung, nicht den Erlös.
+            $assigned = isset($allocated[(string) $billing['id']]) ? BigDecimal::of($allocated[(string) $billing['id']]) : $zero;
+            $allocatedTotal = $allocatedTotal->plus($assigned);
+            $performance = $performance->plus($assigned);
+            $ownUnassigned = $ownUnassigned->minus($assigned);
+            if ($ownUnassigned->isPositive()) {
+                $unassigned = $unassigned->plus($ownUnassigned);
                 $counts['unassigned']++;
             }
         }
@@ -173,6 +181,7 @@ final class BillingCalculator
             'progressNetTotal' => Decimal::money($progress),
             'openProgressNetTotal' => Decimal::money($openProgress),
             'unassignedNetTotal' => Decimal::money($unassigned),
+            'allocatedNetTotal' => Decimal::money($allocatedTotal),
             'billedPerformanceNetTotal' => Decimal::money($performance),
             // Summe der begründeten Abweichungen erfasster Rechnungen von ihrem vorbereiteten Betrag (8.6).
             // Ein gewährter Nachlass mindert den berechneten Betrag und erhöht damit den rechnerischen

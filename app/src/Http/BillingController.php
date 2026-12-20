@@ -29,6 +29,10 @@ final readonly class BillingController
         $router->add('GET', '/api/billings/order/{orderId}', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->service->orderOverview($parameters['orderId'], $this->actor())]));
         $router->add('POST', '/api/billings/order/{orderId}/review', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (): array => $this->service->markReviewed($parameters['orderId'], $this->actor())));
         $router->add('PUT', '/api/billings/order/{orderId}/recipient', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->setOrderRecipient($parameters['orderId'], $data, $this->actor())));
+        // Rapportabrechnung (Phase 5.4): Stand je Auftrag bzw. Rapport, Entwurf aus Rapporten.
+        $router->add('GET', '/api/billings/order/{orderId}/work-reports', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->service->orderWorkReports($parameters['orderId'], $this->actor())]));
+        $router->add('GET', '/api/billings/work-report/{reportId}', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->service->workReportBilling($parameters['reportId'], $this->actor())]));
+        $router->add('POST', '/api/billings/from-work-reports', fn (Request $request): Response => $this->mutate($request, fn (array $data): array => $this->service->fromWorkReports($data, $this->actor()), 201));
         // Bestehende Rechnung nacherfassen (optional mit Rechnungs-PDF im Feld „file“).
         $router->add('POST', '/api/billings/record', fn (Request $request): Response => $this->event($request, fn (array $data, ?array $upload): array => $this->service->record($data, $upload, $this->actor()), 201));
         $router->add('GET', '/api/billings', fn (Request $request): Response => Response::json(['data' => $this->service->page($request->query, $this->actor())]));
@@ -40,6 +44,9 @@ final readonly class BillingController
         $router->add('POST', '/api/billings/{id}/discard', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->discard($parameters['id'], $data, $this->actor())));
         $router->add('POST', '/api/billings/{id}/book', fn (Request $request, array $parameters): Response => $this->event($request, fn (array $data, ?array $upload): array => $this->service->book($parameters['id'], $data, $upload, $this->actor())));
         $router->add('POST', '/api/billings/{id}/correct', fn (Request $request, array $parameters): Response => $this->event($request, fn (array $data, ?array $upload): array => $this->service->correctReference($parameters['id'], $data, $upload, $this->actor())));
+        // Nachträgliche Leistungszuordnung zu einer erfassten Rechnung und begründete Aufhebung (Gegenbuchung).
+        $router->add('POST', '/api/billings/{id}/allocations', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->allocate($parameters['id'], $data, $this->actor())));
+        $router->add('POST', '/api/billings/{id}/allocations/{allocation}/reverse', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->reverseAllocation($parameters['id'], $parameters['allocation'], $data, $this->actor())));
         $router->add('POST', '/api/billings/{id}/files', fn (Request $request, array $parameters): Response => $this->event($request, function (array $data, ?array $upload) use ($parameters): array {
             return $this->service->addFile($parameters['id'], $data, $upload ?? throw new OrderValidationException(['Bitte eine Datei auswählen.']), $this->actor());
         }, 201));
