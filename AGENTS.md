@@ -39,6 +39,7 @@ Vor einer Änderung sind die betroffenen Implementierungen und Dokumente zu lese
 | `CLAUDE.md` | Kurzer Einstieg für Claude Code; verweist auf diese Datei und ersetzt sie nicht. |
 | `docs/README.md` | Öffentliche Projektbeschreibung, Installation, Betrieb und allgemeiner Einstieg. Im Repository gibt es derzeit keine `README.md` im Hauptverzeichnis. |
 | `docs/ROADMAP.md` | Fachliches Zielbild und geplante Phasen. Statusangaben können dem lokalen Implementierungsstand hinterherhinken. |
+| `docs/BILLING_CONCEPT.md` | Bestandsanalyse und Konzept des Abrechnungsmanagements (Phase 5) mit offenen Entscheidungen. Noch nicht implementiert; bis zur Abnahme gilt der Ist-Zustand dieser Datei. |
 | `docs/offer-json-schema.md` und `app/config/offer-schema-v1.json` | Beschreibung beziehungsweise maschinenlesbare Ausgangsdefinition des Angebotsformats. Immer zusätzlich Validator und Normalizer prüfen. |
 | `docs/kalkulationsbausteine.md` | Preisquellen und Kalkulationsverhalten. |
 | `docs/master-data-json.md` | Vollständiger Import/Export einzelner Stammdatenbereiche. |
@@ -344,8 +345,8 @@ Folgende Punkte sind Zielbild, soweit nicht durch aktuelle Migrationen/Code impl
 - **Rapport (Abgrenzung):** abrechenbarer Leistungsnachweis; neue eingereichte Rapporte benötigen einen Auftrag (siehe 4.13).
 - **Aufmaß:** seit Phase 3.3 implementiert (siehe 4.12); Nachweis ausgeführter Mengen vereinbarter Leistungen, keine Rechnung und kein Materialverbrauch. Die PDF-Ausgabe folgt in Phase 3.2.3.
 - **Rapport:** seit Phase 3.4 implementiert (siehe 4.13); Nachweis abrechenbarer Regieleistungen, nicht identisch mit internen Zeiten. PDF, Unterschrift und Übermittlung folgen in Phase 3.2.3.
-- **Nachkalkulation:** späterer Soll-Ist-Vergleich aus unveränderlichen Grundlagen, Ist-Kosten und separat erfasster Erlösseite.
-- **Abrechnungstracking:** später nur Referenzen auf extern erstellte Rechnungen und Status. Keine Faktura oder Zahlungsbuchhaltung.
+- **Nachkalkulation (Phase 6):** späterer Soll-Ist-Vergleich aus unveränderlichen Grundlagen, Ist-Kosten und der Erlösseite aus Phase 5.
+- **Abrechnungsmanagement (Phase 5, Konzept `docs/BILLING_CONCEPT.md`, noch nicht implementiert):** Abrechnungsvorbereitung, Schutz vor Doppelabrechnung, Referenzen auf extern (Lexware) erstellte Belege einschließlich Korrekturen und kaufmännischer Abschluss. Keine Rechnungsstellung, Rechnungsnummern, Steuern, Faktura oder Zahlungsbuchhaltung. Bis zur Umsetzung gelten unverändert Auftragsstatus `invoiced` und die Regeln aus 4.8.
 - Artikelgenauer Materialverbrauch, Lager und Wareneingang sowie CardDAV sind noch keine implementierten Prozesse, solange Code und Migrationen nichts anderes zeigen. Die mobile Monteursoberfläche ist umgesetzt (siehe 4.19): Zeiterfassung, Tagesberichte, Rapporte mit Kundenunterschrift, Materialbedarf und Aufmaße werden mobil erfasst. Materialanforderungen und Berichtsanhänge sind seit Phase 3.2.2 implementiert.
 
 **Ein Tagesbericht ist kein Rapport. Ein Aufmaß ist keine Rechnung. Calight ersetzt keine Rechnungsstellung.** Künftige Module dürfen diese Datenarten nicht aus Bequemlichkeit vermischen.

@@ -1,6 +1,6 @@
 # Calight – Entwicklungsroadmap
 
-**Stand:** 09.12.2026  
+**Stand:** 20.12.2026
 
 **Status:** Fachliche Zielplanung. Noch nicht implementierte Funktionen sind ausdrücklich als geplant gekennzeichnet.
 
@@ -29,8 +29,8 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 3.4.2 | Zentrale Dokumentenübersicht und geschäftsbezogene Anhänge | Implementiert (`0031`) |
 | 3.4.3 | Zeiterfassung: Arbeits- und Reisezeiten, Einsatz, Kilometer und Auslagen | Abgeschlossen (`0032`, Korrekturen `0033`, `0034`); zentrale Stundenbasis `0037`, Bereinigung `0038`; Einsatzort je Zeitbuchung (`0049`); manuelle Buchungen immer mit Beginn und Ende (ohne Migration) |
 | 3.4.4 | Monteurs-Interface (mobile Oberfläche für Zeiterfassung, Berichte, Rapporte) | Phase 1 implementiert (`0046`): mobiles Frontend unter `/mobile/`; Phase 2 implementiert (ohne Migration): vollständige persönliche Zeiterfassung mobil, Schutz verkaufsseitiger Werte für Monteure (`commercial.read`); Phase 3 implementiert (ohne Migration): Tagesberichte und Rapporte mobil inkl. Kundenunterschrift; Materialbedarf und Aufmaße mobil sowie preisfreier Aufmaßnachweis (ohne Migration); **Monteurs-Frontend abgeschlossen** (Abschlussreview) |
-| 3.5 | Nachkalkulation und Soll-Ist-Vergleich | Geplant |
-| 3.6 | Abrechnungstracking, ohne Rechnungsstellung | Geplant |
+| 3.5 | Nachkalkulation und Soll-Ist-Vergleich | In Phase 6 überführt (20.12.2026) |
+| 3.6 | Abrechnungstracking, ohne Rechnungsstellung | In Phase 5 überführt (20.12.2026) |
 | 3.7 | Lieferscheine mit PDF-Ausgabe (Liefernachweise) | Geplant |
 | 4.1 | Kontaktgrundlage: vCard-basierte Kontakte, lokale Kontaktbücher, Kunden-/Lieferantenrollen, wiederaufnehmbare Migration mit atomarer Umschaltung | Implementiert (`0056`, `0057`, `contacts:migrate`; Abweichungen `docs/CONTACTS_CONCEPT.md` Abschnitt 19) |
 | 4.2 | Kontaktoberfläche „Kontakte“, Rollen, Ansprechpartner als eigenständige Kontakte, Kontaktbuchrechte | Implementiert (`0058`, GD im Docker-Image; Abweichungen `docs/CONTACTS_CONCEPT.md` Abschnitt 20) |
@@ -39,9 +39,12 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 4.4.4 | Abschluss Kontaktverwaltung: Übersicht, Detail, Editor, lokale Rollenfelder, Schnellanlage von Vorgängen, CardDAV-Feinschliff; keine Dublettenverwaltung/kein Zusammenführen (Pflege über CardDAV-Clients) | Implementiert (`0062`), siehe `docs/CONTACTS_CONCEPT.md` Abschnitt 27; Typisierung Telefon/E-Mail/Anschriften Abschnitt 28 |
 | 4.5 | Technische Konsolidierung der Kontaktverwaltung: alte Kunden-/Lieferantenoberflächen und Schreibwege entfernt, einheitliche Rechte `contacts.*`, gemeinsames Standardbuch für Auswahl und Anlage | Implementiert (ohne Migration; Altspalten/-tabellen bleiben als Nachweis, `docs/CONTACTS_CONCEPT.md` Abschnitt 29); Anonymisierung (E8) offen |
 | 4.6 | Objektbezogene Ansprechpartner: bestehende Kontakte mit objektbezogenen Rollen (auch eigene Bezeichnung), Bemerkung und Hauptansprechpartner; Anzeige im Objekt, im Kontakt und als eigene Gruppe in Aufträgen (Büro und mobil); systemübergreifendes Abschlussreview Kapitel 4 | Implementiert (`0063`; `docs/CONTACTS_CONCEPT.md` Abschnitt 30); abschließende Optimierungen: Objektdetail/-editor, Monteure nur geschäftliche Kommunikationsdaten, Versionsprüfung (`0064`, Abschnitt 32); Abschluss Kapitel 4 nach Abnahme |
-| 5.1–5.2 | Einsatzplanung und optionale CalDAV-Anbindung | Geplant |
-| 6.1–6.2 | Erweiterte Dokumentablage und optionales Kundenportal | Geplant |
-| 7.1–7.2 | Optionale Lexware-API und E-Mail-Versand | Geplant |
+| 5.0 | Abrechnungsmanagement: Bestandsanalyse und fachliches Gesamtkonzept | Konzept zur Abnahme: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) |
+| 5.1–5.9 | Abrechnungsmanagement: Trennung Auftrags-/Abrechnungsstatus, Abrechnungen mit externen Lexware-Belegen, Korrekturen, Rapporte, Aufmaße, Abschlags-/Schlussrechnungen, Leistungsnachweise, Übersicht, Abnahme | Geplant (Reihenfolge und Entscheidungen in `BILLING_CONCEPT.md` Abschnitte 17 und 18) |
+| 6 | Nachkalkulation und Wirtschaftlichkeit (Soll-/Ist-Vergleich, Ist-Kosten, Erlöse, Deckungsbeiträge, Prognosen) | Geplant, setzt Phase 5 voraus |
+| 7.1–7.2 | Einsatzplanung und optionale CalDAV-Anbindung (bisher Phase 5) | Geplant |
+| 8.1–8.2 | Erweiterte Dokumentablage und optionales Kundenportal (bisher Phase 6) | Geplant |
+| 9.1–9.2 | Optionale Lexware-API und E-Mail-Versand (bisher Phase 7) | Geplant |
 | Übersicht | Persönliches Dashboard: Begrüßung mit Zusammenfassung, Kennzahlen mit gleich gefilterten Listen, gruppierter Handlungsbedarf, offene Vorgänge (Reiter „Alle“), eigene Arbeitswoche mit Wochenwechsel, zuletzt geändert; rollen- und modulabhängig, ausschließlich aus den bestehenden Modullisten (`DashboardService`). Neue Listenfilter: Angebote „In Entscheidung“ (`status=awaiting`: zuletzt abgegebener Stand je Angebotskette, bis eine Folgerevision abgegeben, angenommen oder abgelehnt ist), Aufträge „Laufend“ (`active`), Bestellungen „Nicht vollständig geliefert“ (`delivery=open`) | Implementiert (ohne Migration); PHP-Tests inkl. `DashboardTest` auf OMV bestanden (20.12.2026, 307 Tests); Angebotsgültigkeit, persönlicher Bearbeitungsverlauf und Umsatzstatistik bewusst nicht enthalten |
 | Angebot | Interner Positionsvermerk (`position.internalNote`, nur im Kalkulationsdruck), Empfängerwechsel regulärer Entwürfe (`docs/CONTACTS_CONCEPT.md` Abschnitt 33), Textelemente im Positionsraster des Editors | Implementiert (ohne Migration); PHP-Tests auf OMV bestanden (20.12.2026, 307 Tests) |
 | UX | Projektweite Vereinheitlichung von Layout, Navigation und Aktionen | Umgesetzt (Regeln in `docs/ui-guidelines.md`); offene Einzelpunkte dort dokumentiert |
@@ -72,7 +75,7 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 - **Einsatzplanung:** Terminliche Zuordnung von Mitarbeitern zu Aufträgen oder sonstigen Tätigkeiten; geplante Zeiten sind keine automatisch geleisteten Stunden.
 - **Nachkalkulation:** Wirtschaftliche Auswertung von Soll-Leistungen, Ist-Kosten und Erlösen.
 
-- **Abrechnung:** Rechnungen werden extern erstellt. Calight bildet nur Referenzen und Abrechnungsstände ab.
+- **Abrechnung:** Rechnungen werden extern (Lexware) erstellt. Calight bereitet Abrechnungen vor, verhindert Doppelabrechnungen, referenziert externe Belege samt Korrekturen und führt den kaufmännischen Abschluss (Phase 5, [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md)).
 
 ### Geplanter Geschäftsprozess
 
@@ -236,7 +239,7 @@ Tagesberichte dokumentieren die tatsächliche Ausführung und sind **keine** Auf
 
 - **Materialanforderungen** statt täglicher Materialverbrauchserfassung: Monteure melden benötigtes Material als Freitext mit optionaler Bemerkung und Wunschtermin aus dem Bericht oder direkt am Auftrag; das Büro bearbeitet sie zentral (offen/erledigt). Materialanforderungen sind eigenständige Datensätze mit Auftragsbezug, keine Bestellungen und keine Ist-Kosten. Eine Übernahme in Bestellungen gibt es seit Phase 3.4.1.1 bewusst nicht mehr; bestehende Verknüpfungen werden nur noch angezeigt. **(implementiert, Phase 3.2.2)**
 
-- Artikelgenaue Ist-Materialkosten, Fahrzeiten und weitere Aufwendungen sind bewusst noch nicht umgesetzt; sie werden bei Bedarf im Zusammenhang mit der Nachkalkulation (Phase 3.5) geklärt.
+- Artikelgenaue Ist-Materialkosten, Fahrzeiten und weitere Aufwendungen sind bewusst noch nicht umgesetzt; sie werden bei Bedarf im Zusammenhang mit der Nachkalkulation (Phase 6) geklärt.
 
 - **PDF-Ausgabe** zur internen Dokumentation (Tätigkeiten, Arbeitszeiten ohne Kosten, Bemerkungen, JPEG-Fotos verkleinert eingebunden; Materialanforderungen nicht enthalten). **(implementiert, Phase 3.2.3)**
 
@@ -445,12 +448,12 @@ Bestellungen sind **an Lieferanten gerichtete Beschaffungsdokumente**, keine Rec
 - **Reisekosten und Auslagen (Dialog je Tag, seit Migration `0043`):** 1. Auswärtstätigkeit und Verpflegung (Kategorie, Einsatzort, Inland/Ausland, optionale Abwesenheitsdauer, Übernachtung, gestellte Mahlzeiten, Bemerkung) mit rechnerischer Verpflegungspauschale; 2. mehrere dienstliche Privat-Pkw-Fahrten (Kilometer, Strecke, Zweck, optional Auftrag/Kostenstelle) mit rechnerischem Kilometerbetrag; 3. Auslagen mit Betrag, Zweck, Auftrag/Kostenstelle und Beleg. Pauschalen, Kürzungen, Abwesenheitsgrenze und Kilometersatz sind globale Betriebseinstellungen. Referenzwerte, keine steuerliche Freigabe, Auszahlung oder Lohnbuchung; Auslandspauschalen, Dreimonatsfrist, erste Tätigkeitsstätte und Eigenzahlungen prüft das Büro.
 - **Ansichten:** Woche (Start) und Monat als Kalenderraster mit sieben Spalten Mo–So (auch auf Smartphones), ISO-Kalenderwoche, heutiger Tag hervorgehoben, Klick öffnet den Tag; Monat mit Summen für Nettozeit, Reisezeit, übrige Arbeitszeit, Kilometer und Auslagen. Für das Büro Mitarbeiterauswahl und Auswertung nach Zeitraum, Mitarbeiter und Auftrag.
 - **Ist-Stunden (`TimeTrackingService::actualHoursForOrder`):** seit `0037` ausschließlich aus der zentralen Stundenbasis (siehe oben); die frühere Quellenwahl ist mit `0038` entfernt. Auslagen und Kilometer werden nicht bewertet.
-- **Schnittstelle für Phase 3.5:** `actualHoursForOrder(orderId, actor, from?, to?)` liefert Kalendertag-Anteile (`items` mit Mitarbeiter, Kalendertag, Beginntag, Herkunft und Bericht, Netto-, Reise- und übriger Arbeitszeit, Kennzeichen „Uhrzeiten fehlen“, Kostensatz-Snapshot nur mit `costs.read`), Summen je Mitarbeiter und Herkunft sowie Gesamtsummen.
-- **Kostensatz:** Snapshot beim Anlegen, nur mit `costs.read` sichtbar; Bewertung in Phase 3.5.
+- **Schnittstelle für die Nachkalkulation (Phase 6):** `actualHoursForOrder(orderId, actor, from?, to?)` liefert Kalendertag-Anteile (`items` mit Mitarbeiter, Kalendertag, Beginntag, Herkunft und Bericht, Netto-, Reise- und übriger Arbeitszeit, Kennzeichen „Uhrzeiten fehlen“, Kostensatz-Snapshot nur mit `costs.read`), Summen je Mitarbeiter und Herkunft sowie Gesamtsummen.
+- **Kostensatz:** Snapshot beim Anlegen, nur mit `costs.read` sichtbar; Bewertung in Phase 6.
 - **Rechte:** `timesheet.own` (eigener Mitarbeiterdatensatz, aktive Mitarbeiter, Techniker nur freigegebene Aufträge), `timesheet.manage` (alle Mitarbeiter, Korrekturen, Auswertung).
 - **Bestandsdaten (`0033`):** bisherige Blöcke „Fahrt“ behalten ihre Tätigkeit und erhalten die gesamte Nettozeit als Reisezeit (keine Doppelzählung); eine bisherige Einsatzart je Tag wurde auf die Blöcke des Tages ohne eigene Angabe übertragen und bleibt als historischer Wert gespeichert.
 
-**Bewusst offen:** Freigabe-Workflow, Export, Ruhezeit über mehrere Tage, Gültigkeitshistorie der Kostensätze (nur Snapshot je Eintrag), Bewertung der Ist-Stunden (Phase 3.5).
+**Bewusst offen:** Freigabe-Workflow, Export, Ruhezeit über mehrere Tage, Gültigkeitshistorie der Kostensätze (nur Snapshot je Eintrag), Bewertung der Ist-Stunden (Phase 6).
 
 ## Allgemeine Kostenstellen (Migration `0039`, implementiert)
 
@@ -513,35 +516,9 @@ Offen (nicht Teil des Monteurs-Frontends): Offline-Erfassung/Synchronisation, Pu
 
 - **Bewusst noch nicht:** Offline-Erfassung/IndexedDB/Synchronisation, Push, native Apps und Einsatzplanung. Die Dokumentenübersicht öffnet mobil weiterhin die Standardansicht. (Mitarbeiterzuordnung zu Aufträgen siehe „Auftragssichtbarkeit für Monteure“.)
 
-## Phase 3.5 – Nachkalkulation
+## Phase 3.5 und 3.6 – überführt
 
-- **Soll bei Angebotsaufträgen:** Angenommene Angebotsrevision sowie angenommene Nachträge.
-
-- **Ist:** Lohnstunden aus `TimeTrackingService::actualHoursForOrder` – ausschließlich die zentrale Stundenbasis (Rapport, Tagesbericht, manuell; jede Buchung genau einmal, keine Prioritätsregeln), bewertet mit den gespeicherten Kostensatz-Snapshots; Material, Fremdleistung und sonstige Kosten aus Bestellungen. Auslagen und Privat-Pkw-Beträge der Zeiterfassung nur nach ausdrücklicher Entscheidung einbeziehen; Abwesenheiten nie.
-
-- Tatsächliche Bestellgesamtkosten können in die Ist-Kosten einfließen; Doppelzählung gegenüber bereits erfasstem Materialverbrauch vermeiden.
-
-- **Erlösseite:** Abrechenbare beziehungsweise tatsächlich abgerechnete Leistungen getrennt erfassen.
-
-- Stunden, Kosten, Abweichungen, Deckungsbeiträge und Auftragsergebnis auswerten.
-
-- Auch direkte Regieaufträge ohne ursprüngliche Soll-Kalkulation wirtschaftlich auswerten.
-
-- Auswertung fortlaufend während der Auftragsbearbeitung ermöglichen.
-
-## Phase 3.6 – Abrechnungstracking
-
-Calight ersetzt **keine** Faktura oder Buchhaltung.
-
-- Referenzen auf extern erstellte Rechnungen hinterlegen: Rechnungsnummer, Datum, Netto-Betrag, Auftrag und optional Aufmaß/Rapport.
-
-- Abschlags- und Schlussrechnungen getrennt nachvollziehen; Doppelzählung vermeiden.
-
-- Abrechnungsstand und offene Leistungen anzeigen.
-
-- Auftragsstatus „Abgerechnet“ ausdrücklich bestätigen lassen.
-
-- Keine eigene Rechnungsstellung, Zahlungsbuchhaltung oder Debitorenverwaltung.
+Die früheren Planungen „3.5 Nachkalkulation“ und „3.6 Abrechnungstracking“ sind seit 20.12.2026 in **Phase 5 (Abrechnungsmanagement)** und **Phase 6 (Nachkalkulation und Wirtschaftlichkeit)** zusammengeführt. Alle bisherigen Punkte sind dort enthalten (Abschlags-/Schlussrechnungen ohne Doppelzählung, Abrechnungsstand und offene Leistungen, bewusste Bestätigung des Abschlusses, keine Faktura/Zahlungsbuchhaltung; Soll aus Auftragsgrundlage und Nachträgen, Ist aus zentraler Stundenbasis und Bestellungen, Auslagen nur nach Entscheidung, Regieaufträge, fortlaufende Auswertung).
 
 ## Phase 3.7 – Lieferscheine und Liefernachweise (geplant)
 
@@ -580,11 +557,45 @@ Verbindliche Planung: [`CONTACTS_CONCEPT.md`](CONTACTS_CONCEPT.md). Die frühere
 
 **Vor 4.1:** Bestandsabfragen auf einer Kopie des Produktivbestands (Konzept 10.2). Der Übernahmeschritt ist ein eigenständiger Konsolenbefehl `contacts:migrate` (entschieden).
 
-## Phase 5 – Einsatzplanung und CalDAV (geplant, Modul „Kalender“)
+## Phase 5 – Abrechnungsmanagement (geplant)
+
+Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanalyse, Statusmodell, Sperrmatrix, Datenmodell, Berechnungsregeln, Migration, offene Entscheidungen E1–E18). Umsetzung erst nach gemeinsamer Abnahme des Konzepts.
+
+**Grundsätze:** Lexware Office bleibt zuständig für Rechnungsstellung, Rechnungsnummern, endgültige Beträge, Umsatzsteuer, Buchhaltung, Zahlungen und Mahnwesen. Calight ermittelt abrechenbare Leistungen, stellt Abrechnungen zusammen, reserviert Leistungen, erzeugt Leistungsnachweise, ordnet externe Belege zu, bildet Korrekturen und Stornos ohne Überschreiben ab und führt den kaufmännischen Auftragsabschluss. Keine zwingende API-Anbindung, keine Cloudabhängigkeit. Eine Abrechnung entspricht genau einem externen Beleg; Erlösminderungen geben Leistungen nie automatisch frei; fehlende Werte gelten nie als 0 €.
+
+| Teilphase | Inhalt |
+|---|---|
+| 5.0 | Bestandsanalyse und fachliches Gesamtkonzept (dieses Dokument und `BILLING_CONCEPT.md`) |
+| 5.1 | Trennung von Auftragsstatus (Offen, In Bearbeitung, Abgeschlossen) und kaufmännischem Abschluss; Migration bisher „Abgerechnet“ → abgeschlossen + kaufmännisch abgeschlossen (Altbestand) mit unveränderten Schutzmechanismen; `OrderWorkRules` auf Auftragszustand; Schließen bekannter Lücken (Rapportbewertung und Nachträge ohne Statusprüfung). Ohne Abrechnungsfunktion. |
+| 5.2 | Abrechnungsverwaltung (Menü „Abrechnungen“, Reiter „Abrechnung“ im Auftrag), externe Lexware-Belege, Nacherfassung bestehender Rechnungen, Vorbereiten/Reservieren, Abschlagsrechnungen als Betragsbelege, Modul `billing` aktivierbar, Rechte `billing.*` |
+| 5.3 | Rechnungskorrekturen, Gutschriften, Stornos, Ersatzrechnungen, Abrechnungsgutschriften des Auftraggebers, Ausbuchung nicht berechneter Leistungen; Freigaberegeln je Grund |
+| 5.4 | Abrechnung aus Rapporten (Teilmengen, Sperre der Wiedereröffnung abgerechneter Bewertungen, Korrekturhinweise) |
+| 5.5 | Abrechnung aus Aufmaßen einschließlich Teilmengen, kumulativ gerundeter Nachlass, Schutz bei Aufmaßkorrekturen |
+| 5.6 | Schlussrechnungen mit Abschlagsverrechnung (Gesamt- oder Restrechnung), Teil- und Sammelrechnungen |
+| 5.7 | Leistungsnachweise/Abrechnungsaufstellung als PDF und Anlagen, Dokumentprojektion |
+| 5.8 | Übersicht (Kennzahl „Abrechnung offen“, Handlungsbedarf), Auftragsfilter, Export, Prüfung des Altbestands |
+| 5.9 | Gesamtreview, Datenbereinigung, Dokumentation, Abnahme |
+
+**Perspektive:** Optionale Lexware-API (Phase 9.1) erst nach Abschluss von Phase 5: zunächst lesender Abgleich von Belegdaten, später ggf. Übertragung vorbereiteter Abrechnungen als Entwurf.
+
+## Phase 6 – Nachkalkulation und Wirtschaftlichkeit (geplant)
+
+Setzt die Erlösseite aus Phase 5 voraus; Modul `job_costing`.
+
+- **Soll-/Ist-Vergleich:** Soll aus angenommener Angebotsrevision und angenommenen Nachträgen (unveränderliche Grundlagen); direkte Regieaufträge ohne Soll-Kalkulation trotzdem auswerten.
+- **Tatsächliche Material- und Fremdleistungskosten:** aus Bestellungen über `PurchaseOrderService::costsByOrder` (Ist-Kosten-Regel und Verteilungen); unbekannte Kosten nicht als 0 werten; Doppelzählung gegenüber späterem Materialverbrauch vermeiden.
+- **Tatsächliche Arbeitszeiten und Personalkosten:** ausschließlich die zentrale Stundenbasis (`TimeTrackingService::actualHoursForOrder`), bewertet mit den gespeicherten Kostensatz-Snapshots; Auslagen und Privat-Pkw nur nach ausdrücklicher Entscheidung, Abwesenheiten nie.
+- **Tatsächlich abgerechnete Erlöse:** effektiv abgerechnete Beträge nach Korrekturen, nicht berechnete Leistungen getrennt (Phase 5).
+- **Deckungsbeiträge und Wirtschaftlichkeit** je Auftrag, fortlaufend während der Bearbeitung.
+- **Budgetüberschreitungen und Prognosen** (erbrachter Leistungswert vs. bisherige Kosten).
+- **Auftragsübergreifende Auswertungen** (Zeitraum, Kunde, Auftragsart).
+- Kosten und Deckungsbeiträge nur mit `costs.read`; keine Buchhaltung.
+
+## Phase 7 – Einsatzplanung und CalDAV (geplant, Modul „Kalender“, bisher Phase 5)
 
 Eigenständiges optionales Modul `calendar`, unabhängig von Kontakten und CardDAV. Die CalDAV-Anbindung ist innerhalb dieses Moduls je Verbindung konfigurierbar; eine Aufteilung in ein separates CalDAV-Modul wird erst bei konkretem Bedarf geprüft. Gemeinsam mit CardDAV genutzt wird nur technische Infrastruktur (WebDAV-Client mit SSRF-Schutz, Schlüsselverwaltung für Zugangsdaten), keine Fachlogik.
 
-### 5.1 Einfache interne Einsatzplanung
+### 7.1 Einfache interne Einsatzplanung
 
 - Kalenderansichten für Tag, Woche und Monat; Termine und Einsätze mit Beginn, Ende, Beschreibung und optionalem Einsatzort.
 - Zuordnung zu einem oder mehreren Mitarbeitern sowie optional zu Kunde, Projekt oder Auftrag; auch interne Termine ohne Auftrag ermöglichen.
@@ -592,7 +603,7 @@ Eigenständiges optionales Modul `calendar`, unabhängig von Kontakten und CardD
 - Verknüpfung mit der Mitarbeiter-Zeiterfassung nur als Planungshilfe: geplante Stunden werden niemals automatisch als geleistet oder abrechenbar gebucht.
 - Rollen und Zugriffsrechte beachten. Keine Gantt-Planung, automatische Tourenoptimierung oder komplexe Ressourcenverwaltung.
 
-### 5.2 Optionale CalDAV-Anbindung
+### 7.2 Optionale CalDAV-Anbindung
 
 - Externe Kalender über CalDAV anbinden, beispielsweise selbst gehostete Kalenderdienste.
 - Zunächst eine klar begrenzte Richtung der Übertragung festlegen, vorzugsweise Calight-Einsätze in externe Kalender bereitstellen; Synchronisationsumfang vor Implementierung definieren.
@@ -600,31 +611,31 @@ Eigenständiges optionales Modul `calendar`, unabhängig von Kontakten und CardD
 - Zugangsdaten geschützt speichern; Fehler und Nichterreichbarkeit dürfen die interne Einsatzplanung nicht blockieren.
 - Calight bleibt ohne CalDAV vollständig nutzbar; keine Cloudpflicht.
 
-## Phase 6 – Erweiterte Dokumentablage und Kundenportal (geplant)
+## Phase 8 – Erweiterte Dokumentablage und Kundenportal (geplant, bisher Phase 6)
 
 Die bestehende gemeinsame PDF-Ausgabe und Archivierung aus Phase 3.2.3 bleibt Grundlage. **Keine neue PDF-Engine und kein eigenständiges DMS** einführen.
 
-### 6.1 Konfigurierbare externe Dokumentablage
+### 8.1 Konfigurierbare externe Dokumentablage
 
 - Optional zusätzliche strukturierte Ablage auf einem eingebundenen NAS-/SMB-Verzeichnis, etwa nach Kunde, Projekt, Auftrag und Dokumentart.
 - Pfade, Dateinamen und Zugriffsschutz zentral konfigurieren; vorhandenes `APP_DOCUMENTS_PATH` und unveränderliche archivierte Dokumentstände respektieren.
 - Fehler der externen Ablage nachvollziehbar behandeln; keine stillschweigende Löschung oder Veränderung bestehender Dateien.
 
-### 6.2 Optionales Kundenportal zur Bestätigung
+### 8.2 Optionales Kundenportal zur Bestätigung
 
 - Zeitlich begrenzter, geschützter Zugriff auf gezielt freigegebene Leistungsnachweise und deren Bestätigung.
 - Bestehende Prüfsummen-, Unterschrifts- und Archivierungslogik wiederverwenden; keine allgemeine Kundenplattform voraussetzen.
 - Berechtigungen, Datenschutz, Widerruf von Freigaben und Protokollierung vor Umsetzung festlegen.
 
-## Phase 7 – Optionale externe Integrationen (geplant)
+## Phase 9 – Optionale externe Integrationen (geplant, bisher Phase 7)
 
-### 7.1 Lexware-API
+### 9.1 Lexware-API
 
 - Optionaler Austausch abrechnungsrelevanter Auftrags-, Kunden-, Aufmaß- und Rapportdaten mit Lexware, soweit die tatsächlich verfügbare API dies unterstützt.
-- Externe Rechnungsnummern, Beträge und Status nach Möglichkeit dem Abrechnungstracking (Phase 3.6) zuordnen; keine doppelte Rechnungserstellung oder unkontrollierte Synchronisation.
+- Externe Rechnungsnummern, Beträge, PDFs und Status den Abrechnungen aus Phase 5 zuordnen (Datenmodell vorbereitet, `BILLING_CONCEPT.md` Abschnitt 13.9); keine doppelte Rechnungserstellung oder unkontrollierte Synchronisation. Calight bleibt ohne Anbindung führend für die Abrechnungsvorbereitung, Lexware für Rechnungen.
 - Authentifizierung, API-Grenzen und verfügbare Funktionen erst vor Implementierung prüfen. Calight bleibt ohne Lexware-Anbindung voll nutzbar und ersetzt keine Buchhaltung.
 
-### 7.2 E-Mail-Versand
+### 9.2 E-Mail-Versand
 
 - Angebote, Rapporte und weitere freigegebene Dokumente optional direkt per SMTP versenden.
 - Konfigurierbare, sicher gespeicherte SMTP-Zugangsdaten; Empfänger vor Versand prüfen und Versandstatus dokumentieren.
@@ -707,7 +718,7 @@ Beide Verwaltungsbereiche verwenden eine gemeinsame vertikale Unternavigation (`
 - **Mitarbeiter** (Stammdaten → Organisation): kein Konto, vorhandenes Konto verknüpfen oder – mit `users.manage` – neues Konto in derselben Transaktion anlegen. Ein Konto gehört höchstens zu einem Mitarbeiter und umgekehrt (`UNIQUE employees.user_id`); keine Zuordnung über Namen. Mitarbeiter- und Benutzerdeaktivierung bleiben getrennt, mit Hinweis auf die jeweils andere Seite. Kostensätze wirken nur auf künftige Buchungen.
 - Die CLI `php bin/console user:create` bleibt für die Ersteinrichtung verfügbar.
 
-Kontakte (seit Phase 4.2, Basissystem, ersetzt „Kunden“) unter Allgemein; Kalender (Modul) unter Allgemein sowie **Kaufmännisch** (Abrechnung, Nachkalkulation) erscheinen erst mit ihrer Implementierung. Lexware und weitere Integrationen gehören später unter Einstellungen.
+Kontakte (seit Phase 4.2, Basissystem, ersetzt „Kunden“) unter Allgemein; Kalender (Modul) unter Allgemein; „Abrechnungen“ (Phase 5) unter Auftragsabwicklung und die Nachkalkulation (Phase 6) erscheinen erst mit ihrer Implementierung (eine eigene Gruppe „Kaufmännisch“ ist laut `BILLING_CONCEPT.md` E16 nicht vorgesehen). Lexware und weitere Integrationen gehören später unter Einstellungen.
 
 Die Auftragsdetailseite ist in Reiter gegliedert: Übersicht (Summen, Kennzahlen, Statusverlauf), Leistungen (Auftragsgrundlage, Nachträge), Ausführung (Tagesberichte, Rapporte), Material (Materialbedarf, Bestellungen), Aufmaße, Dokumente. Reiter abgeschalteter Module erscheinen nur bei vorhandenen Daten und ohne Anlegeaktionen. Stunden kommen in Übersicht und Ausführung aus derselben Aggregation der zentralen Basis (`DailyReportService::orderHours`): gesamt, festgeschrieben, vorläufig sowie davon aus Rapporten, Tagesberichten und manuell; Bestell-Ist-Kosten nur mit `costs.read`, Bestellungen ohne bekannte Ist-Kosten werden gesondert genannt und nicht als 0 gewertet.
 
@@ -764,7 +775,7 @@ Einstellungen → System → Datenbereinigung (nur Administratoren, `system.purg
 
 5\. Ist-Kostenerfassung ohne Tagesbericht.
 
-6\. Behandlung von Abschlags-/Schlussrechnungen ohne Doppelzählung.
+6\. Behandlung von Abschlags-/Schlussrechnungen ohne Doppelzählung: Vorschlag in `BILLING_CONCEPT.md` (Abschnitte 8 und 18).
 
 7\. Datenmigration für Ansprechpartner: siehe `CONTACTS_CONCEPT.md`, Abschnitt 10.
 

@@ -50,7 +50,7 @@ Dabei werden zwei grundlegende Abläufe unterstützt:
 - **Angebotsarbeiten:** Angebot → Auftrag → Aufmaß → Abrechnung
 - **Regiearbeiten:** Direkter Auftrag → Rapport → Abrechnung
 
-Tagesberichte dienen der internen Dokumentation und Ist-Kostenerfassung. Die geplante Nachkalkulation (Phase 3.5) stellt kalkulierte beziehungsweise abrechenbare Leistungen den tatsächlich entstandenen Kosten gegenüber.
+Tagesberichte dienen der internen Dokumentation und Ist-Kostenerfassung. Die geplante Nachkalkulation (Phase 6) stellt kalkulierte beziehungsweise abrechenbare Leistungen den tatsächlich entstandenen Kosten gegenüber.
 
 Bereits umgesetzt:
 
@@ -129,8 +129,7 @@ Aufmaße und Rapporte sind eigenständige Leistungsnachweise. Tagesberichte sind
 | 3.4.2 | Zentrale Dokumentenübersicht und geschäftsbezogene Anhänge | Implementiert |
 | 3.4.3 | Zeiterfassung mit Freigabe, Reisezeiten, Kilometern und Auslagen; Kostenstellen | Implementiert |
 | 3.4.4 | Mobiles Monteurs-Frontend (Zeiterfassung, Berichte, Rapporte, Aufmaße, Materialbedarf) | Implementiert |
-| 3.5 | Nachkalkulation und Soll-Ist-Vergleich | Geplant |
-| 3.6 | Abrechnungstracking (ohne Rechnungsstellung) | Geplant |
+| 3.5 / 3.6 | Nachkalkulation / Abrechnungstracking | In Phase 6 bzw. 5 überführt |
 | 3.7 | Lieferscheine mit PDF-Ausgabe | Geplant |
 | 4.1 | Einheitliche Kontaktverwaltung: vCard-basierte Kontakte, lokale Kontaktbücher, Kunden- und Lieferantenrollen (Basissystem) | Implementiert |
 | 4.2 | Kontaktoberfläche mit Ansprechpartnern als eigenständigen Kontakten | Implementiert |
@@ -140,9 +139,11 @@ Aufmaße und Rapporte sind eigenständige Leistungsnachweise. Tagesberichte sind
 | 4.5 | Konsolidierung der bisherigen Kunden- und Lieferantenverwaltung | Implementiert |
 | 4.6 | Objektbezogene Ansprechpartner (Eigentümer, Betreiber, Hausmeister …) | Implementiert |
 | – | Persönliche Übersicht (Dashboard) und projektweites Designsystem „Werkbank“ | Implementiert |
-| 5.1–5.2 | Einsatzplanung und optionale CalDAV-Anbindung | Geplant |
-| 6.1–6.2 | Erweiterte Dokumentablage und optionales Kundenportal | Geplant |
-| 7.1–7.2 | Optionale Lexware-API und E-Mail-Versand | Geplant |
+| 5.0–5.9 | Abrechnungsmanagement: Abrechnungsvorbereitung, externe Lexware-Belege, Korrekturen, Teil-/Abschlags-/Schlussrechnungen, kaufmännischer Abschluss (keine Rechnungsstellung) | Konzept zur Abnahme ([BILLING_CONCEPT.md](BILLING_CONCEPT.md)), Umsetzung geplant |
+| 6 | Nachkalkulation und Wirtschaftlichkeit | Geplant |
+| 7.1–7.2 | Einsatzplanung und optionale CalDAV-Anbindung | Geplant |
+| 8.1–8.2 | Erweiterte Dokumentablage und optionales Kundenportal | Geplant |
+| 9.1–9.2 | Optionale Lexware-API und E-Mail-Versand | Geplant |
 
 Die Reihenfolge und der Funktionsumfang können sich während der Entwicklung ändern.
 
