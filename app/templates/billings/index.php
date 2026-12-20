@@ -32,7 +32,6 @@
             <option value="unassigned">Ohne Leistungszuordnung</option>
         </select>
         <select data-sort aria-label="Sortierung"></select>
-        <span class="management-result-count" data-count></span>
         <button class="button button-light" type="button" data-reset data-icon="refresh-cw">Zurücksetzen</button>
         <div class="view-switch" role="group" aria-label="Ansicht">
             <button class="icon-button" type="button" data-list-view="table" data-icon="list" title="Tabelle" aria-label="Tabellenansicht"></button>

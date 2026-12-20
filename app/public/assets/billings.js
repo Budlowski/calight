@@ -11,7 +11,10 @@
   let reference = { kinds: {} };
 
   const orderLabel = (billing) => (billing.orderId ? `${billing.orderNumber} · ${billing.orderTitle}` : "–");
-  const dateCell = (billing) => (billing.externalDate ? format.date(billing.externalDate) : billing.date ? `<span class="muted">${esc(format.date(billing.date))}</span>` : "–");
+  // Rechnungsdatum nur bei erfassten Rechnungen; Entwürfe und vorbereitete Abrechnungen haben keins.
+  const invoiceDate = (billing) => (billing.externalDate ? esc(format.date(billing.externalDate)) : '<span class="muted">–</span>');
+  const stateDate = (billing) => (billing.status === "booked" ? `Rechnung vom ${format.date(billing.externalDate)}`
+    : billing.status === "prepared" ? `Vorbereitet am ${format.date(billing.preparedAt)}` : `Geändert am ${format.date(billing.updatedAt)}`);
   const quick = (billing) => (canWrite && billing.status === "prepared"
     ? `<button class="table-action" type="button" data-book="${esc(billing.id)}" data-icon="clipboard-check">Rechnung erfassen</button>` : "");
 
@@ -23,26 +26,27 @@
         <span>${esc(billing.kindLabel)}${billing.externalNumber ? ` · Rechnung ${esc(billing.externalNumber)}` : ""}</span>
         <span>${esc(billing.customerName)}</span>
         <span>${esc(orderLabel(billing))}</span>
-        <span>${esc(B.money(B.amount(billing)))} netto${billing.externalDate ? ` · ${esc(format.date(billing.externalDate))}` : ""}</span>
+        <span>${B.amountHtml(billing)}${billing.status === "draft" && !billing.lineCount ? "" : " netto"} · ${esc(stateDate(billing))}</span>
       </div>
       <div class="management-card-badges">${B.flags(billing)}${quick(billing)}</div>
     </article>`;
 
   const renderTable = (items, header) => `
     <thead><tr>
-      ${header("number", "Nummer", "cell-number")}<th class="cell-text">Bezeichnung</th>${header("customer", "Kunde", "cell-text")}${header("order", "Auftrag", "cell-number")}
-      <th class="cell-text">Rechnung</th>${header("date", "Belegdatum", "cell-date")}<th class="cell-status">Status</th>${header("amount", "Netto", "cell-money")}<th class="cell-actions"></th>
+      ${header("number", "Nummer", "cell-number")}<th class="cell-text cell-title">Bezeichnung</th>${header("customer", "Kunde", "cell-text")}${header("order", "Auftrag", "cell-number")}
+      <th class="cell-text">Rechnung</th>${header("date", "Rechnungsdatum", "cell-date")}${header("updated", "Geändert", "cell-date")}<th class="cell-status">Status</th>${header("amount", "Netto", "cell-money")}<th class="cell-actions"></th>
     </tr></thead>
     <tbody>${items.map((billing) => `
       <tr tabindex="0" data-href="${B.href(billing)}"${billing.status === "discarded" ? ' class="billing-discarded"' : ""}>
         <td class="cell-number">${esc(B.numberLabel(billing))}</td>
-        <td class="cell-text" title="${esc(billing.title)}">${esc(billing.title)}<small class="muted"> · ${esc(billing.kindLabel)}</small></td>
+        <td class="cell-text cell-title" title="${esc(billing.title)}"><span>${esc(billing.title)}</span><small class="muted">${esc(billing.kindLabel)}</small></td>
         <td class="cell-text" title="${esc(billing.customerName)}">${esc(billing.customerName)}</td>
         <td class="cell-number" title="${esc(orderLabel(billing))}">${billing.orderId ? esc(billing.orderNumber) : "–"}</td>
         <td class="cell-text">${billing.externalNumber ? esc(billing.externalNumber) : '<span class="muted">–</span>'}</td>
-        <td class="cell-date">${dateCell(billing)}</td>
+        <td class="cell-date">${invoiceDate(billing)}</td>
+        <td class="cell-date">${esc(format.date(billing.updatedAt))}</td>
         <td class="cell-status"><span class="purchase-status-stack">${B.statusBadge(billing)}${B.flags(billing)}</span></td>
-        <td class="cell-money">${esc(B.money(B.amount(billing)))}</td>
+        <td class="cell-money">${B.amountHtml(billing)}</td>
         <td class="cell-actions">${quick(billing)}</td>
       </tr>`).join("")}</tbody>`;
 
@@ -59,13 +63,13 @@
       issue: root.querySelector("[data-issue-filter]"),
     },
     sortSelect: root.querySelector("[data-sort]"),
-    count: root.querySelector("[data-count]"),
+    // Ergebnisanzeige wie in den Rapporten: Bereich und Gesamtzahl unter der Liste.
     reset: root.querySelector("[data-reset]"),
     message,
     defaultSort: "updated",
     sorts: {
       updated: { label: "Zuletzt geändert", type: "date", dir: "desc" },
-      date: { label: "Belegdatum", type: "date", dir: "desc" },
+      date: { label: "Rechnungsdatum", type: "date", dir: "desc" },
       number: { label: "Nummer", dir: "asc" },
       customer: { label: "Kunde", dir: "asc" },
       order: { label: "Auftrag", dir: "asc" },

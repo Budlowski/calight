@@ -15,6 +15,7 @@
             </div>
             <div class="measurement-actions work-report-header-actions">
                 <div class="order-detail-actions" data-actions></div>
+                <span class="measurement-dirty-hint" data-dirty-hint hidden>Ungespeicherte Änderungen</span>
             </div>
         </div>
         <dl class="project-facts" data-facts></dl>
@@ -23,7 +24,7 @@
     <section class="card form-stack" data-content-section>
         <div class="step-section-heading">
             <span class="section-icon" data-icon="badge-euro" aria-hidden="true"></span>
-            <div><h2>Abrechnung</h2><small data-content-hint></small></div>
+            <div><h2>Positionen</h2><small data-content-hint></small></div>
             <div class="step-section-actions" data-content-actions></div>
         </div>
         <div data-content></div>

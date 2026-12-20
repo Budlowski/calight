@@ -526,6 +526,15 @@
         if (personId) load(true, personId);
       });
     }
+    // Hinweis unter der Anschrift, wenn kein geeigneter Vorschlag existiert (z. B. nur Lieferadressen).
+    let addressNotice = null;
+    if (address) {
+      addressNotice = document.createElement("small");
+      addressNotice.className = "muted partner-address-notice";
+      addressNotice.hidden = true;
+      (address.closest("label") || address.parentElement)?.append(addressNotice);
+      address.addEventListener("change", () => { if (addressNotice.textContent) addressNotice.hidden = address.value !== ""; });
+    }
     const fill = (target, options, value, empty) => {
       target.innerHTML = (empty ? `<option value="">${Calight.esc(empty)}</option>` : "") + options.join("");
       if ([...target.options].some((option) => option.value === value)) target.value = value;
@@ -561,8 +570,15 @@
         if (address) {
           const options = info.addresses.map((entry) => `<option value="${Calight.esc(entry.key)}">${Calight.esc(addressLabel(entry))}</option>`);
           if (!reset && keepAddress && !info.addresses.some((entry) => entry.key === keepAddress)) options.push(`<option value="${Calight.esc(keepAddress)}">${Calight.esc(keepAddressLabel || "Bisherige Anschrift")}</option>`);
-          fill(address, options, reset ? info.suggestedAddress : keepAddress || info.suggestedAddress, info.addresses.length ? "" : "Keine Anschrift hinterlegt");
-          address.disabled = select.disabled || info.addresses.length < 2;
+          // Ohne Vorschlag (Kunde nur mit Lieferadressen) keine stille Vorauswahl: bewusst wählen lassen.
+          const choose = info.addresses.length > 0 && !info.suggestedAddress;
+          fill(address, options, reset ? info.suggestedAddress : keepAddress || info.suggestedAddress,
+            info.addresses.length ? (choose ? "Anschrift bitte auswählen" : "") : "Keine Anschrift hinterlegt");
+          address.disabled = select.disabled || address.options.length < 2;
+          if (addressNotice) {
+            addressNotice.textContent = info.addressNotice || "";
+            addressNotice.hidden = !info.addressNotice || address.value !== "";
+          }
         }
         onLoad?.(info);
       } catch (error) {
