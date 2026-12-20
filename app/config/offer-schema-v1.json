@@ -111,6 +111,7 @@
                 },
                 "sourceServiceId": { "type": ["string", "null"] },
                 "sourceServiceNumber": { "type": ["string", "null"] },
+                "internalNote": { "type": "string", "maxLength": 5000 },
                 "calculation": { "type": ["object", "null"] }
             },
             "additionalProperties": false

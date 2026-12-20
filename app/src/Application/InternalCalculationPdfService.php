@@ -110,6 +110,8 @@ final readonly class InternalCalculationPdfService
             if($incomplete)$markers[]='[Kalkulation unvollständig]';
             $title=trim(implode(' ',$markers).' '.(string)$node['shortText']);
             $titleLines=$this->wrap($title,70);
+            // Interner Vermerk: nur in diesem internen Druck, nie im Kunden-PDF.
+            $noteLines=trim((string)($node['internalNote']??''))!==''?$this->wrap('Vermerk: '.trim((string)$node['internalNote']),95):[];
             $componentRows=[];
             foreach($components as $index=>$component){
                 $label=(string)($component['name']??'Unbenannter Baustein').' · '.$this->typeLabel((string)($component['calculationType']??''));
@@ -117,7 +119,7 @@ final readonly class InternalCalculationPdfService
                 $componentRows[]=['index'=>$index,'component'=>$component,'lines'=>$lines,'height'=>max(13.0,count($lines)*9.0+2.0)];
             }
             $componentsHeight=array_sum(array_column($componentRows,'height'));
-            $height=52+count($titleLines)*10+$componentsHeight;
+            $height=52+count($titleLines)*10+count($noteLines)*9+$componentsHeight;
             if($height<=($top-$bottom-45))$ensure($height);
             else $ensure(55+count($titleLines)*10);
             $baseline=$y;
@@ -127,6 +129,8 @@ final readonly class InternalCalculationPdfService
             $this->rightText($pdf,$right-72,$baseline,$font,$numbers->money((string)($calculation['effectiveUnitPrice']??'0')));
             $this->rightText($pdf,$right,$baseline,$font,$numbers->money((string)($calculation['positionTotal']??'0')),true);
             $y-=2;
+            foreach($noteLines as $line){$ensure(12);$pdf->text($left+42+min($row['depth'],3)*7,$y,$font-1,$line,false,'.55 .3 .05');$y-=9;}
+            if($noteLines!==[])$y-=3;
 
             $componentHeader=function()use($pdf,&$y,$left,$right,$font):void{
                 $pdf->text($left+50,$y,$font-1,'Kalkulationsbaustein / Typ',true,'.35 .4 .45');

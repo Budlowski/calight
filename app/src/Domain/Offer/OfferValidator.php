@@ -135,7 +135,7 @@ final class OfferValidator
             $errors[] = $path . '.type muss title, position oder text sein.';
             return;
         }
-        $this->rejectUnknown($node,['id','type','positionType','workStatus','shortText','longText','trailingText','quantity','unit','manualUnitPrice','components','sourceServiceId','sourceServiceNumber','calculation'],$path,$errors);
+        $this->rejectUnknown($node,['id','type','positionType','workStatus','shortText','longText','trailingText','quantity','unit','manualUnitPrice','components','sourceServiceId','sourceServiceNumber','internalNote','calculation'],$path,$errors);
 
         if (!in_array($node['positionType'] ?? null, ['normal', 'bedarf', 'alternative'], true)) {
             $errors[] = $path . '.positionType ist ungueltig.';
@@ -150,6 +150,10 @@ final class OfferValidator
         }
         if (!is_string($node['longText'] ?? null)) {
             $errors[] = $path . '.longText muss Text sein.';
+        }
+        if (array_key_exists('internalNote', $node)
+            && (!is_string($node['internalNote']) || mb_strlen($node['internalNote']) > 5000)) {
+            $errors[] = $path . '.internalNote muss Text mit höchstens 5000 Zeichen sein.';
         }
         if (($node['sourceServiceId'] ?? null) !== null
             && (!is_string($node['sourceServiceId']) || !Uuid::isValid($node['sourceServiceId']))) {
