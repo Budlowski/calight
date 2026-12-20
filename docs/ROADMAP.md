@@ -43,7 +43,8 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 5.1 | Trennung operativer Auftragsstatus / kaufmännischer Abschluss, Migration „Abgerechnet“ → Altbestand, Sperrmatrix zentral und per Trigger, Schutz vor unbemerktem Ersatz bewerteter Rapporte | Implementiert (`0065`, `0066`), auf OMV migriert, getestet und abgenommen (20.12.2026) |
 | 5.2 | Abrechnungsverwaltung: Menü „Abrechnungen“, Reiter „Abrechnung“ im Auftrag, Entwurf/Vorbereiten/Rechnung erfassen/Verwerfen, Nacherfassung bestehender Rechnungen (auch an abgeschlossenen Aufträgen), Abschlagsrechnungen als Beträge, Berichtigung mit Verlauf, Rechnungs-PDF, Prüfstand Altbestand, Modul `billing`, Rechte `billing.read`/`billing.write`; herstellerneutral | Implementiert (`0067`; `BILLING_CONCEPT.md` Abschnitt 19), PHP-Tests und Migration auf OMV ausstehend |
 | 5.2.1 | Bedienkonzept und Bereinigung der Abrechnung: Auftragskontext in den Dialogen, Übernahme vorbereiteter Abrechnungen bei der Rechnungserfassung, überarbeiteter Editor mit gemeinsamer Aktionsleiste, Rechnungsanschrift ohne Lieferadressen, Kennzahlen je Auftragsart, Listenangleichung, „Leistungsbewertung“ im Rapport; Review-Fehler behoben (Nummernschlüssel, Modulabschaltung, Sortierung) | Implementiert (`0068`; `BILLING_CONCEPT.md` Abschnitt 20), PHP-Tests und Migration auf OMV ausstehend |
-| 5.3–5.9 | Abrechnungsmanagement: Korrekturen, Rapporte, Aufmaße, Schlussrechnungen, Leistungsnachweise, Übersicht, Abnahme | Geplant (Reihenfolge und Entscheidungen in `BILLING_CONCEPT.md` Abschnitte 17 und 18) |
+| 5.4 | Rapportabrechnung (vor 5.3 vorgezogen): Entwurf direkt aus bewerteten Rapporten, abrechenbare Leistungen im Auftrag mit „Auswahl abrechnen“, „Rapporte übernehmen“ im Editor, Abrechnungsart und abrechenbare Menge je Position, Reservierung beim Vorbereiten, nachträgliche Leistungszuordnung zu erfassten Rechnungen (auch nach Abschluss), Doppelabrechnungsschutz per Dienst und Trigger, Korrekturrapporte nur bewusst | Implementiert (`0069`; `BILLING_CONCEPT.md` Abschnitt 21), PHP-Tests und Migration auf OMV ausstehend |
+| 5.3, 5.5–5.9 | Abrechnungsmanagement: Korrekturen, Aufmaße, Schlussrechnungen, Leistungsnachweise, Übersicht, Abnahme | Geplant (Reihenfolge und Entscheidungen in `BILLING_CONCEPT.md` Abschnitte 17 und 18; geänderte Reihenfolge: 5.4 vor 5.3) |
 | 6 | Nachkalkulation und Wirtschaftlichkeit (Soll-/Ist-Vergleich, Ist-Kosten, Erlöse, Deckungsbeiträge, Prognosen) | Geplant, setzt Phase 5 voraus |
 | 7.1–7.2 | Einsatzplanung und optionale CalDAV-Anbindung (bisher Phase 5) | Geplant |
 | 8.1–8.2 | Erweiterte Dokumentablage und optionales Kundenportal (bisher Phase 6) | Geplant |
@@ -560,7 +561,7 @@ Verbindliche Planung: [`CONTACTS_CONCEPT.md`](CONTACTS_CONCEPT.md). Die frühere
 
 **Vor 4.1:** Bestandsabfragen auf einer Kopie des Produktivbestands (Konzept 10.2). Der Übernahmeschritt ist ein eigenständiger Konsolenbefehl `contacts:migrate` (entschieden).
 
-## Phase 5 – Abrechnungsmanagement (in Umsetzung: 5.1 und 5.2 umgesetzt)
+## Phase 5 – Abrechnungsmanagement (in Umsetzung: 5.1, 5.2, 5.2.1 und 5.4 umgesetzt)
 
 Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanalyse, Statusmodell, Sperrmatrix, Datenmodell, Berechnungsregeln, Migration, Entscheidungen E1–E18). Architektur und Phasenaufteilung am 20.12.2026 freigegeben; jede Teilphase wird einzeln freigegeben.
 
@@ -574,12 +575,14 @@ Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanaly
 | 5.1 | Trennung von Auftragsstatus (Offen, In Bearbeitung, Abgeschlossen) und kaufmännischem Abschluss; Migration bisher „Abgerechnet“ → abgeschlossen + kaufmännisch abgeschlossen (Altbestand) mit unveränderten Schutzmechanismen; `OrderWorkRules` auf Auftragszustand; Schließen bekannter Lücken (Rapportbewertung und Nachträge ohne Statusprüfung). Ohne Abrechnungsfunktion. |
 | 5.2 | Abrechnungsverwaltung (Menü „Abrechnungen“, Reiter „Abrechnung“ im Auftrag), externe Rechnungen aus beliebiger Buchhaltungssoftware, Nacherfassung bestehender Rechnungen, Vorbereiten/Reservieren, Abschlagsrechnungen als Betragsbelege, Modul `billing` aktivierbar, Rechte `billing.*` |
 | 5.3 | Rechnungskorrekturen, Gutschriften, Stornos, Ersatzrechnungen, Abrechnungsgutschriften des Auftraggebers, Ausbuchung nicht berechneter Leistungen; Freigaberegeln je Grund |
-| 5.4 | Abrechnung aus Rapporten (Teilmengen, Sperre der Wiedereröffnung abgerechneter Bewertungen, Korrekturhinweise); verbindlich: automatische Leistungsübernahme mit Vorauswahl, Leistungszeitraum aus tatsächlichen Leistungstagen, Abrechnungsart je Leistung (nach Aufwand, pauschal, im Auftrag enthalten, Gewährleistung, Kulanz, intern, reiner Nachweis), nachträgliche Leistungszuordnung zu erfassten Rechnungen ohne neuen Erlös (eigene Zuordnungstabelle) – `BILLING_CONCEPT.md` 20.3 |
+| 5.4 | **Umgesetzt (vor 5.3 vorgezogen, `BILLING_CONCEPT.md` Abschnitt 21).** Abrechnung aus Rapporten (Teilmengen, Sperre der Wiedereröffnung abgerechneter Bewertungen, Korrekturhinweise); verbindlich: automatische Leistungsübernahme mit Vorauswahl, Leistungszeitraum aus tatsächlichen Leistungstagen, Abrechnungsart je Leistung (nach Aufwand, pauschal, im Auftrag enthalten, Gewährleistung, Kulanz, intern, reiner Nachweis), nachträgliche Leistungszuordnung zu erfassten Rechnungen ohne neuen Erlös (eigene Zuordnungstabelle) – `BILLING_CONCEPT.md` 20.3 |
 | 5.5 | Abrechnung aus Aufmaßen einschließlich Teilmengen, kumulativ gerundeter Nachlass, Schutz bei Aufmaßkorrekturen |
 | 5.6 | Schlussrechnungen mit Abschlagsverrechnung (Gesamt- oder Restrechnung), Teil- und Sammelrechnungen |
 | 5.7 | Leistungsnachweise/Abrechnungsaufstellung als PDF und Anlagen, Dokumentprojektion |
 | 5.8 | Übersicht (Kennzahl „Abrechnung offen“, Handlungsbedarf), Auftragsfilter, Export, Prüfung des Altbestands |
 | 5.9 | Gesamtreview, Datenbereinigung, Dokumentation, Abnahme |
+
+**Geänderte Reihenfolge (20.12.2026):** 5.4 (Rapportabrechnung) wurde vor 5.3 umgesetzt. Aus 5.3 vorgezogen sind nur die Grundlagen für spätere Korrektur- und Freigabelogik (Verbrauch aus Belegzeilen und Zuordnungen, Aufhebung nur als Gegenbuchung); die vollständige Gutschriften- und Stornoverwaltung bleibt Teil von 5.3.
 
 **Spätere Ausbauten (nicht Teil von Phase 5):** operativer Auftragsstatus „Storniert“ (E1, erfordert Neuaufbau der Tabelle `orders`); Verrechnungssätze für Regieleistungen (E18).
 

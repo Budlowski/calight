@@ -1069,3 +1069,159 @@ Zwischenschritt nach dem ersten Praxistest von 5.2 (Migration `0068_billing_numb
 **Nachträgliche Leistungszuordnung.** Bereits erfassten externen Rechnungen (auch nacherfassten, Zeile `unassigned_amount`) können später Rapporte und Aufmaße ganz oder teilweise zugeordnet werden: keine neue Rechnung, kein zusätzlicher Erlös, Rechnungsbeträge und unveränderliche Belegdaten unverändert, Doppelabrechnung verhindert, jede Zuordnung protokolliert.
 
 *Eignung des 5.2-Datenmodells:* Belegzeilen sind ab dem Vorbereiten per Trigger eingefroren; eine Zuordnung darf daher **nicht** als neue Belegzeile umgesetzt werden. Erforderlich ist eine eigene additive Tabelle (z. B. `billing_allocations`: Beleg, Rapport-/Aufmaßposition, Menge/Betrag, Zeitpunkt, Benutzer, Begründung, Aufhebung nur als Gegenbuchung) samt Eindeutigkeitsprüfung gegen bereits abgerechnete Positionen (`billing_lines.work_report_billing_item_id` und Zuordnungen gemeinsam). Der zugeordnete Betrag reduziert den Anteil „ohne Leistungszuordnung“ in `BillingCalculator`, nie den Rechnungsbetrag. Die Sperre der Wiedereröffnung abgerechneter Bewertungen muss beide Quellen berücksichtigen.
+
+## 21. Phase 5.4 (vorgezogen) – Rapportabrechnung
+
+Phase 5.4 wurde vor 5.3 umgesetzt; die Phasennummern bleiben unverändert (ROADMAP). Grundlage sind die verbindlichen Anforderungen aus 20.3.
+
+### 21.1 Abhängigkeiten zu Phase 5.3
+
+Die Rapportabrechnung benötigt aus 5.3 nur zwei Grundlagen, die jetzt mit umgesetzt sind:
+
+1. **Verbrauch statt Belegzeilen.** Der Abrechnungsstand einer Rapportposition wird aus Belegzeilen (`billing_lines.line_kind = 'work_report_item'`) und aus Zuordnungen (`billing_allocations`) gemeinsam berechnet. Spätere Korrekturen, Gutschriften und Stornos (5.3) setzen hier mit eigenen Belegarten an: Sie geben Leistungen nur über ausdrücklich gewählte Freigaben wieder frei (Grundsatz aus Abschnitt 8.4, unverändert).
+2. **Aufhebung nur als Gegenbuchung.** Zuordnungen werden nie gelöscht oder geändert, sondern begründet durch eine Gegenbuchung aufgehoben. Das ist dasselbe Muster, das 5.3 für Korrekturbelege nutzt.
+
+Nicht vorgezogen und weiterhin Teil von 5.3: Rechnungskorrekturen, Gutschriften, Stornos, Ersatzrechnungen, Ausbuchungen und deren Freigaberegeln. Bis dahin kann eine reservierte Leistung nur durch Verwerfen der vorbereiteten Abrechnung freigegeben werden. Eine abgerechnete Leistung lässt sich nicht freigeben; die einzige Ausnahme ist die Aufhebung einer nachträglichen Zuordnung.
+
+### 21.2 Datenmodell (Migration `0069_work_report_billing`, additiv)
+
+**Abrechnungsart**
+
+- `work_reports.billing_mode` ist die Vorgabe des Rapports, Standard `effort`.
+- `work_report_billing_items.billing_mode` ist die Abweichung je Position; `NULL` bedeutet „wie Rapport“.
+- Arten: `effort` (Nach Aufwand), `flat` (Pauschal), `included` (Im Auftrag enthalten), `warranty` (Gewährleistung), `goodwill` (Kulanz), `internal` (Interne Leistung), `proof_only` (Reiner Leistungsnachweis).
+- Abrechenbar sind nur `effort` und `flat`.
+
+**Abrechenbare Menge**
+
+- `work_report_billing_items.billable_quantity` ist die abrechenbare Menge; `NULL` bedeutet die volle bewertete Menge.
+- Die bewertete Menge (`quantity`) und `line_total` bleiben unverändert. Der Rapportnettobetrag (`net_total`) bleibt der bewertete Betrag.
+- Die Arbeitszeilen des Leistungsnachweises werden nie verändert. Beispiel: 6 h geleistet, davon 4 h abrechenbar, 2 h als eigene Position „Kulanz“ bzw. als Differenz der abrechenbaren Menge.
+
+**Nachträgliche Zuordnungen (`billing_allocations`)**
+
+- Felder: Beleg, Auftrag, Rapport, Bewertungsposition, Richtung (`allocate`/`reverse`), Menge, Einzelpreis, Betrag, Begründung, Benutzer und Zeitpunkt.
+- Zuordnungen gibt es nur zu gebuchten Belegen.
+- Eine Gegenbuchung verweist genau einmal auf ihre Zuordnung (eindeutig), hat dieselbe Menge und denselben Betrag und braucht eine Begründung.
+- Zuordnungen sind unveränderlich, außer durch die Systembereinigung (`system_purge_guard`).
+- Die Tabelle ist zugleich das Protokoll. `billing_events` wurde nicht erweitert, weil dessen CHECK-Liste nur durch einen Tabellenneubau änderbar wäre.
+
+**Trigger**
+
+- Rapportzeilen gehören immer zum Rapport und zum Auftrag ihrer Zeile.
+- Vorbereiten und Zuordnen prüfen die Kapazität: abrechenbare Menge ≥ vorbereitet + gebucht + Zuordnungen. Das gilt auch bei gleichzeitigen Vorgängen (`calight_work_report_overbilled`).
+- Reservierte, gebuchte oder zugeordnete Bewertungen lassen sich nicht wieder öffnen, und ihre Abrechnungsart, Positionen und Löschungen sind gesperrt (`calight_work_report_billed`).
+- Systembereinigung: `billing_allocations` gehört zum Bereich „Abrechnungen“.
+
+### 21.3 Berechnung und Status
+
+Die einzige Berechnungsstelle ist `Domain\Billing\WorkReportBillingState`; die Daten liefert `WorkReportBillingRepository`. Je Position gilt:
+
+- **abrechenbar:** Menge × Preis bei abrechenbarer Art, sonst 0.
+- **reserviert:** Zeilen vorbereiteter Abrechnungen.
+- **abgerechnet:** Zeilen gebuchter Abrechnungen sowie Zuordnungen abzüglich Gegenbuchungen.
+- **verfügbar:** abrechenbar − reserviert − abgerechnet, nie negativ.
+
+**Entwürfe reservieren nichts.**
+
+Der Abrechnungsstatus des Rapports ist vom Bearbeitungsstatus getrennt:
+
+| Status | Bedingung |
+|---|---|
+| Noch nicht bewertet | Rapport noch nicht bewertet |
+| Abrechenbar | Abrechenbare Menge vorhanden, noch nichts reserviert oder abgerechnet |
+| Teilweise abgerechnet | Teile reserviert oder abgerechnet, Rest noch verfügbar |
+| Zur Abrechnung vorbereitet | Nichts mehr verfügbar, ein Teil davon nur reserviert |
+| Vollständig abgerechnet | Nichts mehr verfügbar, alles abgerechnet |
+| Nicht abrechenbar | Keine abrechenbare Menge, mindestens eine Position nicht „Im Auftrag enthalten“ |
+| Vertraglich enthalten | Alle Positionen „Im Auftrag enthalten“ |
+
+**Auswirkung auf `BillingCalculator`**
+
+- Zugeordnete Beträge mindern je Beleg nur den Anteil „ohne Leistungszuordnung“.
+- Sie erhöhen die abgerechnete Leistung (`billedPerformanceNetTotal`, `allocatedNetTotal`), nie den berechneten Betrag.
+
+**Kennzahlen eines Regieauftrags**
+
+- bewertete Leistungen (gültige Fassungen),
+- abrechenbar,
+- abgerechnet,
+- zur Abrechnung vorbereitet,
+- noch abrechenbar.
+
+Ersetzte Fassungen zählen nur mit dem, was bereits reserviert oder abgerechnet ist.
+
+### 21.4 Abläufe
+
+**1. Vom Rapport** (Kopfaktion „Abrechnung vorbereiten“, `POST /api/billings/from-work-reports`)
+
+- Gibt es noch keinen Entwurf, entsteht der Entwurf direkt ohne Zwischendialog. Gibt es bereits einen Entwurf zum Auftrag, wird er zur Weiterverwendung angeboten.
+- Vorbelegt werden:
+  - Auftrag, Kunde und Empfänger aus der Auftragsvorgabe, dazu Objekt und Anschrift;
+  - Bezeichnung „Auftragstitel – Rapport RP…“;
+  - Leistungszeitraum aus den Arbeitszeilen (Fallback: Rapportzeitraum);
+  - je Position die verfügbare Menge mit Einheit und Preis aus der Leistungsbewertung;
+  - der Leistungsnachweis als verknüpftes Dokument (Rapport-PDF).
+
+**2. Auftragsreiter „Abrechnung“**
+
+- Abschnitt „Abrechenbare Leistungen aus Rapporten“ mit Nummer, Zeitraum, Arbeiten, Bewertung, bewertet, abgerechnet, vorbereitet, noch abrechenbar und Abrechnungsstatus.
+- Einzel- und Gesamtauswahl mit „Auswahl abrechnen“.
+- „Bewerten“ öffnet die Leistungsbewertung am Rapport (`#leistungsbewertung`).
+- Vollständig abgerechnete Rapporte sind ausblendbar.
+- Ungeprüfte Altaufträge: Neue Rapportabrechnungen sind gesperrt, bis bestehende Rechnungen geklärt sind; Zuordnungen bleiben möglich.
+
+**3. Dialog „Abrechnung vorbereiten“ und Editor**
+
+- Nach der Auftragswahl werden die Rapporte angeboten. Vorauswahl nur bei genau einem vollständig verfügbaren Rapport eines geprüften Regieauftrags.
+- Im Editor fügt „Rapporte übernehmen“ (neben „Position hinzufügen“) Rapportzeilen hinzu, auch zu bestehenden Entwürfen.
+- Rapportzeilen behalten Rapportverweis, Einheit und Preis aus der Bewertung. Beschreibung und Menge sind änderbar (Teilabrechnung).
+- Manuelle Positionen bleiben möglich.
+
+**4. Vorbereiten**
+
+In derselben Transaktion (`BEGIN IMMEDIATE`) wird erneut geprüft:
+
+- Die Position existiert noch und der Preis ist unverändert; sonst ist die Zeile „Bewertung geändert“ und muss neu übernommen werden.
+- Der Rapport ist bewertet und nicht ersetzt.
+- Die angeforderte Menge, summiert über Mehrfachnennungen im Entwurf, ist ≤ verfügbar.
+
+Danach sichert der Trigger die Prüfung zusätzlich ab.
+
+**5. Nachträgliche Zuordnung** (`POST /api/billings/{id}/allocations`, Aufhebung `…/allocations/{a}/reverse`)
+
+- Erreichbar aus dem Rapport, dem Auftrag, der Abrechnungsseite und direkt nach „Bestehende Rechnung erfassen“.
+- Teilmengen sind möglich; eine Rechnung kann mehrere Rapporte abdecken, und ein Rapport kann auf mehrere Rechnungen verteilt werden.
+- Liegt die Summe über dem noch nicht zugeordneten Rechnungsbetrag, ist eine Bestätigung nötig (z. B. bei einem Nachlass).
+- Zuordnungen sind auch an kaufmännisch abgeschlossenen Aufträgen möglich, ohne Wiedereröffnung und ohne Aufhebung der Sperren.
+
+**6. Korrekturrapporte (E13)**
+
+- Ein Korrekturrapport zu einem bereits reservierten oder abgerechneten Rapport übernimmt nichts automatisch.
+- Er wird nicht vorausgewählt und trägt den Hinweis „Korrektur zu bereits abgerechnetem Rapport …“.
+- Übernahme und Vorbereiten verlangen eine ausdrückliche Bestätigung; abzurechnen ist nur die Differenz.
+- Ersetzte Fassungen können nicht neu abgerechnet werden.
+
+**7. Leistungsbewertung**
+
+- Sie bleibt am Rapport mit derselben Funktion und denselben Positionen und wird aus Auftrag und Abrechnung verlinkt.
+- Je Rapport gibt es eine Vorgabe der Abrechnungsart, je Position eine abweichende Art und eine abrechenbare Menge.
+- Ist die Bewertung reserviert oder abgerechnet, ist „Bearbeiten“ gesperrt.
+
+**8. Rapportliste**
+
+Filter „Abrechnungsstand“, nur mit Preisrecht: noch nicht bewertet, noch abrechenbar, abrechenbar, teilweise, vollständig, nicht abrechenbar.
+
+**Rechte**
+
+- Alle Rapportabrechnungs-Routen liegen unter `/api/billings` und verlangen `billing.read` bzw. `billing.write` jeweils mit `commercial.read`.
+- Das Modul `billing` muss aktiv sein.
+- Bewertungsänderungen verlangen weiterhin `workreports.process`.
+
+### 21.5 Offene Punkte
+
+- Aufmaßleistungen (5.5) nutzen dasselbe Muster (Zeilen plus `billing_allocations`) mit einer eigenen Positionsreferenz; die Tabelle trägt dafür bisher nur Rapportpositionen.
+- Freigabe abgerechneter Leistungen über Korrekturbelege (5.3).
+- Abrechnungsaufstellung bzw. Leistungsnachweis als gemeinsames PDF (5.7). Heute wird je Rapport das vorhandene Rapport-PDF verlinkt.
+- Der Listenfilter „Abrechnungsstand“ nutzt eine SQL-Fassung derselben Regeln (Toleranz 0,0005 Mengeneinheiten); maßgeblich ist `WorkReportBillingState`.
+- Sammelrechnungen über mehrere Aufträge (5.6).
