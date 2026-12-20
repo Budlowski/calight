@@ -243,7 +243,18 @@
       const hint = overview.reviewPending ? "Abrechnungsstand noch ungeprüft" : available ? "" : "Keine weiteren abrechenbaren Rapportleistungen";
       button.disabled = hint !== "";
       button.title = hint;
-      if (hint) button.insertAdjacentHTML("afterend", `<small class="muted billing-reports-hint">${esc(hint)}</small>`);
+      editor.querySelectorAll("[data-reports-hint]").forEach((element) => element.remove());
+      if (overview.reviewPending) {
+        // Gesperrt mit Lösungsweg: Prüfung im Auftrag (neuer Tab), damit ungespeicherte Eingaben hier erhalten bleiben.
+        button.closest(".billing-line-actions").insertAdjacentHTML("afterend", `<div class="notice notice-warning billing-reports-review" data-reports-hint>
+          <p><strong>Rapportleistungen können noch nicht übernommen werden.</strong> Der Abrechnungsstand dieses Auftrags ist ungeprüft: Bereits gestellte Rechnungen erst im Auftrag erfassen bzw. zuordnen und den Stand als geprüft markieren.</p>
+          <a class="button button-light button-small" href="${Calight.paths.order(billing.order.id)}#billing" target="_blank" rel="noopener" data-icon="clipboard-check">Abrechnungsstand prüfen</a>
+          <small class="muted">Öffnet den Auftrag in einem neuen Tab; dieser Entwurf bleibt geöffnet. Nach der Prüfung wird die Aktion hier automatisch freigegeben.</small></div>`);
+        if (!editor.dataset.reviewWatch) {
+          editor.dataset.reviewWatch = "1";
+          document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && editor.isConnected) checkReports(editor); });
+        }
+      } else if (hint) button.insertAdjacentHTML("afterend", `<small class="muted billing-reports-hint" data-reports-hint>${esc(hint)}</small>`);
     } catch {
       // Ohne Prüfergebnis bleibt die Aktion verfügbar; addReports meldet den Grund.
     }

@@ -69,6 +69,10 @@
     search.addEventListener('input',updateLv);
     lvFilter.addEventListener('change',updateLv);
     updateLv();
+    // Tatsächliche Höhe der fixierten Werkzeugleiste (Umbruch, Zoom) für den fixierten Tabellenkopf.
+    const toolbar=lv.querySelector('.order-lv-toolbar');
+    const syncToolbar=()=>lv.style.setProperty('--order-lv-toolbar-height',`${Math.ceil(toolbar.getBoundingClientRect().height)}px`);
+    if(toolbar){syncToolbar();if('ResizeObserver' in window)new ResizeObserver(syncToolbar).observe(toolbar);else addEventListener('resize',syncToolbar);}
     lv.addEventListener('click',event=>{
       const toggle=event.target.closest('[data-lv-toggle]');
       if(toggle){const id=toggle.dataset.lvToggle;collapsed.has(id)?collapsed.delete(id):collapsed.add(id);updateLv();return;}
@@ -76,6 +80,7 @@
       if(detail){const open=detail.getAttribute('aria-expanded')!=='true';detail.setAttribute('aria-expanded',String(open));document.getElementById(detail.getAttribute('aria-controls')).hidden=!open;return;}
       if(event.target.closest('[data-lv-collapse-all]')){titles.forEach(title=>collapsed.add(title.dataset.lvTitle));updateLv();}
       if(event.target.closest('[data-lv-expand-all]')){collapsed.clear();updateLv();}
+      if(event.target.closest('[data-lv-reset]')){search.value='';lvFilter.value='';updateLv();search.focus();}
     });
   }
 

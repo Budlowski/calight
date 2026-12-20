@@ -31,11 +31,11 @@ $money=static function(?string $value):string{
         <div class="page-heading order-detail-heading">
             <div class="order-heading-main">
                 <h1><span class="order-heading-number"><?= $escape($order['orderNumber']) ?></span><span aria-hidden="true"> · </span><span data-order-title><?= $escape($order['title']) ?></span></h1>
-                <div class="document-status-line"><span class="status-badge status-<?= $escape($order['status']) ?>" title="Operativer Status"><?= $escape($labels[$order['status']]) ?></span><?php if($canSeeBilling&&$order['status']==='completed'): ?><?php if($billingClosed): ?><span class="status-badge status-billing-closed" title="Kaufmännischer Status<?= $billingClosure['closedAt']?' · seit '.$escape((new DateTimeImmutable($billingClosure['closedAt']))->format('d.m.Y')):'' ?>"><?= $escape($billingClosure['label']) ?></span><?php else: ?><span class="status-badge status-billing-open" title="Kaufmännischer Status"><?= $escape(\App\Application\OrderWorkRules::BILLING_OPEN_LABEL) ?></span><?php endif; ?><?php endif; ?><span><?= $escape($order['orderType']==='offer'?'Angebotsauftrag':'Regieauftrag') ?></span></div>
+                <div class="document-status-line"><span class="status-badge status-<?= $escape($order['status']) ?>" title="Operativer Status"><?= $escape($labels[$order['status']]) ?></span><?php if($canSeeBilling): ?><?php if($billingClosed): ?><span class="status-badge status-billing-closed" title="Kaufmännischer Status<?= $billingClosure['closedAt']?' · seit '.$escape((new DateTimeImmutable($billingClosure['closedAt']))->format('d.m.Y')):'' ?>"><?= $escape($billingClosure['label']) ?></span><?php else: ?><span class="status-badge status-billing-open" title="Kaufmännischer Status"><?= $escape(\App\Application\OrderWorkRules::BILLING_OPEN_LABEL) ?></span><?php endif; ?><?php endif; ?><span><?= $escape($order['orderType']==='offer'?'Angebotsauftrag':'Regieauftrag') ?></span></div>
                 <?php // Phase 5.4.2: Stammdaten dauerhaft im Kopf (auch beim Wechsel der Bereiche sichtbar). ?>
                 <dl class="order-head-facts">
                     <div><dt>Kunde</dt><dd><?php if(\App\Http\Session::can('contacts.read')): ?><a href="/customers/<?= $escape(rawurlencode((string)$order['customerId'])) ?>"><?= $escape($order['customerName']) ?></a><?php else: ?><?= $escape($order['customerName']) ?><?php endif; ?></dd></div>
-                    <div><dt>Objekt</dt><dd data-order-project><?php if($order['projectId']!==null): ?><a href="/projects/<?= $escape(rawurlencode((string)$order['projectId'])) ?>"><?= $escape(trim((string)($order['projectNumber']??'').' · '.(string)($order['projectName']??''),' ·')) ?></a><?php else: ?><span class="muted">Ohne Objekt</span><?php endif; ?></dd></div>
+                    <div><dt>Objekt</dt><dd data-order-project><?php if($order['projectId']!==null): ?><a href="/projects/<?= $escape(rawurlencode((string)$order['projectId'])) ?>"><?= $escape(trim((string)($order['projectNumber']??'').' · '.(string)($order['projectName']??''),' ·')) ?></a><?php else: ?><span class="muted">–</span><?php endif; ?></dd></div>
                     <div><dt>Auftragsdatum</dt><dd><?= $escape((new DateTimeImmutable($order['orderDate']))->format('d.m.Y')) ?></dd></div>
                     <?php if($order['orderType']==='offer'&&($order['sourceOfferId']??null)!==null): ?><div><dt>Angebot</dt><dd><a href="/offers/<?= $escape(rawurlencode((string)$order['sourceOfferId'])) ?>"><?= $escape((string)$order['sourceOfferNumber']) ?><?= $order['sourceRevision']>0?' · Rev. '.$escape((string)$order['sourceRevision']):'' ?></a></dd></div><?php endif; ?>
                 </dl>
@@ -158,7 +158,7 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
             $kpis[]=['Leistungsfortschritt',$determinable?$percent($totals['valueProgress']):'–',$determinable?'innerhalb des Vertrags, ohne Mehrmengen':'nicht bestimmbar','services:lv'];
         }
         if($billingSummary!==null)$kpis[]=['Bereits abgerechnet',$money($billingSummary['invoicedNetTotal']),$billingSummary['invoicedComplete']?$countLabel((int)$billingSummary['counts']['booked'],'erfasste Rechnung','erfasste Rechnungen'):'bekannte Teilsumme','billing'];
-        if($determinable)$kpis[]=['Prognose Endwert',$money($totals['forecastValue']),(float)$totals['overrunValue']>0?'inkl. Mehrmengen +'.$money($totals['overrunValue']):'entspricht dem Auftragswert','services:lv:overrun'];
+        if($determinable)$kpis[]=['Prognostizierter Auftragswert',$money($totals['forecastValue']),(float)$totals['overrunValue']>0?'inkl. Mehrmengen +'.$money($totals['overrunValue']):'entspricht dem Auftragswert','services:lv:overrun'];
     }elseif($commercial){
         if($reportBilling!==null&&$hasReportBilling){
             $kpis[]=['Bewertete Rapporte',$money($reportBilling['evaluatedAmount']),'davon abrechenbar '.$money($reportBilling['billableAmount']),'execution:work-reports'];
@@ -207,7 +207,7 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
                 <?php if((float)$totals['optionalValue']!==0.0): ?><div class="offer-analysis-metric"><span>Bedarfs-/Alternativpositionen</span><strong><?= $escape($money($totals['optionalValue'])) ?></strong></div><?php endif; ?>
                 <div class="offer-analysis-metric is-total"><span>Aufgemessen gesamt</span><strong><?= $escape($money($totals['measuredValue'])) ?></strong></div>
                 <?php endif; ?>
-                <div class="offer-analysis-metric"><span>Positionen begonnen / vollständig</span><strong><?= $escape($c['started'].' / '.($c['complete']+$c['overrun'])) ?> <small class="muted">von <?= $escape((string)$c['positions']) ?></small></strong></div>
+                <div class="offer-analysis-metric"><span>Positionen (<?= $escape((string)$c['positions']) ?>)</span><strong><?= $escape(($c['complete']+$c['overrun']).' vollständig · '.$c['partial'].' teilweise · '.$c['notStarted'].' offen') ?></strong></div>
                 <?php if($c['overrun']>0): ?><div class="offer-analysis-metric"><span>Davon mit Mehrmenge</span><strong><?= $escape((string)$c['overrun']) ?></strong></div><?php endif; ?>
             </div>
         </section>
@@ -260,7 +260,8 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
                 <?php if($planned!==null): ?>
                 <div class="offer-analysis-metric"><span>Kalkulierte Stunden<?= $planned['complete']?'':' (unvollständig)' ?></span><strong><?= $escape($planned['hours']!==null?$hours($planned['hours']):'unbekannt') ?></strong></div>
                 <?php endif; ?>
-                <div class="offer-analysis-metric"><span>Erfasste Stunden</span><strong><?= $escape($hours($orderHours['hours'])) ?> <small class="muted"><?= $escape($hours($orderHours['approvedHours'])) ?> festgeschrieben</small></strong></div>
+                <div class="offer-analysis-metric"><span>Erfasste Stunden</span><strong><?= $escape($hours($orderHours['hours'])) ?></strong></div>
+                <div class="offer-analysis-metric"><span>davon festgeschrieben</span><strong><?= $escape($hours($orderHours['approvedHours'])) ?></strong></div>
                 <?php if($budget!==null): $remaining=$budget-$actual; ?><div class="offer-analysis-metric<?= $remaining<0?' is-negative':'' ?>"><span><?= $remaining<0?'Budget überschritten um':'Verbleibendes Stundenbudget' ?></span><strong><?= $escape($hours((string)abs($remaining))) ?></strong></div><?php elseif($planned===null&&!$isOffer): ?><div class="offer-analysis-metric"><span>Stundenbudget</span><strong class="muted">keines (Regieauftrag)</strong></div><?php endif; ?>
                 <?php if($planned!==null&&$planned['costs']!==null): ?><div class="offer-analysis-metric"><span>Kalkulierte Kosten<?= $planned['costBasisComplete']?'':' (Kostenbasis unvollständig)' ?></span><strong><?= $escape($money($planned['costs'])) ?></strong></div><?php endif; ?>
                 <?php if(isset($orderHours['costs'])): ?><div class="offer-analysis-metric"><span>Bekannte Lohnkosten<?= $orderHours['costsComplete']?'':' (ohne Buchungen ohne Kostensatz)' ?></span><strong><?= $escape($money($orderHours['costs'])) ?></strong></div><?php endif; ?>
@@ -399,7 +400,7 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
                 </select></label>
                 <button class="button button-light button-small" type="button" data-lv-collapse-all data-icon="chevrons-up">Titel einklappen</button>
                 <button class="button button-light button-small" type="button" data-lv-expand-all data-icon="chevrons-down">Alle ausklappen</button>
-                <span class="order-lv-filter-note" data-lv-filter-note role="status" hidden>Filter aktiv · Summen gelten für den gesamten Auftrag</span>
+                <span class="order-lv-filter-note" data-lv-filter-note role="status" hidden>Filter aktiv · Summen gelten für den gesamten Auftrag <button class="button button-light button-small" type="button" data-lv-reset data-icon="x">Zurücksetzen</button></span>
             </div>
             <?php foreach($progress['sources'] as $source): ?>
             <section class="order-lv-source">
@@ -475,12 +476,6 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
             <?php if($showWork): ?><div><dt>Tagesberichte</dt><dd><strong><?= $escape((string)($dailyReportTotal??0)) ?></strong></dd></div><?php endif; ?>
             <?php if($showMaterial): ?><div><dt>Material offen</dt><dd><strong><?= $escape((string)$openMaterial) ?></strong><?= $purchaseOrders!==null?' <small class="muted">'.$escape($countLabel($purchaseTotal,'Bestellung','Bestellungen')).'</small>':'' ?></dd></div><?php endif; ?>
         </dl>
-        <div class="order-execution-actions">
-            <?php if($canCreateReport): ?><button class="button button-small" type="button" data-create-work-report="<?= $escape($order['id']) ?>" data-icon="plus">Rapport</button><?php endif; ?>
-            <?php if($canCreateDaily): ?><a class="button button-light button-small" data-icon="plus" href="/daily-reports?create_for=<?= $orderParam ?>">Tagesbericht</a><?php endif; ?>
-            <?php if($showWork&&$workTracking): ?><a class="button button-light button-small" data-icon="clock-3" href="/time-tracking?view=report&amp;order=<?= $orderParam ?>">Zeitauswertung</a><?php endif; ?>
-            <?php if($showMaterial&&$canRequestMaterial): ?><button class="button button-light button-small" type="button" data-order-tab-link="execution:material" data-icon="package">Material</button><?php endif; ?>
-        </div>
     </section>
 
     <?php if(($workReports??null)!==null): ?>
@@ -552,7 +547,7 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
 <?php if($showBilling): ?>
     <div class="tab-panel order-panel" id="order-panel-billing" role="tabpanel" data-order-panel="billing" hidden>
         <?php if($isOffer&&$totals!==null&&$commercial): ?>
-        <p class="notice order-billing-measured" role="note"><strong>Aufgemessen: <?= $escape($money($totals['measuredValue'])) ?> netto</strong> aus <?= $escape($countLabel($mo!==null?count(array_filter($mo['measurements'],static fn(array $m):bool=>$m['status']==='completed')):0,'abgeschlossenem Aufmaß','abgeschlossenen Aufmaßen')) ?><?= (float)$totals['overrunValue']>0?', davon Mehrmengen '.$escape($money($totals['overrunValue'])):'' ?>. Nur zur Information: Die Abrechnung nach Aufmaß und die Entscheidung über Mehr- und Mindermengen folgen in Phase 5.5. <button class="text-link" type="button" data-order-tab-link="services:lv">Leistungsverzeichnis</button></p>
+        <p class="notice order-billing-measured" role="note"><strong>Aufgemessen: <?= $escape($money($totals['measuredValue'])) ?> netto</strong> aus <?= $escape($countLabel($mo!==null?count(array_filter($mo['measurements'],static fn(array $m):bool=>$m['status']==='completed')):0,'abgeschlossenem Aufmaß','abgeschlossenen Aufmaßen')) ?><?= (float)$totals['overrunValue']>0?', davon Mehrmengen '.$escape($money($totals['overrunValue'])):'' ?>. Nur zur Information; aufgemessene Leistungen sind noch keiner Abrechnung zugeordnet. <button class="text-link" type="button" data-order-tab-link="services:lv">Leistungsverzeichnis</button></p>
         <?php endif; ?>
         <div class="form-stack" data-order-billing data-order-id="<?= $escape($order['id']) ?>" data-billing-order-number="<?= $escape((string)$order['orderNumber']) ?>" data-billing-order-title="<?= $escape((string)$order['title']) ?>"><p class="muted">Abrechnungsstand wird geladen …</p></div>
     </div>

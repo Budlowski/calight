@@ -56,7 +56,7 @@ final class ModuleService
         // ist optional und standardmäßig deaktiviert; ohne aktives Modul keine externe Kommunikation.
         'carddav' => [
             'icon' => 'users', 'label' => 'CardDAV-Anbindung', 'implemented' => true, 'default' => false,
-            'description' => 'Externe Kontaktbücher über CardDAV verbinden (Phase 4.4.1: Verbindungen und Adressbuchermittlung, noch ohne Abgleich).',
+            'description' => 'Externe Kontaktbücher über CardDAV verbinden.',
             'note' => 'Lokale Kontakte, Kunden und Lieferanten bleiben unabhängig davon vollständig nutzbar.',
         ],
         'calendar' => [
