@@ -52,6 +52,24 @@ final class OfferValidatorTest extends TestCase
         $this->assertThrows(OfferValidationException::class, fn () => (new OfferValidator())->validate($offer));
     }
 
+    public function testAcceptsOptionalInternalNoteAndRejectsInvalidValues(): void
+    {
+        $position = [
+            'id' => Uuid::v4(), 'type' => 'position', 'positionType' => 'normal',
+            'shortText' => 'Prüfposition', 'longText' => '', 'quantity' => '1.000',
+            'unit' => 'Stk.', 'manualUnitPrice' => null, 'components' => [],
+            'internalNote' => 'Preis mit Lieferant abgestimmt',
+        ];
+        $offer = $this->offer();
+        $offer['nodes'] = [$position];
+        (new OfferValidator())->validate($offer);
+
+        $offer['nodes'][0]['internalNote'] = 42;
+        $this->assertThrows(OfferValidationException::class, fn () => (new OfferValidator())->validate($offer));
+        $offer['nodes'][0]['internalNote'] = str_repeat('x', 5001);
+        $this->assertThrows(OfferValidationException::class, fn () => (new OfferValidator())->validate($offer));
+    }
+
     public function testRejectsDuplicateNodeIds(): void
     {
         $id = Uuid::v4();

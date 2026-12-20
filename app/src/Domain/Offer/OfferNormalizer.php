@@ -54,6 +54,11 @@ final class OfferNormalizer
             if (array_key_exists('trailingText', $node) && $node['trailingText'] === null) {
                 unset($node['trailingText']);
             }
+            // Interner Vermerk ist optional; leer wird er nicht gespeichert (ältere Dokumente bleiben unverändert).
+            if (array_key_exists('internalNote', $node)
+                && ($node['internalNote'] === null || (is_string($node['internalNote']) && trim($node['internalNote']) === ''))) {
+                unset($node['internalNote']);
+            }
             if (isset($node['quantity'])) $node['quantity'] = $this->decimal($node['quantity'], Decimal::QUANTITY_SCALE, 'Menge');
             if (array_key_exists('manualUnitPrice', $node) && $node['manualUnitPrice'] !== null && $node['manualUnitPrice'] !== '') {
                 $node['manualUnitPrice'] = $this->decimal($node['manualUnitPrice'], Decimal::MONEY_SCALE, 'Manueller Verkaufspreis');

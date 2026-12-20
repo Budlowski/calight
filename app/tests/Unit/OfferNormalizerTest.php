@@ -55,6 +55,18 @@ final class OfferNormalizerTest extends TestCase
         $this->assertSame('Importierter Text', $result['nodes'][1]['trailingText']['name']);
     }
 
+    public function testDropsEmptyInternalNoteAndKeepsFilledNote(): void
+    {
+        $result = (new OfferNormalizer())->normalize(['nodes' => [
+            ['type' => 'position', 'internalNote' => '  ', 'components' => []],
+            ['type' => 'position', 'internalNote' => null, 'components' => []],
+            ['type' => 'position', 'internalNote' => 'Nur intern', 'components' => []],
+        ]]);
+        $this->assertTrue(!array_key_exists('internalNote', $result['nodes'][0]));
+        $this->assertTrue(!array_key_exists('internalNote', $result['nodes'][1]));
+        $this->assertSame('Nur intern', $result['nodes'][2]['internalNote']);
+    }
+
     public function testLegacyLockedPriceBecomesOwnPriceWithoutChangingReferenceOrCost():void
     {
         $masterId=Uuid::v4();
