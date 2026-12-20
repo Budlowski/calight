@@ -39,7 +39,7 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 4.4.4 | Abschluss Kontaktverwaltung: Übersicht, Detail, Editor, lokale Rollenfelder, Schnellanlage von Vorgängen, CardDAV-Feinschliff; keine Dublettenverwaltung/kein Zusammenführen (Pflege über CardDAV-Clients) | Implementiert (`0062`), siehe `docs/CONTACTS_CONCEPT.md` Abschnitt 27; Typisierung Telefon/E-Mail/Anschriften Abschnitt 28 |
 | 4.5 | Technische Konsolidierung der Kontaktverwaltung: alte Kunden-/Lieferantenoberflächen und Schreibwege entfernt, einheitliche Rechte `contacts.*`, gemeinsames Standardbuch für Auswahl und Anlage | Implementiert (ohne Migration; Altspalten/-tabellen bleiben als Nachweis, `docs/CONTACTS_CONCEPT.md` Abschnitt 29); Anonymisierung (E8) offen |
 | 4.6 | Objektbezogene Ansprechpartner: bestehende Kontakte mit objektbezogenen Rollen (auch eigene Bezeichnung), Bemerkung und Hauptansprechpartner; Anzeige im Objekt, im Kontakt und als eigene Gruppe in Aufträgen (Büro und mobil); systemübergreifendes Abschlussreview Kapitel 4 | Implementiert (`0063`; `docs/CONTACTS_CONCEPT.md` Abschnitt 30); abschließende Optimierungen: Objektdetail/-editor, Monteure nur geschäftliche Kommunikationsdaten, Versionsprüfung (`0064`, Abschnitt 32); Abschluss Kapitel 4 nach Abnahme |
-| 5.0 | Abrechnungsmanagement: Bestandsanalyse und fachliches Gesamtkonzept | Konzept zur Abnahme: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) |
+| 5.0 | Abrechnungsmanagement: Bestandsanalyse und fachliches Gesamtkonzept | Konzept freigegeben (20.12.2026), Entscheidungen E1–E18: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) |
 | 5.1–5.9 | Abrechnungsmanagement: Trennung Auftrags-/Abrechnungsstatus, Abrechnungen mit externen Lexware-Belegen, Korrekturen, Rapporte, Aufmaße, Abschlags-/Schlussrechnungen, Leistungsnachweise, Übersicht, Abnahme | Geplant (Reihenfolge und Entscheidungen in `BILLING_CONCEPT.md` Abschnitte 17 und 18) |
 | 6 | Nachkalkulation und Wirtschaftlichkeit (Soll-/Ist-Vergleich, Ist-Kosten, Erlöse, Deckungsbeiträge, Prognosen) | Geplant, setzt Phase 5 voraus |
 | 7.1–7.2 | Einsatzplanung und optionale CalDAV-Anbindung (bisher Phase 5) | Geplant |
@@ -559,7 +559,7 @@ Verbindliche Planung: [`CONTACTS_CONCEPT.md`](CONTACTS_CONCEPT.md). Die frühere
 
 ## Phase 5 – Abrechnungsmanagement (geplant)
 
-Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanalyse, Statusmodell, Sperrmatrix, Datenmodell, Berechnungsregeln, Migration, offene Entscheidungen E1–E18). Umsetzung erst nach gemeinsamer Abnahme des Konzepts.
+Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanalyse, Statusmodell, Sperrmatrix, Datenmodell, Berechnungsregeln, Migration, Entscheidungen E1–E18). Architektur und Phasenaufteilung am 20.12.2026 freigegeben; jede Teilphase wird einzeln freigegeben.
 
 **Grundsätze:** Lexware Office bleibt zuständig für Rechnungsstellung, Rechnungsnummern, endgültige Beträge, Umsatzsteuer, Buchhaltung, Zahlungen und Mahnwesen. Calight ermittelt abrechenbare Leistungen, stellt Abrechnungen zusammen, reserviert Leistungen, erzeugt Leistungsnachweise, ordnet externe Belege zu, bildet Korrekturen und Stornos ohne Überschreiben ab und führt den kaufmännischen Auftragsabschluss. Keine zwingende API-Anbindung, keine Cloudabhängigkeit. Eine Abrechnung entspricht genau einem externen Beleg; Erlösminderungen geben Leistungen nie automatisch frei; fehlende Werte gelten nie als 0 €.
 
@@ -575,6 +575,8 @@ Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanaly
 | 5.7 | Leistungsnachweise/Abrechnungsaufstellung als PDF und Anlagen, Dokumentprojektion |
 | 5.8 | Übersicht (Kennzahl „Abrechnung offen“, Handlungsbedarf), Auftragsfilter, Export, Prüfung des Altbestands |
 | 5.9 | Gesamtreview, Datenbereinigung, Dokumentation, Abnahme |
+
+**Spätere Ausbauten (nicht Teil von Phase 5):** operativer Auftragsstatus „Storniert“ (E1, erfordert Neuaufbau der Tabelle `orders`); Verrechnungssätze für Regieleistungen (E18).
 
 **Perspektive:** Optionale Lexware-API (Phase 9.1) erst nach Abschluss von Phase 5: zunächst lesender Abgleich von Belegdaten, später ggf. Übertragung vorbereiteter Abrechnungen als Entwurf.
 
@@ -767,7 +769,7 @@ Einstellungen → System → Datenbereinigung (nur Administratoren, `system.purg
 
 1\. Nummerierung, Status und Freigabe von Nachträgen.
 
-2\. Preisgrundlagen und Verrechnungssätze für Regiearbeiten.
+2\. Preisgrundlagen und Verrechnungssätze für Regiearbeiten (Stundensätze je Auftrag/Kunde; bewusst nach Phase 5, `BILLING_CONCEPT.md` E18).
 
 3\. Mengenänderungen und Freigabe von Teilaufmaßen.
 

@@ -1,12 +1,12 @@
 # Abrechnungsmanagement – Bestandsanalyse und Konzept (Phase 5.0)
 
-**Stand:** 20.12.2026 · **Status:** Konzept zur gemeinsamen Prüfung. Nichts davon ist implementiert; es gibt keine Migration und keine Codeänderung.
+**Stand:** 20.12.2026 · **Status:** Architektur und Phasenaufteilung freigegeben (20.12.2026); Entscheidungen E1–E18 getroffen (Abschnitt 18). Umgesetzt wird schrittweise ab Phase 5.1; Abschnitte späterer Teilphasen bleiben bis zu ihrer Umsetzung Planung.
 
 Kennzeichnung in diesem Dokument:
 
 - **[Bestand]** – im aktuellen Code oder in den Migrationen bis `0064` nachgewiesen (mit Pfad);
 - **[Vorschlag]** – Empfehlung dieses Konzepts;
-- **[Entscheidung]** – fachliche Frage, die vor der betroffenen Teilphase gemeinsam entschieden werden muss (Liste in Abschnitt 18).
+- **[Entscheidung]** – fachliche Frage, die gemeinsam entschieden wurde (Liste und Ergebnis in Abschnitt 18).
 
 Grundlage der Analyse sind der Code in `app/src`, `app/templates`, `app/public/assets`, die Migrationen `0001`–`0064`, die Tests unter `app/tests` sowie `AGENTS.md` und `docs/ROADMAP.md`.
 
@@ -258,7 +258,7 @@ Eine Abschlagsrechnung ist ein reiner Betrag (optional „x % des Auftragswerts�
 
 ### 5.4 Teilrechnung
 
-Eine Teilrechnung rechnet konkrete Mengen oder Rapportleistungen ab. Sie zählt als Betrag und als Leistung.
+Eine Teilrechnung rechnet konkrete Mengen oder Rapportleistungen ab. Sie zählt als Betrag und als Leistung. Offene Abschläge können anteilig verrechnet werden (8.4a); der Vorschlag zeigt mengenmäßig offene Leistung und finanziell noch abrechenbaren Betrag getrennt.
 
 ### 5.5 Schlussrechnung
 
@@ -267,7 +267,7 @@ Eine Teilrechnung rechnet konkrete Mengen oder Rapportleistungen ab. Sie zählt 
 3. Zwei Erfassungsarten, analog zur Lieferantenseite:
    - *Gesamtrechnung*: Der Beleg weist den Gesamtwert aus und zieht die Abschläge ab.
    - *Restrechnung*: Der Beleg enthält nur den Rest.
-4. Beide Varianten liefern denselben effektiven Erlös, weil `BillingCalculator` die Abschläge nur einmal zählt.
+4. Beide Varianten liefern denselben effektiven Erlös, weil `BillingCalculator` die Abschläge nur einmal zählt (8.4a).
 
 ### 5.6 Sammelrechnung (mehrere Aufträge eines Kunden)
 
@@ -292,8 +292,10 @@ Siehe Abschnitt 9.
 3. Abschlussarten:
    - *Vollständig abgerechnet*;
    - *Keine Abrechnung erforderlich* (z. B. Gewährleistung, interne Arbeiten), Begründung Pflicht.
-4. Bleiben offene Leistungen übrig, muss der Anwender sie ausdrücklich bestätigen. Calight bucht sie nicht automatisch aus [Entscheidung E6]; optional bietet der Dialog eine Ausbuchung (`write_off`) mit Begründung an.
-5. **Wiedereröffnung:** nur Administratoren, mit Begründung, protokolliert (wie die heutige Statusrücknahme).
+4. Bleiben offene Vorgänge oder Leistungen übrig, muss der Anwender sie ausdrücklich bestätigen **und begründen** [E6]. Calight bucht sie nicht automatisch aus; ab 5.3 bietet der Dialog eine Ausbuchung (`write_off`) an.
+5. Vorbereitete Abrechnungen (Reservierungen, ab 5.2) blockieren den Abschluss, bis ihr Beleg erfasst oder sie verworfen sind [E6].
+6. Recht: `billing.close` (Büro, Administratoren) [E13].
+7. **Wiedereröffnung:** nur Administratoren, mit Begründung, protokolliert in `order_billing_history`.
 
 ---
 
@@ -303,13 +305,13 @@ Siehe Abschnitt 9.
 
 `open` (Offen) → `in_progress` (In Bearbeitung) → `completed` (Abgeschlossen). Die Rücknahme um einen Schritt bleibt unverändert (nur Administratoren, mit Begründung). `invoiced` wird nicht mehr gesetzt.
 
-**Storniert** [Entscheidung E1]: fachlich sinnvoll für Aufträge, die nie ausgeführt werden. Technisch erfordert ein neuer Wert im CHECK von `orders.status` unter SQLite einen **Neuaufbau der Tabelle `orders`**. Auf sie verweisen rund 16 Tabellen; Vorbild für einen solchen Neuaufbau ist Migration `0018`. Empfehlung:
+**Storniert** [Entscheidung E1]: fachlich sinnvoll für Aufträge, die nie ausgeführt werden. Technisch erfordert ein neuer Wert im CHECK von `orders.status` unter SQLite einen **Neuaufbau der Tabelle `orders`**. Auf sie verweisen rund 16 Tabellen; Vorbild für einen solchen Neuaufbau ist Migration `0018`. Entschieden (E1):
 
-- Storno jetzt **nicht** als Status einführen.
-- Stattdessen Abschluss mit „Keine Abrechnung erforderlich“ und Begründung „Auftrag storniert“.
-- Falls später nötig, gemeinsam mit einem ohnehin fälligen Neuaufbau einführen.
+- „Storniert“ wird **vorerst nicht** als Status eingeführt (späterer Ausbau, ROADMAP).
+- Bis dahin: operativ abschließen und kaufmännisch „Keine Abrechnung erforderlich“ mit Begründung „Auftrag storniert“.
+- Ein späterer Ausbau erfolgt gemeinsam mit einem ohnehin fälligen Neuaufbau der Tabelle `orders`.
 
-Den alten Wert `invoiced` aus dem CHECK zu entfernen, erfordert denselben Neuaufbau. Empfehlung: Der CHECK bleibt. Ein Trigger verhindert neue `invoiced`-Werte (`BEFORE UPDATE OF status … WHEN NEW.status = 'invoiced'`).
+Den alten Wert `invoiced` aus dem CHECK zu entfernen, erfordert denselben Neuaufbau. Der CHECK bleibt deshalb; Trigger verhindern neue `invoiced`-Werte bei `INSERT` und `UPDATE`.
 
 ### 6.2 Kaufmännischer Status [Vorschlag]
 
@@ -336,7 +338,7 @@ Den alten Wert `invoiced` aus dem CHECK zu entfernen, erfordert denselben Neuauf
 - „Korrektur offen“ (Nachweis nach Abrechnung geändert, Überabrechnung nach Aufmaßkorrektur, Differenz ohne Begründung);
 - „Belege ohne Leistungszuordnung“.
 
-**Warum so:** Gespeichert wird nur, was ein Mensch entscheidet. Alles andere würde bei jeder Korrektur veralten. Die Berechnung läuft je Auftrag über wenige aggregierte SQL-Abfragen. Für Listen spiegelt ein kleines Feld `orders.billing_state` den berechneten Stand, analog zu `offers.list_*`. Es wird in derselben Transaktion aktualisiert wie jede Abrechnungsänderung und nur für Filter und Sortierung genutzt [Vorschlag, Abschnitt 16].
+**Warum so:** Gespeichert wird nur, was ein Mensch entscheidet. Alles andere würde bei jeder Korrektur veralten. Die Berechnung läuft je Auftrag und in Listen direkt über aggregierte SQL-Abfragen. **Kein Spiegelwert** (`orders.billing_state` entfällt): Es gibt keine zweite, potenziell veraltete Wahrheitsquelle. Ob für Filter und Sortierung später eine Optimierung nötig ist, wird in Phase 5.2 anhand gemessener Anforderungen entschieden (Abschnitt 16).
 
 **Invariante:** Kaufmännisch abgeschlossen setzt operativ `completed` voraus. Eine operative Rücknahme `completed → in_progress` ist erst nach Wiedereröffnung des kaufmännischen Abschlusses möglich.
 
@@ -376,7 +378,7 @@ Spalten: **O** = Offen, **B** = In Bearbeitung, **A** = Abgeschlossen (kaufmänn
 | Beschaffung (Bestellungen, Lieferungen, Lieferantenbelege, Zahlungen) | ✔ | ✔ | ✔ | ✔ | ✔ (unverändert) |
 | Auftragsdaten (Bezeichnung, Beschreibung, Objekt, Ansprechpartner, Mitarbeiter) | ✔ | ✔ | ✔ | ✔ | ✔ (unverändert) |
 | Operative Statusrücknahme `completed → in_progress` | – | – | ✔ (Admin) | ✖ (erst kaufm. Wiedereröffnung) | Admin |
-| Kaufmännischer Abschluss | ✖ | ✖ | ✔ | – | „Abgerechnet“ setzen |
+| Kaufmännischer Abschluss (`billing.close`) | ✖ | ✖ | ✔ | – | „Abgerechnet“ setzen |
 | Kaufmännische Wiedereröffnung | – | – | – | ✔ (Admin, Begründung) | Rücknahme `invoiced → completed` |
 
 ¹ Nur solange keine Abrechnungspositionen des Rapports reserviert oder abgerechnet sind. Sonst gesperrt mit Verweis auf die Abrechnung.
@@ -422,14 +424,14 @@ erDiagram
 | Spalte | Inhalt |
 |---|---|
 | `id` | UUID |
-| `billing_number` | intern, Nummernkreis `billing` (Präfix z. B. `ABR`, [E2]), erst bei „Vorbereiten“ bzw. Nacherfassung |
-| `kind` | `invoice` · `partial` · `progress` (Abschlag) · `final` · `credit` (Gutschrift/Korrektur an Kunden) · `cancellation` (Storno) · `replacement` (Ersatzrechnung) · `client_credit` (Abrechnungsgutschrift des Auftraggebers) · `write_off` (intern, ohne externen Beleg) |
+| `billing_number` | intern, Nummernkreis `billing` mit Präfix `ABR` (in der Nummernkreisverwaltung wie alle Kreise konfigurierbar, [E2]), erst bei „Vorbereiten“ bzw. Nacherfassung |
+| `kind` | Basisbelege: `invoice` · `partial` · `progress` (Abschlag) · `final` · `replacement` (Ersatzrechnung) · `client_credit` (Abrechnungsgutschrift des Auftraggebers = Gutschriftsverfahren, erlöserhöhend). Korrekturbelege: `credit` (Rechnungskorrektur/Gutschrift an unseren Kunden) · `cancellation` (Storno). Intern: `write_off` (ohne externen Beleg). Vorzeichen siehe 8.4 |
 | `final_mode` | bei `final`: `total` (Gesamtrechnung abzüglich Abschläge) oder `remaining` |
 | `status` | `draft` · `prepared` · `booked` · `discarded` |
 | `origin` | `prepared` (Ablauf 5.1) · `recorded` (Nacherfassung) · `legacy` (Migration, siehe 11) |
 | `customer_id` | Pflicht (Auftraggeber). Alle Zeilenaufträge gehören zu diesem Kunden (Dienstprüfung) |
 | `recipient_contact_id`, `recipient_address_key`, `recipient_snapshot` | Rechnungsempfänger (Kontakt + Anschrift, Text-Snapshot bei „Vorbereiten“) |
-| `related_billing_id` | Originalbeleg bei `credit`, `cancellation`, `replacement` |
+| `related_billing_id` | Ursprungsbeleg bei `credit`, `cancellation` (Pflicht) und `replacement` (storniertes Original); optional bei `client_credit` (Bezug auf eine ersetzte Auftraggebergutschrift) |
 | `reason_code`, `reason_text` | Pflicht bei Korrekturen und `write_off` (Abschnitt 9.2) |
 | `release_mode` | bei Korrekturen: `none` · `partial` · `full` (Leistungsfreigabe) |
 | `period_from`, `period_to` | Leistungszeitraum |
@@ -458,7 +460,7 @@ erDiagram
 
 **`billing_events`**: unveränderlicher Verlauf (Anlage, Vorbereiten, Verwerfen, Beleg erfasst, Referenzberichtigung mit `before_json`/`after_json`, Notizen) mit Benutzer und Zeitpunkt, ohne Beträge im Freitext (wie `purchase_order_history`).
 
-**`orders`** (additiv): `billing_closed_at`, `billing_closed_by_user_id`, `billing_closure_kind`, `billing_closure_reason`, `billing_state` (Spiegelwert für Listen), optional `billing_recipient_contact_id`/`billing_recipient_address_key` als Vorbelegung [E12].
+**`orders`** (additiv): `billing_closed_at`, `billing_closed_by_user_id`, `billing_closure_kind`, `billing_closure_reason` (Phase 5.1); optional `billing_recipient_contact_id`/`billing_recipient_address_key` als Vorbelegung [E12, Phase 5.2]. Kein Spiegelwert des berechneten Abrechnungsstands.
 
 **`order_billing_history`**: Abschluss und Wiedereröffnung (Art, Begründung, Benutzer, offene Punkte als JSON), analog `order_status_history`. Alternative: die bestehende `order_status_history` um Arten erweitern. Das erfordert wegen der CHECKs einen Neuaufbau, daher wird eine eigene Tabelle empfohlen.
 
@@ -482,60 +484,117 @@ erDiagram
 
 Alle Werte netto, `BigDecimal`, Geld HalfUp auf 2 Stellen, Mengen 3 Stellen (`Domain\Calculation\Decimal`). Eine einzige neue Berechnungsstelle `Domain\Billing\BillingCalculator`: PDF, Liste, Übersicht und Nachkalkulation konsumieren ihr Ergebnis.
 
-### 8.1 Kennzahlen je Auftrag
+### 8.1 Leistungsarten und Leistungswert
 
-| Kennzahl | Definition | Unbekannt, wenn … |
+Nicht jede dokumentierte Leistung ist zusätzlich abrechenbar. Jede Leistung gehört genau zu einer Art; nur die ersten beiden bilden den **Leistungswert**:
+
+| Leistungsart | Herkunft | Leistungswert | Auftrags-/Vertragswert | Abrechenbar |
+|---|---|---|---|---|
+| **Vertragsleistung** | Positionen der Auftragsgrundlage und angenommener Nachträge (Mengen aus Aufmaßen oder „nach Vertrag“, E3) | ✔ Menge × Vertragspreis (mit anteiligem Nachlass) | ist Teil davon | ✔ |
+| **Zusätzlich abrechenbare Regieleistung** | bewertete Rapportpositionen, die ausdrücklich als zusätzlich abrechenbar gelten (Regieaufträge immer; bei Angebotsaufträgen Mehrleistung ohne Nachtrag) | ✔ Bewertung | nicht Teil davon, getrennt ausgewiesen („Mehrleistungen außerhalb des Vertrags“) | ✔ |
+| **Vertraglich enthaltene Leistung** | Rapport dokumentiert Arbeiten, die durch Vertragspositionen oder Pauschalen abgegolten sind | ✖ (sonst doppelt) | mindert den verbleibenden Vertragswert **nicht** zusätzlich | ✖ |
+| **Reiner Leistungsnachweis** | Rapport ohne Abrechnungsabsicht (z. B. Dokumentation, Bestätigung vor Ort) | ✖ | – | ✖ |
+| **Gewährleistungsarbeit** | Nachbesserung eigener Leistung | ✖ | – | ✖ |
+| **Nicht berechnete Leistung** | an sich abrechenbare Leistung, bewusst nicht berechnet (Kulanz, Ausbuchung `write_off`) | zählt als erbracht, Wert gesondert („nicht berechnet“) | wie abgerechnet behandelt (erledigt) | ✖ (erledigt) |
+
+Regeln:
+- Ein Rapport erhält in Phase 5.4 eine **Abrechnungseinordnung** (zusätzlich abrechenbar · vertraglich enthalten · reiner Nachweis · Gewährleistung). Standard: Regieauftrag → zusätzlich abrechenbar; Angebotsauftrag → bewusst zu wählen. Nur „zusätzlich abrechenbar“ verlangt eine Bewertung und erscheint unter den offenen Leistungen.
+- Rapporte der übrigen Arten verändern weder Leistungswert noch verbleibenden Vertragswert. Ihre **Arbeitszeiten und tatsächlichen Kosten** bleiben unverändert vollständig Teil der zentralen Stundenbasis und der Nachkalkulation (Gewährleistungskosten werden dort gesondert ausgewiesen).
+- Eine nicht berechnete Leistung ist erledigt, ohne Erlös. Sie wird nie zur offenen Leistung, auch nicht durch Korrekturen anderer Belege.
+
+### 8.2 Kennzahlen je Auftrag
+
+| Kennzahl | Definition | Bei unvollständigen Daten |
 |---|---|---|
-| Ursprünglicher Auftragswert | `basis.calculation.netTotal` [Bestand] | Regieauftrag |
+| Ursprünglicher Auftragswert | `basis.calculation.netTotal` [Bestand] | Regieauftrag: „keine vereinbarte Summe“ |
 | Angenommene Nachträge | Σ `order_addenda.net_total` [Bestand] | – (0, wenn keine) |
-| Aktueller Auftragswert | beides zusammen [Bestand, `currentContractNetTotal`] | Regie ohne Nachträge |
-| Erbrachter Leistungswert | Σ abgeschlossene Aufmaßbeträge + Σ `net_total` bewerteter Rapporte (gültige Fassungen) + Σ manuelle/pauschale Zeilen wirksamer Abrechnungen | teilweise: Rapporte ohne Bewertung werden als Anzahl gesondert genannt |
+| Aktueller Auftragswert | beides zusammen [Bestand, `currentContractNetTotal`] | Regie ohne Nachträge: „keine vereinbarte Summe“ |
+| Erbrachter Leistungswert | Vertragsleistung (8.1) + zusätzlich abrechenbare Regieleistung | Rapporte „zusätzlich abrechenbar“ ohne Bewertung: „mindestens“ (sie können nur erhöhen) |
+| Abgerechnete Leistung | Σ Leistungszeilen (position, work_report_item, manual, flat) wirksamer Belege − Σ Freigaben (`release`) | – |
 | Zur Abrechnung vorbereitet | Σ `prepared_net_total` der Abrechnungen im Status `prepared` | – |
-| Gestellte Rechnungen | Σ wirksamer Betrag aller `booked` Belege der Arten invoice/partial/progress/final/replacement | Beleg ohne `external_net_total` (nur Altbestand): unbekannt, Anzahl nennen |
-| Korrekturen und Stornos | Σ wirksamer Betrag von credit/cancellation/client_credit (negativ) | wie oben |
-| Effektiv abgerechnet | gestellt + Korrekturen (Schlussrechnung `total` abzüglich verrechneter Abschläge, 8.3) | wie oben |
-| Endgültig nicht berechnet | Σ `line_total` der `write_off`-Zeilen (Wert zu Vertragspreisen, kein Erlös) | – |
-| Noch abrechenbar (erbracht, offen) | Σ offene Mengen × Preis (Positionen) + offene Rapportbeträge | Rapporte ohne Bewertung |
-| Verbleibender Vertragswert | aktueller Auftragswert − effektiv abgerechnet (ohne Korrekturen der Erlösminderung, 8.2) − nicht berechnet | Regie ohne Summe: „keine vereinbarte Summe“ |
-| Noch nicht erbracht | aktueller Auftragswert − erbrachter Leistungswert (≥ 0, Überschreitung gesondert) | Regie |
+| Gestellte Belege | Σ Wirkung (8.4) aller gebuchten Basisbelege | siehe 8.3 „Unbekannte Beträge“ |
+| Korrekturen und Stornos | Σ Wirkung aller gebuchten Korrekturbelege | siehe 8.3 |
+| Effektiv abgerechnet (Erlös) | gestellte Belege + Korrekturen (Schlussrechnung `total`: abzüglich verrechneter Abschläge) | siehe 8.3 |
+| Endgültig nicht berechnet | Σ `line_total` der `write_off`-Zeilen (zu Vertrags-/Bewertungspreisen, kein Erlös) | – |
+| Offene Abschläge | Σ Wirkung der Abschlagsrechnungen − Σ bereits verrechnete Abschläge (`progress_deduction`) | – |
+| **Mengenmäßig offene Leistung** | erbrachter Leistungswert − abgerechnete Leistung − nicht berechnet − reserviert (Leistungsebene, je Ziel 8.6) | Rapporte ohne Bewertung: „mindestens“ |
+| **Finanziell noch abrechenbar** | max(0; mengenmäßig offene Leistung − offene Abschläge) | wie oben |
+| Abschlagsüberhang | max(0; offene Abschläge − mengenmäßig offene Leistung) | – |
+| Verbleibender Vertragswert | aktueller Auftragswert − abgerechnete Vertragsleistung − nicht berechnete Vertragsleistung − offene Abschläge | Regie ohne Summe: „keine vereinbarte Summe“ |
+| Noch nicht erbracht | aktueller Auftragswert − erbrachte Vertragsleistung (≥ 0, Überschreitung gesondert) | Regie: entfällt |
 
-**Regel für „unbekannt“:** Eine Summe mit unbekannten Bestandteilen wird als „mindestens X €“ plus Hinweis auf die Anzahl unbekannter Bestandteile gezeigt, nie als glatte Zahl.
+Zusätzlich abrechenbare Regieleistung an Angebotsaufträgen gehört nicht zum Vertragswert. Sie mindert den verbleibenden Vertragswert nicht und wird als „Mehrleistungen außerhalb des Vertrags“ getrennt gezeigt.
 
-### 8.2 Erlösminderung ist nicht „wieder offen“
+### 8.3 Unbekannte Beträge
 
-Beispiel aus dem Auftrag:
+Fehlende Werte werden nie als 0 € angezeigt. Die Darstellung hängt davon ab, in welche Richtung die unbekannten Bestandteile wirken können:
+
+- **„mindestens X €“** nur, wenn unbekannte Bestandteile den Wert ausschließlich **erhöhen** können (z. B. erbrachter Leistungswert oder mengenmäßig offene Leistung mit noch nicht bewerteten, als abrechenbar eingeordneten Rapporten).
+- In **allen anderen Fällen** (z. B. effektiv abgerechnet, wenn eine Korrektur, ein Storno oder eine Auftraggebergutschrift ohne bekannten Betrag vorliegt; verbleibender Vertragswert mit unbekannten Belegen): **„bekannte Teilsumme X €“** mit dem Hinweis „Datenstand unvollständig: n Belege ohne Betrag“. Keine Mindest- oder Höchstangabe.
+- Ein Ergebnis, das von einem unbekannten Wert abhängt (z. B. „Finanziell noch abrechenbar“ bei unbekannten Abschlagsbeträgen), wird als „nicht bestimmbar“ gezeigt.
+
+Nach Konzept ist der Nettobetrag bei der Belegerfassung Pflicht (11.3); unbekannte Belegbeträge sollen daher die Ausnahme bleiben. Die Regel gilt trotzdem für alle Kennzahlen, Listen, die Übersicht und die Nachkalkulation.
+
+### 8.4 Vorzeichen, Wirkung und Korrekturgrenzen
+
+Externe Beträge werden immer **positiv** erfasst (wie bei Lieferantenbelegen). Die Wirkung ergibt sich aus dem **wirtschaftlichen Vorzeichen** σ:
+
+| Belegart | σ | Bedeutung |
+|---|:-:|---|
+| `invoice`, `partial`, `progress`, `final`, `replacement` | +1 | eigene Rechnung, erhöht den Erlös |
+| `client_credit` | +1 | Abrechnungsgutschrift des Auftraggebers für unsere Leistung (Gutschriftsverfahren): ersetzt unsere Rechnung, **erhöht den Erlös** |
+| `credit` | −σ(Ursprung) | Rechnungskorrektur/Gutschrift an unseren Kunden: kehrt die Wirkung des Ursprungsbelegs (teilweise) um |
+| `cancellation` | −σ(Ursprung) | Storno: kehrt die Wirkung des Ursprungsbelegs ganz oder teilweise um |
+| `write_off` | 0 | kein Erlös |
+
+- **Wirkung** eines Belegs = σ × Betrag; Schlussrechnung `total`: σ × (Betrag − verrechnete Abschläge).
+- Ein Korrekturbeleg verweist immer auf genau einen Ursprungsbeleg. Ursprung kann ein Basisbeleg oder selbst ein Korrekturbeleg sein (z. B. Storno einer fehlerhaften Gutschrift: σ = −(−1) = +1). Damit gilt für jede Kette dieselbe Regel; Sonderfälle je Art entfallen.
+- Eine Korrektur der Auftraggebergutschrift (der Auftraggeber kürzt seine eigene Gutschrift) wird als `credit` mit Ursprung `client_credit` erfasst und **mindert** den Erlös. Eine zusätzliche Gutschrift des Auftraggebers ist ein neuer `client_credit` (+1).
+- **Korrekturgrenze:** Σ Beträge aller direkten Korrekturbelege eines Ursprungs ≤ Betrag des Ursprungs abzüglich der Beträge bereits wirksamer Stornos dieses Ursprungs (Restbetrag, wie `remaining` im `PurchaseCostCalculator`). Für Brutto gilt dieselbe Grenze, sofern Bruttobeträge erfasst sind (E7).
+- **Mengengrenze:** Freigaben (`release`) dürfen je Originalzeile höchstens deren Menge abzüglich bisheriger Freigaben freigeben.
+- **Zeilen:** `release` und `progress_deduction` wirken negativ; `amount_correction` mit ausdrücklichem Vorzeichen innerhalb der Korrekturgrenze.
+- Berechnet wird ausschließlich in `BillingCalculator`.
+
+### 8.4a Abschläge und Leistungsverrechnung
+
+Mengenmäßig offene Leistung (Leistungsebene) und finanziell noch abrechenbarer Betrag (Betragsebene) werden getrennt geführt.
+
+| Beispiel | Betrag |
+|---|---:|
+| Auftragswert | 20.000,00 € |
+| Abschlag (gebucht, noch nicht verrechnet) | 10.000,00 € |
+| Erbrachter Leistungswert (noch nicht abgerechnet) | 15.000,00 € |
+| Mengenmäßig offene Leistung | 15.000,00 € |
+| **Finanziell noch abrechenbar** | **5.000,00 €** |
+
+Eine Teil- oder Schlussrechnung schlägt die offenen Leistungen (15.000 €) **und** die Verrechnung des offenen Abschlags (−10.000 €) vor; der Beleg beträgt 5.000 €. Danach sind 15.000 € Leistung abgerechnet, der Abschlag ist verrechnet, offen sind 0 €. Calight schlägt nie erneut 15.000 € vor, solange der Abschlag unverrechnet ist; der Vorschlag zeigt immer beide Ebenen.
+
+- Verrechnung (`progress_deduction`) ist in Teil- und Schlussrechnungen zulässig, je Abschlag höchstens dessen noch nicht verrechneter Betrag und insgesamt höchstens die Leistungszeilen des Belegs (keine negativen Rechnungen). Die Schlussrechnung verrechnet alle offenen Abschläge des Auftrags.
+- **Abschläge übersteigen den Leistungsstand** (z. B. Abschläge 18.000 €, erbracht 15.000 €): finanziell noch abrechenbar 0 €, „Abschlagsüberhang 3.000 €“ wird angezeigt. Eine weitere Abschlagsrechnung verlangt eine Bestätigung. Eine Schlussrechnung mit Überhang ergäbe eine Rückzahlung; sie wird als Schlussrechnung (Leistungen) plus Gutschrift über den Überhang abgebildet, nicht als negativer Beleg.
+- Wird ein Abschlag storniert, sinken die offenen Abschläge; bereits verrechnete Teile müssen vorher durch Korrektur des verrechnenden Belegs gelöst werden (Grenze 8.4).
+
+Weiteres Beispiel (Erlösminderung ist nicht „wieder offen“):
 
 | | Betrag |
 |---|---:|
 | Aktueller Auftragswert | 27.500,00 € |
-| Gestellte Rechnungen | 20.000,00 € |
-| Kulanzgutschrift (`credit`, `reason_code=goodwill`, `release_mode=none`) | −500,00 € |
+| Gestellte Rechnungen (Leistung) | 20.000,00 € |
+| Kulanzgutschrift (`credit`, `goodwill`, `release_mode=none`) | −500,00 € |
 | **Effektiv abgerechnet** | **19.500,00 €** |
-| **Vertraglich verbleibend** | **7.500,00 €** |
+| **Verbleibender Vertragswert** | **7.500,00 €** |
 
-Der verbleibende Vertragswert ist **Auftragswert − abgerechnete Leistung**, nicht Auftragswert − Erlös. Die Kulanz von 500 € mindert den Erlös, aber nicht die abgerechnete Leistung. Sie erscheint deshalb nicht als offener Betrag. Formal:
+Die Kulanz mindert nur den Erlös, nicht die abgerechnete Leistung (27.500 − 20.000 = 7.500 €).
 
-- *abgerechnete Leistung* = Σ Zeilen mit Leistungsbezug (position, work_report_item, manual, flat) − freigegebene Zeilen (`release`);
-- *verbleibend* = Auftragswert − abgerechnete Leistung − Abschläge, die noch nicht durch eine Schlussrechnung verrechnet sind − nicht berechnet.
+Schlussrechnung mit zwei Abschlägen:
 
-Im Beispiel liegen 20.000 € abgerechnete Leistung vor: 27.500 − 20.000 = 7.500 €.
-
-### 8.3 Abschläge und Schlussrechnung
-
-| Beleg | Art | Betrag | Wirksamer Erlös |
+| Beleg | Art | Betrag | Wirkung |
 |---|---|---:|---:|
-| Abschlag 1 | progress | 10.000,00 | 10.000,00 |
-| Abschlag 2 | progress | 8.000,00 | 8.000,00 |
-| Schlussrechnung (Gesamt 27.500, `final_mode=total`, Verrechnung 18.000) | final | 27.500,00 | 9.500,00 |
+| Abschlag 1 | progress | 10.000,00 | +10.000,00 |
+| Abschlag 2 | progress | 8.000,00 | +8.000,00 |
+| Schlussrechnung (Gesamt 27.500, `final_mode=total`, Verrechnung 18.000) | final | 27.500,00 | +9.500,00 |
 | **Summe** | | | **27.500,00** |
 
-Mit `final_mode=remaining` weist der Beleg 9.500,00 aus. Die Wirkung ist dieselbe. Abschläge zählen bis zur Schlussrechnung als „verbleibend gedeckt“, aber nicht als abgerechnete Leistung. Erst die Leistungszeilen der Schlussrechnung schreiben die Mengen ab. Wird ein Abschlag storniert, verringert sich die Verrechnung in derselben Logik wie im `PurchaseCostCalculator`.
-
-### 8.4 Vorzeichen
-
-- Externe Beträge werden immer **positiv** erfasst, wie bei Lieferantenbelegen.
-- Die Wirkung ergibt sich aus der Art: Korrektur, Storno und Auftraggebergutschrift wirken negativ.
-- Zeilen: `release` und `progress_deduction` wirken negativ; `amount_correction` mit ausdrücklichem Vorzeichen.
+Mit `final_mode=remaining` weist der Beleg 9.500,00 aus, mit gleicher Wirkung.
 
 ### 8.5 Aufmaßmengen (Teilabrechnung)
 
@@ -559,8 +618,8 @@ Mit `final_mode=remaining` weist der Beleg 9.500,00 aus. Die Wirkung ist dieselb
 - Kein Nachlass auf diese Positionen (wie im Angebot).
 
 **Pauschalpositionen** [E3]: Positionen, die nicht aufgemessen werden (Einheit „psch“, Baustelleneinrichtung).
-- Empfehlung: Eine Position darf ohne Aufmaß bis zur vereinbarten Menge abgerechnet werden, wenn der Anwender „nach Vertrag abrechnen“ ausdrücklich wählt. Die Zeile erhält das Kennzeichen „ohne Aufmaß“.
-- Alternative: Aufmaß immer verpflichtend. Das ist sicherer, aber umständlich für Pauschalaufträge.
+- Entschieden (E3): Eine Position darf ohne Aufmaß abgerechnet werden, wenn der Anwender „nach Vertrag abrechnen“ **ausdrücklich je Position** wählt. Grenze: vereinbarte Menge abzüglich bereits abgerechneter, reservierter und nicht berechneter Mengen. Die Zeile erhält das Kennzeichen „ohne Aufmaß“.
+- Liegen für dieselbe Position Aufmaße vor, gilt als erbracht das Maximum aus aufgemessener Menge und (bei „nach Vertrag“) vereinbarter Menge; eine Mengenüberschreitung der vereinbarten Menge bleibt nur über Aufmaße möglich.
 
 ### 8.6 Doppelabrechnungsschutz
 
@@ -581,7 +640,7 @@ Anforderung ≤ verfügbar, sonst Abbruch mit Meldung je Ziel
   - Abschläge: Warnung, wenn Σ Abschläge > aktueller Auftragswert.
 - **Rapporte:**
   - Eine Rapportposition kann in mehrere Abrechnungen aufgeteilt werden (Teilmenge).
-  - Ein vertraglich abgegoltener Rapport wird per `write_off` (Grund „im Vertrag enthalten“) erledigt.
+  - Ein vertraglich abgegoltener Rapport wird als „vertraglich enthalten“ eingeordnet (8.1) und ist damit nicht abrechenbar; er braucht keine Ausbuchung.
   - Ein Rapport mit abgerechneten Positionen kann nicht wieder geöffnet werden.
   - Ein Korrekturrapport, der einen abgerechneten Rapport ersetzt, übernimmt nichts automatisch. Er erzeugt den Hinweis „Nachweis nach Abrechnung geändert“. Das Büro bewertet die neue Fassung; abrechenbar ist nur die Differenz, die es ausdrücklich zuordnet [E13].
 
@@ -594,7 +653,7 @@ Anforderung ≤ verfügbar, sonst Abbruch mit Meldung je Ziel
 ### 8.8 Rundungsdifferenzen
 
 - `prepared_net_total` ist die Summe der gerundeten Zeilen; Lexware rundet unter Umständen anders.
-- Jede Abweichung wird angezeigt. Eine Begründung ist ab einer Toleranz Pflicht. Empfehlung: Begründung immer verlangen, für bis zu 0,05 € als Auswahl „Rundungsdifferenz“ vorbelegt [E5].
+- Jede Abweichung wird angezeigt. Eine Begründung ist immer Pflicht; bis einschließlich 0,05 € ist „Rundungsdifferenz“ vorbelegt [E5].
 - Maßgeblich für den Erlös ist der externe Betrag. Die Leistungsmengen bleiben unverändert.
 
 ---
@@ -609,10 +668,10 @@ Anforderung ≤ verfügbar, sonst Abbruch mit Meldung je Ziel
 | Teilrechnung (`partial`) | – | wie Rechnung, Teilmengen |
 | Abschlagsrechnung (`progress`) | – | Erlös +, keine Leistung |
 | Schlussrechnung (`final`) | Abschläge desselben Auftrags | Erlös + (abzüglich Verrechnung), Leistungen abgerechnet |
-| Rechnungskorrektur/Gutschrift an Kunden (`credit`) | Original Pflicht | Erlös −, Leistungen je `release_mode` |
-| Storno (`cancellation`) | Original Pflicht | Erlös − (ganz/teilweise), Leistungen je `release_mode` |
+| Rechnungskorrektur/Gutschrift an Kunden (`credit`) | Ursprung Pflicht | kehrt die Wirkung des Ursprungs teilweise um (bei eigener Rechnung: Erlös −), Leistungen je `release_mode` |
+| Storno (`cancellation`) | Ursprung Pflicht | kehrt die Wirkung des Ursprungs ganz/teilweise um, Leistungen je `release_mode` |
 | Ersatzrechnung (`replacement`) | storniertes Original | Erlös +, Leistungen erneut abgerechnet |
-| Abrechnungsgutschrift des Auftraggebers (`client_credit`) | optional Original | Erlös ±, je nach Inhalt. Typisch bei Gutschriftsverfahren (der Auftraggeber rechnet selbst ab) |
+| Abrechnungsgutschrift des Auftraggebers (`client_credit`) | – | Gutschriftsverfahren: der Auftraggeber rechnet unsere Leistung ab. **Erlös +**, Leistungen abgerechnet wie bei einer Rechnung. Kürzungen durch den Auftraggeber: `credit` mit Ursprung `client_credit` (Erlös −) |
 | Ausbuchung (`write_off`) | – | kein Erlös, Leistungen erledigt („nicht berechnet“) |
 
 ### 9.2 Gründe und Standardwirkung
@@ -635,8 +694,8 @@ Der Standard ist nur Vorbelegung. Der Anwender sieht vor dem Speichern, welche L
 
 ### 9.3 Regeln
 
-- Mehrere Korrekturen zu einem Beleg sind erlaubt. Ihre Summe darf den wirksamen Betrag des Originals nicht unterschreiten (Prüfung wie `remaining` im `PurchaseCostCalculator`). Freigaben dürfen nie mehr Menge freigeben, als die Originalzeile abzüglich bisheriger Freigaben enthält.
-- Korrekturen sind bei kaufmännisch abgeschlossenen Aufträgen erlaubt (Sperrmatrix). Gibt eine Korrektur Leistungen frei (`partial`/`full`), muss der Auftrag vorher wieder geöffnet werden, außer die Ersatzrechnung wird in derselben Aktion erfasst. Ohne diese Regel entstünden offene Leistungen an einem abgeschlossenen Auftrag [E14].
+- Mehrere Korrekturen zu einem Beleg sind erlaubt. Vorzeichen und Grenzen ausschließlich nach 8.4: Die Summe der Korrekturbeträge eines Ursprungs darf dessen Restbetrag nicht übersteigen; die Wirkung richtet sich immer nach dem wirtschaftlichen Vorzeichen des Ursprungs. Freigaben dürfen nie mehr Menge freigeben, als die Originalzeile abzüglich bisheriger Freigaben enthält.
+- Korrekturen sind bei kaufmännisch abgeschlossenen Aufträgen erlaubt (Sperrmatrix). Gibt eine Korrektur Leistungen frei (`partial`/`full`), muss der Auftrag vorher wieder geöffnet werden, außer die Ersatzrechnung wird **atomar in derselben Transaktion** erfasst und übernimmt alle freigegebenen Leistungen. Ohne diese Regel entstünden offene Leistungen an einem abgeschlossenen Auftrag [E14].
 - Ein storniertes Original bleibt sichtbar („storniert durch …“). Nichts wird gelöscht oder umnummeriert.
 
 ### 9.4 Berichtigung falsch erfasster Lexware-Daten
@@ -657,18 +716,19 @@ Der Beleg wird dadurch nicht zu einem neuen Geschäftsvorfall. Belegart und Zeil
 | Recht | Inhalt | Büro | Admin | Monteur |
 |---|---|:-:|:-:|:-:|
 | `billing.read` | Abrechnungen, Beträge, Abrechnungsstand ansehen | ✔ | ✔ | – |
-| `billing.write` | Abrechnungen anlegen, vorbereiten, Belege erfassen und berichtigen, Korrekturen, Ausbuchungen, kaufmännischer Abschluss | ✔ | ✔ | – |
-| Kaufmännische Wiedereröffnung | nur Administratoren (wie heutige Statusrücknahme) | – | ✔ | – |
+| `billing.write` | Abrechnungen anlegen, vorbereiten, Belege erfassen und berichtigen, Korrekturen, Ausbuchungen | ✔ | ✔ | – |
+| `billing.close` | Kaufmännischer Abschluss (Basissystem, ab Phase 5.1) | ✔ | ✔ | – |
+| Kaufmännische Wiedereröffnung | nur Administratoren, Begründung Pflicht, protokolliert | – | ✔ | – |
 
 - Jeder Zugriff erfordert zusätzlich `commercial.read`. Abrechnungen bestehen aus Verkaufswerten; `ConfidentialDataFilter` bleibt zusätzliche Grenze.
 - `costs.read` ist nicht nötig. Abrechnungen enthalten keine Kosten.
-- Ob der Abschluss ein eigenes Recht `billing.close` braucht, ist [E13]. Empfehlung: nein, für kleine Betriebe genügt `billing.write`. Das Büro setzt heute auch „Abgerechnet“.
+- Der Abschluss hat ein eigenes Recht `billing.close` (E13); Büro und Administratoren erhalten es zunächst. Es gehört zum Basissystem und wirkt unabhängig vom Modul `billing`.
 - Monteure: nichts von der Abrechnung. Auftragssichtbarkeit und mobile Projektion bleiben unverändert. „Kaufmännisch abgeschlossen“ wirkt für sie nur als Sperre („Auftrag abgeschlossen“).
 - Rapportbewertung bleibt `workreports.process`. Abrechnen erfordert `billing.write`.
 - Alle Routen werden in `AuthorizationPolicy` eingetragen (Standard-Verweigern, `RouteAuthorizationTest`) und unter `ModuleService::ROUTES['billing']` registriert.
 
 **Modul:**
-- `billing` wird aktivierbar, Standard [E10]. Empfehlung: aktiv, weil das bisherige „Abgerechnet“ ersetzt wird.
+- `billing` wird in Phase 5.2 aktivierbar und ist standardmäßig aktiv [E10].
 - Der **kaufmännische Abschluss gehört zum Basissystem** (Auftragsfunktion). Ohne Modul gibt es nur „Kaufmännisch abschließen / Keine Abrechnung erforderlich“ (wie heute „Abgerechnet“).
 - Das Modul ergänzt Abrechnungen, Belege, Kennzahlen und den Menüpunkt.
 - Deaktivierung löscht nichts. Bestehende Abrechnungen bleiben lesbar.
@@ -683,7 +743,7 @@ Der Beleg wird dadurch nicht zu einem neuen Geschäftsvorfall. Belegart und Zeil
 2. Für jeden Auftrag mit `status = 'invoiced'`:
    - `status = 'completed'`;
    - `billing_closure_kind = 'legacy'`;
-   - `billing_closed_at` = Zeitpunkt des letzten `order_status_history`-Eintrags mit `new_status = 'invoiced'` (falls keiner vorhanden: `updated_at`);
+   - `billing_closed_at` = Zeitpunkt des letzten `order_status_history`-Eintrags mit `new_status = 'invoiced'`; falls keiner vorhanden: `updated_at`, im Verlauf ausdrücklich als **Ersatzzeitpunkt** gekennzeichnet;
    - `billing_closed_by_user_id` aus demselben Eintrag (kann leer sein, historisch ohne Benutzer);
    - je ein Eintrag in `order_status_history` (Art `migration`; erfordert eine CHECK-Erweiterung, alternativ nur in `order_billing_history` dokumentieren [Vorschlag: nur `order_billing_history`, damit `order_status_history` keinen Neuaufbau braucht]).
 3. Den bisherigen Verlauf (`invoiced`-Einträge) unverändert lassen. Die Anzeige übersetzt den alten Wert als „Abgerechnet (bis Dezember 2026)“.
@@ -699,7 +759,7 @@ Der Beleg wird dadurch nicht zu einem neuen Geschäftsvorfall. Belegart und Zeil
 
 - In Altaufträgen bietet der Reiter „Abrechnung“ die **Nacherfassung** an (5.2). Die Auftragsbeschreibung wird daneben angezeigt, damit Freitextnummern abgeschrieben werden können. Calight übernimmt nichts automatisch.
 - Für Altbelege mit `origin = legacy`/`recorded` ist der Nettobetrag Pflicht. Ist er unbekannt, wird der Beleg nicht erfasst; es gibt keinen Platzhalterbetrag.
-- Offene, nicht als „Abgerechnet“ markierte Aufträge, die bereits teilweise extern abgerechnet wurden, wo Calight davon nichts weiß: Sie gelten zunächst als „nicht abgerechnet“. Optional zeigt die Übersicht einmalig einen Handlungshinweis „Abrechnungsstand bestehender Aufträge prüfen“: Aufträge ab Status `in_progress`, die vor der Migration angelegt wurden und keine Abrechnung haben, mit Aktion „Nacherfassen“ oder „Geprüft, nichts abgerechnet“ (Kennzeichen `billing_reviewed_at`) [E11].
+- Offene, nicht als „Abgerechnet“ markierte Aufträge, die bereits teilweise extern abgerechnet wurden, wo Calight davon nichts weiß: Sie gelten zunächst als „nicht abgerechnet“. Entschieden (E11, ab Phase 5.2): Solche Aufträge (vor Einführung der Abrechnung angelegt, nicht kaufmännisch abgeschlossen, ohne Abrechnung) werden als **„Abrechnungsstand ungeprüft“** gekennzeichnet; die Übersicht zeigt einen Handlungshinweis mit „Nacherfassen“ oder „Geprüft, nichts abgerechnet“ (Kennzeichen `billing_reviewed_at`). Ungeprüfte Stände fließen nur mit diesem Hinweis in Kennzahlen ein.
 
 ### 11.4 Upgrade-Prüfung
 
@@ -717,12 +777,12 @@ Alle Bausteine existieren bereits: Seitenkopf, `CalightListView`, Reiter, Kennza
 ### 12.1 Navigation
 
 - **Auftragsabwicklung:** Angebote · Aufträge · Aufmaße · **Abrechnungen** (neu, Modul `billing`, `billing.read`).
-- Die in der ROADMAP vorgesehene eigene Gruppe „Kaufmännisch“ wird nicht benötigt [E16].
+- Eine eigene Gruppe „Kaufmännisch“ entfällt [E16].
 
 ### 12.2 Auftragsliste
 
 - Zwei Statusanzeigen nebeneinander: operativer Status (wie heute) und Abrechnungsstand (Badge: „nicht abgerechnet“, „teilweise“, „vorbereitet“, „abgeschlossen“, „keine Abrechnung“, „Altbestand“).
-- Neuer Filter **„Abrechnung“** (offen · vorbereitet · teilweise · abgeschlossen · Korrektur offen), serverseitig über `orders.billing_state`.
+- Neuer Filter **„Abrechnung“**: in 5.1 „kaufmännisch offen“ (operativ abgeschlossen, nicht kaufmännisch abgeschlossen) und „kaufmännisch abgeschlossen“; ab 5.2 zusätzlich vorbereitet · teilweise · Korrektur offen, serverseitig direkt berechnet (kein Spiegelwert).
 - Der Statusfilter „Abgerechnet“ entfällt; Altlinks auf `status=invoiced` werden auf „kaufmännisch abgeschlossen“ umgeleitet.
 
 ### 12.3 Auftragsdetail – Reiter „Abrechnung“ (nur mit `billing.read`)
@@ -859,7 +919,7 @@ PHP-Tests werden vom Projektinhaber auf OMV ausgeführt. Je Teilphase sind neue 
 
 1. **Umstellung von `OrderWorkRules`** (rund 35 Stellen in acht PHP-Dateien und zwei Templates): hohes Regressionsrisiko. Phase 5.1 deshalb ohne jede Abrechnungsfunktion durchführen und vollständig testen.
 2. **CHECK auf `orders.status`:** Ein Entfernen von `invoiced` oder Hinzufügen von `cancelled` erzwingt den Neuaufbau einer zentralen Tabelle. Vermieden durch Trigger und Verzicht auf „Storniert“ [E1].
-3. **Spiegelwert `orders.billing_state`:** kann veralten, wenn eine Änderung (z. B. Aufmaßabschluss, Rapportbewertung) ihn nicht aktualisiert. Gegenmaßnahmen: Aktualisierung zentral in einer Methode, Aufruf aus allen betroffenen Diensten in deren Transaktion, Test „Spiegelwert = Berechnung“. Alternative ohne Spiegel: Filter per Unterabfrage (bei wenigen hundert Aufträgen performant genug, aber ohne Sortierung). Entscheidung bei 5.2.
+3. **Direkte Berechnung des Abrechnungsstands in Listen:** Ohne Spiegelwert werden Filter und Sortierung per Unterabfrage berechnet. Für die erwarteten Datenmengen (einige hundert bis wenige tausend Aufträge) ausreichend; wird in Phase 5.2 gemessen. Eine Optimierung darf keine zweite fachliche Wahrheitsquelle einführen (z. B. nur ein Index oder eine zentral gepflegte Hilfstabelle mit Konsistenztest).
 4. **Rundung des anteiligen Nachlasses:** Die Aufmaßsummen runden je Aufmaß. Die Abrechnung rechnet kumulativ (8.5). Beide Werte können um Cent abweichen. Das ist erklärbar, muss aber in der Oberfläche benannt werden.
 5. **Rapportbewertung ist frei bepreist.** Es gibt keine Verrechnungssätze, daher hängt die Qualität der Regieabrechnung an der manuellen Bewertung. Verrechnungssätze je Auftrag oder Kunde sind ein möglicher späterer Ausbau (ROADMAP „Vor einer Implementierung noch festzulegen“, Punkt 2).
 6. **Altbestand ohne Leistungszuordnung:** Offene Mengen sind dort zu hoch. Ein deutlicher Hinweis ist Pflicht; eine automatische Korrektur gibt es nicht.
@@ -874,7 +934,7 @@ PHP-Tests werden vom Projektinhaber auf OMV ausgeführt. Je Teilphase sind neue 
 | Phase | Inhalt | Migration | Bemerkung |
 |---|---|---|---|
 | 5.0 | Dieses Konzept, Entscheidungen | – | Abnahme vor 5.1 |
-| 5.1 | Statustrennung: `orders.billing_*`, `order_billing_history`, Migration `invoiced` → Altbestand, `OrderWorkRules` auf Zustand, kaufmännischer Abschluss/Wiedereröffnung im Basissystem, Schließen der drei Lücken, Beschriftungen, Filter, Übersicht vorläufig „abgeschlossen, kaufmännisch offen“ | ja | ohne Abrechnungsfunktion; vollständig regressionsgetestet |
+| 5.1 | Statustrennung: `orders.billing_*`, `order_billing_history`, Migration `invoiced` → Altbestand, `OrderWorkRules` auf Zustand, kaufmännischer Abschluss (`billing.close`)/Wiedereröffnung im Basissystem, Schließen der drei Lücken, Beschriftungen („Bewertet“, E8), Filter, Übersicht vorläufig „abgeschlossen, kaufmännisch offen“ | ja | ohne Abrechnungsfunktion; vollständig regressionsgetestet |
 | 5.2 | Abrechnungsverwaltung: `billings`, `billing_lines` (manual, flat, progress_amount, unassigned_amount), `billing_events`, `billing_files`, Nacherfassung, Vorbereiten/Beleg erfassen/Verwerfen, Referenzberichtigung, Reiter und Menü, Modul aktivierbar, Rechte, `BillingCalculator` (Grundkennzahlen) | ja | Abschlagsrechnungen als reine Beträge sind hier bereits nutzbar |
 | 5.3 | Korrekturen, Gutschriften, Stornos, Ersatzrechnung, Auftraggebergutschrift, Ausbuchung; Freigabelogik | ggf. nein | Freigabelogik ist im Datenmodell von 5.2 schon enthalten |
 | 5.4 | Abrechnung aus Rapporten: Verfügbarkeit, Teilmengen, Sperre von `reopen`, Korrekturhinweis, Abrechnungsstand in Rapportlisten | nein | |
@@ -893,25 +953,27 @@ PHP-Tests werden vom Projektinhaber auf OMV ausgeführt. Je Teilphase sind neue 
 
 ---
 
-## 18. Offene fachliche Entscheidungen
+## 18. Fachliche Entscheidungen (getroffen am 20.12.2026)
 
-| Nr. | Frage | Empfehlung |
+| Nr. | Entscheidung | Umsetzung |
 |---|---|---|
-| E1 | Operativer Status „Storniert“? | Vorerst nein; Abschluss „Keine Abrechnung erforderlich“ mit Grund „storniert“ |
-| E2 | Präfix der internen Abrechnungsnummer | `ABR`, ohne Verwechslungsgefahr mit Rechnungsnummern |
-| E3 | Positionen ohne Aufmaß „nach Vertrag“ abrechnen? | Ja, ausdrücklich je Zeile, bis zur vereinbarten Menge |
-| E4 | Reservierung erst beim Vorbereiten oder schon im Entwurf? | Erst beim Vorbereiten; Entwürfe zeigen den Verfügbarkeitsstand |
-| E5 | Toleranz für Differenzen vorbereitet ↔ Lexware | Begründung immer Pflicht, bis 0,05 € „Rundungsdifferenz“ vorbelegt |
-| E6 | Kaufmännischer Abschluss trotz offener Leistungen? | Ja, nach ausdrücklicher Bestätigung; Ausbuchung angeboten, nicht automatisch |
-| E7 | Bruttobeträge erfassen? | Optional, nur zur Kontrolle; keine Steuerlogik |
-| E8 | Rapportstatus „Bearbeitet“ in „Bewertet“ umbenennen? | Ja (nur Beschriftung) |
-| E9 | Sammelrechnungen in der Oberfläche ab wann? | Datenmodell ab 5.2, Oberfläche in 5.6 |
-| E10 | Modul `billing` standardmäßig aktiv? | Ja |
-| E11 | Prüfhinweis für Bestandsaufträge ohne Abrechnungsdaten? | Ja, einmalig mit „Geprüft“ |
-| E12 | Vorbelegter Rechnungsempfänger am Auftrag? | Ja, optional; sonst Auftragskunde mit Rechnungsanschrift |
-| E13 | Korrekturrapport nach Abrechnung: neue Fassung automatisch übernehmen? Eigenes Recht `billing.close`? | Nein (nur Hinweis, Differenz bewusst abrechnen); kein eigenes Abschlussrecht |
-| E14 | Freigebende Korrektur an kaufmännisch abgeschlossenem Auftrag | Nur nach Wiedereröffnung, außer mit gleichzeitiger Ersatzrechnung |
-| E15 | Nachträge an kaufmännisch abgeschlossenen Aufträgen sperren? | Ja (bisher ungeprüft) |
-| E16 | Eigene Navigationsgruppe „Kaufmännisch“? | Nein, „Abrechnungen“ unter Auftragsabwicklung |
-| E17 | Anlagen zur Abrechnungsaufstellung als ein PDF? | Nein; Anlagenverzeichnis und einzelne PDFs oder ZIP; keine neue Abhängigkeit |
-| E18 | Verrechnungssätze für Regie (Stundensatz je Auftrag/Kunde)? | Nicht in Phase 5; späterer Ausbau |
+| E1 | Operativer Status „Storniert“ vorerst zurückgestellt; späterer Ausbau (ROADMAP). Bis dahin „Keine Abrechnung erforderlich“ mit Begründung | – |
+| E2 | Interner Nummernkreis `billing` mit Präfix `ABR`, konfigurierbar wie die bestehenden Nummernkreise | 5.2 |
+| E3 | Abrechnung „nach Vertrag“ ohne Aufmaß, ausdrücklich je Position, innerhalb der vereinbarten Menge abzüglich bereits abgerechneter, reservierter und nicht berechneter Mengen | 5.5 |
+| E4 | Reservierung erst beim Vorbereiten | 5.2 |
+| E5 | Begründung bei jeder Betragsabweichung verpflichtend; bis einschließlich 0,05 € „Rundungsdifferenz“ vorbelegt | 5.2 |
+| E6 | Kaufmännischer Abschluss trotz offener Leistungen nach ausdrücklicher Bestätigung **und Begründung**; keine automatische Ausbuchung; bestehende Reservierungen (vorbereitete Abrechnungen) müssen vorher geklärt werden (Beleg erfassen oder verwerfen) | 5.1 (offene Vorgänge), Reservierungen ab 5.2 |
+| E7 | Bruttobeträge optional erfassbar; keine eigene Steuerberechnung | 5.2 |
+| E8 | Rapportstatus „Bearbeitet“ heißt „Bewertet“; zunächst nur Beschriftung | 5.1 |
+| E9 | Sammelrechnungen im Datenmodell ab 5.2, Oberfläche ab 5.6 | 5.2/5.6 |
+| E10 | Modul `billing` standardmäßig aktiv | 5.2 |
+| E11 | Bestandsprüfung ab 5.2; ungeprüfte Abrechnungsstände ausdrücklich gekennzeichnet | 5.2 |
+| E12 | Optionaler Rechnungsempfänger am Auftrag; Standard: Auftragskunde mit Rechnungsanschrift | 5.2 |
+| E13 | Korrekturrapporte übernehmen keine Bewertung automatisch; bereits bewertete bzw. abgerechnete Leistungen nur bewusst korrigieren (Bestätigung beim Ersetzen eines bewerteten Rapports ab 5.1). Eigenes Recht `billing.close` (Büro und Administratoren). Wiedereröffnung ausschließlich durch Administratoren mit Begründung und Protokoll | 5.1 |
+| E14 | Freigebende Korrekturen nach kaufmännischem Abschluss nur nach Wiedereröffnung oder mit atomarer gleichzeitiger Ersatzrechnung | 5.3 |
+| E15 | Nachträge an kaufmännisch abgeschlossenen Aufträgen gesperrt (Anlage, Revision, Abgabe, Annahme) | 5.1 |
+| E16 | „Abrechnungen“ unter Auftragsabwicklung; keine Gruppe „Kaufmännisch“ | 5.2 |
+| E17 | Leistungsnachweis mit Anlagenverzeichnis; einzelne PDFs, optional ZIP-Download; keine zusätzliche Abhängigkeit | 5.7 |
+| E18 | Verrechnungssätze für Regieleistungen später; eigener offener Roadmap-Punkt | später |
+
+Ergänzend korrigiert (20.12.2026): Vorzeichen- und Grenzregeln aller Belegarten inklusive Auftraggebergutschrift (8.4, 9.1, 9.3), Leistungsarten ohne Doppelzählung (8.1), Trennung mengenmäßig offener Leistung und finanziell abrechenbarer Beträge bei Abschlägen (8.2, 8.4a), Darstellung unbekannter Beträge (8.3), kein Spiegelwert `orders.billing_state` (6.2, 16).

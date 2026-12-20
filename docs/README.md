@@ -139,7 +139,7 @@ Aufmaße und Rapporte sind eigenständige Leistungsnachweise. Tagesberichte sind
 | 4.5 | Konsolidierung der bisherigen Kunden- und Lieferantenverwaltung | Implementiert |
 | 4.6 | Objektbezogene Ansprechpartner (Eigentümer, Betreiber, Hausmeister …) | Implementiert |
 | – | Persönliche Übersicht (Dashboard) und projektweites Designsystem „Werkbank“ | Implementiert |
-| 5.0–5.9 | Abrechnungsmanagement: Abrechnungsvorbereitung, externe Lexware-Belege, Korrekturen, Teil-/Abschlags-/Schlussrechnungen, kaufmännischer Abschluss (keine Rechnungsstellung) | Konzept zur Abnahme ([BILLING_CONCEPT.md](BILLING_CONCEPT.md)), Umsetzung geplant |
+| 5.0–5.9 | Abrechnungsmanagement: Abrechnungsvorbereitung, externe Lexware-Belege, Korrekturen, Teil-/Abschlags-/Schlussrechnungen, kaufmännischer Abschluss (keine Rechnungsstellung) | Konzept freigegeben ([BILLING_CONCEPT.md](BILLING_CONCEPT.md)), Umsetzung ab 5.1 |
 | 6 | Nachkalkulation und Wirtschaftlichkeit | Geplant |
 | 7.1–7.2 | Einsatzplanung und optionale CalDAV-Anbindung | Geplant |
 | 8.1–8.2 | Erweiterte Dokumentablage und optionales Kundenportal | Geplant |
