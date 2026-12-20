@@ -78,6 +78,7 @@ final readonly class OfferService
     {
         $statement=$this->pdo->prepare('SELECT * FROM orders WHERE id=:id');$statement->execute(['id'=>$orderId]);$order=$statement->fetch();
         if(!is_array($order))throw new OfferValidationException(['Auftrag wurde nicht gefunden.']);
+        $this->assertChangeOrderWritable(['document_type'=>'change_order','order_id'=>$orderId]);
         $title=trim($title);if($title==='')throw new OfferValidationException(['Die Nachtragsbezeichnung ist erforderlich.']);
         $offerId=Uuid::v4();$projectId=$order['project_id']!==null?(string)$order['project_id']:null;$customerId=(string)$order['customer_id'];$storageKey=$projectId??$customerId;
         $offer=['schemaVersion'=>1,'id'=>$offerId,'projectId'=>$projectId,'customerId'=>$customerId,'documentType'=>'change_order','orderId'=>$orderId,
@@ -111,6 +112,7 @@ final readonly class OfferService
     {
         $offer=$this->offers->find($offerId)??throw new OfferValidationException(['Angebot wurde nicht gefunden.']);
         if((string)$offer['status']!=='draft')throw new OfferConflictException('Ansprechpartner und Anschrift sind nur im Entwurf änderbar; ausgegebene Stände bleiben unverändert.');
+        $this->assertChangeOrderWritable($offer);
         $personId=trim((string)$personId);$personId=$personId!==''?$personId:null;$addressKey=trim($addressKey);
         $error=(new BusinessPartnerInfo($this->pdo))->selectionError('customer',(string)$offer['customer_id'],
             $personId!==null&&$personId!==($offer['contact_person_id']??null)?$personId:null,
@@ -203,6 +205,7 @@ final readonly class OfferService
         $metadata=$this->offers->find($offerId);
         if($metadata===null)throw new RuntimeException('Angebotsentwurf wurde nicht gefunden.');
         if(($metadata['status']??null)!=='draft'||($metadata['offer_number']??null)!==null)throw new OfferValidationException(['Nur Angebotsentwürfe ohne Angebotsnummer können gelöscht werden.']);
+        $this->assertChangeOrderWritable($metadata);
         $storageKey=(string)$metadata['storage_key'];$projectId=$metadata['project_id']!==null?(string)$metadata['project_id']:'';$staged=null;
         $this->pdo->exec('BEGIN IMMEDIATE');
         try{
@@ -345,11 +348,14 @@ final readonly class OfferService
             throw new OfferValidationException(['Dokumentart, Zuordnungen, Status, Angebotsnummer, Revision und Abschlussdaten dürfen nicht über die Entwurfsspeicherung verändert werden.']);
         }
 
+        $this->assertChangeOrderWritable($metadata);
         $previousDraft = $this->store->loadDraft((string)$metadata['storage_key'],$offerId);
         $newEtag = null;
         $this->pdo->exec('BEGIN IMMEDIATE');
         try {
             if($writeGuard!==null)$writeGuard();
+            // Erneut unter der Schreibsperre: ein gleichzeitiger kaufmännischer Abschluss gewinnt (Phase 5.1).
+            $this->assertChangeOrderWritable($metadata);
             $offer = (new OfferNormalizer())->normalize($offer);
             $offer['updatedAt'] = Clock::now();
             (new OfferValidator())->validate($offer);
@@ -390,6 +396,7 @@ final readonly class OfferService
         $metadata=$this->offers->find($offerId);
         if($metadata===null)throw new RuntimeException('Angebot wurde nicht gefunden.');
         if(($metadata['status']??'draft')==='draft')throw new OfferValidationException(['Eine Revision kann nur aus einem abgegebenen Angebotsstand erstellt werden.']);
+        $this->assertChangeOrderWritable($metadata);
         $rootId=(string)($metadata['revision_root_id']??$metadata['id']);
         if(($metadata['document_type']??'offer')==='change_order'){
             $accepted=$this->pdo->prepare('SELECT 1 FROM order_addenda WHERE revision_root_id=:root LIMIT 1');
@@ -446,6 +453,7 @@ final readonly class OfferService
             if(($metadata['snapshot_etag']??null)!==null)return$this->submissionResult($metadata,true);
             throw new OfferConflictException('Der bestehende Abschluss besitzt keinen unveränderlichen Snapshot.');
         }
+        $this->assertChangeOrderWritable($metadata);
         $date=DateTimeImmutable::createFromFormat('!Y-m-d',$documentDate);
         if($date===false||$date->format('Y-m-d')!==$documentDate)throw new OfferValidationException(['Das Dokumentdatum ist ungültig.']);
         $projectId=(string)$metadata['storage_key'];
@@ -504,6 +512,7 @@ final readonly class OfferService
         if(!in_array($newStatus,$allowed[$expectedStatus]??[],true))throw new OfferValidationException(['Dieser Statuswechsel ist nicht zulässig.']);
         $metadata=$this->offers->find($offerId);if($metadata===null)throw new OfferValidationException(['Angebot wurde nicht gefunden.']);
         if(($metadata['document_type']??'offer')==='change_order'&&($newStatus==='commissioned'||$expectedStatus==='commissioned'))throw new OfferValidationException(['Nachträge werden ausschließlich über den zugehörigen Auftrag angenommen und können danach nicht zurückgesetzt werden.']);
+        $this->assertChangeOrderWritable($metadata);
         $this->pdo->exec('BEGIN IMMEDIATE');try{if(!$this->offers->changeStatus($offerId,$expectedStatus,$newStatus))throw new OfferConflictException('Der Angebotsstatus wurde zwischenzeitlich geändert.');$this->pdo->commit();return['status'=>$newStatus];}catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();if($e instanceof PDOException&&str_starts_with((string)$e->getCode(),'23')&&$newStatus==='commissioned')throw new OfferValidationException(['In dieser Revisionshistorie ist bereits eine andere Revision als angenommen markiert.']);throw$e;}
     }
 
@@ -572,10 +581,31 @@ final readonly class OfferService
         $storageKey=$projectId??$customerId;
         $id = Uuid::v4();
         if(!in_array($documentType,['offer','change_order'],true)||($documentType==='change_order'&&$orderId===null))throw new OfferValidationException(['Ungültige Dokumentart oder Auftragszuordnung.']);
+        $this->assertChangeOrderWritable(['document_type'=>$documentType,'order_id'=>$orderId]);
         $prepared=$this->prepareImport($imported,$projectId,$customerId,$id,Clock::now(),$documentType,$orderId);
         $etag=$this->store->saveDraft($storageKey,$id,$prepared,null);
         $this->offers->create($id,$projectId,$customerId,$storageKey,$this->store->relativeDraftPath($storageKey,$id),$etag,$documentType,$orderId);
         return $id;
+    }
+
+    /**
+     * Nachträge kaufmännisch abgeschlossener Aufträge sind vollständig schreibgeschützt (Phase 5.1,
+     * E15): Entwurf speichern/importieren/löschen, Ansprechpartner, Revision, Abgabe, Statuswechsel.
+     * Die Datenbank sichert dasselbe per Trigger ab (Migration 0066).
+     *
+     * @param array<string,mixed> $metadata Angebotszeile (document_type, order_id)
+     */
+    private function assertChangeOrderWritable(array $metadata): void
+    {
+        if (($metadata['document_type'] ?? 'offer') !== 'change_order' || ($metadata['order_id'] ?? null) === null) {
+            return;
+        }
+        $statement = $this->pdo->prepare('SELECT * FROM orders WHERE id = :id');
+        $statement->execute(['id' => (string) $metadata['order_id']]);
+        $order = $statement->fetch(PDO::FETCH_ASSOC);
+        if (is_array($order) && !OrderWorkRules::acceptsChanges($order)) {
+            throw new OfferValidationException(['Der zugehörige Auftrag ist kaufmännisch abgeschlossen. Nachträge sind schreibgeschützt; ein Administrator kann die Abrechnung wieder öffnen.']);
+        }
     }
 
     /** @param array<string,mixed> $offer @return array<string,mixed> */

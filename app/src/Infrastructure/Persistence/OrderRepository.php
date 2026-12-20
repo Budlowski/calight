@@ -19,8 +19,12 @@ final readonly class OrderRepository
      * @param string|null $projectId Nur Aufträge dieses Objekts (Objektübersicht).
      * @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string}
      */
-    public function page(ListQuery $query, ?string $technicianId, ?string $projectId = null, ?string $customerId = null): array
+    public function page(ListQuery $query, ?string $technicianId, ?string $projectId = null, ?string $customerId = null, bool $commercial = true): array
     {
+        // Ohne Preisrecht ordnet „Status“ nur nach dem operativen Status (kein Rückschluss auf den Abschluss).
+        $statusSort = $commercial
+            ? "CASE WHEN o.billing_closed_at IS NOT NULL THEN 3 WHEN o.status = 'open' THEN 0 WHEN o.status = 'in_progress' THEN 1 WHEN o.status = 'completed' THEN 2 ELSE 3 END"
+            : "CASE o.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END";
         $customer = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
         $sourceNumber = 'COALESCE(ofr.offer_number, root.offer_number)';
         $page = (new Paginator($this->pdo))
@@ -68,7 +72,7 @@ final readonly class OrderRepository
                 'number' => 'o.order_number COLLATE NOCASE',
                 'title' => 'o.title COLLATE NOCASE',
                 'customer' => "{$customer} COLLATE NOCASE",
-                'status' => "CASE WHEN o.billing_closed_at IS NOT NULL THEN 3 WHEN o.status = 'open' THEN 0 WHEN o.status = 'in_progress' THEN 1 WHEN o.status = 'completed' THEN 2 ELSE 3 END",
+                'status' => $statusSort,
                 'date' => 'o.order_date',
                 // Nur zum Ordnen; Regieaufträge ohne vereinbarte Summe stehen am Ende.
                 'total' => 'CASE WHEN o.original_net_total IS NULL AND NOT EXISTS (SELECT 1 FROM order_addenda a WHERE a.order_id = o.id) THEN NULL

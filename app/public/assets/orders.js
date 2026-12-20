@@ -12,6 +12,18 @@
   const badge = (order) => `<span class="status-badge status-${esc(order.status)}">${esc(labels[order.status] || order.status)}</span>${order.billingClosure
     ? ` <span class="status-badge status-billing-closed">${esc(order.billingClosure.label)}</span>` : ""}`;
   const billingSelect = root.querySelector("[data-billing]");
+  // Frühere Links „status=invoiced“ (bis Phase 5.1): auf den Filter „Kaufmännisch abgeschlossen“ umstellen,
+  // bevor die Liste ihren Zustand aus der Adresse liest. Ohne Preisrecht entfällt der Filter.
+  {
+    const params = new URLSearchParams(location.search);
+    if (params.get("status") === "invoiced") {
+      params.delete("status");
+      if (billingSelect) params.set("billing", "closed");
+      history.replaceState(null, "", `${location.pathname}${params.toString() ? `?${params}` : ""}${location.hash}`);
+    }
+  }
+  // Preisrecht erkennbar am kaufmännischen Filter: ohne ihn weder Spalte noch Sortierung „Auftragssumme“.
+  const commercial = Boolean(billingSelect);
   const total = (order) => (order.contractNetTotal === null ? "–" : format.money(order.contractNetTotal));
   const source = (order) => order.orderType === "offer"
     ? `Angebot ${order.sourceOfferNumber || "ohne Nummer"}${Number(order.sourceRevision) > 0 ? ` · Revision ${Number(order.sourceRevision)}` : ""}`
@@ -34,7 +46,7 @@
     <thead><tr>
       ${header("number", "Auftragsnummer", "cell-number")}${header("title", "Bezeichnung", "cell-title")}${header("customer", "Kunde", "cell-text")}
       <th class="cell-text">Objekt</th><th class="cell-text">Auftragsart</th>${header("status", "Status", "cell-status")}${header("date", "Auftragsdatum", "cell-date")}
-      ${header("total", "Auftragssumme", "cell-money")}
+      ${commercial ? header("total", "Auftragssumme", "cell-money") : ""}
     </tr></thead>
     <tbody>${orders.map((order) => `
       <tr tabindex="0" data-href="${href(order)}">
@@ -45,7 +57,7 @@
         <td class="cell-text">${esc(source(order))}</td>
         <td class="cell-status">${badge(order)}</td>
         <td class="cell-date">${format.date(order.orderDate)}</td>
-        <td class="cell-money">${total(order)}</td>
+        ${commercial ? `<td class="cell-money">${total(order)}</td>` : ""}
       </tr>`).join("")}</tbody>`;
 
   const list = CalightListView.createListPage({
@@ -67,7 +79,7 @@
       customer: { label: "Kunde", dir: "asc" },
       status: { label: "Status", dir: "asc" },
       date: { label: "Auftragsdatum", type: "date", dir: "desc" },
-      total: { label: "Auftragssumme", type: "number", dir: "desc" },
+      ...(commercial ? { total: { label: "Auftragssumme", type: "number", dir: "desc" } } : {}),
     },
     emptyText: "Noch keine Aufträge vorhanden.",
     noMatchText: "Keine Aufträge entsprechen der aktuellen Auswahl.",

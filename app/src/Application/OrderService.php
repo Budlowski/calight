@@ -150,14 +150,17 @@ final readonly class OrderService
  public function page(array $parameters, array $actor): array
  {
   // Kaufmännische Filter (Abschluss) nur mit Preisrecht; Monteure erfahren den Abrechnungsstand auch nicht indirekt.
-  if (!RolePermissions::allows((string) ($actor['role'] ?? ''), 'commercial.read')) {
+  // Auch Sortierungen verraten nichts: ohne Preisrecht weder nach Auftragssumme noch nach Abschluss.
+  $commercial = RolePermissions::allows((string) ($actor['role'] ?? ''), 'commercial.read');
+  if (!$commercial) {
    unset($parameters['billing']);
    if (($parameters['status'] ?? null) === 'invoiced') {
     unset($parameters['status']);
    }
   }
-  $query = ListQuery::fromArray($parameters, OrderRepository::LIST_SORTS, 'updated', OrderRepository::LIST_FILTERS);
-  $page = $this->orders->page($query, OrderVisibility::restricted($actor) ? (string) ($actor['id'] ?? '') : null);
+  $sorts = $commercial ? OrderRepository::LIST_SORTS : array_diff_key(OrderRepository::LIST_SORTS, ['total' => true]);
+  $query = ListQuery::fromArray($parameters, $sorts, 'updated', OrderRepository::LIST_FILTERS);
+  $page = $this->orders->page($query, OrderVisibility::restricted($actor) ? (string) ($actor['id'] ?? '') : null, null, null, $commercial);
   $page['items'] = array_map(function (array $row): array {
    $item = $this->map($row);
    $item['contractNetTotal'] = $this->contractNetTotal($row['original_net_total'], (string) ($row['addenda_net_totals'] ?? ''));

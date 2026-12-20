@@ -21,6 +21,7 @@ use App\Domain\Calculation\PriceCalculator;
 use App\Domain\DailyReportValidationException;
 use App\Domain\Document\DocumentValidationException;
 use App\Domain\Offer\OfferCalculator;
+use App\Domain\Offer\OfferValidationException;
 use App\Domain\Offer\OfferValidator;
 use App\Domain\Order\OrderOpenItemsException;
 use App\Domain\Order\OrderValidationException;
@@ -313,6 +314,44 @@ final class OrderStatusRulesTest extends TestCase
         });
     }
 
+    public function testChangeOrderDraftsOfClosedOrdersAreFullyWriteProtected(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['orders' => $orders, 'order' => $order, 'office' => $office, 'admin' => $admin, 'pdo' => $pdo, 'offerService' => $offers] = $env;
+            $draftId = $orders->createChangeOrder($order, 'Zusatzleistung')['id'];
+            $orders->changeStatus($order, 'in_progress', 'completed', true, $office);
+            $loaded = $offers->loadDraft($draftId);
+            $orders->closeBilling($order, 'complete', 'Nachtrag entfällt', true, $office);
+
+            $offer = $loaded['offer'];
+            $offer['title'] = 'Geändert';
+            $this->assertThrows(OfferValidationException::class, fn () => $offers->saveDraft($draftId, $offer, (string) $loaded['etag']), 'Entwurfsinhalt (Dateispeicher) gesperrt.');
+            $this->assertSame('Zusatzleistung', $offers->loadDraft($draftId)['offer']['title'], 'Datei unverändert.');
+            $this->assertThrows(OfferValidationException::class, fn () => $offers->setPartnerDetails($draftId, null, ''));
+            $this->assertThrows(OfferValidationException::class, fn () => $offers->deleteDraft($draftId));
+            $this->assertThrows(OfferValidationException::class, fn () => $offers->submitOffer($draftId, (string) $loaded['etag'], null, '2026-12-01', true));
+            // Datenbank: auch direkte Änderungen und Löschungen scheitern.
+            $id = $pdo->quote($draftId);
+            $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE offers SET draft_etag = 'x' WHERE id = $id"));
+            $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE offers SET status = 'rejected' WHERE id = $id"));
+            $this->assertThrows(PDOException::class, fn () => $pdo->exec("DELETE FROM offers WHERE id = $id"));
+
+            // Nach Wiederöffnen wieder bearbeitbar.
+            $orders->reopenBilling($order, 'complete', 'Nachtrag doch beauftragt', $admin);
+            $this->assertTrue($offers->saveDraft($draftId, $offer, (string) $loaded['etag']) !== '', 'Nach Wiederöffnen speicherbar.');
+        });
+    }
+
+    public function testTechniciansCannotInferCommercialStateThroughSortingOrFilters(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['orders' => $orders, 'office' => $office, 'max' => $max] = $env;
+            $this->assertSame('updated', $orders->page(['sort' => 'total'], $max)['sort'], 'Keine Sortierung nach Auftragssumme ohne Preisrecht.');
+            $this->assertSame('total', $orders->page(['sort' => 'total'], $office)['sort']);
+            $this->assertSame('status', $orders->page(['sort' => 'status'], $max)['sort'], 'Statussortierung bleibt, aber nur operativ.');
+        });
+    }
+
     /** Eingereichter Rapport mit einer Arbeitszeile zum Testauftrag. @param array<string,mixed> $env @return array<string,mixed> */
     private function submittedReport(array $env): array
     {
@@ -356,7 +395,7 @@ final class OrderStatusRulesTest extends TestCase
             $measurements = new MeasurementService($pdo, new MeasurementRepository($pdo), new OrderRepository($pdo), $numbers);
             $times = new TimeTrackingService(new TimeTrackingRepository($pdo), $store);
             $test([
-                'pdo' => $pdo, 'orders' => $orders, 'order' => $order, 'max' => $max, 'office' => $office, 'admin' => $admin,
+                'pdo' => $pdo, 'orders' => $orders, 'order' => $order, 'offerService' => $offerService, 'max' => $max, 'office' => $office, 'admin' => $admin,
                 'daily' => $daily, 'work' => $work, 'measurements' => $measurements, 'times' => $times,
                 'materials' => new MaterialRequestService(new MaterialRequestRepository($pdo), new OrderRepository($pdo), new DailyReportRepository($pdo), $modules),
                 'purchases' => new PurchaseOrderService($pdo, new PurchaseOrderRepository($pdo), $numbers, $store, new PurchaseOrderPdfService(new DocumentSettingsRepository($pdo))),
