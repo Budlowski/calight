@@ -345,6 +345,48 @@ final readonly class BusinessPartnerInfo
     }
 
     /**
+     * Rechnungsanschrift für neue Auswahlen (Phase 5.2.1, Abrechnungen und Vorschlag der zentralen
+     * Kontaktauswahl). Reihenfolge: ausdrücklich gewählter Schlüssel (z. B. am Auftrag hinterlegt),
+     * als Rechnungsadresse gekennzeichnete Anschrift, Geschäftsanschrift, sonstige Hauptanschrift,
+     * sonstige Anschrift. Ausdrücklich als Lieferadresse gekennzeichnete Anschriften werden nie
+     * automatisch gewählt: Gibt es nur solche, bleibt die Auswahl leer (Status delivery_only) und
+     * die Anschrift muss bewusst übernommen werden. Bestehende Dokumente nutzen weiter chooseAddress.
+     *
+     * @param list<array<string,mixed>> $addresses
+     * @return array{address:array<string,mixed>|null,status:string} status: selected, suggested, missing, delivery_only, none
+     */
+    public static function billingAddress(array $addresses, string $key = ''): array
+    {
+        if ($key !== '') {
+            foreach ($addresses as $address) {
+                if ($address['key'] === $key) {
+                    return ['address' => $address, 'status' => 'selected'];
+                }
+            }
+        }
+        $candidates = array_values(array_filter($addresses, static fn (array $address): bool => $address['purpose'] !== 'delivery'));
+        $ranked = [
+            static fn (array $address): bool => $address['purpose'] === 'billing' && $address['main'],
+            static fn (array $address): bool => $address['purpose'] === 'billing',
+            static fn (array $address): bool => $address['purpose'] === 'work' && $address['main'],
+            static fn (array $address): bool => $address['purpose'] === 'work',
+            static fn (array $address): bool => (bool) $address['main'],
+            static fn (array $address): bool => true,
+        ];
+        foreach ($ranked as $matches) {
+            foreach ($candidates as $address) {
+                if ($matches($address)) {
+                    return ['address' => $address, 'status' => $key !== '' ? 'missing' : 'suggested'];
+                }
+            }
+        }
+        if ($key !== '') {
+            return ['address' => null, 'status' => 'missing'];
+        }
+        return ['address' => null, 'status' => $addresses !== [] ? 'delivery_only' : 'none'];
+    }
+
+    /**
      * Druckzeilen einer Anschrift (Adresszusatz, Straße, Ort, Land außer Deutschland).
      *
      * @param array<string,mixed> $address

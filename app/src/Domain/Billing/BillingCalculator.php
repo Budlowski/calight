@@ -109,6 +109,7 @@ final class BillingCalculator
         $deducted = $zero;
         $unassigned = $zero;
         $performance = $zero;
+        $deviation = $zero;
         $counts = ['draft' => 0, 'prepared' => 0, 'booked' => 0, 'discarded' => 0, 'progress' => 0, 'unassigned' => 0, 'difference' => 0, 'unknown' => 0];
         foreach ($billings as $billing) {
             $status = (string) $billing['status'];
@@ -133,6 +134,8 @@ final class BillingCalculator
             }
             if (self::differs($billing)) {
                 $counts['difference']++;
+                // Abweichung erfasst − vorbereitet (z. B. Nachlass, Rundung, Nachberechnung); nur Information.
+                $deviation = $deviation->plus(BigDecimal::of((string) $billing['external_net_total'])->minus((string) $billing['prepared_net_total']));
             }
             $hasUnassigned = false;
             foreach ($own as $line) {
@@ -171,6 +174,10 @@ final class BillingCalculator
             'openProgressNetTotal' => Decimal::money($openProgress),
             'unassignedNetTotal' => Decimal::money($unassigned),
             'billedPerformanceNetTotal' => Decimal::money($performance),
+            // Summe der begründeten Abweichungen erfasster Rechnungen von ihrem vorbereiteten Betrag (8.6).
+            // Ein gewährter Nachlass mindert den berechneten Betrag und erhöht damit den rechnerischen
+            // Restwert; er wird nicht als offene Leistung gedeutet, sondern hier gesondert ausgewiesen.
+            'preparedDeviationNetTotal' => Decimal::money($deviation),
             // Vertraglich verbleibend auf Betragsebene; null = keine vereinbarte Summe oder nicht bestimmbar.
             'remainingContractNetTotal' => $remaining !== null ? Decimal::money($remaining->isNegative() ? $zero : $remaining) : null,
             'contractOverrunNetTotal' => $remaining !== null && $remaining->isNegative() ? Decimal::money($remaining->negated()) : null,

@@ -6,6 +6,7 @@ namespace App\Application;
 
 use App\Domain\Billing\BillingCalculator;
 use App\Domain\Billing\BillingConfirmationException;
+use App\Domain\Billing\BillingConflictException;
 use App\Domain\Calculation\Decimal;
 use App\Domain\Order\OrderValidationException;
 use App\Http\AccessDeniedException;
@@ -114,6 +115,8 @@ final readonly class BillingService
         $lines = $this->billings->lines($id);
         $order = $row['order_id'] !== null ? $this->billings->orderState((string) $row['order_id']) : null;
         $writable = $this->canWrite($actor) && $this->modules->isEnabled('billing');
+        // Bereits vorbereitete Abrechnungen dürfen auch bei deaktiviertem Modul abgeschlossen werden.
+        $completable = $this->canWrite($actor) && $row['status'] === 'prepared';
         $orderOpen = $order !== null && $order['billing_closed_at'] === null;
         $recipient = $this->recipientView($row);
         return $item + [
@@ -147,13 +150,14 @@ final readonly class BillingService
                 'id' => $order['id'], 'number' => $order['order_number'], 'title' => $order['title'], 'status' => $order['status'],
                 'billingClosed' => $order['billing_closed_at'] !== null,
             ],
+            'moduleEnabled' => $this->modules->isEnabled('billing'),
             'roundingTolerance' => self::ROUNDING_TOLERANCE,
             'permissions' => [
                 'edit' => $writable && $row['status'] === 'draft' && $orderOpen,
                 'prepare' => $writable && $row['status'] === 'draft' && $orderOpen,
                 'delete' => $writable && $row['status'] === 'draft',
-                'book' => $writable && $row['status'] === 'prepared',
-                'discard' => $writable && $row['status'] === 'prepared',
+                'book' => $completable,
+                'discard' => $completable,
                 'correct' => $writable && $row['status'] === 'booked',
                 'upload' => $writable && in_array($row['status'], ['prepared', 'booked'], true),
             ],
@@ -177,10 +181,27 @@ final readonly class BillingService
         $reviewPending = (int) $order['billing_review_required'] === 1 && $order['billing_reviewed_at'] === null;
         $recipientId = $order['billing_recipient_customer_id'] !== null ? (string) $order['billing_recipient_customer_id'] : null;
         $recipientRole = $recipientId !== null ? (new BusinessPartnerInfo($this->pdo))->role('customer', $recipientId) : null;
+        [$defaultRecipient, $defaultAddress] = $this->defaultRecipient($order);
+        try {
+            $effectiveRecipient = $this->recipientSnapshot($defaultRecipient, $defaultAddress, false) + ['source' => $recipientId !== null ? 'order' : 'customer'];
+        } catch (OrderValidationException) {
+            $effectiveRecipient = null;
+        }
         return [
             'orderId' => $orderId,
             'orderType' => $order['order_type'],
+            // Kompakter Auftragskontext für die Dialoge „Abrechnung vorbereiten“ und „Bestehende Rechnung erfassen“.
+            'order' => [
+                'id' => $orderId, 'number' => $order['order_number'], 'title' => (string) $order['title'],
+                'type' => $order['order_type'], 'typeLabel' => $order['order_type'] === 'offer' ? 'Angebotsauftrag' : 'Regieauftrag',
+                'status' => $order['status'],
+                'statusLabel' => OrderWorkRules::STATUS_LABELS[$order['status']] ?? (OrderWorkRules::HISTORICAL_STATUS_LABELS[$order['status']] ?? (string) $order['status']),
+                'customerName' => (string) ($order['customer_name'] ?? ''), 'customerNumber' => $order['customer_number'] ?? null,
+                'projectName' => $order['project_name'] ?? null, 'projectNumber' => $order['project_number'] ?? null,
+            ],
             'summary' => $summary,
+            'workReports' => $this->workReportEvaluation($orderId, $actor),
+            'effectiveRecipient' => $effectiveRecipient,
             'billings' => array_map($this->listItem(...), $rows),
             'review' => [
                 'required' => (int) $order['billing_review_required'] === 1,
@@ -198,6 +219,7 @@ final readonly class BillingService
             'closed' => $closed,
             'closedAt' => $order['billing_closed_at'],
             'moduleEnabled' => $this->modules->isEnabled('billing'),
+            'closureLabel' => $order['billing_closure_kind'] !== null ? (OrderWorkRules::CLOSURE_KINDS[(string) $order['billing_closure_kind']] ?? null) : null,
             'permissions' => [
                 'create' => $writable && !$closed,
                 'record' => $writable,
@@ -271,7 +293,7 @@ final readonly class BillingService
                 'recipient_customer_id' => $recipientId, 'recipient_address_key' => $addressKey,
                 'notes' => $this->text($input['notes'] ?? '', 2000, 'Interne Bemerkung'), 'updated_at' => $now,
             ])) {
-                throw new OrderValidationException(['Die Abrechnung wurde zwischenzeitlich geändert. Bitte neu laden.']);
+                throw new BillingConflictException();
             }
             $this->billings->replaceLines($id, $lines);
             $this->billings->addEvent($id, 'updated', (string) $actor['id'], $now);
@@ -286,7 +308,7 @@ final readonly class BillingService
         $this->transaction(function () use ($id, $input): void {
             $this->draft($id);
             if (!$this->billings->deleteDraft($id, $this->version($input))) {
-                throw new OrderValidationException(['Die Abrechnung wurde zwischenzeitlich geändert. Bitte neu laden.']);
+                throw new BillingConflictException();
             }
         });
         return ['deleted' => true];
@@ -306,7 +328,7 @@ final readonly class BillingService
             $row = $this->draft($id);
             $order = $this->openOrder((string) $row['order_id']);
             if ((int) $row['version'] !== $this->version($input)) {
-                throw new OrderValidationException(['Die Abrechnung wurde zwischenzeitlich geändert. Bitte neu laden.']);
+                throw new BillingConflictException();
             }
             $lines = $this->billings->lines($id);
             if ($lines === []) {
@@ -323,6 +345,12 @@ final readonly class BillingService
                 throw new OrderValidationException(['Bitte eine Bezeichnung angeben.']);
             }
             $snapshot = $this->recipientSnapshot((string) ($row['recipient_customer_id'] ?? $order['customer_id']), (string) $row['recipient_address_key'], true);
+            if ($snapshot['addressStatus'] === 'delivery_only') {
+                throw new OrderValidationException(['Für den Rechnungsempfänger ist nur eine Lieferadresse hinterlegt. Bitte im Entwurf bewusst eine Anschrift auswählen.']);
+            }
+            if ($snapshot['addressStatus'] === 'missing') {
+                throw new OrderValidationException(['Die gewählte Anschrift des Rechnungsempfängers ist nicht mehr vorhanden. Bitte im Entwurf eine Anschrift auswählen.']);
+            }
             $this->confirmContractLimits($order, (string) $row['kind'], $total, ($input['confirm'] ?? false) === true);
             $number = $this->numberRanges->allocate('billing', 'billing', $id, Uuid::v4(), new DateTimeImmutable($now));
             if (!$this->billings->update($id, (int) $row['version'], [
@@ -330,7 +358,7 @@ final readonly class BillingService
                 'recipient_customer_id' => $snapshot['customerId'], 'recipient_snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
                 'prepared_by_user_id' => (string) $actor['id'], 'prepared_at' => $now, 'updated_at' => $now,
             ])) {
-                throw new OrderValidationException(['Die Abrechnung wurde zwischenzeitlich geändert. Bitte neu laden.']);
+                throw new BillingConflictException();
             }
             $this->billings->addEvent($id, 'prepared', (string) $actor['id'], $now);
         });
@@ -340,7 +368,7 @@ final readonly class BillingService
     /** Vorbereitete Abrechnung ohne Beleg verwerfen; Nummer und Verlauf bleiben. @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
     public function discard(string $id, array $input, array $actor): array
     {
-        $this->requireWrite($actor);
+        $this->requireWrite($actor, true);
         $reason = $this->text($input['reason'] ?? '', 500, 'Begründung');
         if ($reason === '') {
             throw new OrderValidationException(['Bitte begründen, warum die Abrechnung verworfen wird.']);
@@ -354,7 +382,7 @@ final readonly class BillingService
             if (!$this->billings->update($id, $this->version($input), [
                 'status' => 'discarded', 'discard_reason' => $reason, 'discarded_by_user_id' => (string) $actor['id'], 'discarded_at' => $now, 'updated_at' => $now,
             ])) {
-                throw new OrderValidationException(['Die Abrechnung wurde zwischenzeitlich geändert. Bitte neu laden.']);
+                throw new BillingConflictException();
             }
             $this->billings->addEvent($id, 'discarded', (string) $actor['id'], $now, $reason);
         });
@@ -372,7 +400,7 @@ final readonly class BillingService
      */
     public function book(string $id, array $input, ?array $upload, array $actor): array
     {
-        $this->requireWrite($actor);
+        $this->requireWrite($actor, true);
         $external = $this->externalInput($input);
         $file = $upload !== null ? $this->acceptFile($id, $upload, $actor) : null;
         $now = Clock::now();
@@ -383,11 +411,11 @@ final readonly class BillingService
                     throw new OrderValidationException(['Eine Rechnung kann nur zu einer vorbereiteten Abrechnung erfasst werden.']);
                 }
                 $difference = $this->differenceReason((string) $row['prepared_net_total'], $external['external_net_total'], $input['differenceReason'] ?? '');
-                $this->assertUniqueExternal($external, $id, (string) $row['order_id'], ($input['confirm'] ?? false) === true);
+                $this->confirmWarnings($this->externalWarnings($external, $id, (string) $row['order_id']), ($input['confirm'] ?? false) === true);
                 if (!$this->billings->update($id, $this->version($input), $external + [
                     'status' => 'booked', 'difference_reason' => $difference, 'booked_by_user_id' => (string) $actor['id'], 'booked_at' => $now, 'updated_at' => $now,
                 ])) {
-                    throw new OrderValidationException(['Die Abrechnung wurde zwischenzeitlich geändert. Bitte neu laden.']);
+                    throw new BillingConflictException();
                 }
                 $this->billings->addEvent($id, 'booked', (string) $actor['id'], $now, '', null, self::referenceValues($external + ['difference_reason' => $difference]));
                 if ($file !== null) {
@@ -437,7 +465,15 @@ final readonly class BillingService
                 [$recipientId, $addressKey] = $this->recipientInput($input, $this->defaultRecipientRow($order));
                 // Bestehende Belege dürfen auf inzwischen beendete Kundenrollen verweisen (historischer Empfänger).
                 $snapshot = $this->recipientSnapshot($recipientId ?? (string) $order['customer_id'], $addressKey, false);
-                $this->assertUniqueExternal($external, null, (string) $order['id'], ($input['confirm'] ?? false) === true);
+                $warnings = $this->externalWarnings($external, null, (string) $order['id']);
+                if ($this->billings->preparedCountForOrder((string) $order['id']) > 0) {
+                    // Eine vorbereitete Abrechnung wird über „Rechnung erfassen“ abgeschlossen, nicht durch einen weiteren Beleg.
+                    $warnings[] = ['key' => 'prepared', 'message' => 'Zu diesem Auftrag gibt es eine vorbereitete Abrechnung ohne erfasste Rechnung. Gehört die Rechnung dazu, bitte die vorbereitete Abrechnung übernehmen. Wirklich als weitere, unabhängige Rechnung erfassen?'];
+                }
+                if ($order['billing_closure_kind'] === 'no_billing') {
+                    $warnings[] = ['key' => 'no_billing', 'message' => 'Der Auftrag wurde als „Keine Abrechnung erforderlich“ abgeschlossen. Trotzdem eine Rechnung erfassen?'];
+                }
+                $this->confirmWarnings($warnings, ($input['confirm'] ?? false) === true);
                 $title = $this->text($input['title'] ?? '', 200, 'Bezeichnung');
                 $this->billings->insert([
                     'id' => $id, 'kind' => $kind, 'status' => 'draft', 'origin' => 'recorded',
@@ -508,11 +544,12 @@ final readonly class BillingService
                     throw new OrderValidationException(['Es wurde nichts geändert.']);
                 }
                 if (in_array('external_number_key', $changed, true) || in_array('external_system', $changed, true) || in_array('external_issuer', $changed, true)) {
-                    $this->assertUniqueExternal($external, $id, (string) $row['order_id'], true);
+                    // Harte Eindeutigkeit; Hinweise auf ähnliche Nummern sind bei Berichtigungen nicht nötig.
+                    $this->externalWarnings($external, $id, (string) $row['order_id']);
                 }
                 if ($changed !== []) {
                     if (!$this->billings->update($id, $this->version($input), $after + ['updated_at' => $now])) {
-                        throw new OrderValidationException(['Die Abrechnung wurde zwischenzeitlich geändert. Bitte neu laden.']);
+                        throw new BillingConflictException();
                     }
                     $keys = array_flip(array_diff($changed, ['external_number_key']));
                     $this->billings->addEvent($id, 'reference_corrected', (string) $actor['id'], $now, $reason,
@@ -601,17 +638,25 @@ final readonly class BillingService
     private function listItem(array $row): array
     {
         $lineTotal = null;
+        $lineCount = null;
         if ($row['status'] === 'draft') {
-            $lineTotal = BigDecimal::zero();
-            foreach ($this->billings->lines((string) $row['id']) as $line) {
-                $lineTotal = $lineTotal->plus((string) $line['line_total']);
+            $lines = $this->billings->lines((string) $row['id']);
+            $lineCount = count($lines);
+            // Entwurf ohne Positionen: kein Betrag (nicht 0 €), die Oberfläche zeigt „Keine Positionen“.
+            if ($lines !== []) {
+                $lineTotal = BigDecimal::zero();
+                foreach ($lines as $line) {
+                    $lineTotal = $lineTotal->plus((string) $line['line_total']);
+                }
             }
         }
         $kinds = array_filter(explode(',', (string) ($row['line_kinds'] ?? '')));
         return [
             'id' => $row['id'],
+            'version' => (int) $row['version'],
             'number' => $row['billing_number'],
             'title' => $row['title'],
+            'periodFrom' => $row['period_from'], 'periodTo' => $row['period_to'],
             'kind' => $row['kind'], 'kindLabel' => self::KIND_LABELS[$row['kind']] ?? $row['kind'],
             'status' => $row['status'], 'statusLabel' => self::STATUS_LABELS[$row['status']] ?? $row['status'],
             'origin' => $row['origin'], 'originLabel' => self::ORIGIN_LABELS[$row['origin']] ?? $row['origin'],
@@ -621,12 +666,16 @@ final readonly class BillingService
             'externalNumber' => $row['external_number'], 'externalDate' => $row['external_date'], 'externalNetTotal' => $row['external_net_total'],
             'preparedNetTotal' => $row['prepared_net_total'],
             'draftNetTotal' => $lineTotal !== null ? Decimal::money($lineTotal) : null,
+            'lineCount' => $lineCount,
             'difference' => BillingCalculator::difference($row['prepared_net_total'], $row['external_net_total']),
             'hasDifference' => $row['status'] === 'booked' && BillingCalculator::differs($row),
             'hasFile' => (int) ($row['file_count'] ?? 0) > 0,
             'unassigned' => in_array('unassigned_amount', $kinds, true),
             'recordedAfterClosure' => (int) $row['recorded_after_closure'] === 1,
+            // Datumsangaben getrennt: externes Rechnungsdatum (nur erfasste Rechnungen), Vorbereitung, Anlage, Änderung.
             'date' => $row['external_date'] ?? substr((string) ($row['prepared_at'] ?? $row['created_at']), 0, 10),
+            'preparedAt' => $row['prepared_at'],
+            'createdAt' => $row['created_at'],
             'updatedAt' => $row['updated_at'],
         ];
     }
@@ -660,7 +709,7 @@ final readonly class BillingService
      * Historischer Empfänger-Snapshot (Name, Nummer, Anschrift). Spätere Kontakt- oder
      * CardDAV-Änderungen verändern bestehende Belege nicht.
      *
-     * @return array{customerId:string,number:string,name:string,addressKey:string,addressLines:list<string>,capturedAt:string}
+     * @return array{customerId:string,number:string,name:string,contactId:string,addressKey:string,addressLines:list<string>,addressPurpose:?string,addressLabel:string,addressStatus:string,capturedAt:string}
      */
     private function recipientSnapshot(string $customerId, string $addressKey, bool $requireActive): array
     {
@@ -669,10 +718,14 @@ final readonly class BillingService
         if ($requireActive && !$role['active']) {
             throw new OrderValidationException(['Der Rechnungsempfänger ist nicht mehr aktiv. Bitte einen aktiven Empfänger wählen.']);
         }
-        $address = BusinessPartnerInfo::chooseAddress($partners->addresses($role['contact_id']), $addressKey, ['billing']);
+        $choice = BusinessPartnerInfo::billingAddress($partners->addresses($role['contact_id']), $addressKey);
+        $address = $choice['address'];
         return [
-            'customerId' => $role['id'], 'number' => $role['number'], 'name' => $role['name'],
+            'customerId' => $role['id'], 'number' => $role['number'], 'name' => $role['name'], 'contactId' => $role['contact_id'],
             'addressKey' => (string) ($address['key'] ?? ''), 'addressLines' => $address !== null ? BusinessPartnerInfo::addressLines($address) : [],
+            'addressPurpose' => $address['purpose'] ?? null, 'addressLabel' => (string) ($address['label'] ?? ''),
+            // selected (ausdrücklich gewählt), suggested (Vorschlag), missing, delivery_only, none.
+            'addressStatus' => $choice['status'],
             'capturedAt' => Clock::now(),
         ];
     }
@@ -737,6 +790,11 @@ final readonly class BillingService
             if (!is_array($row)) {
                 throw new OrderValidationException(["Position {$position} ist ungültig."]);
             }
+            // Vollständig leere Zeilen (z. B. die vorbereitete Eingabezeile) werden ignoriert.
+            if (self::blankLine($row)) {
+                continue;
+            }
+            $sort = count($lines) + 1;
             $lineKind = (string) ($row['kind'] ?? $allowed[0]);
             if (!in_array($lineKind, $allowed, true)) {
                 throw new OrderValidationException(["Position {$position}: Diese Positionsart ist für " . self::KIND_LABELS[$kind] . 'en nicht vorgesehen.']);
@@ -747,7 +805,7 @@ final readonly class BillingService
                 if (!BigDecimal::of($amount)->isPositive()) {
                     throw new OrderValidationException(["Position {$position}: Der Abschlagsbetrag muss größer als 0 € sein."]);
                 }
-                $lines[] = $this->line($billingId, $orderId, $position, $lineKind, $description !== '' ? $description : 'Abschlag', null, '', null, $amount, $now);
+                $lines[] = $this->line($billingId, $orderId, $sort, $lineKind, $description !== '' ? $description : 'Abschlag', null, '', null, $amount, $now);
                 continue;
             }
             if ($description === '') {
@@ -758,9 +816,20 @@ final readonly class BillingService
             $unitPrice = $this->money($row['unitPrice'] ?? '', "Position {$position}: Einzelpreis") ?? throw new OrderValidationException(["Position {$position}: Bitte einen Einzelpreis angeben."]);
             $unit = $this->text($row['unit'] ?? ($lineKind === 'flat' ? 'psch' : ''), 20, "Position {$position}: Einheit");
             $total = Decimal::money(BigDecimal::of($quantity)->multipliedBy($unitPrice)->toScale(Decimal::MONEY_SCALE, RoundingMode::HalfUp));
-            $lines[] = $this->line($billingId, $orderId, $position, $lineKind, $description, (string) BigDecimal::of($quantity)->toScale(Decimal::QUANTITY_SCALE), $unit, $unitPrice, $total, $now);
+            $lines[] = $this->line($billingId, $orderId, $sort, $lineKind, $description, (string) BigDecimal::of($quantity)->toScale(Decimal::QUANTITY_SCALE), $unit, $unitPrice, $total, $now);
         }
         return $lines;
+    }
+
+    /** @param array<string,mixed> $row */
+    private static function blankLine(array $row): bool
+    {
+        foreach (['description', 'quantity', 'unitPrice', 'lineTotal'] as $key) {
+            if (is_scalar($row[$key] ?? null) && trim((string) $row[$key]) !== '') {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** @return array<string,mixed> */
@@ -802,28 +871,82 @@ final readonly class BillingService
         ];
     }
 
-    /** Normalisierte Belegnummer für den Doppelschutz (ohne Leer-, Binde- und Trennzeichen, Großschreibung). */
+    /**
+     * Schlüssel des harten Doppelschutzes: Rechnungsnummer ohne Unterscheidung von Groß- und
+     * Kleinschreibung (ASCII, wie SQLite upper()). Trennzeichen bleiben bedeutsam: „RE-2026-1“ und
+     * „RE-20261“ sind verschiedene Rechnungen (Phase 5.2.1, keine falsch positiven Sperren).
+     */
     public static function numberKey(string $number): string
     {
-        return mb_strtoupper((string) preg_replace('/[\s\-_.\/]+/u', '', $number));
+        return strtoupper(trim($number));
+    }
+
+    /** Vergleichswert für den Hinweis auf ähnliche Nummern (ohne Leer-, Binde- und Trennzeichen). */
+    public static function compactNumberKey(string $number): string
+    {
+        return str_replace([' ', '-', '_', '.', '/'], '', strtoupper(trim($number)));
     }
 
     /**
-     * Doppelschutz: gleiche Belegnummer nie zweimal; gleicher Betrag und gleiches Datum am selben
-     * Auftrag nur nach Bestätigung (mögliche Doppelerfassung).
+     * Doppelschutz: dieselbe Rechnungsnummer desselben Ausstellers (bisher stets der eigene Betrieb,
+     * external_issuer leer; später z. B. Gutschriften des Auftraggebers) und derselben
+     * Buchhaltungssoftware nie zweimal – harte Sperre. Hinweise mit Bestätigung: ähnliche Nummer (ohne
+     * Trennzeichen gleich, auch aus anderer Software) sowie gleicher Betrag und gleiches Datum am Auftrag.
      *
      * @param array<string,mixed> $external
+     * @return list<array{key:string,message:string}>
      */
-    private function assertUniqueExternal(array $external, ?string $excludeId, string $orderId, bool $confirmed): void
+    private function externalWarnings(array $external, ?string $excludeId, string $orderId): array
     {
         $existing = $this->billings->bookedWithExternalNumber((string) $external['external_system'], (string) $external['external_issuer'], (string) $external['external_number_key'], $excludeId);
         if ($existing !== null) {
             throw new OrderValidationException(['Die Rechnungsnummer „' . $external['external_number'] . '“ ist bereits erfasst (' . $existing['billing_number']
                 . ($existing['order_number'] !== null ? ', Auftrag ' . $existing['order_number'] : '') . '). Eine Rechnung kann nur einmal erfasst werden.']);
         }
-        if (!$confirmed && $this->billings->similarBooked($orderId, (string) $external['external_date'], (string) $external['external_net_total'], $excludeId) !== []) {
-            throw new BillingConfirmationException([['key' => 'similar', 'message' => 'Zu diesem Auftrag ist bereits eine Rechnung mit gleichem Belegdatum und gleichem Nettobetrag erfasst. Handelt es sich wirklich um eine weitere Rechnung?']]);
+        $warnings = [];
+        $similar = $this->billings->bookedWithSimilarNumber(self::compactNumberKey((string) $external['external_number']), $excludeId);
+        if ($similar !== []) {
+            $names = array_map(static fn (array $row): string => '„' . $row['external_number'] . '“ (' . $row['billing_number']
+                . ($row['order_number'] !== null ? ', Auftrag ' . $row['order_number'] : '') . ')', $similar);
+            $warnings[] = ['key' => 'similar_number', 'message' => 'Eine ähnliche Rechnungsnummer ist bereits erfasst: ' . implode(', ', $names) . '. Handelt es sich wirklich um eine andere Rechnung?'];
         }
+        if ($this->billings->similarBooked($orderId, (string) $external['external_date'], (string) $external['external_net_total'], $excludeId) !== []) {
+            $warnings[] = ['key' => 'similar', 'message' => 'Zu diesem Auftrag ist bereits eine Rechnung mit gleichem Rechnungsdatum und gleichem Nettobetrag erfasst. Handelt es sich wirklich um eine weitere Rechnung?'];
+        }
+        return $warnings;
+    }
+
+    /** Hinweise ohne Sperre: ohne ausdrückliche Bestätigung wird nichts gespeichert. @param list<array{key:string,message:string}> $warnings */
+    private function confirmWarnings(array $warnings, bool $confirmed): void
+    {
+        if ($warnings !== [] && !$confirmed) {
+            throw new BillingConfirmationException($warnings);
+        }
+    }
+
+    /**
+     * Bewertete Rapporte des Auftrags als gesonderte Information: nur gültige (nicht ersetzte)
+     * Fassungen, nur mit dem Recht zur Rapportbewertung. Kein offener oder abrechenbarer Betrag.
+     *
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>|null
+     */
+    private function workReportEvaluation(string $orderId, array $actor): ?array
+    {
+        if (!RolePermissions::allows((string) ($actor['role'] ?? ''), 'workreports.process')) {
+            return null;
+        }
+        $data = $this->billings->workReportEvaluation($orderId);
+        $total = BigDecimal::zero();
+        foreach ($data['evaluatedNetTotals'] as $value) {
+            $total = $total->plus($value);
+        }
+        return [
+            'evaluatedCount' => $data['evaluated'],
+            'evaluatedNetTotal' => $data['evaluated'] > 0 ? Decimal::money($total) : null,
+            'pendingCount' => $data['pending'],
+            'firstWorkDate' => $data['firstWorkDate'], 'lastWorkDate' => $data['lastWorkDate'],
+        ];
     }
 
     /** Differenzbegründung [E5]: Pflicht bei Abweichung. */
@@ -1084,13 +1207,19 @@ final readonly class BillingService
         }
     }
 
-    /** Schreiben: Recht und aktives Modul (auch bei direktem Dienstaufruf). @param array<string,mixed> $actor */
-    private function requireWrite(array $actor): void
+    /**
+     * Schreiben: Recht und aktives Modul (auch bei direktem Dienstaufruf). Das Abschließen bereits
+     * vorbereiteter Abrechnungen (Rechnung erfassen, verwerfen) bleibt bei deaktiviertem Modul möglich,
+     * damit der kaufmännische Abschluss des Auftrags nicht dauerhaft blockiert ist.
+     *
+     * @param array<string,mixed> $actor
+     */
+    private function requireWrite(array $actor, bool $completesPrepared = false): void
     {
         if (!$this->canWrite($actor)) {
             throw new AccessDeniedException('billing.write');
         }
-        if (!$this->modules->isEnabled('billing')) {
+        if (!$completesPrepared && !$this->modules->isEnabled('billing')) {
             throw new OrderValidationException([ModuleService::disabledMessage('billing')]);
         }
     }

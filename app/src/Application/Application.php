@@ -147,6 +147,8 @@ final readonly class Application
             // Abrechnung: Warnung ohne Sperre, Vorgang nach ausdrücklicher Bestätigung wiederholbar.
             $messages = array_map(static fn (array $warning): string => $warning['message'], $exception->warnings);
             return Response::json(['error' => 'Bestätigung erforderlich.', 'details' => $messages, 'requiresConfirmation' => true, 'warnings' => $exception->warnings], 409);
+        } catch (\App\Domain\Billing\BillingConflictException $exception) {
+            return Response::json(['error' => $exception->getMessage(), 'details' => [$exception->getMessage()], 'conflict' => true], 409);
         } catch (OrderValidationException $exception) {
             return Response::json(['error'=>'Validierung fehlgeschlagen.','details'=>$exception->errors],422);
         } catch (ContactValidationException $exception) {

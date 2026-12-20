@@ -79,7 +79,9 @@ final readonly class ContactPickerService
         [$type, $role] = $this->purpose($purpose, $actor);
         $partner = $this->partners->role($type, $roleId) ?? throw new ContactValidationException([($type === 'supplier' ? 'Lieferant' : 'Kunde') . ' wurde nicht gefunden.']);
         $addresses = $this->partners->addresses($partner['contact_id']);
-        $suggested = BusinessPartnerInfo::chooseAddress($addresses, '', $type === 'supplier' ? ['work'] : ['billing']);
+        // Kunden: Rechnungsanschrift ohne Lieferadressen (Phase 5.2.1); nur Lieferadressen → bewusste Auswahl.
+        $billingAddress = $type === 'customer' ? BusinessPartnerInfo::billingAddress($addresses) : null;
+        $suggested = $billingAddress !== null ? $billingAddress['address'] : BusinessPartnerInfo::chooseAddress($addresses, '', ['work']);
         $bookId = $this->bookOf($partner['contact_id']);
         $capabilities = $this->capabilities($role);
         $canRelate = RolePermissions::allows($role, 'contacts.roles') && $bookId !== null && $this->access->canWrite($role, $bookId) && $partner['active'];
@@ -96,6 +98,8 @@ final readonly class ContactPickerService
                 'lines' => BusinessPartnerInfo::addressLines($address),
             ], $addresses),
             'suggestedAddress' => $suggested['key'] ?? '',
+            'addressNotice' => ($billingAddress['status'] ?? '') === 'delivery_only'
+                ? 'Beim Kontakt ist nur eine Lieferadresse hinterlegt. Bitte bewusst auswählen, ob sie verwendet werden soll.' : '',
             'capabilities' => $capabilities + ['createPerson' => $canRelate && $capabilities['create'], 'linkPerson' => $canLink],
         ];
     }

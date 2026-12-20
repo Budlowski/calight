@@ -84,8 +84,12 @@ final class ModuleService
         'billing' => ['/billings', '/api/billings'],
     ];
 
-    /** Schreibende Aufrufe, die auch bei deaktiviertem Modul erlaubt sind (Entfernen ohne Serverzugriff). */
-    private const ALWAYS_ALLOWED = ['#^/api/carddav/connections/[^/]+/remove$#'];
+    /**
+     * Schreibende Aufrufe, die auch bei deaktiviertem Modul erlaubt sind: Entfernen ohne Serverzugriff
+     * (CardDAV) sowie das Abschließen bereits vorbereiteter Abrechnungen (Rechnung erfassen oder
+     * verwerfen, Phase 5.2.1), damit der kaufmännische Auftragsabschluss nie dauerhaft blockiert.
+     */
+    private const ALWAYS_ALLOWED = ['#^/api/carddav/connections/[^/]+/remove$#', '#^/api/billings/[^/]+/(book|discard)$#'];
 
     /** Kostenstellen sind gemeinsame Grundlage dieser Module (Verwaltung sichtbar, sobald eines aktiv ist). */
     public const COST_CENTER_MODULES = ['work_tracking', 'procurement'];

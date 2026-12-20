@@ -61,8 +61,9 @@ final readonly class BillingRepository
         $amount = "CAST(COALESCE(b.external_net_total, b.prepared_net_total, (SELECT SUM(CAST(l.line_total AS REAL)) FROM billing_lines l WHERE l.billing_id = b.id)) AS REAL)";
         return $page->fetch(self::SELECT, self::FROM, [
             'updated' => 'b.updated_at',
-            'number' => 'b.billing_number IS NULL, b.billing_number COLLATE NOCASE',
-            'date' => 'COALESCE(b.external_date, substr(b.prepared_at, 1, 10), substr(b.created_at, 1, 10))',
+            // Leere Werte (Entwürfe ohne Nummer, Belege ohne Rechnung) ordnet der Paginator ans Ende.
+            'number' => 'b.billing_number COLLATE NOCASE',
+            'date' => 'b.external_date',
             'customer' => self::CUSTOMER_NAME . ' COLLATE NOCASE',
             'order' => 'o.order_number COLLATE NOCASE',
             'amount' => $amount,
@@ -149,6 +150,46 @@ final readonly class BillingRepository
         return is_array($row) ? $row : null;
     }
 
+    /**
+     * Gebuchte Belege mit ähnlicher Rechnungsnummer (ohne Leer- und Trennzeichen gleich, unabhängig
+     * von Buchhaltungssoftware und Aussteller): nur Hinweis mit Bestätigung, nie Sperre.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function bookedWithSimilarNumber(string $compactKey, ?string $excludeId): array
+    {
+        $compact = "replace(replace(replace(replace(replace(upper(b.external_number), ' ', ''), '-', ''), '_', ''), '.', ''), '/', '')";
+        $statement = $this->pdo->prepare("SELECT b.id, b.billing_number, b.external_number, o.order_number FROM billings b LEFT JOIN orders o ON o.id = b.order_id
+            WHERE b.status = 'booked' AND b.external_number IS NOT NULL AND {$compact} = :key AND b.id <> :exclude ORDER BY b.booked_at LIMIT 3");
+        $statement->execute(['key' => $compactKey, 'exclude' => $excludeId ?? '']);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Gültige bewertete Rapporte eines Auftrags (nur bewertete, nicht ersetzte Fassungen) und noch
+     * nicht bewertete eingereichte Fassungen. Reine Information, kein offener oder abrechenbarer Betrag.
+     *
+     * @return array{evaluated:int,evaluatedNetTotals:list<string>,pending:int,firstWorkDate:?string,lastWorkDate:?string}
+     */
+    public function workReportEvaluation(string $orderId): array
+    {
+        $statement = $this->pdo->prepare("SELECT status, net_total, work_date, COALESCE(work_date_to, work_date) AS work_date_to FROM work_reports
+            WHERE order_id = :id AND status IN ('submitted', 'processed') AND superseded_by_id IS NULL");
+        $statement->execute(['id' => $orderId]);
+        $result = ['evaluated' => 0, 'evaluatedNetTotals' => [], 'pending' => 0, 'firstWorkDate' => null, 'lastWorkDate' => null];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            if ($row['status'] !== 'processed') {
+                $result['pending']++;
+                continue;
+            }
+            $result['evaluated']++;
+            $result['evaluatedNetTotals'][] = (string) $row['net_total'];
+            $result['firstWorkDate'] = $result['firstWorkDate'] === null || $row['work_date'] < $result['firstWorkDate'] ? $row['work_date'] : $result['firstWorkDate'];
+            $result['lastWorkDate'] = $result['lastWorkDate'] === null || $row['work_date_to'] > $result['lastWorkDate'] ? $row['work_date_to'] : $result['lastWorkDate'];
+        }
+        return $result;
+    }
+
     /** Gleicher Betrag und gleiches Belegdatum am selben Auftrag (mögliche Doppelerfassung). @return list<array<string,mixed>> */
     public function similarBooked(string $orderId, string $date, string $net, ?string $excludeId): array
     {
@@ -162,10 +203,12 @@ final readonly class BillingRepository
     public function orderState(string $orderId): ?array
     {
         $statement = $this->pdo->prepare("SELECT o.id, o.order_number, o.title, o.description, o.order_type, o.status, o.customer_id, o.project_id, o.created_at,
+            p.name AS project_name, p.project_number, c.customer_number, (SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id) AS customer_name,
             o.original_net_total, o.billing_closed_at, o.billing_closure_kind, o.billing_recipient_customer_id, o.billing_recipient_address_key,
             o.billing_review_required, o.billing_reviewed_at, o.billing_reviewed_by_user_id, u.display_name AS billing_reviewed_by_name,
             (SELECT COALESCE(group_concat(a.net_total, '|'), '') FROM order_addenda a WHERE a.order_id = o.id) AS addenda_net_totals
-            FROM orders o LEFT JOIN users u ON u.id = o.billing_reviewed_by_user_id WHERE o.id = :id");
+            FROM orders o LEFT JOIN users u ON u.id = o.billing_reviewed_by_user_id LEFT JOIN projects p ON p.id = o.project_id
+            LEFT JOIN customers c ON c.id = o.customer_id WHERE o.id = :id");
         $statement->execute(['id' => $orderId]);
         $row = $statement->fetch(PDO::FETCH_ASSOC);
         return is_array($row) ? $row : null;
