@@ -27,4 +27,23 @@ final class AddressSelectionTest extends TestCase
         $this->assertSame('w', BusinessPartnerInfo::chooseAddress([$home, $work], '', ['work'])['key']);
         $this->assertSame('h', BusinessPartnerInfo::chooseAddress([$home], '', ['work'])['key']);
     }
+
+    /** Phase 5.2.1: Rechnungsanschrift für neue Abrechnungen; Lieferadressen nie automatisch. */
+    public function testBillingAddressNeverSilentlyUsesDeliveryAddress(): void
+    {
+        $delivery = ['key' => 'd', 'purpose' => 'delivery', 'main' => true];
+        $billing = ['key' => 'b', 'purpose' => 'billing', 'main' => false];
+        $work = ['key' => 'w', 'purpose' => 'work', 'main' => false];
+        $home = ['key' => 'h', 'purpose' => 'home', 'main' => true];
+        $other = ['key' => 'o', 'purpose' => 'other', 'main' => false];
+        $pick = static fn (array $addresses, string $key = ''): array => BusinessPartnerInfo::billingAddress($addresses, $key);
+        $this->assertSame(['b', 'suggested'], [$pick([$delivery, $work, $billing])['address']['key'], $pick([$delivery, $work, $billing])['status']], 'Rechnungsadresse zuerst.');
+        $this->assertSame('w', $pick([$delivery, $home, $work])['address']['key'], 'Dann Geschäftsanschrift.');
+        $this->assertSame('h', $pick([$delivery, $other, $home])['address']['key'], 'Dann sonstige Hauptanschrift.');
+        $this->assertSame('o', $pick([$delivery, $other])['address']['key'], 'Dann sonstige Anschrift, nie die Lieferadresse.');
+        $this->assertSame([null, 'delivery_only'], [$pick([$delivery])['address'], $pick([$delivery])['status']], 'Nur Lieferadresse: bewusste Auswahl nötig.');
+        $this->assertSame(['d', 'selected'], [$pick([$delivery, $billing], 'd')['address']['key'], $pick([$delivery, $billing], 'd')['status']], 'Ausdrücklich gewählt (z. B. am Auftrag).');
+        $this->assertSame(['b', 'missing'], [$pick([$delivery, $billing], 'weg')['address']['key'], $pick([$delivery, $billing], 'weg')['status']], 'Entfernte Anschrift wird erkannt.');
+        $this->assertSame([null, 'none'], [$pick([])['address'], $pick([])['status']]);
+    }
 }

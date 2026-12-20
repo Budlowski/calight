@@ -13,6 +13,7 @@ use App\Application\OrderService;
 use App\Application\OrderWorkRules;
 use App\Application\SystemPurgePlanner;
 use App\Domain\Billing\BillingConfirmationException;
+use App\Domain\Billing\BillingConflictException;
 use App\Domain\Calculation\PriceCalculator;
 use App\Domain\Offer\OfferCalculator;
 use App\Domain\Offer\OfferValidator;
@@ -58,7 +59,7 @@ final class BillingTest extends TestCase
                 ['kind' => 'flat', 'description' => 'Anfahrt', 'unitPrice' => '45'],
             ]], $office);
             $this->assertSame(['655.00', '45.00', '700.00', 2], [$draft['lines'][0]['lineTotal'], $draft['lines'][1]['lineTotal'], $draft['draftNetTotal'], $draft['version']]);
-            $this->assertThrows(OrderValidationException::class, fn () => $billing->updateDraft($draft['id'], ['version' => 1, 'title' => 'Alt', 'lines' => []], $office), 'Konkurrenzschutz über die Version.');
+            $this->assertThrows(BillingConflictException::class, fn () => $billing->updateDraft($draft['id'], ['version' => 1, 'title' => 'Alt', 'lines' => []], $office), 'Konkurrenzschutz über die Version (HTTP 409).');
             $this->assertThrows(OrderValidationException::class, fn () => $billing->updateDraft($draft['id'], ['version' => 2, 'title' => 'X', 'lines' => [['kind' => 'progress_amount', 'lineTotal' => '5']]], $office), 'Zeilenart passt nicht zur Belegart.');
 
             $prepared = $billing->prepare($draft['id'], ['version' => 2], $office);
@@ -113,8 +114,12 @@ final class BillingTest extends TestCase
             $this->assertSame(['unassigned_amount'], array_column($recorded['lines'], 'kind'), 'Betrag ohne Leistungszuordnung.');
             $this->assertTrue($recorded['number'] !== null, 'Auch nacherfasste Belege erhalten eine interne Nummer.');
 
-            // Doppelschutz: normalisierte Nummer, nie zweimal; ähnliche Belege nur nach Bestätigung.
-            $this->assertThrows(OrderValidationException::class, fn () => $billing->record(['orderId' => $order, 'kind' => 'invoice', 'externalNumber' => 're-100', 'externalDate' => '2026-11-21', 'externalNetTotal' => '10'], null, $office));
+            // Doppelschutz: gleiche Nummer (ohne Groß-/Kleinschreibung) nie zweimal; abweichende
+            // Trennzeichen sind nur ein Hinweis (keine falsch positive Sperre, Phase 5.2.1).
+            $this->assertThrows(OrderValidationException::class, fn () => $billing->record(['orderId' => $order, 'kind' => 'invoice', 'externalNumber' => 're 100', 'externalDate' => '2026-11-21', 'externalNetTotal' => '10'], null, $office));
+            $this->assertThrows(BillingConfirmationException::class, fn () => $billing->record(['orderId' => $order, 'kind' => 'invoice', 'externalNumber' => 'RE-100', 'externalDate' => '2026-11-21', 'externalNetTotal' => '10'], null, $office));
+            $this->assertSame('RE-100', $billing->record(['orderId' => $order, 'kind' => 'invoice', 'externalNumber' => 'RE-100', 'externalDate' => '2026-11-21', 'externalNetTotal' => '10', 'confirm' => true], null, $office)['externalNumber']);
+            $this->assertSame(['RE100', 'RE 2026-1'], [BillingService::compactNumberKey('re-1.0/0'), BillingService::numberKey(' re 2026-1 ')]);
             $this->assertThrows(BillingConfirmationException::class, fn () => $billing->record(['orderId' => $order, 'kind' => 'invoice', 'externalNumber' => 'RE 101', 'externalDate' => '2026-11-20', 'externalNetTotal' => '1500'], null, $office));
             $billing->record(['orderId' => $order, 'kind' => 'invoice', 'externalNumber' => 'RE 101', 'externalDate' => '2026-11-20', 'externalNetTotal' => '1500', 'confirm' => true], null, $office);
 
@@ -259,6 +264,8 @@ final class BillingTest extends TestCase
             $this->assertThrows(OrderValidationException::class, fn () => $billing->record(['orderId' => $order, 'externalNumber' => 'X', 'externalDate' => '2026-11-20', 'externalNetTotal' => '1'], null, $office));
             $this->assertSame('booked', $billing->detail($recorded['id'], $office)['status']);
             $this->assertSame([false, false], [$billing->orderOverview($order, $office)['permissions']['record'], $billing->detail($recorded['id'], $office)['permissions']['correct']]);
+            $this->assertTrue($modules->blockedMessage('POST', '/api/billings/' . $recorded['id'] . '/book') === null && $modules->blockedMessage('POST', '/api/billings/' . $recorded['id'] . '/discard') === null,
+                'Vorbereitete Abrechnungen bleiben abschließbar, damit der kaufmännische Abschluss nicht blockiert.');
             $this->assertTrue($modules->blockedMessage('POST', '/api/billings/record') !== null && $modules->blockedMessage('GET', '/api/billings') === null);
             $this->assertSame(null, $modules->blockedMessage('POST', '/api/orders/' . $order . '/billing/close'), 'Kaufmännischer Abschluss bleibt im Basissystem.');
             $this->assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM billings')->fetchColumn(), 'Keine Datenverluste.');
@@ -280,6 +287,124 @@ final class BillingTest extends TestCase
             $pdo->exec('ROLLBACK');
             $this->assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM billings')->fetchColumn());
         });
+    }
+
+    /** Phase 5.2.1: bei deaktiviertem Modul vorbereitete Abrechnungen erfassen bzw. verwerfen, dann abschließen. */
+    public function testDisabledModuleStillCompletesPreparedBillings(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['billing' => $billing, 'order' => $order, 'office' => $office, 'admin' => $admin, 'orders' => $orders, 'modules' => $modules] = $env;
+            $first = $this->prepared($billing, $order, $office, '100.00');
+            $second = $this->prepared($billing, $order, $office, '50.00');
+            $modules->setEnabled('billing', false, true, $admin);
+            $this->assertSame([true, true, false], [$billing->detail($first['id'], $office)['permissions']['book'], $billing->detail($first['id'], $office)['permissions']['discard'],
+                $billing->detail($first['id'], $office)['permissions']['upload']]);
+            $billing->book($first['id'], ['version' => $first['version'], 'externalNumber' => 'M-1', 'externalDate' => '2026-11-30', 'externalNetTotal' => '100'], null, $office);
+            $billing->discard($second['id'], ['version' => $second['version'], 'reason' => 'Nicht mehr benötigt'], $office);
+            $orders->changeStatus($order, 'in_progress', 'completed', true, $office);
+            $orders->closeBilling($order, 'complete', '', true, $office);
+            $this->assertThrows(OrderValidationException::class, fn () => $billing->createDraft(['orderId' => $order], $office), 'Neue Vorgänge bleiben gesperrt.');
+        });
+    }
+
+    /** Phase 5.2.1: Bedienung – leere Zeilen, leere Entwürfe, Hinweise bei der Nacherfassung, Listensortierung, Kontext. */
+    public function testEditorAndRecordingConvenience(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['billing' => $billing, 'order' => $order, 'office' => $office, 'admin' => $admin, 'orders' => $orders, 'pdo' => $pdo] = $env;
+            $draft = $billing->createDraft(['orderId' => $order], $office);
+            $this->assertSame([null, 0, 'Montage'], [$draft['draftNetTotal'], $draft['lineCount'], $draft['title']], 'Leerer Entwurf ohne Pseudo-0 €; Bezeichnung aus dem Auftrag.');
+            $draft = $billing->updateDraft($draft['id'], ['version' => 1, 'title' => 'Montage', 'lines' => [
+                ['kind' => 'manual', 'description' => '', 'quantity' => '', 'unitPrice' => ''],
+                ['kind' => 'manual', 'description' => 'Arbeitszeit', 'quantity' => '6', 'unit' => 'h', 'unitPrice' => '60'],
+                ['kind' => 'flat', 'description' => ' ', 'unitPrice' => ' '],
+            ]], $office);
+            $this->assertSame([1, '360.00', 1], [count($draft['lines']), $draft['draftNetTotal'], $draft['lineCount']], 'Leere Zeilen werden ignoriert.');
+            $zero = $billing->updateDraft($draft['id'], ['version' => $draft['version'], 'title' => 'Montage', 'lines' => [['kind' => 'manual', 'description' => 'Kulanz', 'quantity' => '1', 'unitPrice' => '0']]], $office);
+            $this->assertSame('0.00', $zero['draftNetTotal'], 'Tatsächliche Nullbeträge bleiben sichtbar.');
+
+            // Sortierung nach Nummer und Rechnungsdatum (Entwürfe ohne Nummer am Ende).
+            foreach (['number', 'date', 'updated', 'amount', 'customer', 'order'] as $sort) {
+                $this->assertSame(1, $billing->page(['sort' => $sort, 'dir' => 'asc'], $office)['total'], 'Sortierung ' . $sort);
+            }
+
+            // Vorbereitete Abrechnung vorhanden: unabhängige Nacherfassung nur nach Bestätigung.
+            $prepared = $this->prepared($billing, $order, $office, '360.00');
+            $context = $billing->orderOverview($order, $office);
+            $this->assertSame(['Montage', 'Regieauftrag', 'Kunde', 'customer'], [$context['order']['title'], $context['order']['typeLabel'], $context['order']['customerName'], $context['effectiveRecipient']['source']]);
+            $this->assertTrue(in_array('54321 Beispielort', $context['effectiveRecipient']['addressLines'], true), 'Empfänger mit Anschrift ohne Änderungsdialog.');
+            try {
+                $billing->record(['orderId' => $order, 'externalNumber' => 'X-1', 'externalDate' => '2026-11-30', 'externalNetTotal' => '360'], null, $office);
+                $this->assertTrue(false, 'Hinweis auf vorbereitete Abrechnung erwartet.');
+            } catch (BillingConfirmationException $exception) {
+                $this->assertSame(['prepared'], array_column($exception->warnings, 'key'));
+            }
+            $booked = $billing->book($prepared['id'], ['version' => $prepared['version'], 'externalNumber' => 'X-1', 'externalDate' => '2026-11-30', 'externalNetTotal' => '340', 'differenceReason' => 'Nachlass'], null, $office);
+            $this->assertSame(['booked', '-20.00'], [$booked['status'], $billing->orderOverview($order, $office)['summary']['preparedDeviationNetTotal']], 'Nachlass gesondert ausgewiesen.');
+
+            // Bewertete Rapporte nur mit Bewertungsrecht; Monteure sehen den Reiter ohnehin nicht.
+            $this->assertSame([0, null], [$context['workReports']['evaluatedCount'], $context['workReports']['evaluatedNetTotal']]);
+
+            // „Keine Abrechnung erforderlich“: Nacherfassung nur nach Bestätigung.
+            $billing->deleteDraft($draft['id'], ['version' => $zero['version']], $office);
+            $orders->changeStatus($order, 'in_progress', 'completed', true, $office);
+            $orders->closeBilling($order, 'no_billing', 'Gewährleistung', true, $office);
+            $closedAt = substr((string) $pdo->query('SELECT billing_closed_at FROM orders WHERE id = ' . $pdo->quote($order))->fetchColumn(), 0, 10);
+            $this->assertThrows(BillingConfirmationException::class, fn () => $billing->record(['orderId' => $order, 'externalNumber' => 'NB-1', 'externalDate' => $closedAt, 'externalNetTotal' => '5'], null, $office));
+            $this->assertSame('closed_no_billing', $billing->orderOverview($order, $admin)['summary']['state']['key']);
+        });
+    }
+
+    /**
+     * Phase 5.2.1: vollständiger Ablauf mit echtem Angebotsauftrag und angenommenem Nachtrag – die
+     * Auftragssumme entsteht über Angebot, Abgabe, Beauftragung und Nachtragsannahme.
+     */
+    public function testOfferOrderWithAcceptedAddendumFullFlow(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['billing' => $billing, 'office' => $office, 'orders' => $orders, 'offers' => $offers, 'customer' => $customer, 'pdo' => $pdo] = $env;
+            $offerId = $offers->createDraft(null, 'Elektroinstallation', $customer);
+            $loaded = $offers->loadDraft($offerId);
+            $loaded['offer']['nodes'] = [$this->position('1000.00')];
+            $etag = $offers->saveDraft($offerId, $loaded['offer'], $loaded['etag']);
+            $offers->submitOffer($offerId, $etag, null, '2026-11-10', true);
+            $offers->changeStatus($offerId, 'submitted', 'commissioned');
+            $order = (string) $orders->createFromOffer($offerId)['id'];
+            $change = $orders->createChangeOrder($order, 'Zusätzliche Steckdosen');
+            $changeLoaded = $offers->loadDraft($change['id']);
+            $changeLoaded['offer']['nodes'] = [$this->position('250.00')];
+            $changeEtag = $offers->saveDraft($change['id'], $changeLoaded['offer'], $changeLoaded['etag']);
+            $offers->submitOffer($change['id'], $changeEtag, null, '2026-11-12', true);
+            $orders->acceptChangeOrder($change['id'], 'submitted');
+
+            $overview = $billing->orderOverview($order, $office);
+            $this->assertSame(['offer', 'Angebotsauftrag', '1000.00', '250.00', '1250.00', '1250.00'], [$overview['orderType'], $overview['order']['typeLabel'],
+                $overview['summary']['originalNetTotal'], $overview['summary']['acceptedAddendaNetTotal'], $overview['summary']['currentContractNetTotal'], $overview['summary']['remainingContractNetTotal']]);
+
+            // Abschlag, Schlussbetrag mit Nachlass, Überschreitung nur nach Bestätigung.
+            $progress = $billing->createDraft(['orderId' => $order, 'kind' => 'progress', 'amount' => '500'], $office);
+            $progress = $billing->prepare($progress['id'], ['version' => $progress['version']], $office);
+            $billing->book($progress['id'], ['version' => $progress['version'], 'externalNumber' => 'AR-1', 'externalDate' => '2026-11-20', 'externalNetTotal' => '500'], null, $office);
+            $rest = $this->prepared($billing, $order, $office, '750.00');
+            $billing->book($rest['id'], ['version' => $rest['version'], 'externalNumber' => 'R-2', 'externalDate' => '2026-12-05', 'externalNetTotal' => '730', 'differenceReason' => 'Nachlass 20 €'], null, $office);
+            $summary = $billing->orderOverview($order, $office)['summary'];
+            $this->assertSame(['1230.00', '500.00', '20.00', '-20.00', '0.00'], [$summary['invoicedNetTotal'], $summary['progressNetTotal'], $summary['remainingContractNetTotal'],
+                $summary['preparedDeviationNetTotal'], $summary['preparedNetTotal']], 'Restwert = Auftragswert − berechnet; Nachlass gesondert.');
+            $over = $billing->createDraft(['orderId' => $order], $office);
+            $over = $billing->updateDraft($over['id'], ['version' => $over['version'], 'title' => 'Mehrleistung', 'lines' => [['kind' => 'flat', 'description' => 'Mehrleistung', 'unitPrice' => '100']]], $office);
+            $this->assertThrows(BillingConfirmationException::class, fn () => $billing->prepare($over['id'], ['version' => $over['version']], $office));
+            $this->assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM billings WHERE status = 'draft'")->fetchColumn(), 'Ohne Bestätigung nichts vorbereitet.');
+        });
+    }
+
+    /** @return array<string,mixed> */
+    private function position(string $price): array
+    {
+        return [
+            'id' => Uuid::v4(), 'type' => 'position', 'positionType' => 'normal', 'workStatus' => 'done',
+            'shortText' => 'Leistung', 'longText' => '', 'quantity' => '1.000', 'unit' => 'Stk.',
+            'manualUnitPrice' => $price, 'components' => [],
+        ];
     }
 
     /** Vorbereitete Rechnung über einen Pauschalbetrag. @param array<string,mixed> $office @return array<string,mixed> */
@@ -328,7 +453,7 @@ final class BillingTest extends TestCase
             $store = new AttachmentStore($tmp . '/documents');
             $modules = new ModuleService($pdo);
             $test([
-                'pdo' => $pdo, 'tmp' => $tmp, 'store' => $store, 'modules' => $modules, 'orders' => $orders, 'order' => $order, 'customer' => $customer,
+                'pdo' => $pdo, 'tmp' => $tmp, 'store' => $store, 'modules' => $modules, 'orders' => $orders, 'order' => $order, 'customer' => $customer, 'offers' => $offerService,
                 'office' => $this->user($pdo, 'office'), 'admin' => $this->user($pdo, 'admin'), 'max' => $this->user($pdo, 'technician'),
                 'billing' => new BillingService($pdo, new BillingRepository($pdo), $numbers, $store, $modules),
             ]);
