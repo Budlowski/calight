@@ -35,7 +35,7 @@ Kennzeichnung der Befunde:
 
 Schweregrade: kritisch / hoch / mittel / niedrig. Aufwand: XS (< 1 h), S (≤ ½ Tag), M (1–2 Tage), L (> 2 Tage).
 
-### F-01 – Uneinheitliche Regel „Auftrag nimmt neue Leistungen an“ · Fachlogik · **hoch** · nachgewiesen · **umgesetzt** (Paket 1, `OrderWorkRules`; Laufzeittests auf OMV ausstehend)
+### F-01 – Uneinheitliche Regel „Auftrag nimmt neue Leistungen an“ · Fachlogik · **hoch** · nachgewiesen · **umgesetzt** (Paket 1, `OrderWorkRules`; Laufzeittests auf OMV bestanden, 20.12.2026)
 - **Dateien:**
   - `TimeTrackingService.php:1186`: Zeiterfassung lehnt abgerechnete Aufträge ab.
   - `WorkReportService.php:51/422` (`ASSIGNABLE_ORDER_STATUSES = ['open','in_progress']`): Rapporte nur bei offenen und laufenden Aufträgen.
@@ -44,7 +44,7 @@ Schweregrade: kritisch / hoch / mittel / niedrig. Aufwand: XS (< 1 h), S (≤ ½
 - **Auswirkung:** Nachträgliche Leistungen, Mengen und Kosten auf abgerechneten Aufträgen bleiben unbemerkt. Die Nachkalkulation wird widersprüchlich.
 - **Lösung:** Eine zentrale Regel, z. B. `OrderRepository::acceptsNewWork(status)` bzw. ein Teil der `OrderVisibility`-Abfragen, in allen Modulen verwenden. Fachlich festlegen, ob „abgeschlossen“ noch Korrekturen zulässt. **M**
 
-### F-02 – Auftragsstatus nur vorwärts, ohne Prüfung offener Vorgänge · Fachlogik · **mittel** · nachgewiesen · **umgesetzt** (Paket 1, Migration `0051`; Laufzeittests auf OMV ausstehend)
+### F-02 – Auftragsstatus nur vorwärts, ohne Prüfung offener Vorgänge · Fachlogik · **mittel** · nachgewiesen · **umgesetzt** (Paket 1, Migration `0051`; Laufzeittests auf OMV bestanden, 20.12.2026)
 - **Dateien:** `OrderService::changeStatus` mit `$allowed = ['open'=>'in_progress','in_progress'=>'completed','completed'=>'invoiced']`.
 - **Nachweis:** Es gibt keinen Rückweg und keine Prüfung auf offene Rapporte, Tagesberichtsentwürfe, nicht abgeschlossene Aufmaße oder offene Bestellungen.
 - **Auswirkung:** Ein versehentlich auf „abgerechnet“ gesetzter Auftrag lässt sich nur per Datenbank korrigieren. Offene Vorgänge bleiben unbemerkt.
@@ -53,7 +53,7 @@ Schweregrade: kritisch / hoch / mittel / niedrig. Aufwand: XS (< 1 h), S (≤ ½
   - Vor „abgeschlossen“ und „abgerechnet“ offene Vorgänge anzeigen und bestätigen lassen, analog zur Moduldeaktivierung.
   - **M**
 
-### F-03 – Rechtematrix erlaubt unbekannte Pfade jedem angemeldeten Benutzer · Sicherheit · **mittel** · nachgewiesen (Design) · **umgesetzt** (Paket 2; Laufzeittests auf OMV ausstehend)
+### F-03 – Rechtematrix erlaubt unbekannte Pfade jedem angemeldeten Benutzer · Sicherheit · **mittel** · nachgewiesen (Design) · **umgesetzt** (Paket 2; Laufzeittests auf OMV bestanden, 20.12.2026)
 - **Dateien:** `AuthorizationPolicy::required` endet mit `return [];`, `Application.php:99`.
 - **Nachweis:** Ohne Treffer genügt die Anmeldung. Ein Abgleich aller 233 registrierten Routen mit den Präfixregeln zeigt: Derzeit fällt keine fachliche Route durch, nur `/` und `/api/customer-projects`, die anderweitig abgedeckt sind. Eine künftig vergessene Route wäre aber auch für Monteure erreichbar.
 - **Lösung:**
@@ -61,7 +61,7 @@ Schweregrade: kritisch / hoch / mittel / niedrig. Aufwand: XS (< 1 h), S (≤ ½
   - Ein Test, der alle Router-Routen gegen die Policy prüft (Routen aus `Router` auslesen).
   - **S**
 
-### F-04 – Kein Schutz gegen Passwort-Raten · Sicherheit · **mittel** · nachgewiesen · **umgesetzt** (Paket 2; Laufzeittests auf OMV ausstehend)
+### F-04 – Kein Schutz gegen Passwort-Raten · Sicherheit · **mittel** · nachgewiesen · **umgesetzt** (Paket 2; Laufzeittests auf OMV bestanden, 20.12.2026)
 - **Dateien:** `Application.php:178–187`.
 - **Nachweis:** Bei falscher Anmeldung gibt es nur `usleep(250000)`. Es fehlen Fehlversuchszähler, Sperre und Protokoll.
 - **Auswirkung:** Bei Internet-Erreichbarkeit (z. B. eigener Mobil-Host) sind Online-Rateangriffe nur gebremst.
@@ -72,7 +72,7 @@ Schweregrade: kritisch / hoch / mittel / niedrig. Aufwand: XS (< 1 h), S (≤ ½
   - Alternativ oder ergänzend: Reverse-Proxy-Rate-Limit dokumentieren.
   - **S–M**
 
-### F-05 – Sicherungen der Datenbereinigung sind nicht besonders geschützt · Sicherheit · **mittel** · plausibel · **umgesetzt** (Paket 2; Laufzeittests auf OMV ausstehend)
+### F-05 – Sicherungen der Datenbereinigung sind nicht besonders geschützt · Sicherheit · **mittel** · plausibel · **umgesetzt** (Paket 2; Laufzeittests auf OMV bestanden, 20.12.2026)
 - **Dateien:** `SystemPurgeBackup.php` (`VACUUM INTO`, `copy`).
 - **Nachweis:**
   - **Inhalt:** Die Sicherung enthält die vollständige Datenbank inklusive Passwort-Hashes sowie alle Dokumente.
@@ -91,7 +91,7 @@ Schweregrade: kritisch / hoch / mittel / niedrig. Aufwand: XS (< 1 h), S (≤ ½
 - **Dateien:** `MobileWorkspace::selectableOrders(…, true)` → `measurable()` → `MeasurementService::basisPositions` je Auftrag, bis zu 100 Aufträge.
 - **Lösung:** Das Kennzeichen über eine Abfrage ermitteln (Auftragsgrundlage bzw. angenommene Nachträge vorhanden) oder erst nach der Auswahl prüfen. **S**
 
-### F-08 – Inline-Style wird durch die CSP blockiert · UI · **niedrig** · nachgewiesen · **umgesetzt** (Paket 3, `data-depth` mit CSS-Regeln, CSP unverändert; Laufzeittests auf OMV ausstehend)
+### F-08 – Inline-Style wird durch die CSP blockiert · UI · **niedrig** · nachgewiesen · **umgesetzt** (Paket 3, `data-depth` mit CSS-Regeln, CSP unverändert; Laufzeittests auf OMV bestanden, 20.12.2026)
 - **Dateien:** `public/.htaccess:14` (`style-src 'self'`), `master-data.js:168` (`style="--depth:…"`).
 - **Auswirkung:** Bei aktivem `mod_headers` fehlt die Einrückung der Kategorien-Hierarchie.
 - **Lösung:** `data-depth` mit CSS-Klassen bzw. `element.style.setProperty` nach dem Rendern. **XS**
@@ -123,11 +123,11 @@ Schweregrade: kritisch / hoch / mittel / niedrig. Aufwand: XS (< 1 h), S (≤ ½
 - **AGENTS.md Abschnitt 2:** Die Statustabellen reichen nur bis `0025`.
 - **Lösung:** Doku nachziehen. **XS**
 
-### F-13 – Fehlende Fotodateien verschwinden im Tagesbericht-PDF ohne Hinweis · Fehlerbehandlung · **niedrig** · nachgewiesen · **umgesetzt** (Paket 3, Platzhalter „Bilddatei nicht verfügbar“ und `error_log`; archivierte PDFs unverändert; Laufzeittests auf OMV ausstehend)
+### F-13 – Fehlende Fotodateien verschwinden im Tagesbericht-PDF ohne Hinweis · Fehlerbehandlung · **niedrig** · nachgewiesen · **umgesetzt** (Paket 3, Platzhalter „Bilddatei nicht verfügbar“ und `error_log`; archivierte PDFs unverändert; Laufzeittests auf OMV bestanden, 20.12.2026)
 - **Dateien:** `DailyReportPdfService::contents` (`catch (Throwable) { return null; }`).
 - **Lösung:** Im PDF „Datei nicht verfügbar“ ausgeben und `error_log` schreiben. **XS**
 
-### F-14 – Datenbereinigung lässt leere Unterverzeichnisse zurück · Datenbereinigung · **niedrig** · nachgewiesen · **umgesetzt** (Paket 3, nur leere Verzeichnisse unterhalb von `APP_DOCUMENTS_PATH`, ohne Symlinks; Zähler-Reset zusätzlich in `number_range_history`; Laufzeittests auf OMV ausstehend)
+### F-14 – Datenbereinigung lässt leere Unterverzeichnisse zurück · Datenbereinigung · **niedrig** · nachgewiesen · **umgesetzt** (Paket 3, nur leere Verzeichnisse unterhalb von `APP_DOCUMENTS_PATH`, ohne Symlinks; Zähler-Reset zusätzlich in `number_range_history`; Laufzeittests auf OMV bestanden, 20.12.2026)
 - **Nachweis:** Sie entfernt Dateien und Angebotsverzeichnisse, aber nicht `daily-reports/<id>/`, `work-reports/<id>/` usw.
 - **Lösung:** Nach dem Löschen leere Elternverzeichnisse unterhalb von `APP_DOCUMENTS_PATH` entfernen. **XS**
 
@@ -140,14 +140,14 @@ Schweregrade: kritisch / hoch / mittel / niedrig. Aufwand: XS (< 1 h), S (≤ ½
 - **Auswirkung:** Auf gemeinsam genutzten Tablets oder Notebooks bleibt die Anmeldung bis zum Schließen des Browsers bestehen.
 - **Lösung:** Letzte Aktivität in der Session führen, z. B. nach 12 h abmelden. **S**
 
-### F-17 – Jüngste Änderungen nicht durch PHP-Testlauf bestätigt · Tests · **mittel** · offene Prüfung
+### F-17 – Jüngste Änderungen nicht durch PHP-Testlauf bestätigt · Tests · **mittel** · **erledigt** (vollständiger Lauf auf OMV am 20.12.2026: 307 Tests, 0 Fehler)
 - **Nachweis:** Seit dem letzten grünen Lauf (197 Tests) ist Folgendes nur statisch geprüft:
   - Migrationen `0049` (Einsatzort) und `0050` (Datenbereinigung),
   - Pflicht-Uhrzeiten,
   - die Datenbereinigung mit `SystemPurgeTest`.
 - **Lösung:** `php tests/run.php` auf OMV ausführen und die Migration zuerst auf einer Kopie der Produktivdatenbank testen. **XS**
 
-### F-18 – Kein Test aller Routen gegen die Rechtematrix · Tests · **niedrig** · nachgewiesen · **umgesetzt** (Paket 2; Laufzeittests auf OMV ausstehend)
+### F-18 – Kein Test aller Routen gegen die Rechtematrix · Tests · **niedrig** · nachgewiesen · **umgesetzt** (Paket 2; Laufzeittests auf OMV bestanden, 20.12.2026)
 - **Nachweis:** Bestehende Tests prüfen einzelne Pfade (`SecurityTest`, `UserManagementTest`), nicht vollständig.
 - **Lösung:** Siehe F-03. **S**
 
@@ -210,7 +210,7 @@ Schweregrade: kritisch / hoch / mittel / niedrig. Aufwand: XS (< 1 h), S (≤ ½
 
 ## E. Offene Prüfungen
 
-- **PHP-Testlauf:** Keine PHP-Laufzeit, kein Docker in der Prüfumgebung (F-17).
+- **PHP-Testlauf:** In der Prüfumgebung keine PHP-Laufzeit; der vollständige Lauf auf OMV ist grün (20.12.2026, 307 Tests, F-17). Die Prüfung der Migrationen auf einer Kopie der Produktivdatenbank bleibt Aufgabe vor jedem Update.
 - **Echte Browseransichten:** Nur statische Prüfung und Chromium mit API-Attrappen. Nicht geprüft wurden:
   - Tastaturbedienung im Gesamtablauf,
   - echte Touch-Geräte,
