@@ -70,7 +70,7 @@ final class RolePermissions
             'reports.read' => 'Tagesberichte und Materialbedarf ansehen', 'reports.write' => 'Tagesberichte und Materialbedarf erfassen',
             'materials.manage' => 'Materialbedarf erledigen',
             'measurements.read' => 'Aufmaße ansehen', 'measurements.write' => 'Aufmaße erfassen', 'measurements.complete' => 'Aufmaße abschließen',
-            'workreports.read' => 'Rapporte ansehen', 'workreports.write' => 'Rapporte erfassen', 'workreports.process' => 'Rapporte kaufmännisch bearbeiten',
+            'workreports.read' => 'Rapporte ansehen', 'workreports.write' => 'Rapporte erfassen', 'workreports.process' => 'Rapporte bewerten (Leistungsbewertung)',
             'timesheet.own' => 'Eigene Arbeitszeiten erfassen', 'timesheet.manage' => 'Zeiten aller Mitarbeiter auswerten, korrigieren, freigeben',
         ],
         'Beschaffung und Kosten' => [

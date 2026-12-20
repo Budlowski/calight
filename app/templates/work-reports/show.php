@@ -67,7 +67,7 @@ $mobile = (bool) ($mobile ?? false); ?>
     <section class="card form-stack work-report-billing" data-billing-section hidden>
         <div class="step-section-heading">
             <span class="section-icon" data-icon="badge-euro" aria-hidden="true"></span>
-            <div><h2>Kaufmännische Bearbeitung</h2><small>Abrechnungspositionen mit Verkaufspreisen – nur für das Büro sichtbar. Der Leistungsnachweis bleibt unverändert.</small></div>
+            <div><h2>Leistungsbewertung</h2><small>Bewertung der Leistungen mit Verkaufspreisen – nur für das Büro sichtbar. Der Leistungsnachweis bleibt unverändert.</small></div>
             <div class="step-section-actions" data-billing-tools>
                 <button class="button button-light button-small" type="button" data-billing-prefill data-icon="copy">Aus Leistungsnachweis übernehmen</button>
                 <button class="button button-light button-small" type="button" data-billing-add data-icon="plus">Freie Position</button>

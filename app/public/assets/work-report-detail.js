@@ -191,10 +191,10 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Kaufmännische Bearbeitung
+  // Leistungsbewertung (früher „Kaufmännische Bearbeitung“)
   // ---------------------------------------------------------------------------
   function renderBilling() {
-    // Kaufmännische Bearbeitung nur in der Büroansicht (mobil keine Bürofreigaben).
+    // Leistungsbewertung (früher „Kaufmännische Bearbeitung“) nur in der Büroansicht (mobil keine Bürofreigaben).
     billingSection.hidden = Calight.ui === "mobile" || !report.canProcess || report.status === "draft";
     if (billingSection.hidden) return;
     const editable = editableBilling();
@@ -349,7 +349,7 @@
     root.querySelector("[data-status-line]").innerHTML = `<span class="status-badge status-work-${esc(report.status)}">${STATUS_LABELS[report.status]}</span>${report.confirmationStatus === "confirmed" ? '<span class="status-badge status-work-confirmed">Vom Kunden bestätigt</span>' : ""}<span>${details}</span>`;
 
     // Kopf: nur Dokument-, Bestätigungs- und seltene Aktionen. Die kaufmännischen
-    // Aktionen sitzen direkt am Abschnitt „Kaufmännische Bearbeitung“.
+    // Aktionen sitzen direkt am Abschnitt „Leistungsbewertung“.
     const menu = (label, icon, items) => items.length
       ? `<details class="context-menu"><summary class="button button-light" data-icon="${icon}">${label}</summary><div class="context-menu-panel">${items.join("")}</div></details>` : "";
     const actions = [];
@@ -588,16 +588,16 @@
     },
     async process() {
       if (billingDirty && !(await saveBilling({ silent: true }))) return;
-      const ok = await confirmDialog("Kaufmännische Bearbeitung abschließen", `
+      const ok = await confirmDialog("Leistungsbewertung abschließen", `
         <p>Die Abrechnungspositionen werden festgeschrieben. Bei Bedarf kann die Bearbeitung wieder geöffnet werden; der Leistungsnachweis bleibt davon unberührt.</p>
         ${summaryList([["Positionen", String(report.billing.length)], ["Nettobetrag", format.money(report.billingTotal)]])}`, "Abschließen");
       if (!ok) return;
       adopt(await api(`/api/work-reports/${encodeURIComponent(report.id)}/process`, { method: "POST", body: { version: report.version } }));
-      notifyBilling("Kaufmännische Bearbeitung abgeschlossen.", "success");
+      notifyBilling("Leistungsbewertung abgeschlossen.", "success");
     },
     async reopen() {
       adopt(await api(`/api/work-reports/${encodeURIComponent(report.id)}/reopen`, { method: "POST", body: { version: report.version } }));
-      notifyBilling("Die kaufmännische Bearbeitung ist wieder geöffnet.", "success");
+      notifyBilling("Die Leistungsbewertung ist wieder geöffnet.", "success");
     },
     async confirm() {
       const form = document.createElement("form");
