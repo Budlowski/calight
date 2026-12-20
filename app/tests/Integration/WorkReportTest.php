@@ -285,7 +285,10 @@ final class WorkReportTest extends TestCase
             $this->assertSame($assigned['id'], $service->detail($assigned['id'], $colleague)['id'], 'Nach Freigabe des Auftrags wie jeder auftragsbezogene Rapport sichtbar.');
 
             // Eine Korrektur übernimmt Kunde und (jetzt zugeordneten) Auftrag; das Original bleibt.
-            $correction = $service->create(['correctionOf' => $assigned['id']], $technician);
+            // Das Original ist bereits bewertet: Ersetzen nur mit ausdrücklicher Bestätigung (E13).
+            $this->assertThrows(OrderValidationException::class, fn () => $service->create(['correctionOf' => $assigned['id']], $technician));
+            $correction = $service->create(['correctionOf' => $assigned['id'], 'confirmEvaluated' => true], $technician);
+            $this->assertSame(true, $correction['correctionOfEvaluated']);
             $this->assertSame($customer, $correction['customerId']);
             $this->assertSame($regie['id'], $correction['orderId']);
             $this->assertSame('Werk 2, Produktionshalle 4', $correction['workLocation'], 'Korrekturen übernehmen den Einsatzort.');
