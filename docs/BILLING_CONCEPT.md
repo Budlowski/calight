@@ -1,6 +1,6 @@
 # Abrechnungsmanagement – Bestandsanalyse und Konzept (Phase 5.0)
 
-**Stand:** 20.12.2026 · **Status:** Architektur und Phasenaufteilung freigegeben (20.12.2026); Entscheidungen E1–E18 getroffen (Abschnitt 18). Umgesetzt wird schrittweise ab Phase 5.1; Abschnitte späterer Teilphasen bleiben bis zu ihrer Umsetzung Planung.
+**Stand:** 20.12.2026 · **Status:** Architektur und Phasenaufteilung freigegeben (20.12.2026); Entscheidungen E1–E18 getroffen (Abschnitt 18). Phase 5.1 (Statustrennung) ist umgesetzt (Migration `0065`, PHP-Tests auf OMV ausstehend); Abschnitte späterer Teilphasen bleiben bis zu ihrer Umsetzung Planung.
 
 Kennzeichnung in diesem Dokument:
 
@@ -924,7 +924,7 @@ PHP-Tests werden vom Projektinhaber auf OMV ausgeführt. Je Teilphase sind neue 
 5. **Rapportbewertung ist frei bepreist.** Es gibt keine Verrechnungssätze, daher hängt die Qualität der Regieabrechnung an der manuellen Bewertung. Verrechnungssätze je Auftrag oder Kunde sind ein möglicher späterer Ausbau (ROADMAP „Vor einer Implementierung noch festzulegen“, Punkt 2).
 6. **Altbestand ohne Leistungszuordnung:** Offene Mengen sind dort zu hoch. Ein deutlicher Hinweis ist Pflicht; eine automatische Korrektur gibt es nicht.
 7. **PDF-Anlagen:** `SimplePdf` erzeugt PDFs, kann aber vermutlich keine bestehenden PDFs zusammenführen. Ein Gesamt-PDF aus Aufstellung, Rapport- und Aufmaß-PDFs bräuchte eine Erweiterung oder eine neue Abhängigkeit, die nicht gewünscht ist. Vorschlag: Aufstellung mit Anlagenverzeichnis; die Anlagen werden als einzelne archivierte PDFs bzw. als ZIP-Download ausgeliefert (ZIP mit PHP-Bordmitteln, `ZipArchive`, im Image prüfen) [E17].
-8. **Bekannte Altlücken** (Rapport `reopen`/`saveBilling` ohne Statusprüfung, Nachträge ohne Statusprüfung): werden in 5.1 geschlossen. Bis dahin unverändert.
+8. **Bekannte Altlücken** (Rapport `reopen`/`saveBilling`/`process` ohne Statusprüfung, Nachträge ohne Statusprüfung, unbemerkter Ersatz bewerteter Rapporte): in 5.1 geschlossen (Dienstprüfung plus Trigger). Zusätzlich gefunden und geschlossen: ersetzte Rapportfassungen waren weiter bewertbar; Korrekturrapporte wurden ohne Auftragsprüfung angelegt. Offen bleibt: Inhaltliche Bearbeitung eines bereits angelegten Nachtragsentwurfs (Dateispeicher) ist nach dem Abschluss nicht gesperrt; Abgabe, Revision und Annahme sind es.
 9. **Kompakter Bestandscode** in `OrderService` (Einzeiler): Änderungen nur im betroffenen Bereich lesbarer formatieren (`AGENTS.md` 8). Kein Gesamt-Refactoring.
 
 ---
