@@ -21,12 +21,13 @@ use DateTimeImmutable;
  */
 final readonly class MobileWorkspace
 {
-    public const ORDER_STATUS = ['open' => 'Offen', 'in_progress' => 'In Bearbeitung', 'completed' => 'Abgeschlossen', 'invoiced' => 'Abgerechnet'];
+    /** Nur operative Status; der kaufmännische Abschluss ist mobil nicht sichtbar (Phase 5.1). */
+    public const ORDER_STATUS = OrderWorkRules::STATUS_LABELS;
 
     /** Statusfilter der mobilen Auftragsliste; „aktiv“ (offen oder in Bearbeitung) ist der Standard. */
-    public const ORDER_FILTERS = ['active' => 'Aktiv', 'completed' => 'Abgeschlossen', 'invoiced' => 'Abgerechnet', 'all' => 'Alle'];
+    public const ORDER_FILTERS = ['active' => 'Aktiv', 'completed' => 'Abgeschlossen', 'all' => 'Alle'];
 
-    private const WORK_REPORT_STATUS = ['draft' => 'Entwurf', 'submitted' => 'Eingereicht', 'processed' => 'Bearbeitet'];
+    private const WORK_REPORT_STATUS = ['draft' => 'Entwurf', 'submitted' => 'Eingereicht', 'processed' => 'Bewertet'];
     private const MEASUREMENT_STATUS = ['draft' => 'Entwurf', 'completed' => 'Abgeschlossen'];
     private const MATERIAL_STATUS = ['open' => 'Offen', 'done' => 'Erledigt'];
 
@@ -525,7 +526,7 @@ final readonly class MobileWorkspace
     /** Statusfilter der mobilen Tagesberichtsliste (Werte des bestehenden Listenfilters). */
     public const DAILY_REPORT_FILTERS = ['all' => 'Alle', 'open' => 'Offen', 'submitted' => 'Eingereicht', 'approved' => 'Festgeschrieben', 'cancelled' => 'Storniert'];
     /** Statusfilter der mobilen Rapportliste. */
-    public const WORK_REPORT_FILTERS = ['all' => 'Alle', 'draft' => 'Entwurf', 'submitted' => 'Eingereicht', 'processed' => 'Bearbeitet'];
+    public const WORK_REPORT_FILTERS = ['all' => 'Alle', 'draft' => 'Entwurf', 'submitted' => 'Eingereicht', 'processed' => 'Bewertet'];
 
     /**
      * Tagesberichte mit den Sichtbarkeitsregeln des Dienstes (Techniker: eigene und fremde an

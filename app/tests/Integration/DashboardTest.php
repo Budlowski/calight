@@ -55,7 +55,7 @@ final class DashboardTest extends TestCase
             $data = $this->overview($application, 'office');
 
             $billing = $this->kpi($data, 'Abrechnung offen');
-            $this->assertSame([2, '2500.00', '/orders?status=completed'], [$billing['value'], $billing['money'], $billing['url']], 'Summe nur aus vereinbarten Auftragssummen.');
+            $this->assertSame([2, '2500.00', '/orders?status=completed&billing=open'], [$billing['value'], $billing['money'], $billing['url']], 'Summe nur aus vereinbarten Auftragssummen.');
             $this->assertSame('1 Regieauftrag ohne vereinbarte Summe', $billing['hint']);
             $running = $this->kpi($data, 'Laufende Aufträge');
             $this->assertSame([1, '/orders?status=active'], [$running['value'], $running['url']]);
@@ -79,7 +79,7 @@ final class DashboardTest extends TestCase
             $this->assertTrue(str_contains($data['attention'][0]['detail'], 'BE-LATE') && str_contains($data['attention'][0]['detail'], 'Großhandel'), 'Nummer und Lieferant.');
             $this->assertSame('critical', $data['attentionLevel']);
             $billingItem = $this->attentionItem($data, '2 Aufträge abzurechnen');
-            $this->assertSame('/orders?status=completed', $billingItem['url'], 'Mehrere Vorgänge: gefilterte Liste.');
+            $this->assertSame('/orders?status=completed&billing=open', $billingItem['url'], 'Mehrere Vorgänge: gefilterte Liste.');
             $this->assertTrue(str_contains($billingItem['meta'], '2.500,00 € netto vereinbart') && str_contains($billingItem['meta'], '1 Regieauftrag ohne Summe'));
             $offerItem = $this->attentionItem($data, '2 Angebote warten auf Entscheidung');
             $this->assertSame('/offers?status=awaiting&type=offer', $offerItem['url']);

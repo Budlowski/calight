@@ -5,10 +5,13 @@
   if (!root) return;
 
   const { esc, api, format } = Calight;
-  const labels = { open: "Offen", in_progress: "In Bearbeitung", completed: "Abgeschlossen", invoiced: "Abgerechnet" };
+  const labels = { open: "Offen", in_progress: "In Bearbeitung", completed: "Abgeschlossen" };
 
   const href = (order) => `/orders/${encodeURIComponent(order.id)}`;
-  const badge = (order) => `<span class="status-badge status-${esc(order.status)}">${esc(labels[order.status] || order.status)}</span>`;
+  // Operativer Status; der kaufmännische Abschluss kommt nur mit Preisrecht (billingClosure sonst null).
+  const badge = (order) => `<span class="status-badge status-${esc(order.status)}">${esc(labels[order.status] || order.status)}</span>${order.billingClosure
+    ? ` <span class="status-badge status-billing-closed">${esc(order.billingClosure.label)}</span>` : ""}`;
+  const billingSelect = root.querySelector("[data-billing]");
   const total = (order) => (order.contractNetTotal === null ? "–" : format.money(order.contractNetTotal));
   const source = (order) => order.orderType === "offer"
     ? `Angebot ${order.sourceOfferNumber || "ohne Nummer"}${Number(order.sourceRevision) > 0 ? ` · Revision ${Number(order.sourceRevision)}` : ""}`
@@ -51,7 +54,7 @@
     endpoint: "/api/orders",
     results: root.querySelector("[data-list]"),
     search: root.querySelector("[data-search]"),
-    filters: { status: root.querySelector("[data-status]"), type: root.querySelector("[data-type]") },
+    filters: { status: root.querySelector("[data-status]"), type: root.querySelector("[data-type]"), ...(billingSelect ? { billing: billingSelect } : {}) },
     sortSelect: root.querySelector("[data-sort]"),
     count: root.querySelector("[data-count]"),
     reset: root.querySelector("[data-reset]"),

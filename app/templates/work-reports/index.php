@@ -14,7 +14,7 @@
             <option value="">Alle Status</option>
             <option value="draft">Entwurf</option>
             <option value="submitted">Eingereicht</option>
-            <option value="processed">Bearbeitet</option>
+            <option value="processed">Bewertet</option>
         </select>
         <select data-confirmation-filter aria-label="Kundenbestätigung">
             <option value="">Alle Bestätigungen</option>

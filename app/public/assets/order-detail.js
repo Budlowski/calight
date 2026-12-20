@@ -85,6 +85,53 @@
     }}]});
     if(done)location.reload();
   });
+  // Kaufmännischer Abschluss (Phase 5.1): Art wählen, offene Vorgänge werden gelistet und nur mit Begründung übergangen.
+  const billingUrl=`/api/orders/${encodeURIComponent(root.dataset.id)}/billing`;
+  const formError=(form,message)=>{let n=form.querySelector('[data-error]');if(!n){n=document.createElement('div');n.dataset.error='';n.className='notice notice-error';n.setAttribute('role','alert');form.append(n);}n.textContent=message;n.hidden=false;};
+  root.querySelector('[data-billing-close]')?.addEventListener('click',async()=>{
+    const form=document.createElement('form');
+    form.className='form-stack';
+    form.innerHTML=`<p>Der kaufmännische Abschluss sperrt Rapportbewertungen, Korrekturen, Aufmaßabschlüsse und Nachträge. Einkauf, Lieferantenrechnungen, Gutschriften und Kostenkorrekturen bleiben möglich. Der Abschluss wird mit Benutzer und Zeitpunkt protokolliert.</p>
+      <fieldset class="form-stack"><legend class="field-label">Art des Abschlusses</legend>
+        <label class="check-inline"><input type="radio" name="kind" value="complete" checked> Vollständig abgerechnet</label>
+        <label class="check-inline"><input type="radio" name="kind" value="no_billing"> Keine Abrechnung erforderlich</label>
+      </fieldset>
+      <div data-open-items hidden></div>
+      <label><span class="field-label">Begründung <span data-reason-required hidden aria-hidden="true">*</span></span><textarea name="reason" rows="3" maxlength="500"></textarea><small class="muted">Pflicht bei „Keine Abrechnung erforderlich“ und bei offenen Vorgängen.</small></label>`;
+    let confirmOpen=false,done=false;
+    const reasonRequired=()=>confirmOpen||form.elements.kind.value==='no_billing';
+    const sync=()=>{form.querySelector('[data-reason-required]').hidden=!reasonRequired();form.elements.reason.required=reasonRequired();};
+    form.addEventListener('change',sync);sync();
+    await CalightModal.open({title:'Kaufmännisch abschließen',content:form,actions:[{label:'Abbrechen',value:false},{label:'Abschließen',value:true,primary:true,validate:true,onClick:async()=>{
+      const reason=form.elements.reason.value.trim();
+      if(reasonRequired()&&reason===''){formError(form,'Bitte eine Begründung angeben.');form.elements.reason.focus();return false;}
+      try{await request(`${billingUrl}/close`,{method:'POST',headers:jsonHeaders,body:JSON.stringify({kind:form.elements.kind.value,reason,confirmOpen})});done=true;return undefined;}
+      catch(error){
+        if(error.status===409&&error.result?.requiresConfirmation){
+          confirmOpen=true;sync();
+          const box=form.querySelector('[data-open-items]');
+          box.className='notice notice-warning';
+          box.innerHTML=`<p>Zu diesem Auftrag gibt es noch offene Vorgänge. Sie werden <strong>nicht</strong> automatisch abgeschlossen, ausgebucht oder storniert:</p><ul>${error.result.openItems.map(item=>`<li>${Calight.esc(item.count)} × ${Calight.esc(item.label)}</li>`).join('')}</ul><p>Zum Abschließen trotz offener Vorgänge bitte begründen und erneut bestätigen.</p>`;
+          box.hidden=false;form.querySelector('[data-error]')?.setAttribute('hidden','');form.elements.reason.focus();return false;
+        }
+        formError(form,error.message);return false;
+      }
+    }}]});
+    if(done)location.reload();
+  });
+  // Wiederöffnen: nur Administratoren (Server prüft), Begründung Pflicht, protokolliert.
+  root.querySelector('[data-billing-reopen]')?.addEventListener('click',async event=>{
+    const expectedKind=event.currentTarget.dataset.billingReopen;
+    const form=document.createElement('form');
+    form.className='form-stack';
+    form.innerHTML=`<p>Die Abrechnung wird wieder geöffnet. Danach sind Bewertungen, Korrekturen und Nachträge wieder möglich; der bisherige Abschluss bleibt im Verlauf dokumentiert.</p><label><span class="field-label">Begründung <span aria-hidden="true">*</span></span><textarea name="reason" rows="3" maxlength="500" required></textarea></label>`;
+    let done=false;
+    await CalightModal.open({title:'Abrechnung wieder öffnen',content:form,initialFocus:'[name="reason"]',actions:[{label:'Abbrechen',value:false},{label:'Wieder öffnen',value:true,primary:true,validate:true,onClick:async()=>{
+      try{await request(`${billingUrl}/reopen`,{method:'POST',headers:jsonHeaders,body:JSON.stringify({expectedKind,reason:form.elements.reason.value.trim()})});done=true;return undefined;}
+      catch(error){formError(form,error.message);return false;}
+    }}]});
+    if(done)location.reload();
+  });
   root.querySelector('[data-create-change-order]')?.addEventListener('click',async event=>{
     const button=event.currentTarget;
     const form=document.createElement('form');

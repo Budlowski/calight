@@ -33,6 +33,10 @@ final readonly class OrderController
   $r->add('DELETE','/api/orders/{id}/employees/{employee}',fn(Request $q,array $p):Response=>$this->mutation($q,fn()=>$this->service->assignEmployee($p['id'],(string)$p['employee'],false,Session::user()??[])));
   // Statuswechsel: offene Vorgänge → 409 mit openItems, erneuter Aufruf mit confirmOpen=true (Systemaudit F-02).
   $r->add('PATCH','/api/orders/{id}/status',function(Request $q,array $p):Response{try{return$this->mutation($q,fn($d)=>$this->service->changeStatus($p['id'],(string)($d['expectedStatus']??''),(string)($d['status']??''),($d['confirmOpen']??false)===true,Session::user()??[]));}catch(OrderOpenItemsException $e){return Response::json(['error'=>$e->getMessage(),'openItems'=>$e->items,'requiresConfirmation'=>true],409);}});
+  // Kaufmännischer Abschluss (Phase 5.1): offene Vorgänge → 409 mit openItems, erneuter Aufruf mit confirmOpen=true und Begründung.
+  $r->add('POST','/api/orders/{id}/billing/close',function(Request $q,array $p):Response{try{return$this->mutation($q,fn($d)=>$this->service->closeBilling($p['id'],(string)($d['kind']??''),(string)($d['reason']??''),($d['confirmOpen']??false)===true,Session::user()??[]));}catch(OrderOpenItemsException $e){return Response::json(['error'=>$e->getMessage(),'openItems'=>$e->items,'requiresConfirmation'=>true],409);}});
+  // Wiedereröffnung der Abrechnung: nur Administratoren (Prüfung im Service), Begründung Pflicht.
+  $r->add('POST','/api/orders/{id}/billing/reopen',fn(Request $q,array $p):Response=>$this->mutation($q,fn($d)=>$this->service->reopenBilling($p['id'],(string)($d['expectedKind']??''),(string)($d['reason']??''),Session::user()??[])));
   // Rücknahme um einen Schritt: nur Administratoren (Prüfung im Service), Begründung Pflicht.
   $r->add('POST','/api/orders/{id}/status/revert',fn(Request $q,array $p):Response=>$this->mutation($q,fn($d)=>$this->service->revertStatus($p['id'],(string)($d['expectedStatus']??''),(string)($d['reason']??''),Session::user()??[])));
  }

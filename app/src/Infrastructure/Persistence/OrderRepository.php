@@ -12,7 +12,7 @@ final readonly class OrderRepository
  /** @return array<string,mixed>|null */ public function find(string $id):?array{$s=$this->pdo->prepare("SELECT o.*,p.name project_name,p.project_number,c.customer_number,(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id) customer_name,COALESCE(ofr.offer_number,root.offer_number) source_offer_number,ofr.revision_number source_revision FROM orders o JOIN customers c ON c.id=o.customer_id LEFT JOIN projects p ON p.id=o.project_id LEFT JOIN offers ofr ON ofr.id=o.source_offer_id LEFT JOIN offers root ON root.id=ofr.revision_root_id WHERE o.id=:id");$s->execute(['id'=>$id]);$r=$s->fetch();return is_array($r)?$r:null;}
     /** Sortierbare Spalten der Auftragsübersicht mit natürlicher Richtung. */
     public const LIST_SORTS = ['updated' => 'desc', 'number' => 'asc', 'title' => 'asc', 'customer' => 'asc', 'status' => 'asc', 'date' => 'desc', 'total' => 'desc'];
-    public const LIST_FILTERS = ['status', 'type'];
+    public const LIST_FILTERS = ['status', 'type', 'billing'];
 
     /**
      * @param string|null $technicianId Monteur: nur für ihn sichtbare Aufträge (OrderVisibility).
@@ -34,11 +34,20 @@ final readonly class OrderRepository
         if ($customerId !== null) {
             $page->where('o.customer_id = :order_customer', ['order_customer' => $customerId]);
         }
-        if (in_array($query->filter('status'), ['open', 'in_progress', 'completed', 'invoiced'], true)) {
+        if (in_array($query->filter('status'), ['open', 'in_progress', 'completed'], true)) {
             $page->where('o.status = :order_status', ['order_status' => (string) $query->filter('status')]);
+        } elseif ($query->filter('status') === 'invoiced') {
+            // Frühere Links auf „Abgerechnet“ (bis Phase 5.1): entspricht kaufmännisch abgeschlossen.
+            $page->where('o.billing_closed_at IS NOT NULL');
         } elseif ($query->filter('status') === 'active') {
             // Sammelfilter „aktiv“ (mobile Auftragsliste): offen oder in Bearbeitung.
             $page->where("o.status IN ('open', 'in_progress')");
+        }
+        // Kaufmännischer Abschluss (Phase 5.1): „offen“ = operativ abgeschlossen und kaufmännisch offen.
+        if ($query->filter('billing') === 'open') {
+            $page->where("o.status = 'completed' AND o.billing_closed_at IS NULL");
+        } elseif ($query->filter('billing') === 'closed') {
+            $page->where('o.billing_closed_at IS NOT NULL');
         }
         if (in_array($query->filter('type'), ['offer', 'regie'], true)) {
             $page->where('o.order_type = :order_type', ['order_type' => (string) $query->filter('type')]);
@@ -46,7 +55,7 @@ final readonly class OrderRepository
 
         return $page->fetch(
             "o.id, o.order_number, o.customer_id, o.project_id, o.source_offer_id, o.order_type, o.title, o.description, o.order_date,
-             o.status, o.updated_at, o.original_net_total, p.name AS project_name, p.project_number, c.customer_number,
+             o.status, o.updated_at, o.original_net_total, o.billing_closed_at, o.billing_closure_kind, o.billing_closure_reason, p.name AS project_name, p.project_number, c.customer_number,
              p.site_street, p.site_house_number, p.site_postal_code, p.site_city, p.site_address,
              {$customer} AS customer_name, {$sourceNumber} AS source_offer_number, ofr.revision_number AS source_revision,
              (SELECT group_concat(a.net_total, '|') FROM order_addenda a WHERE a.order_id = o.id) AS addenda_net_totals",
@@ -59,7 +68,7 @@ final readonly class OrderRepository
                 'number' => 'o.order_number COLLATE NOCASE',
                 'title' => 'o.title COLLATE NOCASE',
                 'customer' => "{$customer} COLLATE NOCASE",
-                'status' => "CASE o.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'completed' THEN 2 ELSE 3 END",
+                'status' => "CASE WHEN o.billing_closed_at IS NOT NULL THEN 3 WHEN o.status = 'open' THEN 0 WHEN o.status = 'in_progress' THEN 1 WHEN o.status = 'completed' THEN 2 ELSE 3 END",
                 'date' => 'o.order_date',
                 // Nur zum Ordnen; Regieaufträge ohne vereinbarte Summe stehen am Ende.
                 'total' => 'CASE WHEN o.original_net_total IS NULL AND NOT EXISTS (SELECT 1 FROM order_addenda a WHERE a.order_id = o.id) THEN NULL
@@ -215,6 +224,41 @@ final readonly class OrderRepository
         $statement->execute(['user' => $userId]);
         $id = $statement->fetchColumn();
         return $id === false ? null : (string) $id;
+    }
+
+    /** Kaufmännischer Abschluss: nur operativ abgeschlossene, kaufmännisch offene Aufträge. */
+    public function closeBilling(string $id, string $kind, string $reason, string $userId, string $at): bool
+    {
+        $s = $this->pdo->prepare("UPDATE orders SET billing_closed_at = :at, billing_closed_by_user_id = :user, billing_closure_kind = :kind,
+            billing_closure_reason = :reason, updated_at = :at WHERE id = :id AND status = 'completed' AND billing_closed_at IS NULL");
+        $s->execute(['at' => $at, 'user' => $userId, 'kind' => $kind, 'reason' => $reason, 'id' => $id]);
+        return $s->rowCount() === 1;
+    }
+
+    /** Wiedereröffnung: nur wenn die erwartete Abschlussart noch besteht (Konkurrenzschutz). */
+    public function reopenBilling(string $id, string $expectedKind, string $at): bool
+    {
+        $s = $this->pdo->prepare("UPDATE orders SET billing_closed_at = NULL, billing_closed_by_user_id = NULL, billing_closure_kind = NULL,
+            billing_closure_reason = '', updated_at = :at WHERE id = :id AND billing_closure_kind = :kind AND billing_closed_at IS NOT NULL");
+        $s->execute(['at' => $at, 'id' => $id, 'kind' => $expectedKind]);
+        return $s->rowCount() === 1;
+    }
+
+    public function addBillingHistory(string $orderId, string $action, string $kind, string $reason, string $openItemsJson, string $userId, string $at): void
+    {
+        $this->pdo->prepare('INSERT INTO order_billing_history (id, order_id, action, closure_kind, reason, open_items_json, changed_by_user_id, changed_at)
+            VALUES (:id, :order, :action, :kind, :reason, :items, :user, :at)')
+            ->execute(['id' => \App\Support\Uuid::v4(), 'order' => $orderId, 'action' => $action, 'kind' => $kind, 'reason' => $reason,
+                'items' => $openItemsJson, 'user' => $userId, 'at' => $at]);
+    }
+
+    /** Verlauf des kaufmännischen Abschlusses, neueste zuerst. @return list<array<string,mixed>> */
+    public function billingHistory(string $orderId): array
+    {
+        $s = $this->pdo->prepare('SELECT h.*, u.display_name AS changed_by_name FROM order_billing_history h
+            LEFT JOIN users u ON u.id = h.changed_by_user_id WHERE h.order_id = :id ORDER BY h.changed_at DESC, h.rowid DESC');
+        $s->execute(['id' => $orderId]);
+        return $s->fetchAll(PDO::FETCH_ASSOC);
     }
 
  /** @return list<array<string,mixed>> */ public function history(string $id):array{$s=$this->pdo->prepare('SELECT h.*, u.display_name AS changed_by_name FROM order_status_history h LEFT JOIN users u ON u.id = h.changed_by_user_id WHERE h.order_id=:id ORDER BY h.changed_at DESC, h.rowid DESC');$s->execute(['id'=>$id]);return$s->fetchAll();}

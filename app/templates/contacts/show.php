@@ -34,7 +34,7 @@ $valueLabel = static function (array $item, string $fallback) use ($extraLabels)
 };
 $purposes = ['work' => 'Geschäftlich', 'home' => 'Privat', 'billing' => 'Rechnungsadresse', 'invoice' => 'Rechnungsadresse', 'delivery' => 'Lieferadresse', 'site' => 'Baustelle', 'other' => 'Sonstige Adresse'];
 $offerStatusLabels = ['draft' => 'Entwurf', 'submitted' => 'Abgegeben', 'commissioned' => 'Angenommen', 'rejected' => 'Abgelehnt'];
-$orderStatusLabels = ['open' => 'Offen', 'in_progress' => 'In Bearbeitung', 'completed' => 'Abgeschlossen', 'invoiced' => 'Abgerechnet'];
+$orderStatusLabels = \App\Application\OrderWorkRules::STATUS_LABELS;
 $telHref = static fn (string $phone): string => 'tel:' . preg_replace('/[^0-9+]/', '', $phone);
 $websiteHref = static fn (string $url): ?string => preg_match('#^https?://#i', $url) === 1 ? $url : (preg_match('#^[\w.-]+\.[a-z]{2,}(/.*)?$#i', $url) === 1 ? 'https://' . $url : null);
 $addressLine = static fn (array $a): string => implode(', ', array_filter([

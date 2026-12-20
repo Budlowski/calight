@@ -59,9 +59,9 @@ final class DashboardService
         'correction_draft' => ['Offener Korrekturentwurf', 'betroffen'],
     ];
     private const WEEKDAYS = ['', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
-    private const ORDER_STATUS = ['open' => 'Offen', 'in_progress' => 'In Bearbeitung', 'completed' => 'Abgeschlossen', 'invoiced' => 'Abgerechnet'];
+    private const ORDER_STATUS = ['open' => 'Offen', 'in_progress' => 'In Bearbeitung', 'completed' => 'Abgeschlossen'];
     private const OFFER_STATUS = ['draft' => 'Entwurf', 'submitted' => 'Abgegeben', 'commissioned' => 'Beauftragt', 'rejected' => 'Abgelehnt'];
-    private const WORK_REPORT_STATUS = ['draft' => 'Entwurf', 'submitted' => 'Eingereicht', 'processed' => 'Bearbeitet'];
+    private const WORK_REPORT_STATUS = ['draft' => 'Entwurf', 'submitted' => 'Eingereicht', 'processed' => 'Bewertet'];
 
     public function __construct(
         private PDO $pdo,
@@ -200,9 +200,11 @@ final class DashboardService
     {
         $open = $this->orders->page(['status' => 'open', 'sort' => 'updated', 'per_page' => '10'], $actor);
         $progress = $this->orders->page(['status' => 'in_progress', 'sort' => 'updated', 'per_page' => '10'], $actor);
-        // Abrechnung offen: abgeschlossen, nicht abgerechnet. Summe nur aus vereinbarten
-        // Auftragssummen (Angebotsgrundlage + angenommene Nachträge); Regie ohne Summe wird gezählt.
-        $completed = $this->allPages(fn (array $parameters): array => $this->orders->page($parameters, $actor), ['status' => 'completed', 'sort' => 'updated']);
+        // Abrechnung offen (Phase 5.1): operativ abgeschlossen UND kaufmännisch offen. Ohne Preisrecht
+        // wird der Abrechnungsfilter serverseitig entfernt; dann zählen alle abgeschlossenen Aufträge
+        // und die Zeile heißt neutral „Abgeschlossen“. Summe nur aus vereinbarten Auftragssummen
+        // (Angebotsgrundlage + angenommene Nachträge); Regie ohne Summe wird gezählt.
+        $completed = $this->allPages(fn (array $parameters): array => $this->orders->page($parameters, $actor), ['status' => 'completed', 'billing' => 'open', 'sort' => 'updated']);
         $sum = BigDecimal::zero();
         $withoutSum = 0;
         foreach ($completed['items'] as $order) {
@@ -216,7 +218,7 @@ final class DashboardService
         foreach ([...$progress['items'], ...$open['items'], ...array_slice($completed['items'], 0, 10)] as $order) {
             $rows[] = $this->row(
                 $order['orderType'] === 'regie' ? 'Regieauftrag' : 'Auftrag', (string) $order['orderNumber'], (string) $order['title'], (string) $order['customerName'],
-                (string) ($order['projectName'] ?? ''), $order['status'] === 'completed' ? 'Abrechnung offen' : (self::ORDER_STATUS[$order['status']] ?? (string) $order['status']), 'status-' . $order['status'],
+                (string) ($order['projectName'] ?? ''), $order['status'] === 'completed' && $commercial ? 'Abrechnung offen' : (self::ORDER_STATUS[$order['status']] ?? (string) $order['status']), 'status-' . $order['status'],
                 $order['updatedAt'], 'geändert', $commercial ? $order['contractNetTotal'] : null, '/orders/' . rawurlencode((string) $order['id']), (string) $order['updatedAt'],
             );
         }
@@ -490,8 +492,8 @@ final class DashboardService
                 'hint' => $orders['inProgress'] . ' in Bearbeitung · ' . $orders['open'] . ' offen', 'url' => '/orders?status=active', 'icon' => 'clipboard-list'];
             if ($this->can($actor, 'orders.write')) {
                 $kpis[] = ['label' => 'Abrechnung offen', 'value' => $orders['completed'], 'money' => $orders['completedSum'], 'moneyLabel' => 'netto vereinbart',
-                    'hint' => $orders['completedWithoutSum'] > 0 ? self::count($orders['completedWithoutSum'], 'Regieauftrag', 'Regieaufträge') . ' ohne vereinbarte Summe' : 'abgeschlossen, nicht abgerechnet',
-                    'url' => '/orders?status=completed', 'icon' => 'badge-euro'];
+                    'hint' => $orders['completedWithoutSum'] > 0 ? self::count($orders['completedWithoutSum'], 'Regieauftrag', 'Regieaufträge') . ' ohne vereinbarte Summe' : 'abgeschlossen, kaufmännisch offen',
+                    'url' => '/orders?status=completed&billing=open', 'icon' => 'badge-euro'];
             }
         }
         if ($purchases !== null) {
@@ -568,7 +570,7 @@ final class DashboardService
                 $meta = $commercial && $orders['completedSum'] !== null ? self::money($orders['completedSum']) . ' netto vereinbart' : '';
                 if ($orders['completedWithoutSum'] > 0) $meta = self::join([$meta, self::count($orders['completedWithoutSum'], 'Regieauftrag', 'Regieaufträge') . ' ohne Summe']);
                 $add(50, 'warning', 'badge-euro', self::count($orders['completed'], 'Auftrag', 'Aufträge') . ' abzurechnen',
-                    self::names(array_map(static fn (array $order): string => (string) $order['customerName'], $orders['completedItems']), 3), $meta, '/orders?status=completed', 'Aufträge öffnen');
+                    self::names(array_map(static fn (array $order): string => (string) $order['customerName'], $orders['completedItems']), 3), $meta, '/orders?status=completed&billing=open', 'Aufträge öffnen');
             }
         }
         if ($workReports !== null && $workReports['submitted'] > 0 && $this->can($actor, 'workreports.process')) {

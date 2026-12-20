@@ -32,6 +32,8 @@ final class RolePermissions
             'interface.switch',
             // Verkaufsseitige Werte (Preise, Auftragssummen, Aufmaßbeträge); Monteure haben es nicht.
             'commercial.read',
+            // Kaufmännischer Auftragsabschluss (Phase 5.1, Basissystem); Wiedereröffnung nur Administratoren.
+            'billing.close',
         ],
         'technician' => ['dashboard.read', 'orders.read', 'reports.read', 'reports.write', 'measurements.read', 'measurements.write', 'workreports.read', 'workreports.write', 'timesheet.own'],
     ];
@@ -59,6 +61,7 @@ final class RolePermissions
             'offers.read' => 'Angebote ansehen', 'offers.write' => 'Angebote bearbeiten',
             'orders.read' => 'Aufträge ansehen (Monteure: nur freigegebene)', 'orders.write' => 'Aufträge bearbeiten, Berichte zuordnen',
             'commercial.read' => 'Verkaufspreise, Auftrags- und Aufmaßsummen sehen',
+            'billing.close' => 'Aufträge kaufmännisch abschließen (Wiedereröffnung nur Administratoren)',
         ],
         'Ausführung' => [
             'reports.read' => 'Tagesberichte und Materialbedarf ansehen', 'reports.write' => 'Tagesberichte und Materialbedarf erfassen',

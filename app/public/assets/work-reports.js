@@ -3,7 +3,7 @@
   "use strict";
 
   const { esc, api, format, notify } = Calight;
-  const STATUS_LABELS = { draft: "Entwurf", submitted: "Eingereicht", processed: "Bearbeitet" };
+  const STATUS_LABELS = { draft: "Entwurf", submitted: "Eingereicht", processed: "Bewertet" };
   const href = (report) => Calight.paths.workReport(report.id);
   const statusBadge = (report) => `<span class="status-badge status-work-${esc(report.status)}">${STATUS_LABELS[report.status] || esc(report.status)}</span>`;
   const confirmationBadge = (report) => (report.confirmationStatus === "confirmed" ? '<span class="status-badge status-work-confirmed">Bestätigt</span>' : "");

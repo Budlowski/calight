@@ -17,6 +17,8 @@ final class ConfidentialDataFilter
         'unitPrice', 'effectiveUnitPrice', 'lineTotal', 'netTotal', 'itemsTotal', 'adjustableTotal', 'adjustmentAmount', 'agreedTotal', 'totalValue',
         'completedNetTotal', 'contractNetTotal', 'originalNetTotal', 'acceptedAddendaNetTotal', 'currentContractNetTotal', 'acceptedNetTotal',
         'adjustment', 'basis', 'billingTotal',
+        // Kaufmännischer Abschluss (Phase 5.1): Monteure sehen nur die Sperrwirkung (acceptsChanges), keine kaufmännischen Angaben.
+        'billingClosure', 'billingHistory', 'canCloseBilling',
     ];
 
     /** @param array<string,mixed> $data @return array<string,mixed> */

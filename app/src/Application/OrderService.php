@@ -86,7 +86,7 @@ final readonly class OrderService
  }
  /** Einsatzort und Ansprechpartner eines Auftrags (ohne kaufmännische Werte). @return array<string,mixed> */
  public function executionContext(string $id,bool $businessOnly=false):array{return$this->orders->executionContext($id,$businessOnly);}
- /** @return array<string,mixed> */ public function detail(string $id,bool $businessOnly=false):array{$r=$this->orders->find($id);if(!$r)throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);$result=$this->map($r);$result['contacts']=$this->contactList($id,(string)$r['customer_id'],$r['project_id']!==null?(string)$r['project_id']:null,$businessOnly);$result['objectContacts']=$this->objectContacts($r['project_id']!==null?(string)$r['project_id']:null,$businessOnly);$result['history']=$this->orders->history($id);$result['projectHistory']=$this->orders->projectHistory($id);$result['acceptsNewWork']=OrderWorkRules::acceptsNewWork((string)$r['status']);$result['acceptsChanges']=OrderWorkRules::acceptsChanges((string)$r['status']);$result['basis']=$r['basis_json']!==null?json_decode((string)$r['basis_json'],true):null;$result['changeOrders']=$this->changeOrders($id);$accepted=$this->orders->acceptedAddenda($id);$addendaTotal=BigDecimal::zero();foreach($accepted as $item)$addendaTotal=$addendaTotal->plus((string)$item['net_total']);$result['originalNetTotal']=$result['basis']['calculation']['netTotal']??null;$result['acceptedAddendaNetTotal']=(string)$addendaTotal->toScale(2);$result['currentContractNetTotal']=$result['originalNetTotal']!==null?(string)BigDecimal::of((string)$result['originalNetTotal'])->plus($addendaTotal)->toScale(2):($accepted!==[]?(string)$addendaTotal->toScale(2):null);return$result;}
+ /** @return array<string,mixed> */ public function detail(string $id,bool $businessOnly=false):array{$r=$this->orders->find($id);if(!$r)throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);$result=$this->map($r);$result['contacts']=$this->contactList($id,(string)$r['customer_id'],$r['project_id']!==null?(string)$r['project_id']:null,$businessOnly);$result['objectContacts']=$this->objectContacts($r['project_id']!==null?(string)$r['project_id']:null,$businessOnly);$result['history']=$this->orders->history($id);$result['projectHistory']=$this->orders->projectHistory($id);$result['acceptsNewWork']=OrderWorkRules::acceptsNewWork((string)$r['status']);$result['acceptsChanges']=OrderWorkRules::acceptsChanges($r);$result['canCloseBilling']=OrderWorkRules::canCloseBilling($r);$result['billingHistory']=$this->orders->billingHistory($id);$result['basis']=$r['basis_json']!==null?json_decode((string)$r['basis_json'],true):null;$result['changeOrders']=$this->changeOrders($id);$accepted=$this->orders->acceptedAddenda($id);$addendaTotal=BigDecimal::zero();foreach($accepted as $item)$addendaTotal=$addendaTotal->plus((string)$item['net_total']);$result['originalNetTotal']=$result['basis']['calculation']['netTotal']??null;$result['acceptedAddendaNetTotal']=(string)$addendaTotal->toScale(2);$result['currentContractNetTotal']=$result['originalNetTotal']!==null?(string)BigDecimal::of((string)$result['originalNetTotal'])->plus($addendaTotal)->toScale(2):($accepted!==[]?(string)$addendaTotal->toScale(2):null);return$result;}
  /** @param array<string,mixed> $input */ public function createRegie(array $input):array{return$this->create('regie',$input,null,null);}
  /**
   * Aufträge eines Objekts für die Objektübersicht: je Auftrag Kunde, Status und Basisdaten, ohne
@@ -131,14 +131,14 @@ final readonly class OrderService
   return$this->detail($id);
  }
  public function createFromOffer(string $offerId):array{$offer=$this->offers->find($offerId);if(!$offer||$offer['status']!=='commissioned'||($offer['document_type']??'offer')!=='offer')throw new OrderValidationException(['Nur eine angenommene normale Angebotsrevision kann beauftragt werden.']);$loaded=$this->offerService->loadDraft($offerId);$basis=json_encode($loaded['offer'],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);return$this->create('offer',['customerId'=>$offer['customer_id'],'projectId'=>$offer['project_id'],'title'=>$loaded['offer']['title'],'description'=>'','orderDate'=>date('Y-m-d')],$offerId,$basis);}
- public function createChangeOrder(string $orderId,string $title):array{$order=$this->orders->find($orderId);if($order===null)throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);$id=$this->offerService->createChangeOrder($orderId,$title);return['id'=>$id,'url'=>'/offers/'.rawurlencode($id)];}
+ public function createChangeOrder(string $orderId,string $title):array{$order=$this->orders->find($orderId);if($order===null)throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);if(!OrderWorkRules::acceptsChanges($order))throw new OrderValidationException(['Der Auftrag ist kaufmännisch abgeschlossen. Nachträge können nicht mehr angelegt werden.']);$id=$this->offerService->createChangeOrder($orderId,$title);return['id'=>$id,'url'=>'/offers/'.rawurlencode($id)];}
  /** @return array<string,mixed> */ public function acceptChangeOrder(string $offerId,string $expectedStatus):array
  {
   $metadata=$this->offers->find($offerId);if($metadata===null||($metadata['document_type']??'offer')!=='change_order'||$metadata['order_id']===null)throw new OrderValidationException(['Nachtragsangebot wurde nicht gefunden.']);
   if(!in_array($expectedStatus,['submitted','rejected'],true)||$metadata['status']!==$expectedStatus)throw new OrderValidationException(['Der Nachtragsstatus wurde zwischenzeitlich geändert oder ist nicht annehmbar.']);
   if(($metadata['snapshot_etag']??null)===null)throw new OrderValidationException(['Der Nachtrag besitzt keinen unveränderlichen Angebotsstand.']);
   $loaded=$this->offerService->loadDraft($offerId);$basis=json_encode($loaded['offer'],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);$net=(string)($loaded['offer']['calculation']['netTotal']??'');if($net==='')throw new OrderValidationException(['Die Nachtragssumme ist nicht verfügbar.']);
-  $this->pdo->exec('BEGIN IMMEDIATE');try{$current=$this->offers->find($offerId);if($current===null||$current['status']!==$expectedStatus)throw new OrderValidationException(['Der Nachtragsstatus wurde zwischenzeitlich geändert.']);if(!$this->offers->changeStatus($offerId,$expectedStatus,'commissioned'))throw new OrderValidationException(['Der Nachtrag konnte nicht angenommen werden.']);$this->orders->addAcceptedAddendum(['id'=>Uuid::v4(),'order_id'=>$metadata['order_id'],'offer_revision_id'=>$offerId,'revision_root_id'=>$metadata['revision_root_id']??$offerId,'basis_json'=>$basis,'basis_sha256'=>hash('sha256',$basis),'net_total'=>$net,'accepted_at'=>Clock::now()]);$this->pdo->commit();return$this->detail((string)$metadata['order_id']);}catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();if($e instanceof PDOException&&str_starts_with((string)$e->getCode(),'23'))throw new OrderValidationException(['Dieser Nachtrag oder eine andere Revision derselben Nachtragskette wurde bereits übernommen.']);throw$e;}
+  $this->pdo->exec('BEGIN IMMEDIATE');try{$order=$this->orders->find((string)$metadata['order_id']);if($order===null||!OrderWorkRules::acceptsChanges($order))throw new OrderValidationException([$order===null?'Auftrag wurde nicht gefunden.':'Der Auftrag ist kaufmännisch abgeschlossen. Nachträge können nicht mehr angenommen werden.']);$current=$this->offers->find($offerId);if($current===null||$current['status']!==$expectedStatus)throw new OrderValidationException(['Der Nachtragsstatus wurde zwischenzeitlich geändert.']);if(!$this->offers->changeStatus($offerId,$expectedStatus,'commissioned'))throw new OrderValidationException(['Der Nachtrag konnte nicht angenommen werden.']);$this->orders->addAcceptedAddendum(['id'=>Uuid::v4(),'order_id'=>$metadata['order_id'],'offer_revision_id'=>$offerId,'revision_root_id'=>$metadata['revision_root_id']??$offerId,'basis_json'=>$basis,'basis_sha256'=>hash('sha256',$basis),'net_total'=>$net,'accepted_at'=>Clock::now()]);$this->pdo->commit();return$this->detail((string)$metadata['order_id']);}catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();if($e instanceof PDOException&&str_starts_with((string)$e->getCode(),'23'))throw new OrderValidationException(['Dieser Nachtrag oder eine andere Revision derselben Nachtragskette wurde bereits übernommen.']);throw$e;}
  }
  /**
   * Seite der Auftragsübersicht; Monteure sehen nur für sie sichtbare Aufträge (OrderVisibility).
@@ -149,6 +149,13 @@ final readonly class OrderService
   */
  public function page(array $parameters, array $actor): array
  {
+  // Kaufmännische Filter (Abschluss) nur mit Preisrecht; Monteure erfahren den Abrechnungsstand auch nicht indirekt.
+  if (!RolePermissions::allows((string) ($actor['role'] ?? ''), 'commercial.read')) {
+   unset($parameters['billing']);
+   if (($parameters['status'] ?? null) === 'invoiced') {
+    unset($parameters['status']);
+   }
+  }
   $query = ListQuery::fromArray($parameters, OrderRepository::LIST_SORTS, 'updated', OrderRepository::LIST_FILTERS);
   $page = $this->orders->page($query, OrderVisibility::restricted($actor) ? (string) ($actor['id'] ?? '') : null);
   $page['items'] = array_map(function (array $row): array {
@@ -215,8 +222,8 @@ final readonly class OrderService
   }catch(Throwable $e){if($own&&$this->pdo->inTransaction())$this->pdo->rollBack();if(str_contains(strtolower($e->getMessage()),'unique'))throw new OrderValidationException(['Aus dieser Angebotsrevision wurde bereits ein Auftrag erstellt.']);throw$e;}
  }
  /**
-  * Statuswechsel vorwärts (Offen → In Bearbeitung → Abgeschlossen → Abgerechnet). Vor „Abgeschlossen“ und
-  * „Abgerechnet“ werden offene Vorgänge geprüft; ohne $confirmOpen bricht der Wechsel mit
+  * Operativer Statuswechsel vorwärts (Offen → In Bearbeitung → Abgeschlossen). Vor „Abgeschlossen“
+  * werden offene Vorgänge geprüft; ohne $confirmOpen bricht der Wechsel mit
   * OrderOpenItemsException ab (Controller: HTTP 409). Abhängige Vorgänge werden nie automatisch
   * abgeschlossen oder storniert.
   *
@@ -234,7 +241,7 @@ final readonly class OrderService
  }
 
  /**
-  * Rücknahme um genau einen Schritt (Abgerechnet → Abgeschlossen, Abgeschlossen → In Bearbeitung), nur durch
+  * Rücknahme um genau einen Schritt (Abgeschlossen → In Bearbeitung, erst nach Wiederöffnen der Abrechnung), nur durch
   * Administratoren und mit Begründung; Eintrag im Statusverlauf (change_kind = revert).
   *
   * @param array<string,mixed> $actor
@@ -247,10 +254,129 @@ final readonly class OrderService
   if($reason===''||mb_strlen($reason)>500)throw new OrderValidationException(['Bitte eine Begründung (höchstens 500 Zeichen) angeben.']);
   $this->pdo->exec('BEGIN IMMEDIATE');
   try{
+   // Operative Wiedereröffnung erst nach Rücknahme des kaufmännischen Abschlusses (Phase 5.1).
+   $current=$this->orders->find($id);
+   if($current!==null&&OrderWorkRules::isBillingClosed($current))throw new OrderValidationException(['Der Auftrag ist kaufmännisch abgeschlossen. Bitte zuerst die Abrechnung wieder öffnen (Administrator).']);
    if(!$this->orders->changeStatus($id,$expected,$previous,Uuid::v4(),Clock::now(),(string)$actor['id'],'revert',$reason))throw new OrderValidationException(['Der Auftragsstatus wurde zwischenzeitlich geändert.']);
    $this->pdo->commit();return$this->detail($id);
   }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw$e;}
  }
+ /**
+  * Kaufmännischer Abschluss (Phase 5.1, Basissystem, Recht billing.close): nur operativ
+  * abgeschlossene, kaufmännisch offene Aufträge. Offene Vorgänge werden angezeigt (409 mit
+  * openItems) und müssen ausdrücklich bestätigt und begründet werden; nichts wird automatisch
+  * abgeschlossen, bewertet oder ausgebucht. „Keine Abrechnung erforderlich“ verlangt immer eine
+  * Begründung. Verlauf in order_billing_history (gleiche Transaktion).
+  *
+  * @param array<string,mixed> $actor
+  */
+ public function closeBilling(string $id, string $kind, string $reason, bool $confirmOpen, array $actor): array
+ {
+  $this->requireBillingClose($actor);
+  if (!in_array($kind, OrderWorkRules::CLOSABLE_KINDS, true)) {
+   throw new OrderValidationException(['Bitte eine gültige Abschlussart wählen.']);
+  }
+  $reason = trim($reason);
+  if (mb_strlen($reason) > 500) {
+   throw new OrderValidationException(['Die Begründung darf höchstens 500 Zeichen lang sein.']);
+  }
+  $this->pdo->exec('BEGIN IMMEDIATE');
+  try {
+   $order = $this->orders->find($id) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
+   if (OrderWorkRules::isBillingClosed($order)) {
+    throw new OrderValidationException(['Der Auftrag ist bereits kaufmännisch abgeschlossen.']);
+   }
+   if (!OrderWorkRules::canCloseBilling($order)) {
+    throw new OrderValidationException(['Der kaufmännische Abschluss setzt einen operativ abgeschlossenen Auftrag voraus.']);
+   }
+   $items = OrderWorkRules::closureItems($this->pdo, $id);
+   if ($items !== [] && !$confirmOpen) {
+    throw new OrderOpenItemsException($items);
+   }
+   if ($items !== [] && $reason === '') {
+    throw new OrderValidationException(['Bitte begründen, warum der Auftrag trotz offener Vorgänge kaufmännisch abgeschlossen wird.']);
+   }
+   if ($kind === 'no_billing' && $reason === '') {
+    throw new OrderValidationException(['Bitte begründen, warum keine Abrechnung erforderlich ist.']);
+   }
+   $now = Clock::now();
+   if (!$this->orders->closeBilling($id, $kind, $reason, (string) $actor['id'], $now)) {
+    throw new OrderValidationException(['Der Auftrag wurde zwischenzeitlich geändert. Bitte neu laden.']);
+   }
+   $this->orders->addBillingHistory($id, 'close', $kind, $reason, json_encode($items, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), (string) $actor['id'], $now);
+   $this->pdo->commit();
+  } catch (Throwable $e) {
+   if ($this->pdo->inTransaction()) {
+    $this->pdo->rollBack();
+   }
+   throw $e;
+  }
+  return $this->detail($id);
+ }
+
+ /**
+  * Wiedereröffnung der Abrechnung: nur Administratoren, Begründung Pflicht, erwartete
+  * Abschlussart schützt vor konkurrierenden Änderungen. Der operative Status bleibt „Abgeschlossen“.
+  *
+  * @param array<string,mixed> $actor
+  */
+ public function reopenBilling(string $id, string $expectedKind, string $reason, array $actor): array
+ {
+  if (($actor['role'] ?? '') !== 'admin') {
+   throw new AccessDeniedException('orders.billing.reopen');
+  }
+  $reason = trim($reason);
+  if ($reason === '' || mb_strlen($reason) > 500) {
+   throw new OrderValidationException(['Bitte eine Begründung (höchstens 500 Zeichen) angeben.']);
+  }
+  if (!array_key_exists($expectedKind, OrderWorkRules::CLOSURE_KINDS)) {
+   throw new OrderValidationException(['Der Abschluss wurde zwischenzeitlich geändert. Bitte neu laden.']);
+  }
+  $this->pdo->exec('BEGIN IMMEDIATE');
+  try {
+   $now = Clock::now();
+   if (!$this->orders->reopenBilling($id, $expectedKind, $now)) {
+    throw new OrderValidationException(['Der Abschluss wurde zwischenzeitlich geändert oder ist nicht vorhanden. Bitte neu laden.']);
+   }
+   $this->orders->addBillingHistory($id, 'reopen', $expectedKind, $reason, '[]', (string) $actor['id'], $now);
+   $this->pdo->commit();
+  } catch (Throwable $e) {
+   if ($this->pdo->inTransaction()) {
+    $this->pdo->rollBack();
+   }
+   throw $e;
+  }
+  return $this->detail($id);
+ }
+
+ /**
+  * Kaufmännischer Abschluss eines Auftrags für Anzeige und API (null = kaufmännisch offen).
+  *
+  * @param array<string,mixed> $r
+  * @return array{kind:string,label:string,closedAt:?string,reason:string}|null
+  */
+ public static function billingClosure(array $r): ?array
+ {
+  $kind = $r['billing_closure_kind'] ?? null;
+  if ($kind === null || $kind === '') {
+   return null;
+  }
+  return [
+   'kind' => (string) $kind,
+   'label' => OrderWorkRules::CLOSURE_KINDS[(string) $kind] ?? (string) $kind,
+   'closedAt' => $r['billing_closed_at'] ?? null,
+   'reason' => (string) ($r['billing_closure_reason'] ?? ''),
+  ];
+ }
+
+ /** @param array<string,mixed> $actor */
+ private function requireBillingClose(array $actor): void
+ {
+  if (!RolePermissions::allows((string) ($actor['role'] ?? ''), 'billing.close')) {
+   throw new AccessDeniedException('billing.close');
+  }
+ }
+
  /** @return list<array<string,mixed>> */ private function changeOrders(string $orderId):array{$items=[];foreach($this->orders->changeOrders($orderId) as $row){$loaded=$this->offerService->loadDraft((string)$row['id']);$items[]=['id'=>$row['id'],'title'=>$loaded['offer']['title'],'offerNumber'=>$row['effective_offer_number'],'revision'=>(int)$row['revision_number'],'status'=>$row['status'],'netTotal'=>$loaded['offer']['calculation']['netTotal']??'0.00','accepted'=>$row['accepted_revision_id']!==null,'acceptedRevision'=>$row['accepted_revision_number']!==null?(int)$row['accepted_revision_number']:null,'acceptedNetTotal'=>$row['accepted_net_total'],'acceptedAt'=>$row['accepted_at']];}return$items;}
  /**
   * Ansprechpartner eines Auftrags festlegen (Phase 4.3): mehrere Personen, höchstens ein
@@ -324,5 +450,5 @@ final readonly class OrderService
    'assignable'=>$c['kind']==='individual'&&$c['contactStatus']==='active'],$rows));
  }
  private function exists(string $table,string $id):bool{return$this->row($table,$id)!==null;} private function row(string $table,string $id):?array{$s=$this->pdo->prepare("SELECT * FROM {$table} WHERE id=:id");$s->execute(['id'=>$id]);$r=$s->fetch();return is_array($r)?$r:null;}
- /** @param array<string,mixed> $r @return array<string,mixed> */ private function map(array $r):array{return['id'=>$r['id'],'orderNumber'=>$r['order_number'],'customerId'=>$r['customer_id'],'customerName'=>$r['customer_name']??'','customerNumber'=>$r['customer_number']??null,'projectId'=>$r['project_id'],'projectName'=>$r['project_name']??null,'projectNumber'=>$r['project_number']??null,'sourceOfferId'=>$r['source_offer_id'],'sourceOfferNumber'=>$r['source_offer_number']??null,'sourceRevision'=>(int)($r['source_revision']??0),'orderType'=>$r['order_type'],'title'=>$r['title'],'description'=>$r['description'],'orderDate'=>$r['order_date'],'status'=>$r['status'],'updatedAt'=>$r['updated_at']];}
+ /** @param array<string,mixed> $r @return array<string,mixed> */ private function map(array $r):array{return['id'=>$r['id'],'orderNumber'=>$r['order_number'],'customerId'=>$r['customer_id'],'customerName'=>$r['customer_name']??'','customerNumber'=>$r['customer_number']??null,'projectId'=>$r['project_id'],'projectName'=>$r['project_name']??null,'projectNumber'=>$r['project_number']??null,'sourceOfferId'=>$r['source_offer_id'],'sourceOfferNumber'=>$r['source_offer_number']??null,'sourceRevision'=>(int)($r['source_revision']??0),'orderType'=>$r['order_type'],'title'=>$r['title'],'description'=>$r['description'],'orderDate'=>$r['order_date'],'status'=>$r['status'],'updatedAt'=>$r['updated_at'],'billingClosure'=>self::billingClosure($r)];}
 }

@@ -165,6 +165,22 @@ final readonly class Application
             if (str_contains($exception->getMessage(), 'calight_contact_referenced')) {
                 return Response::json(['error' => 'Der Kontakt ist noch mit Dokumenten verknüpft.', 'details' => ['Der Kontakt ist noch mit Dokumenten verknüpft.']], 409);
             }
+            // Kaufmännischer Abschluss (Migration 0065): Sperren auch bei konkurrierenden Änderungen.
+            if (str_contains($exception->getMessage(), 'calight_order_billing_closed')) {
+                return Response::json(['error' => OrderWorkRules::CLOSED_MESSAGE, 'details' => [OrderWorkRules::CLOSED_MESSAGE]], 409);
+            }
+            if (str_contains($exception->getMessage(), 'calight_evaluated_replacement_unconfirmed')) {
+                $message = 'Der korrigierte Rapport ist bereits bewertet. Das Ersetzen muss ausdrücklich bestätigt werden.';
+                return Response::json(['error' => $message, 'details' => [$message]], 409);
+            }
+            if (str_contains($exception->getMessage(), 'calight_work_report_superseded')) {
+                $message = 'Dieser Rapport wurde durch eine Korrektur ersetzt und kann nicht mehr bewertet werden.';
+                return Response::json(['error' => $message, 'details' => [$message]], 409);
+            }
+            if (str_contains($exception->getMessage(), 'calight_order_invoiced_retired') || str_contains($exception->getMessage(), 'calight_order_billing_invalid')) {
+                $message = 'Der Auftragsstatus „Abgerechnet“ wird nicht mehr verwendet; bitte den kaufmännischen Abschluss nutzen.';
+                return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => [$message]], 422);
+            }
             if (str_contains($exception->getMessage(), 'calight_report_locked')) {
                 return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => ['Der Tagesbericht ist eingereicht, festgeschrieben oder storniert und kann so nicht geändert werden.']], 422);
             }

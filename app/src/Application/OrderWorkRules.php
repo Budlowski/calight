@@ -7,55 +7,123 @@ namespace App\Application;
 use PDO;
 
 /**
- * Zentrale fachliche Regeln „Was darf an einem Auftrag in welchem Status geschehen?“
- * (Systemaudit F-01/F-02). Alle Module verwenden ausschließlich diese Klasse.
+ * Zentrale fachliche Regeln „Was darf an einem Auftrag in welchem Zustand geschehen?“
+ * (Systemaudit F-01/F-02, Phase 5.1). Alle Module verwenden ausschließlich diese Klasse.
+ *
+ * Seit Phase 5.1 (Migration 0065) sind operativer Status und kaufmännischer Abschluss getrennt:
+ * operativ Offen → In Bearbeitung → Abgeschlossen; kaufmännisch offen oder abgeschlossen
+ * (vollständig abgerechnet, keine Abrechnung erforderlich, Altbestand aus „Abgerechnet“).
+ * Der frühere Status `invoiced` wird nie mehr gesetzt (Trigger) und entspricht „Abgeschlossen +
+ * kaufmännisch abgeschlossen“.
  *
  * 1. Neue Leistungserfassung (neue manuelle Zeitbuchung auf den Auftrag, neuer Rapport bzw.
  *    Zuordnung, neuer Tagesbericht bzw. Zuordnung, neues Aufmaß, neue Materialanforderung):
  *    nur „Offen“ und „In Bearbeitung“ (acceptsNewWork).
  * 2. Bearbeitung bestehender Entwürfe und Korrektur historischer Nachweise (Einreichen eines
- *    bereits zugeordneten Rapportentwurfs, Korrekturrapport, Aufmaßkorrektur): zusätzlich
- *    „Abgeschlossen“, nie „Abgerechnet“ (acceptsChanges). Bestehende Daten werden nie verändert,
- *    weil sich der Auftragsstatus ändert.
- * 3. Kaufmännische Nachbearbeitung (Lieferantenrechnungen, Gutschriften, Lieferungen, Zahlungen,
- *    Kostenkorrekturen, Bestellungen): unabhängig vom Auftragsstatus zulässig.
+ *    bereits zugeordneten Entwurfs, Korrekturrapport, Aufmaßkorrektur, Rapportbewertung,
+ *    Nachträge): zusätzlich „Abgeschlossen“, nie nach dem kaufmännischen Abschluss
+ *    (acceptsChanges). Bestehende Daten werden nie verändert, weil sich ein Zustand ändert.
+ * 3. Kaufmännische Nachbearbeitung der Beschaffung (Lieferantenrechnungen, Gutschriften,
+ *    Lieferungen, Zahlungen, Kostenkorrekturen, Bestellungen) und Auftragsstammdaten:
+ *    unabhängig vom Zustand zulässig.
  *
- * Statuswechsel: vorwärts Offen → In Bearbeitung → Abgeschlossen → Abgerechnet (Büro mit
- * orders.write); vor „Abgeschlossen“/„Abgerechnet“ werden offene Vorgänge angezeigt und müssen
- * ausdrücklich bestätigt werden. Rücknahme nur einen Schritt (Abgerechnet → Abgeschlossen,
- * Abgeschlossen → In Bearbeitung), nur Administratoren, mit Begründung. „In Bearbeitung → Offen“
- * ist ausgeschlossen, weil Monteure bereits auf freigegebenen Aufträgen arbeiten.
+ * Statuswechsel: vorwärts Offen → In Bearbeitung → Abgeschlossen (orders.write); vor
+ * „Abgeschlossen“ und vor dem kaufmännischen Abschluss werden offene Vorgänge angezeigt und müssen
+ * ausdrücklich bestätigt werden. Rücknahme „Abgeschlossen → In Bearbeitung“ nur Administratoren mit
+ * Begründung und erst nach Wiedereröffnung der Abrechnung. Kaufmännischer Abschluss mit
+ * billing.close, Wiedereröffnung nur Administratoren mit Begründung. Die Datenbank sichert die
+ * Sperren zusätzlich per Trigger ab (calight_order_billing_closed).
  */
 final class OrderWorkRules
 {
     public const NEW_WORK_STATUSES = ['open', 'in_progress'];
     public const CHANGE_STATUSES = ['open', 'in_progress', 'completed'];
-    public const FORWARD = ['open' => 'in_progress', 'in_progress' => 'completed', 'completed' => 'invoiced'];
-    public const REVERT = ['invoiced' => 'completed', 'completed' => 'in_progress'];
+    public const FORWARD = ['open' => 'in_progress', 'in_progress' => 'completed'];
+    public const REVERT = ['completed' => 'in_progress'];
     /** Vor diesen Zielstatus werden offene Vorgänge geprüft. */
-    public const CHECK_OPEN_ITEMS = ['completed', 'invoiced'];
+    public const CHECK_OPEN_ITEMS = ['completed'];
 
-    public static function acceptsNewWork(string $status): bool
+    /** Operative Status (sichtbare Bezeichnungen). `invoiced` nur noch für historische Verlaufseinträge. */
+    public const STATUS_LABELS = ['open' => 'Offen', 'in_progress' => 'In Bearbeitung', 'completed' => 'Abgeschlossen'];
+    public const HISTORICAL_STATUS_LABELS = ['invoiced' => 'Abgerechnet (bisheriger Status)'];
+
+    /** Arten des kaufmännischen Abschlusses; `legacy` entsteht nur durch Migration 0065. */
+    public const CLOSURE_KINDS = [
+        'complete' => 'Vollständig abgerechnet',
+        'no_billing' => 'Keine Abrechnung erforderlich',
+        'legacy' => 'Abgeschlossen (Altbestand)',
+    ];
+    public const CLOSABLE_KINDS = ['complete', 'no_billing'];
+    public const BILLING_OPEN_LABEL = 'Kaufmännisch offen';
+
+    /** @param array<string,mixed>|string $order Auftragszeile/-daten oder (nur für neue Leistungen) der Status */
+    public static function acceptsNewWork(array|string $order): bool
     {
+        $status = is_array($order) ? (string) ($order['status'] ?? '') : $order;
         return in_array($status, self::NEW_WORK_STATUSES, true);
     }
 
-    public static function acceptsChanges(string $status): bool
+    /**
+     * Bestehende Entwürfe einreichen, Nachweise korrigieren, bewerten, Nachträge: nur bei
+     * operativ offenen, laufenden oder abgeschlossenen und kaufmännisch offenen Aufträgen.
+     *
+     * @param array<string,mixed> $order Auftragszeile (billing_closed_at) oder Auftragsdaten (billingClosedAt)
+     */
+    public static function acceptsChanges(array $order): bool
     {
-        return in_array($status, self::CHANGE_STATUSES, true);
+        return in_array((string) ($order['status'] ?? ''), self::CHANGE_STATUSES, true) && !self::isBillingClosed($order);
+    }
+
+    /**
+     * Kaufmännisch abgeschlossen? Fehlt die Angabe, ist das ein Programmierfehler (keine stille
+     * Annahme „offen“, damit keine Sperre unbemerkt entfällt).
+     *
+     * @param array<string,mixed> $order
+     */
+    public static function isBillingClosed(array $order): bool
+    {
+        if (($order['status'] ?? null) === 'invoiced') {
+            return true;
+        }
+        foreach (['billing_closed_at', 'billingClosedAt'] as $key) {
+            if (array_key_exists($key, $order)) {
+                return $order[$key] !== null && $order[$key] !== '';
+            }
+        }
+        throw new \LogicException('Der kaufmännische Abschluss des Auftrags wurde nicht geladen.');
+    }
+
+    /** @param array<string,mixed> $order */
+    public static function canCloseBilling(array $order): bool
+    {
+        return ($order['status'] ?? null) === 'completed' && !self::isBillingClosed($order);
     }
 
     /** @param array<string,mixed> $order */
     public static function newWorkMessage(array $order): string
     {
         return sprintf('Der Auftrag %s ist %s und nimmt keine neuen Leistungen auf.', (string) ($order['order_number'] ?? $order['orderNumber'] ?? ''),
-            ($order['status'] ?? '') === 'invoiced' ? 'abgerechnet' : 'abgeschlossen');
+            self::isBillingClosedSafe($order) ? 'kaufmännisch abgeschlossen' : 'abgeschlossen');
     }
 
     /** @param array<string,mixed> $order */
     public static function changesMessage(array $order): string
     {
-        return sprintf('Der Auftrag %s ist abgerechnet. Leistungsnachweise können nicht mehr eingereicht oder korrigiert werden.', (string) ($order['order_number'] ?? $order['orderNumber'] ?? ''));
+        return sprintf('Der Auftrag %s ist kaufmännisch abgeschlossen. Leistungsnachweise, Bewertungen und Nachträge können nicht mehr eingereicht, geändert oder korrigiert werden; ein Administrator kann die Abrechnung wieder öffnen.',
+            (string) ($order['order_number'] ?? $order['orderNumber'] ?? ''));
+    }
+
+    /** Meldung für Datenbanksperren (Trigger calight_order_billing_closed). */
+    public const CLOSED_MESSAGE = 'Der Auftrag ist kaufmännisch abgeschlossen. Leistungsnachweise, Bewertungen und Nachträge können nicht mehr eingereicht, geändert oder korrigiert werden; ein Administrator kann die Abrechnung wieder öffnen.';
+
+    /** @param array<string,mixed> $order */
+    private static function isBillingClosedSafe(array $order): bool
+    {
+        try {
+            return self::isBillingClosed($order);
+        } catch (\LogicException) {
+            return false;
+        }
     }
 
     /**
@@ -68,7 +136,7 @@ final class OrderWorkRules
     {
         $queries = [
             'work_reports_draft' => ["SELECT COUNT(*) FROM work_reports WHERE order_id = :id AND status = 'draft'", 'Rapportentwürfe'],
-            'work_reports_submitted' => ["SELECT COUNT(*) FROM work_reports WHERE order_id = :id AND status = 'submitted' AND superseded_by_id IS NULL", 'Eingereichte, noch nicht abgeschlossene Rapporte'],
+            'work_reports_submitted' => ["SELECT COUNT(*) FROM work_reports WHERE order_id = :id AND status = 'submitted' AND superseded_by_id IS NULL", 'Eingereichte, noch nicht bewertete Rapporte'],
             'daily_reports' => ["SELECT COUNT(*) FROM daily_reports WHERE order_id = :id AND status IN ('draft', 'submitted', 'reopened')", 'Tagesberichte (Entwurf, eingereicht oder in Korrektur)'],
             'measurements' => ["SELECT COUNT(*) FROM measurements WHERE order_id = :id AND status = 'draft'", 'Aufmaßentwürfe'],
             'material_requests' => ["SELECT COUNT(*) FROM material_requests WHERE order_id = :id AND status = 'open'", 'Offene Materialanforderungen'],
@@ -84,5 +152,17 @@ final class OrderWorkRules
             }
         }
         return $items;
+    }
+
+    /**
+     * Prüfliste vor dem kaufmännischen Abschluss: dieselben offenen Vorgänge wie vor dem operativen
+     * Abschluss (nur Anzeige und Bestätigung; es wird nichts abgeschlossen, bewertet oder ausgebucht).
+     * Ab Phase 5.2 kommen offene Leistungen und vorbereitete Abrechnungen hinzu.
+     *
+     * @return list<array{key:string,label:string,count:int}>
+     */
+    public static function closureItems(PDO $pdo, string $orderId): array
+    {
+        return self::openItems($pdo, $orderId);
     }
 }

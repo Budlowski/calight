@@ -130,7 +130,7 @@ final readonly class MeasurementService
         $order = $this->accessibleOrder($orderId, $actor);
         // Neues Aufmaß nur bei Aufträgen, die neue Leistungen annehmen; Korrekturen abgeschlossener
         // Aufmaße auch bei abgeschlossenen, nie bei abgerechneten Aufträgen (OrderWorkRules).
-        if ($corrected === null ? !OrderWorkRules::acceptsNewWork((string) $order['status']) : !OrderWorkRules::acceptsChanges((string) $order['status'])) {
+        if ($corrected === null ? !OrderWorkRules::acceptsNewWork((string) $order['status']) : !OrderWorkRules::acceptsChanges($order)) {
             throw new OrderValidationException([$corrected === null ? OrderWorkRules::newWorkMessage($order) : OrderWorkRules::changesMessage($order)]);
         }
         if ($this->positionMap($this->sources($order)) === []) {

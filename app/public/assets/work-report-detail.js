@@ -22,7 +22,7 @@
   };
   const catalogSearch = root.querySelector("[data-catalog-search]");
   const catalogResults = root.querySelector("[data-catalog-results]");
-  const STATUS_LABELS = { draft: "Entwurf", submitted: "Eingereicht", processed: "Bearbeitet" };
+  const STATUS_LABELS = { draft: "Entwurf", submitted: "Eingereicht", processed: "Bewertet" };
   const METHOD_LABELS = { on_site: "vor Ort", later: "nachträglich" };
   // Nachweisarten der Kundenbestätigung; „manuell“ hat ausdrücklich keinen Unterschriftsnachweis.
   const KIND_LABELS = { signature: "Digital unterschrieben", returned_document: "Unterschriebenes Dokument zurückerhalten", manual: "Manuell dokumentiert (ohne Nachweis)" };
@@ -563,9 +563,11 @@
       const hours = report.labor.reduce((sum, row) => sum + exact.toUnits(row.hours, 3), 0n);
       const ok = await confirmDialog("Rapport einreichen", `
         <p>Mit dem Einreichen wird der Leistungsnachweis verbindlich gespeichert und erhält eine Rapportnummer. Danach sind keine Änderungen mehr möglich; Korrekturen erfolgen über einen neuen Korrekturrapport.</p>
+        ${report.correctionOfEvaluated && !report.evaluatedReplacementConfirmedAt ? `<p><strong>Achtung:</strong> Der korrigierte Rapport ist bereits kaufmännisch bewertet. Die Korrektur ersetzt ihn beim Einreichen vollständig; die Bewertung wird <strong>nicht</strong> übernommen und muss für die neue Fassung bewusst neu erfasst werden.</p>` : ""}
         ${summaryList([["Leistungszeitraum", report.workDateTo ? `${format.date(report.workDate)} – ${format.date(report.workDateTo)}` : format.date(report.workDate)], ["Einreichungsdatum", "beim Einreichen (heute)"], ["Arbeitsstunden", `${display(exact.fromUnits(hours, 3), 2)} h`], ["Materialzeilen", String(report.materials.length)]])}`, "Verbindlich einreichen");
       if (!ok) return;
       const body = { version: report.version };
+      if (report.correctionOfEvaluated) body.confirmEvaluated = true;
       if (!report.orderId) {
         const choice = await chooseOrderForSubmission();
         if (!choice) return;
@@ -660,9 +662,10 @@
       notify(message, `Der Rapport wurde dem Auftrag ${report.orderNumber} zugeordnet.`, "success");
     },
     async correct() {
-      const ok = await confirmDialog("Korrektur anlegen", "<p>Es wird ein neuer Rapportentwurf mit dem eingereichten Stand angelegt. Der ursprüngliche Rapport und eine eventuelle Kundenbestätigung bleiben unverändert erhalten.</p>", "Korrektur anlegen");
+      const evaluated = report.status === "processed";
+      const ok = await confirmDialog("Korrektur anlegen", `<p>Es wird ein neuer Rapportentwurf mit dem eingereichten Stand angelegt. Der ursprüngliche Rapport und eine eventuelle Kundenbestätigung bleiben unverändert erhalten.</p>${evaluated ? '<p><strong>Achtung:</strong> Der korrigierte Rapport ist bereits kaufmännisch bewertet. Die Korrektur ersetzt ihn beim Einreichen der Korrektur vollständig; die Bewertung wird <strong>nicht</strong> übernommen und muss für die neue Fassung bewusst neu erfasst werden.</p>' : ""}`, evaluated ? "Bewerteten Rapport ersetzen" : "Korrektur anlegen");
       if (!ok) return;
-      const created = await api("/api/work-reports", { method: "POST", body: { correctionOf: report.id } });
+      const created = await api("/api/work-reports", { method: "POST", body: evaluated ? { correctionOf: report.id, confirmEvaluated: true } : { correctionOf: report.id } });
       location.assign(Calight.paths.workReport(created.id));
     },
   };

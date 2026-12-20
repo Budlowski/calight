@@ -11,7 +11,7 @@ $canWriteOrders = $canReadOrders && \App\Http\Session::can('orders.write');
 $statusLabels = \App\Application\CustomerProjectService::STATUS_LABELS;
 $typeLabels = \App\Application\CustomerProjectService::OBJECT_TYPE_LABELS;
 $offerStatusLabels = ['draft' => 'Entwurf', 'submitted' => 'Abgegeben', 'commissioned' => 'Angenommen', 'rejected' => 'Abgelehnt'];
-$orderStatusLabels = ['open' => 'Offen', 'in_progress' => 'In Bearbeitung', 'completed' => 'Abgeschlossen', 'invoiced' => 'Abgerechnet'];
+$orderStatusLabels = \App\Application\OrderWorkRules::STATUS_LABELS;
 $siteParts = array_filter([
     trim($project['siteStreet'] . ' ' . $project['siteHouseNumber']),
     trim($project['sitePostalCode'] . ' ' . $project['siteCity']),

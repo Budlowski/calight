@@ -409,7 +409,7 @@ final readonly class DailyReportService
         // Bestehende Entwürfe/Korrekturen: auch bei abgeschlossenen, nie bei abgerechneten Aufträgen (OrderWorkRules).
         if ($report['order_id'] !== null) {
             $order = $this->orders->find((string) $report['order_id']);
-            if ($order !== null && !OrderWorkRules::acceptsChanges((string) $order['status'])) {
+            if ($order !== null && !OrderWorkRules::acceptsChanges($order)) {
                 throw new DailyReportValidationException([OrderWorkRules::changesMessage($order)]);
             }
         }

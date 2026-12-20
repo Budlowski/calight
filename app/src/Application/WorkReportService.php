@@ -47,6 +47,7 @@ final readonly class WorkReportService
 {
     public const BILLING_TYPES = ['labor' => 'Arbeitsstunden', 'material' => 'Material', 'travel' => 'Anfahrt/Fahrtkosten', 'external' => 'Fremdleistung', 'flat' => 'Pauschale', 'other' => 'Sonstige Leistung'];
     private const MAX_ROWS = 100;
+    public const EVALUATED_REPLACEMENT_MESSAGE = 'Der korrigierte Rapport ist bereits kaufmännisch bewertet. Die Korrektur ersetzt ihn vollständig; die Bewertung wird nicht übernommen und muss für die neue Fassung bewusst neu erfasst werden. Bitte das Ersetzen ausdrücklich bestätigen.';
     /** Auftragsstatus, denen neue Rapporte zugeordnet werden dürfen (abgeschlossene/abgerechnete sind gesperrt). */
     /** Zuordnung neuer Rapporte (zentrale Regel OrderWorkRules::NEW_WORK_STATUSES). */
     public const ASSIGNABLE_ORDER_STATUSES = OrderWorkRules::NEW_WORK_STATUSES;
@@ -134,6 +135,13 @@ final readonly class WorkReportService
             if (!$this->canProcess($actor) && (string) $original['created_by_user_id'] !== (string) $actor['id']) {
                 throw new AccessDeniedException('workreports.write.own');
             }
+            // E13: Ein bereits bewerteter Rapport wird nur nach ausdrücklicher Bestätigung ersetzt;
+            // die Bewertung wird nie übertragen.
+            if ($original['status'] === 'processed' && ($input['confirmEvaluated'] ?? false) !== true) {
+                throw new OrderValidationException([self::EVALUATED_REPLACEMENT_MESSAGE]);
+            }
+            // Korrekturen nur, solange der Auftrag kaufmännisch offen ist (Phase 5.1).
+            $this->assertOrderOpenForEvaluation($original);
             $customerId = (string) $original['customer_id'];
             $orderId = $original['order_id'] !== null ? (string) $original['order_id'] : '';
         } else {
@@ -191,6 +199,9 @@ final readonly class WorkReportService
                 $this->reports->replaceProof($id, $labor, $this->copyRows($this->reports->materials((string) $original['id']), $id));
             }
             $this->setContactPerson($id, $personId);
+            if ($original !== null && $original['status'] === 'processed') {
+                $this->reports->confirmEvaluatedReplacement($id, (string) $actor['id'], $now);
+            }
             $this->pdo->commit();
         } catch (Throwable $exception) {
             if ($this->pdo->inTransaction()) {
@@ -241,6 +252,13 @@ final readonly class WorkReportService
                 'quantity' => $item['quantity'], 'unit' => $item['unit'], 'description' => $item['description'],
             ], $this->reports->materials($id)),
         ];
+        // Korrektur eines bewerteten Rapports (E13): Kennzeichnung und Stand der Bestätigung.
+        $result['correctionOfEvaluated'] = false;
+        if ($row['correction_of_id'] !== null) {
+            $original = $this->reports->find((string) $row['correction_of_id']);
+            $result['correctionOfEvaluated'] = $original !== null && $original['status'] === 'processed';
+        }
+        $result['evaluatedReplacementConfirmedAt'] = $row['evaluated_replacement_confirmed_at'] ?? null;
         // Kaufmännische Ebene nur mit Preisrecht – auch die API liefert sie sonst nicht aus.
         if ($this->canProcess($actor)) {
             $items = $this->reports->billingItems($id);
@@ -350,6 +368,14 @@ final readonly class WorkReportService
             }
             $bookings = new ReportTimeBookings($this->pdo);
             if ($report['correction_of_id'] !== null) {
+                // Original inzwischen bewertet, Korrektur aber ohne Bestätigung angelegt: jetzt bestätigen lassen.
+                $original = $this->reports->find((string) $report['correction_of_id']);
+                if ($original !== null && $original['status'] === 'processed' && ($report['evaluated_replacement_confirmed_at'] ?? null) === null) {
+                    if (($input['confirmEvaluated'] ?? false) !== true) {
+                        throw new OrderValidationException([self::EVALUATED_REPLACEMENT_MESSAGE]);
+                    }
+                    $this->reports->confirmEvaluatedReplacement($id, (string) $actor['id'], $now);
+                }
                 // Gültigkeitswechsel und Buchungen in derselben Transaktion; konkurrierende Korrekturen scheitern hier.
                 if (!$this->reports->supersede((string) $report['correction_of_id'], $id, $now)) {
                     throw new OrderValidationException(['Der korrigierte Rapport wurde bereits durch eine andere Korrektur ersetzt. Bitte die gültige Fassung erneut korrigieren.']);
@@ -440,14 +466,14 @@ final readonly class WorkReportService
         }
         // Neue Zuordnung: nur Aufträge, die neue Leistungen annehmen. Bereits zugeordnete Entwürfe und
         // Korrekturen (ohne erneute Freigabeprüfung) auch bei abgeschlossenen, nie bei abgerechneten Aufträgen.
-        if ($checkAccess ? !OrderWorkRules::acceptsNewWork((string) $order['status']) : !OrderWorkRules::acceptsChanges((string) $order['status'])) {
+        if ($checkAccess ? !OrderWorkRules::acceptsNewWork((string) $order['status']) : !OrderWorkRules::acceptsChanges($order)) {
             throw new OrderValidationException([$checkAccess ? OrderWorkRules::newWorkMessage($order) : OrderWorkRules::changesMessage($order)]);
         }
         return $order;
     }
 
     /**
-     * Ersetzt die kaufmännischen Abrechnungspositionen (nur eingereichte, noch nicht abgeschlossene Rapporte).
+     * Ersetzt die kaufmännischen Abrechnungspositionen (nur eingereichte, noch nicht bewertete Rapporte).
      *
      * @param array<string,mixed> $input version, items[]
      * @param array<string,mixed> $actor
@@ -465,6 +491,7 @@ final readonly class WorkReportService
         $items = $this->validateBilling($input['items'] ?? [], $id);
         $this->pdo->exec('BEGIN IMMEDIATE');
         try {
+            $this->assertEvaluable($this->reports->find($id) ?? $report);
             if (!$this->reports->replaceBilling($id, $this->version($input), $items, Clock::now())) {
                 throw new OrderValidationException(['Der Rapport wurde zwischenzeitlich geändert. Bitte neu laden.']);
             }
@@ -490,6 +517,7 @@ final readonly class WorkReportService
             if ($report['status'] !== 'submitted' || (int) $report['version'] !== $version) {
                 throw new OrderValidationException(['Der Rapport wurde zwischenzeitlich geändert. Bitte neu laden.']);
             }
+            $this->assertEvaluable($report);
             if ($items === []) {
                 throw new OrderValidationException(['Bitte mindestens eine Abrechnungsposition erfassen.']);
             }
@@ -514,9 +542,21 @@ final readonly class WorkReportService
     public function reopen(string $id, array $input, array $actor): array
     {
         $this->requireProcess($actor);
-        $this->accessibleReport($id, $actor);
-        if (!$this->reports->reopen($id, $this->version($input), Clock::now())) {
-            throw new OrderValidationException(['Der Rapport wurde zwischenzeitlich geändert oder ist nicht abgeschlossen. Bitte neu laden.']);
+        $version = $this->version($input);
+        $this->pdo->exec('BEGIN IMMEDIATE');
+        try {
+            $report = $this->accessibleReport($id, $actor);
+            // Wiedereröffnen nur für gültige Fassungen kaufmännisch offener Aufträge (Phase 5.1).
+            $this->assertEvaluable($report);
+            if (!$this->reports->reopen($id, $version, Clock::now())) {
+                throw new OrderValidationException(['Der Rapport wurde zwischenzeitlich geändert oder ist nicht abgeschlossen. Bitte neu laden.']);
+            }
+            $this->pdo->commit();
+        } catch (Throwable $exception) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $exception;
         }
         return $this->detail($id, $actor);
     }
@@ -582,7 +622,7 @@ final readonly class WorkReportService
             throw new OrderValidationException(['Der Auftrag gehört nicht zum Kunden des Rapports.']);
         }
         // Nachträgliche Zuordnung eines bestehenden Nachweises: auch abgeschlossene, nie abgerechnete Aufträge.
-        if (!OrderWorkRules::acceptsChanges((string) $order['status'])) {
+        if (!OrderWorkRules::acceptsChanges($order)) {
             throw new OrderValidationException([OrderWorkRules::changesMessage($order)]);
         }
         $this->pdo->exec('BEGIN IMMEDIATE');
@@ -1076,6 +1116,32 @@ final readonly class WorkReportService
             throw new AccessDeniedException('orders.released.read');
         }
         return $order;
+    }
+
+    /**
+     * Bewertung (Abrechnungspositionen, Abschluss) nur für gültige, nicht ersetzte Rapporte
+     * kaufmännisch offener Aufträge.
+     *
+     * @param array<string,mixed> $report
+     */
+    private function assertEvaluable(array $report): void
+    {
+        if (($report['superseded_by_id'] ?? null) !== null) {
+            throw new OrderValidationException(['Dieser Rapport wurde durch eine Korrektur ersetzt und kann nicht mehr bewertet werden. Bitte die gültige Fassung bewerten.']);
+        }
+        $this->assertOrderOpenForEvaluation($report);
+    }
+
+    /** @param array<string,mixed> $report */
+    private function assertOrderOpenForEvaluation(array $report): void
+    {
+        if (($report['order_id'] ?? null) === null) {
+            return;
+        }
+        $order = $this->orders->find((string) $report['order_id']);
+        if ($order !== null && !OrderWorkRules::acceptsChanges($order)) {
+            throw new OrderValidationException([OrderWorkRules::changesMessage($order)]);
+        }
     }
 
     /** @param array<string,mixed> $actor @return array<string,mixed> */

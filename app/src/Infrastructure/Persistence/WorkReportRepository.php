@@ -225,6 +225,13 @@ final readonly class WorkReportRepository
         return $statement->rowCount() === 1;
     }
 
+    /** Bestätigung, dass diese Korrektur einen bereits bewerteten Rapport ersetzt (E13, Migration 0065). */
+    public function confirmEvaluatedReplacement(string $id, string $userId, string $at): void
+    {
+        $this->pdo->prepare('UPDATE work_reports SET evaluated_replacement_confirmed_at = :at, evaluated_replacement_confirmed_by_user_id = :user
+            WHERE id = :id AND evaluated_replacement_confirmed_at IS NULL')->execute(['at' => $at, 'user' => $userId, 'id' => $id]);
+    }
+
     /** Kaufmännische Bearbeitung wieder öffnen; der Leistungsnachweis bleibt unberührt. */
     public function reopen(string $id, int $version, string $at): bool
     {
