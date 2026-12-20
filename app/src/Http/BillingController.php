@@ -1,0 +1,130 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http;
+
+use App\Application\BillingService;
+use App\Domain\Order\OrderValidationException;
+use App\View\View;
+use JsonException;
+
+/** Abrechnungen (Phase 5.2): Übersicht, Abrechnungsseite und JSON-API (Rechte siehe AuthorizationPolicy). */
+final readonly class BillingController
+{
+    public function __construct(private View $view, private BillingService $service)
+    {
+    }
+
+    public function register(Router $router): void
+    {
+        $router->add('GET', '/billings', fn (): Response => $this->view->render('billings/index', [
+            'canWrite' => Session::can('billing.write'),
+        ]));
+        $router->add('GET', '/billings/{id}', fn (Request $request, array $parameters): Response => $this->view->render('billings/show', [
+            'billingId' => $parameters['id'],
+        ]));
+        // Feste Pfade vor /{id} registrieren.
+        $router->add('GET', '/api/billings/reference-data', fn (): Response => Response::json(['data' => $this->service->referenceData($this->actor())]));
+        $router->add('GET', '/api/billings/order/{orderId}', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->service->orderOverview($parameters['orderId'], $this->actor())]));
+        $router->add('POST', '/api/billings/order/{orderId}/review', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (): array => $this->service->markReviewed($parameters['orderId'], $this->actor())));
+        $router->add('PUT', '/api/billings/order/{orderId}/recipient', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->setOrderRecipient($parameters['orderId'], $data, $this->actor())));
+        // Bestehende Rechnung nacherfassen (optional mit Rechnungs-PDF im Feld „file“).
+        $router->add('POST', '/api/billings/record', fn (Request $request): Response => $this->event($request, fn (array $data, ?array $upload): array => $this->service->record($data, $upload, $this->actor()), 201));
+        $router->add('GET', '/api/billings', fn (Request $request): Response => Response::json(['data' => $this->service->page($request->query, $this->actor())]));
+        $router->add('POST', '/api/billings', fn (Request $request): Response => $this->mutate($request, fn (array $data): array => $this->service->createDraft($data, $this->actor()), 201));
+        $router->add('GET', '/api/billings/{id}', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->service->detail($parameters['id'], $this->actor())]));
+        $router->add('PUT', '/api/billings/{id}', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->updateDraft($parameters['id'], $data, $this->actor())));
+        $router->add('DELETE', '/api/billings/{id}', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->deleteDraft($parameters['id'], $data, $this->actor())));
+        $router->add('POST', '/api/billings/{id}/prepare', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->prepare($parameters['id'], $data, $this->actor())));
+        $router->add('POST', '/api/billings/{id}/discard', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->discard($parameters['id'], $data, $this->actor())));
+        $router->add('POST', '/api/billings/{id}/book', fn (Request $request, array $parameters): Response => $this->event($request, fn (array $data, ?array $upload): array => $this->service->book($parameters['id'], $data, $upload, $this->actor())));
+        $router->add('POST', '/api/billings/{id}/correct', fn (Request $request, array $parameters): Response => $this->event($request, fn (array $data, ?array $upload): array => $this->service->correctReference($parameters['id'], $data, $upload, $this->actor())));
+        $router->add('POST', '/api/billings/{id}/files', fn (Request $request, array $parameters): Response => $this->event($request, function (array $data, ?array $upload) use ($parameters): array {
+            return $this->service->addFile($parameters['id'], $data, $upload ?? throw new OrderValidationException(['Bitte eine Datei auswählen.']), $this->actor());
+        }, 201));
+        $router->add('GET', '/api/billings/{id}/files/{file}', function (Request $request, array $parameters): Response {
+            $file = $this->service->file($parameters['id'], $parameters['file'], $this->actor());
+            return FileResponse::make($file['contents'], $file['name'], $file['mimeType'], ($request->query['download'] ?? '') !== '1');
+        });
+    }
+
+    /**
+     * Vorgang mit optionaler Datei: Formularfelder (multipart/form-data) oder JSON-Body.
+     *
+     * @param callable(array<string,mixed>, array{path:string,name:string}|null): array<string,mixed> $operation
+     */
+    private function event(Request $request, callable $operation, int $status = 200): Response
+    {
+        $this->verifyCsrf($request);
+        $data = $request->post;
+        if ($data === [] && trim($request->body) !== '') {
+            $data = $this->json($request);
+        }
+        return Response::json(['data' => $operation(self::normalize($data), $this->uploadedFile($request))], $status);
+    }
+
+    /** Formularwerte: Bestätigung kommt dort als Text. @param array<string,mixed> $data @return array<string,mixed> */
+    private static function normalize(array $data): array
+    {
+        if (array_key_exists('confirm', $data)) {
+            $data['confirm'] = in_array($data['confirm'], [true, 1, '1', 'true'], true);
+        }
+        return $data;
+    }
+
+    /** @return array{path:string,name:string}|null */
+    private function uploadedFile(Request $request): ?array
+    {
+        $file = $request->files['file'] ?? null;
+        if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+            return null;
+        }
+        $error = match ($file['error']) {
+            UPLOAD_ERR_OK => null,
+            UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'Die Datei ist zu groß.',
+            default => 'Die Datei konnte nicht hochgeladen werden.',
+        };
+        // Nur echte HTTP-Uploads akzeptieren, keine beliebigen Serverpfade.
+        if ($error === null && !is_uploaded_file((string) $file['tmp_name'])) {
+            $error = 'Die Datei konnte nicht hochgeladen werden.';
+        }
+        if ($error !== null) {
+            throw new OrderValidationException([$error]);
+        }
+        return ['path' => (string) $file['tmp_name'], 'name' => (string) $file['name']];
+    }
+
+    private function verifyCsrf(Request $request): void
+    {
+        if (!Session::verifyCsrf($request->headers['x-csrf-token'] ?? null)) {
+            throw new CsrfException('Sicherheitsprüfung fehlgeschlagen.');
+        }
+    }
+
+    /** @return array<string,mixed> */
+    private function json(Request $request): array
+    {
+        try {
+            $data = $request->body === '' ? [] : json_decode($request->body, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            throw new OrderValidationException(['Ungültiger JSON-Anfrageinhalt.']);
+        }
+        if (!is_array($data)) {
+            throw new OrderValidationException(['Der Anfrageinhalt muss ein JSON-Objekt sein.']);
+        }
+        return $data;
+    }
+
+    /** @return array<string,mixed> */
+    private function actor(): array
+    {
+        return Session::user() ?? throw new AccessDeniedException('billing.read');
+    }
+
+    private function mutate(Request $request, callable $operation, int $status = 200): Response
+    {
+        $this->verifyCsrf($request);
+        return Response::json(['data' => $operation(self::normalize($this->json($request)))], $status);
+    }
+}

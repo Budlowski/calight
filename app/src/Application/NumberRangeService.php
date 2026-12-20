@@ -22,7 +22,7 @@ final readonly class NumberRangeService
     private const GROUPS = [
         'business' => ['label' => 'Geschäftsvorgänge', 'codes' => [
             'offer' => 'Angebote', 'order' => 'Aufträge', 'change_order' => 'Nachträge',
-            'measurement' => 'Aufmaße', 'work_report' => 'Rapporte', 'purchase_order' => 'Bestellungen',
+            'measurement' => 'Aufmaße', 'work_report' => 'Rapporte', 'purchase_order' => 'Bestellungen', 'billing' => 'Abrechnungen',
         ]],
         'master_data' => ['label' => 'Stammdaten', 'codes' => [
             'customer' => 'Kunden', 'project' => 'Objekte', 'service_template' => 'Leistungspositionen',

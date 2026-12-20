@@ -70,12 +70,15 @@ $purchaseTotal=(int)($purchaseOrders['total']??0);
 $showExecution=($workTracking&&(\App\Http\Session::can('reports.read')||\App\Http\Session::can('workreports.read')))||$hasExecutionData;
 $showMaterial=($procurement&&(\App\Http\Session::can('reports.read')||$purchaseOrders!==null))||($materialRequests??[])!==[]||$purchaseTotal>0;
 $hours=static fn(string $value):string=>rtrim(rtrim(number_format((float)$value,2,',','.'),'0'),',').' h'; // Anzeige ohne nachgestellte Nullen
+$showBilling=\App\Http\Session::can('billing.read')&&\App\Http\Session::can('commercial.read');
 $tabs=array_filter([
     'overview'=>'Übersicht',
     'services'=>'Leistungen',
     'execution'=>$showExecution?'Ausführung':null,
     'material'=>$showMaterial?'Material':null,
     'measurements'=>($measurementOverview??null)!==null?'Aufmaße':null,
+    // Abrechnung (Phase 5.2): nur mit Abrechnungs- und Verkaufsrecht; bei deaktiviertem Modul lesend.
+    'billing'=>$showBilling?'Abrechnung':null,
     'documents'=>'Dokumente',
 ]);
 $openMaterial=count($materialRequests??[]);
@@ -267,6 +270,11 @@ $openMaterial=count($materialRequests??[]);
 
     </div>
 <?php endif; ?>
+<?php if($showBilling): ?>
+    <div class="tab-panel order-panel" id="order-panel-billing" role="tabpanel" data-order-panel="billing" hidden>
+        <div class="form-stack" data-order-billing data-order-id="<?= $escape($order['id']) ?>" data-billing-order-number="<?= $escape((string)$order['orderNumber']) ?>" data-billing-order-title="<?= $escape((string)$order['title']) ?>"><p class="muted">Abrechnungsstand wird geladen …</p></div>
+    </div>
+<?php endif; ?>
     <div class="tab-panel order-panel" id="order-panel-documents" role="tabpanel" data-order-panel="documents" hidden>
 <?php $documentTarget = ['order', (string) $order['id']]; $documentWritePermission = 'orders.write'; require dirname(__DIR__) . '/partials/document-section.php'; ?>
     </div>
@@ -276,4 +284,6 @@ $openMaterial=count($materialRequests??[]);
 <script src="/assets/work-reports.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/work-reports.js')) ?>" defer></script>
 <script src="/assets/order-employees.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/order-employees.js')) ?>" defer></script>
 <script src="/assets/order-contacts.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-contacts.js')) ?>" defer></script>
+<?php if($showBilling): ?><script src="/assets/billing-ui.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/billing-ui.js')) ?>" defer></script>
+<script src="/assets/order-billing.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-billing.js')) ?>" defer></script><?php endif; ?>
 <script src="/assets/order-detail.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-detail.js')) ?>" defer></script>

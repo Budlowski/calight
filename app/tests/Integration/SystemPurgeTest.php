@@ -28,7 +28,7 @@ use PDOException;
 final class SystemPurgeTest extends TestCase
 {
     private const PASSWORD = 'Geheim-Test-123';
-    private const BUSINESS = ['customers', 'projects', 'orders', 'offers', 'measurements', 'work_reports', 'daily_reports', 'time', 'travel', 'purchases', 'materials', 'documents'];
+    private const BUSINESS = ['customers', 'projects', 'orders', 'offers', 'measurements', 'work_reports', 'daily_reports', 'time', 'travel', 'purchases', 'billings', 'materials', 'documents'];
     private const ADMIN = ['id' => 'u-admin', 'role' => 'admin'];
     private const FILES = ['daily-report-statements/d1/ds1.pdf', 'time-statements/e1/ts1.pdf', 'attachments/a1.pdf', 'attachments/a2.pdf'];
 
@@ -47,7 +47,7 @@ final class SystemPurgeTest extends TestCase
                 ['POST', '/api/system/purge/execute'], ['POST', '/api/system/production']] as [$method, $path]) {
                 $this->assertSame(['system.purge'], AuthorizationPolicy::required(new Request($method, $path, [], [], [], '')), $path);
             }
-            $this->assertSame(19, count($service->overview(self::ADMIN)['areas']));
+            $this->assertSame(20, count($service->overview(self::ADMIN)['areas']));
         });
     }
 

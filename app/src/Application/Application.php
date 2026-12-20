@@ -95,6 +95,7 @@ final readonly class Application
         private ?\App\Security\LoginThrottle $loginThrottle = null,
         private ?\App\Http\ContactController $contactController = null,
         private ?DashboardService $dashboard = null,
+        private ?\App\Http\BillingController $billingController = null,
     ) {
         $this->registerRoutes();
     }
@@ -142,6 +143,10 @@ final readonly class Application
             return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => $exception->errors], 422);
         } catch (CustomerProjectValidationException $exception) {
             return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => $exception->errors], 422);
+        } catch (\App\Domain\Billing\BillingConfirmationException $exception) {
+            // Abrechnung: Warnung ohne Sperre, Vorgang nach ausdrücklicher Bestätigung wiederholbar.
+            $messages = array_map(static fn (array $warning): string => $warning['message'], $exception->warnings);
+            return Response::json(['error' => 'Bestätigung erforderlich.', 'details' => $messages, 'requiresConfirmation' => true, 'warnings' => $exception->warnings], 409);
         } catch (OrderValidationException $exception) {
             return Response::json(['error'=>'Validierung fehlgeschlagen.','details'=>$exception->errors],422);
         } catch (ContactValidationException $exception) {
@@ -168,6 +173,15 @@ final readonly class Application
             // Kaufmännischer Abschluss (Migration 0065): Sperren auch bei konkurrierenden Änderungen.
             if (str_contains($exception->getMessage(), 'calight_order_billing_closed')) {
                 return Response::json(['error' => OrderWorkRules::CLOSED_MESSAGE, 'details' => [OrderWorkRules::CLOSED_MESSAGE]], 409);
+            }
+            // Abrechnungen (Migration 0067): erfasste Belege unveränderlich, Abschluss nur ohne offene Vorbereitungen.
+            if (str_contains($exception->getMessage(), 'calight_billing_prepared_open')) {
+                $message = OrderWorkRules::PREPARED_BILLINGS_MESSAGE;
+                return Response::json(['error' => $message, 'details' => [$message]], 409);
+            }
+            if (str_contains($exception->getMessage(), 'calight_billing_immutable') || str_contains($exception->getMessage(), 'calight_billing_invalid')) {
+                $message = 'Die Abrechnung ist in diesem Stand nicht mehr änderbar. Bitte die Seite neu laden.';
+                return Response::json(['error' => $message, 'details' => [$message]], 409);
             }
             if (str_contains($exception->getMessage(), 'calight_evaluated_replacement_unconfirmed')) {
                 $message = 'Der korrigierte Rapport ist bereits bewertet. Das Ersetzen muss ausdrücklich bestätigt werden.';
@@ -213,6 +227,7 @@ final readonly class Application
         $this->mobileController?->register($this->router);
         $this->systemPurgeController?->register($this->router);
         $this->numberRangeController?->register($this->router);
+        $this->billingController?->register($this->router);
         $this->contactController?->register($this->router);
 
         // Einstieg je Konto: Monteure mobil, Büro/Administratoren nach gespeicherter Auswahl

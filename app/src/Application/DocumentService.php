@@ -24,7 +24,8 @@ use Throwable;
  *
  * - Fachdokumente (Angebote, Bestellungen, Rapporte, Aufmaße, Tagesberichte) bleiben in
  *   ihren Modulen; hier entsteht nur eine Leseprojektion mit Links auf deren Download-Routen.
- *   Je Quelle gelten die Leserechte des Fachmoduls (Lieferantenrechnungen zusätzlich costs.read).
+ *   Je Quelle gelten die Leserechte des Fachmoduls (Lieferantenrechnungen zusätzlich costs.read,
+ *   Rechnungs-PDFs der Abrechnung billing.read und commercial.read).
  * - Allgemeine Anhänge werden einmal gespeichert und direkt Kunden, Ansprechpartnern,
  *   Objekten, Angeboten oder Aufträgen zugeordnet.
  * - Rechteregel für Anhänge: Lesen nur, wenn der Benutzer JEDES zugeordnete Objekt lesen
@@ -51,6 +52,7 @@ final readonly class DocumentService
         'daily_report_attachment' => 'Berichtsanhang',
         'daily_report_statement' => 'Tagesbericht (archiviert)',
         'time_statement' => 'Stundennachweis',
+        'billing_invoice' => 'Rechnungs-PDF',
     ];
     public const LIST_SORTS = ['date' => 'desc', 'title' => 'asc', 'type' => 'asc'];
     public const LIST_FILTERS = ['type', 'customer', 'contact', 'project', 'offer', 'order', 'period', 'format'];
@@ -195,6 +197,23 @@ final readonly class DocumentService
                     [['label' => 'Bestellung ' . $document['order_number'] . ' · ' . $document['supplier_name'], 'href' => '/purchase-orders/' . rawurlencode((string) $document['purchase_order_id'])]],
                     '/api/purchase-orders/' . rawurlencode((string) $document['purchase_order_id']) . '/documents/' . rawurlencode((string) $document['id']),
                     $context($document['customer_id'], $document['project_id'], $document['order_id']));
+            }
+        }
+        // Rechnungs-PDFs der Abrechnung (Phase 5.2): kaufmännische Belege nur mit billing.read und
+        // commercial.read; ersetzte Fassungen bleiben nur in der Abrechnung selbst sichtbar.
+        if ($this->can($actor, 'billing.read') && $this->can($actor, 'commercial.read')) {
+            foreach ((new \App\Infrastructure\Persistence\BillingRepository($this->pdo))->documentFiles() as $file) {
+                if ($file['status'] !== 'current') {
+                    continue;
+                }
+                $label = 'Rechnung ' . ($file['external_number'] ?? $file['billing_number'] ?? '');
+                $objects = [['label' => 'Abrechnung ' . $file['billing_number'], 'href' => '/billings/' . rawurlencode((string) $file['billing_id'])]];
+                if ($file['order_id'] !== null) {
+                    $objects[] = ['label' => 'Auftrag ' . $file['order_number'], 'href' => '/orders/' . rawurlencode((string) $file['order_id'])];
+                }
+                $rows[] = $row('billing:' . $file['id'], 'billing_invoice', trim($label), (string) $file['original_name'], (string) $file['mime_type'], $file['created_at'], $objects,
+                    '/api/billings/' . rawurlencode((string) $file['billing_id']) . '/files/' . rawurlencode((string) $file['id']),
+                    $context($file['customer_id'], $file['project_id'], $file['order_id']));
             }
         }
         // Zusätzliche Absicherung für Monteure (falls ihnen documents.read gegeben würde): nur eigene bzw.

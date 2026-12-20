@@ -34,6 +34,8 @@ final class RolePermissions
             'commercial.read',
             // Kaufmännischer Auftragsabschluss (Phase 5.1, Basissystem); Wiedereröffnung nur Administratoren.
             'billing.close',
+            // Abrechnungen (Phase 5.2); zusätzlich immer commercial.read.
+            'billing.read', 'billing.write',
         ],
         'technician' => ['dashboard.read', 'orders.read', 'reports.read', 'reports.write', 'measurements.read', 'measurements.write', 'workreports.read', 'workreports.write', 'timesheet.own'],
     ];
@@ -62,6 +64,7 @@ final class RolePermissions
             'orders.read' => 'Aufträge ansehen (Monteure: nur freigegebene)', 'orders.write' => 'Aufträge bearbeiten, Berichte zuordnen',
             'commercial.read' => 'Verkaufspreise, Auftrags- und Aufmaßsummen sehen',
             'billing.close' => 'Aufträge kaufmännisch abschließen (Wiedereröffnung nur Administratoren)',
+            'billing.read' => 'Abrechnungen und erfasste Rechnungen ansehen', 'billing.write' => 'Abrechnungen vorbereiten und Rechnungen erfassen',
         ],
         'Ausführung' => [
             'reports.read' => 'Tagesberichte und Materialbedarf ansehen', 'reports.write' => 'Tagesberichte und Materialbedarf erfassen',

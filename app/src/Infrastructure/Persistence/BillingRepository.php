@@ -1,0 +1,277 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Infrastructure\Persistence;
+
+use App\Support\ListQuery;
+use App\Support\Uuid;
+use PDO;
+
+/** Abrechnungen (Phase 5.2): reine Datenzugriffe; Regeln und Berechnung in BillingService/BillingCalculator. */
+final readonly class BillingRepository
+{
+    public const LIST_SORTS = ['updated' => 'desc', 'number' => 'desc', 'date' => 'desc', 'customer' => 'asc', 'order' => 'desc', 'amount' => 'desc'];
+    public const LIST_FILTERS = ['status', 'kind', 'order', 'customer', 'issue'];
+
+    private const CUSTOMER_NAME = '(SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id)';
+    private const SELECT = "b.*, c.customer_number, (SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id) AS customer_name,
+        o.order_number, o.title AS order_title, o.status AS order_status, o.billing_closed_at AS order_billing_closed_at, o.project_id,
+        p.name AS project_name, p.project_number,
+        (SELECT k.display_name FROM contacts k JOIN customers rc ON rc.contact_id = k.id WHERE rc.id = b.recipient_customer_id) AS recipient_name,
+        (SELECT COUNT(*) FROM billing_files f WHERE f.billing_id = b.id AND f.kind = 'external_invoice' AND f.status = 'current') AS file_count,
+        (SELECT COALESCE(group_concat(l.line_kind, ','), '') FROM billing_lines l WHERE l.billing_id = b.id) AS line_kinds";
+    private const FROM = 'billings b JOIN customers c ON c.id = b.customer_id LEFT JOIN orders o ON o.id = b.order_id LEFT JOIN projects p ON p.id = o.project_id';
+
+    public function __construct(private PDO $pdo)
+    {
+    }
+
+    /** @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string} */
+    public function page(ListQuery $query): array
+    {
+        $page = (new Paginator($this->pdo))->search($query, ['b.billing_number', 'b.external_number', 'b.title', self::CUSTOMER_NAME, 'c.customer_number',
+            'o.order_number', 'o.title', 'p.name', 'p.project_number']);
+        $status = $query->filter('status');
+        if (in_array($status, ['draft', 'prepared', 'booked', 'discarded'], true)) {
+            $page->where('b.status = :b_status', ['b_status' => $status]);
+        } elseif ($status === 'open') {
+            $page->where("b.status IN ('draft', 'prepared')");
+        } elseif ($status !== 'all') {
+            // Standard: verworfene Abrechnungen nur auf ausdrücklichen Wunsch.
+            $page->where("b.status <> 'discarded'");
+        }
+        if (in_array($query->filter('kind'), ['invoice', 'partial', 'progress'], true)) {
+            $page->where('b.kind = :b_kind', ['b_kind' => (string) $query->filter('kind')]);
+        }
+        if ($query->filter('order') !== null) {
+            $page->where('b.order_id = :b_order', ['b_order' => (string) $query->filter('order')]);
+        }
+        if ($query->filter('customer') !== null) {
+            $page->where('b.customer_id = :b_customer', ['b_customer' => (string) $query->filter('customer')]);
+        }
+        $issue = $query->filter('issue');
+        if ($issue === 'difference') {
+            $page->where("b.status = 'booked' AND b.prepared_net_total IS NOT NULL AND CAST(b.prepared_net_total AS TEXT) <> CAST(b.external_net_total AS TEXT)");
+        } elseif ($issue === 'nofile') {
+            $page->where("b.status = 'booked' AND NOT EXISTS (SELECT 1 FROM billing_files f WHERE f.billing_id = b.id AND f.kind = 'external_invoice' AND f.status = 'current')");
+        } elseif ($issue === 'unassigned') {
+            $page->where("b.status = 'booked' AND EXISTS (SELECT 1 FROM billing_lines l WHERE l.billing_id = b.id AND l.line_kind = 'unassigned_amount')");
+        }
+        $amount = "CAST(COALESCE(b.external_net_total, b.prepared_net_total, (SELECT SUM(CAST(l.line_total AS REAL)) FROM billing_lines l WHERE l.billing_id = b.id)) AS REAL)";
+        return $page->fetch(self::SELECT, self::FROM, [
+            'updated' => 'b.updated_at',
+            'number' => 'b.billing_number IS NULL, b.billing_number COLLATE NOCASE',
+            'date' => 'COALESCE(b.external_date, substr(b.prepared_at, 1, 10), substr(b.created_at, 1, 10))',
+            'customer' => self::CUSTOMER_NAME . ' COLLATE NOCASE',
+            'order' => 'o.order_number COLLATE NOCASE',
+            'amount' => $amount,
+        ], 'b.id', $query);
+    }
+
+    /** @return array<string,mixed>|null */
+    public function find(string $id): ?array
+    {
+        $statement = $this->pdo->prepare('SELECT ' . self::SELECT . ' FROM ' . self::FROM . ' WHERE b.id = :id');
+        $statement->execute(['id' => $id]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        return is_array($row) ? $row : null;
+    }
+
+    /** @return list<array<string,mixed>> */
+    public function forOrder(string $orderId): array
+    {
+        $statement = $this->pdo->prepare('SELECT ' . self::SELECT . ' FROM ' . self::FROM . ' WHERE b.order_id = :id
+            ORDER BY COALESCE(b.external_date, substr(b.prepared_at, 1, 10), substr(b.created_at, 1, 10)) DESC, b.created_at DESC');
+        $statement->execute(['id' => $orderId]);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** @return list<array<string,mixed>> Zeilen aller Belege eines Auftrags */
+    public function linesForOrder(string $orderId): array
+    {
+        $statement = $this->pdo->prepare('SELECT l.* FROM billing_lines l JOIN billings b ON b.id = l.billing_id WHERE b.order_id = :id ORDER BY l.billing_id, l.sort_order');
+        $statement->execute(['id' => $orderId]);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** @return list<array<string,mixed>> */
+    public function lines(string $billingId): array
+    {
+        $statement = $this->pdo->prepare('SELECT * FROM billing_lines WHERE billing_id = :id ORDER BY sort_order, id');
+        $statement->execute(['id' => $billingId]);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** @return list<array<string,mixed>> */
+    public function events(string $billingId): array
+    {
+        $statement = $this->pdo->prepare('SELECT e.*, u.display_name AS user_name FROM billing_events e LEFT JOIN users u ON u.id = e.user_id
+            WHERE e.billing_id = :id ORDER BY e.created_at DESC, e.rowid DESC');
+        $statement->execute(['id' => $billingId]);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** @return list<array<string,mixed>> */
+    public function files(string $billingId): array
+    {
+        $statement = $this->pdo->prepare('SELECT f.*, u.display_name AS uploaded_by_name FROM billing_files f LEFT JOIN users u ON u.id = f.uploaded_by_user_id
+            WHERE f.billing_id = :id ORDER BY f.status = \'current\' DESC, f.created_at DESC');
+        $statement->execute(['id' => $billingId]);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** @return array<string,mixed>|null */
+    public function file(string $billingId, string $fileId): ?array
+    {
+        $statement = $this->pdo->prepare('SELECT * FROM billing_files WHERE id = :file AND billing_id = :billing');
+        $statement->execute(['file' => $fileId, 'billing' => $billingId]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        return is_array($row) ? $row : null;
+    }
+
+    /** @return array<string,mixed>|null */
+    public function currentFile(string $billingId, string $kind): ?array
+    {
+        $statement = $this->pdo->prepare("SELECT * FROM billing_files WHERE billing_id = :billing AND kind = :kind AND status = 'current'");
+        $statement->execute(['billing' => $billingId, 'kind' => $kind]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        return is_array($row) ? $row : null;
+    }
+
+    /** Bereits gebuchter Beleg mit derselben externen Nummer desselben Ausstellers. @return array<string,mixed>|null */
+    public function bookedWithExternalNumber(string $system, string $issuer, string $key, ?string $excludeId): ?array
+    {
+        $statement = $this->pdo->prepare("SELECT b.id, b.billing_number, b.external_number, o.order_number FROM billings b LEFT JOIN orders o ON o.id = b.order_id
+            WHERE b.status = 'booked' AND b.external_system = :system AND b.external_issuer = :issuer AND b.external_number_key = :key AND b.id <> :exclude");
+        $statement->execute(['system' => $system, 'issuer' => $issuer, 'key' => $key, 'exclude' => $excludeId ?? '']);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        return is_array($row) ? $row : null;
+    }
+
+    /** Gleicher Betrag und gleiches Belegdatum am selben Auftrag (mögliche Doppelerfassung). @return list<array<string,mixed>> */
+    public function similarBooked(string $orderId, string $date, string $net, ?string $excludeId): array
+    {
+        $statement = $this->pdo->prepare("SELECT id, billing_number, external_number FROM billings WHERE status = 'booked' AND order_id = :order
+            AND external_date = :date AND external_net_total = :net AND id <> :exclude");
+        $statement->execute(['order' => $orderId, 'date' => $date, 'net' => $net, 'exclude' => $excludeId ?? '']);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** Vertragswerte und Prüfstand eines Auftrags. @return array<string,mixed>|null */
+    public function orderState(string $orderId): ?array
+    {
+        $statement = $this->pdo->prepare("SELECT o.id, o.order_number, o.title, o.description, o.order_type, o.status, o.customer_id, o.project_id, o.created_at,
+            o.original_net_total, o.billing_closed_at, o.billing_closure_kind, o.billing_recipient_customer_id, o.billing_recipient_address_key,
+            o.billing_review_required, o.billing_reviewed_at, o.billing_reviewed_by_user_id, u.display_name AS billing_reviewed_by_name,
+            (SELECT COALESCE(group_concat(a.net_total, '|'), '') FROM order_addenda a WHERE a.order_id = o.id) AS addenda_net_totals
+            FROM orders o LEFT JOIN users u ON u.id = o.billing_reviewed_by_user_id WHERE o.id = :id");
+        $statement->execute(['id' => $orderId]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        return is_array($row) ? $row : null;
+    }
+
+    public function preparedCountForOrder(string $orderId): int
+    {
+        $statement = $this->pdo->prepare("SELECT COUNT(*) FROM billings WHERE status = 'prepared' AND order_id = :id");
+        $statement->execute(['id' => $orderId]);
+        return (int) $statement->fetchColumn();
+    }
+
+    /** @param array<string,mixed> $row */
+    public function insert(array $row): void
+    {
+        $columns = array_keys($row);
+        $this->pdo->prepare('INSERT INTO billings (' . implode(', ', $columns) . ') VALUES (:' . implode(', :', $columns) . ')')->execute($row);
+    }
+
+    /**
+     * Änderung mit Versionsprüfung (Konkurrenzschutz); erhöht die Version.
+     *
+     * @param array<string,mixed> $fields Spalte => Wert (Spaltennamen nur aus dem Dienst)
+     */
+    public function update(string $id, int $version, array $fields): bool
+    {
+        $assignments = [];
+        foreach (array_keys($fields) as $column) {
+            $assignments[] = $column . ' = :f_' . $column;
+        }
+        $parameters = ['id' => $id, 'version' => $version];
+        foreach ($fields as $column => $value) {
+            $parameters['f_' . $column] = $value;
+        }
+        $statement = $this->pdo->prepare('UPDATE billings SET ' . implode(', ', $assignments) . ', version = version + 1 WHERE id = :id AND version = :version');
+        $statement->execute($parameters);
+        return $statement->rowCount() === 1;
+    }
+
+    /** @param list<array<string,mixed>> $lines */
+    public function replaceLines(string $billingId, array $lines): void
+    {
+        $this->pdo->prepare('DELETE FROM billing_lines WHERE billing_id = :id')->execute(['id' => $billingId]);
+        foreach ($lines as $line) {
+            $columns = array_keys($line);
+            $this->pdo->prepare('INSERT INTO billing_lines (' . implode(', ', $columns) . ') VALUES (:' . implode(', :', $columns) . ')')->execute($line);
+        }
+    }
+
+    public function deleteDraft(string $id, int $version): bool
+    {
+        $this->pdo->prepare('DELETE FROM billing_lines WHERE billing_id = :id')->execute(['id' => $id]);
+        $this->pdo->prepare('DELETE FROM billing_events WHERE billing_id = :id')->execute(['id' => $id]);
+        $statement = $this->pdo->prepare("DELETE FROM billings WHERE id = :id AND version = :version AND status = 'draft'");
+        $statement->execute(['id' => $id, 'version' => $version]);
+        return $statement->rowCount() === 1;
+    }
+
+    public function addEvent(string $billingId, string $action, string $userId, string $at, string $note = '', ?array $before = null, ?array $after = null): void
+    {
+        $this->pdo->prepare('INSERT INTO billing_events (id, billing_id, action, before_json, after_json, note, user_id, created_at)
+            VALUES (:id, :billing, :action, :before, :after, :note, :user, :at)')->execute([
+            'id' => Uuid::v4(), 'billing' => $billingId, 'action' => $action,
+            'before' => $before !== null ? json_encode($before, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) : null,
+            'after' => $after !== null ? json_encode($after, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) : null,
+            'note' => $note, 'user' => $userId, 'at' => $at,
+        ]);
+    }
+
+    /** @param array<string,mixed> $row */
+    public function addFile(array $row): void
+    {
+        $columns = array_keys($row);
+        $this->pdo->prepare('INSERT INTO billing_files (' . implode(', ', $columns) . ') VALUES (:' . implode(', :', $columns) . ')')->execute($row);
+    }
+
+    public function replaceFile(string $fileId, string $userId, string $at): void
+    {
+        $this->pdo->prepare("UPDATE billing_files SET status = 'replaced', replaced_at = :at, replaced_by_user_id = :user WHERE id = :id AND status = 'current'")
+            ->execute(['at' => $at, 'user' => $userId, 'id' => $fileId]);
+    }
+
+    public function setOrderRecipient(string $orderId, ?string $customerId, string $addressKey): void
+    {
+        $this->pdo->prepare('UPDATE orders SET billing_recipient_customer_id = :customer, billing_recipient_address_key = :address WHERE id = :id')
+            ->execute(['customer' => $customerId, 'address' => $addressKey, 'id' => $orderId]);
+    }
+
+    public function markOrderReviewed(string $orderId, string $userId, string $at): bool
+    {
+        $statement = $this->pdo->prepare('UPDATE orders SET billing_reviewed_at = :at, billing_reviewed_by_user_id = :user WHERE id = :id AND billing_reviewed_at IS NULL');
+        $statement->execute(['at' => $at, 'user' => $userId, 'id' => $orderId]);
+        return $statement->rowCount() === 1;
+    }
+
+    /** Anzahl vorbereiteter Abrechnungen ohne erfassten Beleg (Übersicht). */
+    public function preparedCount(): int
+    {
+        return (int) $this->pdo->query("SELECT COUNT(*) FROM billings WHERE status = 'prepared'")->fetchColumn();
+    }
+
+    /** Für die Dokumentenübersicht: aktuelle und ersetzte Rechnungs-PDFs mit Kontext. @return list<array<string,mixed>> */
+    public function documentFiles(): array
+    {
+        return $this->pdo->query("SELECT f.id, f.billing_id, f.kind, f.status, f.original_name, f.mime_type, f.created_at,
+                b.billing_number, b.external_number, b.customer_id, b.order_id, o.order_number, o.project_id
+            FROM billing_files f JOIN billings b ON b.id = f.billing_id LEFT JOIN orders o ON o.id = b.order_id ORDER BY f.created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
+    }
+}

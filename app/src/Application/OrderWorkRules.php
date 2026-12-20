@@ -157,12 +157,31 @@ final class OrderWorkRules
     /**
      * Prüfliste vor dem kaufmännischen Abschluss: dieselben offenen Vorgänge wie vor dem operativen
      * Abschluss (nur Anzeige und Bestätigung; es wird nichts abgeschlossen, bewertet oder ausgebucht).
-     * Ab Phase 5.2 kommen offene Leistungen und vorbereitete Abrechnungen hinzu.
+     * Ab Phase 5.2 zusätzlich Abrechnungsentwürfe (bleiben erhalten, sind danach nicht mehr
+     * vorbereitbar). Vorbereitete Abrechnungen ohne erfasste Rechnung sperren den Abschluss [E6]
+     * (OrderService::closeBilling, Trigger orders_billing_close_prepared).
      *
      * @return list<array{key:string,label:string,count:int}>
      */
     public static function closureItems(PDO $pdo, string $orderId): array
     {
-        return self::openItems($pdo, $orderId);
+        $items = self::openItems($pdo, $orderId);
+        $statement = $pdo->prepare("SELECT COUNT(*) FROM billings WHERE order_id = :id AND status = 'draft'");
+        $statement->execute(['id' => $orderId]);
+        $count = (int) $statement->fetchColumn();
+        if ($count > 0) {
+            $items[] = ['key' => 'billing_drafts', 'label' => 'Abrechnungsentwürfe', 'count' => $count];
+        }
+        return $items;
+    }
+
+    public const PREPARED_BILLINGS_MESSAGE = 'Es gibt vorbereitete Abrechnungen ohne erfasste Rechnung. Bitte zuerst die Rechnung erfassen oder die Abrechnung verwerfen.';
+
+    /** [E6] Vorbereitete Abrechnungen ohne erfassten Beleg verhindern den kaufmännischen Abschluss. */
+    public static function preparedBillings(PDO $pdo, string $orderId): int
+    {
+        $statement = $pdo->prepare("SELECT COUNT(*) FROM billings WHERE order_id = :id AND status = 'prepared'");
+        $statement->execute(['id' => $orderId]);
+        return (int) $statement->fetchColumn();
     }
 }

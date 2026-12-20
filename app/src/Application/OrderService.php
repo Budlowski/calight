@@ -292,6 +292,9 @@ final readonly class OrderService
    if (!OrderWorkRules::canCloseBilling($order)) {
     throw new OrderValidationException(['Der kaufmännische Abschluss setzt einen operativ abgeschlossenen Auftrag voraus.']);
    }
+   if (OrderWorkRules::preparedBillings($this->pdo, $id) > 0) {
+    throw new OrderValidationException([OrderWorkRules::PREPARED_BILLINGS_MESSAGE]);
+   }
    $items = OrderWorkRules::closureItems($this->pdo, $id);
    if ($items !== [] && !$confirmOpen) {
     throw new OrderOpenItemsException($items);

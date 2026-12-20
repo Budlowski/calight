@@ -101,7 +101,8 @@ if ($showShell): ?>
                 . $navLink('/documents', 'files', 'Dokumente', ['documents.read'])) ?>
             <?= $navGroup('Auftragsabwicklung', $navLink('/offers', 'file-text', 'Angebote', ['offers.read'])
                 . $navLink('/orders', 'clipboard-list', 'Aufträge', ['orders.read'])
-                . $navLink('/measurements', 'ruler', 'Aufmaße', ['measurements.read'])) ?>
+                . $navLink('/measurements', 'ruler', 'Aufmaße', ['measurements.read'])
+                . ($moduleEnabled('billing') ? $navLink('/billings', 'badge-euro', 'Abrechnungen', ['billing.read', 'commercial.read']) : '')) ?>
             <?= $navGroup('Arbeitserfassung', $workTracking ? $navLink('/time-tracking', 'clock-3', 'Zeiterfassung', ['timesheet.own'])
                 . $navLink('/daily-reports', 'calendar-days', 'Tagesberichte', ['reports.read'])
                 . $navLink('/work-reports', 'clipboard-check', 'Rapporte', ['workreports.read']) : '') ?>

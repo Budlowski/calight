@@ -28,10 +28,10 @@ final class ModuleTest extends TestCase
     {
         $this->withDatabase(function (PDO $pdo): void {
             $modules = new ModuleService($pdo);
-            foreach (['core', 'work_tracking', 'procurement'] as $module) {
+            foreach (['core', 'work_tracking', 'procurement', 'billing'] as $module) {
                 $this->assertTrue($modules->isEnabled($module), $module . ' muss ohne Konfiguration aktiv sein.');
             }
-            foreach (['billing', 'job_costing', 'carddav', 'contacts', 'calendar', 'lexware', 'unknown'] as $module) {
+            foreach (['job_costing', 'carddav', 'contacts', 'calendar', 'accounting', 'unknown'] as $module) {
                 $this->assertTrue(!$modules->isEnabled($module), $module . ' ist nicht implementiert.');
             }
             $this->assertTrue($modules->costCentersEnabled());
@@ -70,7 +70,7 @@ final class ModuleTest extends TestCase
             $this->assertThrows(AccessDeniedException::class, fn () => $modules->setEnabled('procurement', false, false, $office));
             $this->assertThrows(AccessDeniedException::class, fn () => $modules->overview($office));
             $this->assertThrows(DocumentValidationException::class, fn () => $modules->setEnabled('core', false, false, $admin));
-            $this->assertThrows(DocumentValidationException::class, fn () => $modules->setEnabled('billing', true, false, $admin));
+            $this->assertThrows(DocumentValidationException::class, fn () => $modules->setEnabled('job_costing', true, false, $admin));
             $this->assertSame(8, count($modules->overview($admin)));
             $this->assertSame(['operations.manage'], AuthorizationPolicy::required(new Request('PUT', '/api/modules/procurement', [], [], [], '')));
             $this->assertSame(['operations.manage'], AuthorizationPolicy::required(new Request('GET', '/settings/modules', [], [], [], '')));

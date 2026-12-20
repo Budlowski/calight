@@ -29,6 +29,8 @@ final readonly class ContactPickerService
         'daily' => ['customer', 'reports.write'],
         'purchases' => ['supplier', 'purchases.write'],
         'articles' => ['supplier', 'master_data.write'],
+        // Rechnungsempfänger (Phase 5.2): Kundenrollen, nie automatisch Objektkontakte.
+        'billings' => ['customer', 'billing.write'],
     ];
 
     private const LIMIT = 20;

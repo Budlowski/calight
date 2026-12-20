@@ -70,6 +70,8 @@ final class AuthorizationPolicy
         // Bestellungen: Verwaltung durch Büro/Admin; Belege, Zahlungen, Ist-Kosten und Kostenverteilung zusätzlich nur mit costs.read.
         if (preg_match('#^/api/purchase-orders/[^/]+/(invoices|payments|actual-cost|allocations)$#', $path) === 1) return ['purchases.write', 'costs.read'];
         if (str_starts_with($path, '/purchase-orders') || str_starts_with($path, '/api/purchase-orders')) return [$write ? 'purchases.write' : 'purchases.read'];
+        // Abrechnungen (Phase 5.2): kaufmännische Daten, immer zusätzlich commercial.read.
+        if (str_starts_with($path, '/billings') || str_starts_with($path, '/api/billings')) return [$write ? 'billing.write' : 'billing.read', 'commercial.read'];
         if (preg_match('#^/api/offers/[^/]+/order$#', $path) === 1) return ['offers.read', 'orders.write'];
         if (preg_match('#^/api/change-orders/[^/]+/accept$#', $path) === 1) return ['offers.write', 'orders.write'];
         // Kaufmännischer Abschluss (Phase 5.1): billing.close; Wiedereröffnung zusätzlich nur Administratoren (Dienst).

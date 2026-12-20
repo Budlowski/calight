@@ -1353,6 +1353,16 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 /* Kaufmännischer Auftragsstatus (Phase 5.1). */
 .status-billing-open { background-color: var(--status-warning-bg); color: var(--status-warning-fg); }
 .status-billing-closed { background-color: var(--status-success-bg); color: var(--status-success-fg); }
+.status-billing-draft, .status-billing-muted, .status-billing-discarded { background-color: var(--status-neutral-bg); color: var(--status-neutral-fg); }
+.status-billing-prepared, .status-billing-flag { background-color: var(--status-warning-bg); color: var(--status-warning-fg); }
+.status-billing-booked { background-color: var(--status-success-bg); color: var(--status-success-fg); }
+.billing-discarded { opacity: .65; }
+.billing-description { padding: var(--space-2) var(--space-3); border: 1px solid var(--hairline); border-radius: var(--radius-md); background: var(--surface-sunken); }
+.billing-description summary { cursor: pointer; font-weight: 600; }
+.billing-description p { margin: var(--space-2) 0 0; white-space: normal; overflow-wrap: anywhere; }
+.billing-lines-edit input, .billing-lines-edit select { width: 100%; min-width: 0; }
+.billing-lines-edit td:nth-child(2) { min-width: 220px; }
+.billing-summary small { font-size: var(--font-xs); font-weight: 400; }
 .status-archived, .status-rejected { background-color: var(--status-muted-bg); color: var(--status-muted-fg); }
 .status-po-status-draft, .status-po-delivery-pending, .status-po-payment-open { background-color: var(--status-neutral-bg); color: var(--status-neutral-fg); }
 .status-po-status-ordered, .status-po-origin { background-color: var(--status-info-bg); color: var(--status-info-fg); }

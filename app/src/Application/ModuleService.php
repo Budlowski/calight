@@ -43,8 +43,9 @@ final class ModuleService
             'note' => 'Lieferanten bleiben als gemeinsame Stammdaten (Artikelstamm) immer verfügbar.',
         ],
         'billing' => [
-            'icon' => 'badge-euro', 'label' => 'Abrechnung', 'implemented' => false,
-            'description' => 'Abrechnungsaufstellungen und Referenzen auf externe Rechnungen.',
+            'icon' => 'badge-euro', 'label' => 'Abrechnung', 'implemented' => true,
+            'description' => 'Abrechnungen vorbereiten, extern erstellte Rechnungen erfassen und Abschlagsrechnungen je Auftrag verfolgen.',
+            'note' => 'Unabhängig von der Buchhaltungssoftware. Bei Deaktivierung bleiben erfasste Rechnungen lesbar; der kaufmännische Auftragsabschluss bleibt verfügbar.',
         ],
         'job_costing' => [
             'icon' => 'chart-no-axes-column-increasing', 'label' => 'Nachkalkulation', 'implemented' => false,
@@ -62,9 +63,11 @@ final class ModuleService
             'icon' => 'calendar-days', 'label' => 'Kalender', 'implemented' => false,
             'description' => 'Terminverwaltung mit CalDAV.',
         ],
-        'lexware' => [
-            'icon' => 'refresh-cw', 'label' => 'Lexware-Anbindung', 'implemented' => false,
-            'description' => 'Datenaustausch mit Lexware.',
+        // Herstellerneutral (Architekturentscheidung Phase 5): optionale Schnittstellen zu beliebiger
+        // Buchhaltungssoftware (austauschbar je Anbieter); Calight funktioniert vollständig ohne.
+        'accounting' => [
+            'icon' => 'refresh-cw', 'label' => 'Buchhaltungsanbindung', 'implemented' => false,
+            'description' => 'Optionaler Datenaustausch mit einer Buchhaltungssoftware.',
         ],
     ];
 
@@ -78,6 +81,7 @@ final class ModuleService
         'work_tracking' => ['/time-tracking', '/api/time-tracking', '/daily-reports', '/api/daily-reports', '/work-reports', '/api/work-reports', '/mobile/times', '/mobile/daily-reports', '/mobile/rapports'],
         'procurement' => ['/purchase-orders', '/api/purchase-orders', '/material-requests', '/api/material-requests', '/mobile/material-requests'],
         'carddav' => ['/api/carddav'],
+        'billing' => ['/billings', '/api/billings'],
     ];
 
     /** Schreibende Aufrufe, die auch bei deaktiviertem Modul erlaubt sind (Entfernen ohne Serverzugriff). */
@@ -246,6 +250,10 @@ final class ModuleService
             $add($count("SELECT COUNT(*) FROM purchase_orders WHERE status = 'ordered' AND (delivery_status <> 'delivered' OR payment_status <> 'paid')"),
                 'Bestellung ist noch nicht vollständig geliefert oder bezahlt', 'Bestellungen sind noch nicht vollständig geliefert oder bezahlt');
             $add($count("SELECT COUNT(*) FROM material_requests WHERE status = 'open'"), 'offene Materialanforderung', 'offene Materialanforderungen');
+        }
+        if ($module === 'billing') {
+            $add($count("SELECT COUNT(*) FROM billings WHERE status = 'draft'"), 'Abrechnungsentwurf', 'Abrechnungsentwürfe');
+            $add($count("SELECT COUNT(*) FROM billings WHERE status = 'prepared'"), 'vorbereitete Abrechnung ohne erfasste Rechnung', 'vorbereitete Abrechnungen ohne erfasste Rechnung');
         }
         if ($module === 'carddav') {
             $add($count('SELECT COUNT(*) FROM carddav_connections'), 'CardDAV-Verbindung bleibt gespeichert (ohne Serverzugriff)', 'CardDAV-Verbindungen bleiben gespeichert (ohne Serverzugriff)');

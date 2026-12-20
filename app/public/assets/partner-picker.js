@@ -26,7 +26,7 @@
     return form.dataset.clientId;
   }
 
-  const TYPES = { offers: "customer", orders: "customer", workreports: "customer", daily: "customer", purchases: "supplier", articles: "supplier" };
+  const TYPES = { offers: "customer", orders: "customer", workreports: "customer", daily: "customer", purchases: "supplier", articles: "supplier", billings: "customer" };
   const NOUN = {
     customer: { one: "Kunde", acc: "Kunden", role: "customer_role", api: "customer-role", key: "customer", numberLabel: "Kundennummer" },
     supplier: { one: "Lieferant", acc: "Lieferanten", role: "supplier_role", api: "supplier-role", key: "supplier", numberLabel: "Lieferantennummer" },

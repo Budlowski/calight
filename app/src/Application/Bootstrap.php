@@ -174,6 +174,8 @@ final readonly class Bootstrap
         // Mobiles Frontend: dieselben Dienste, nur lesende Projektionen ohne kaufmännische Werte.
         $mobileWorkspace=new MobileWorkspace($modules,$orderService,$measurementService,$dailyReportService,$workReportService,$materialRequestService,$documentService,$timeTracking,$timeApprovals);
 
+        $billingService=new BillingService($this->pdo,new \App\Infrastructure\Persistence\BillingRepository($this->pdo),$numberRanges,$documentStore,$modules);
+
         // Startseite „Übersicht“: bündelt die Listen der Fachdienste (keine eigene Statuslogik).
         $dashboard=new DashboardService($this->pdo,$modules,$offerService,$orderService,$measurementService,$customerProjectService,$purchaseOrderService,$materialRequestService,$workReportService,$dailyReportService,$timeTracking,$timeApprovals);
 
@@ -216,6 +218,7 @@ final readonly class Bootstrap
                 new ContactPickerService($this->pdo, new BusinessPartnerInfo($this->pdo), $contactManagementAccess, $contactService),
                 $this->cardDavConnections($root, $modules), $cardDavSync, $cardDavBooks),
             $dashboard,
+            new \App\Http\BillingController($view, $billingService),
         );
     }
 }

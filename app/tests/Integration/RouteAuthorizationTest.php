@@ -50,7 +50,8 @@ final class RouteAuthorizationTest extends TestCase
                         $this->assertTrue(!$this->allowed('office', $required) && !$this->allowed('technician', $required), 'Nur Administratoren: ' . $key);
                     }
                 }
-                if (str_starts_with($route['pattern'], '/api/purchase-orders') || str_starts_with($route['pattern'], '/api/offer-calculation')) {
+                if (str_starts_with($route['pattern'], '/api/purchase-orders') || str_starts_with($route['pattern'], '/api/offer-calculation')
+                    || str_starts_with($route['pattern'], '/billings') || str_starts_with($route['pattern'], '/api/billings')) {
                     $this->assertTrue(!$this->allowed('technician', $required), 'Keine kaufmännischen Daten für Monteure: ' . $key);
                 }
             }

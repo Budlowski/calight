@@ -9,8 +9,8 @@ const same = (actual, expected, message) => assert(JSON.stringify(actual) === JS
 const { label, personLabel, addressLabel, quickCard, TYPES } = globalThis.CalightPartnerPicker;
 const { cardPayload } = globalThis.CalightContacts;
 
-// Zwecke: Kunden für Vorgänge der Ausführung und des Vertriebs, Lieferanten für Beschaffung und Artikel.
-same(TYPES, { offers: "customer", orders: "customer", workreports: "customer", daily: "customer", purchases: "supplier", articles: "supplier" }, "purposes");
+// Zwecke: Kunden für Vorgänge der Ausführung, des Vertriebs und der Abrechnung (Rechnungsempfänger), Lieferanten für Beschaffung und Artikel.
+same(TYPES, { offers: "customer", orders: "customer", workreports: "customer", daily: "customer", purchases: "supplier", articles: "supplier", billings: "customer" }, "purposes");
 
 // Kompakte Anzeige: Nummer · Name; ohne Nummer nur der Name.
 same(label({ number: "K-1001", name: "Muster Bau GmbH" }), "K-1001 · Muster Bau GmbH", "label with number");
