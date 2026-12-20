@@ -65,9 +65,9 @@ final readonly class OrderController
   // Abrechnungskennzahlen für die Übersicht aus demselben Dienst wie der Reiter „Abrechnung“.
   $billingOverview=null;
   if($this->billing!==null&&Session::can('billing.read')&&Session::can('commercial.read')){try{$billingOverview=$this->billing->orderOverview($id,$actor);}catch(OrderValidationException|AccessDeniedException){$billingOverview=null;}}
-  // Kalkulierte Stunden und Kosten der Auftragsgrundlage (interne Kalkulation): nur mit costs.read.
-  $analysis=is_array($order['basis']['calculation']['analysis']??null)?$order['basis']['calculation']['analysis']:null;
-  $planned=Session::can('costs.read')&&$analysis!==null?['hours'=>(string)($analysis['laborHours']??'0'),'costs'=>(string)($analysis['totalCosts']??'0'),'complete'=>(bool)($analysis['complete']??true)]:null;
+  // Kalkulierte Stunden und Kosten aus Grundlage und angenommenen Nachträgen (interne Kalkulation): nur mit costs.read.
+  $planned=Session::can('costs.read')?$this->service->plannedEffort($id):null;
+  if($planned!==null)$planned['consumption']=\App\Domain\Order\PlannedEffort::consumption($planned['hours'],(string)$hours['hours']);
   // Ohne commercial.read (Monteure) keine Preise, Auftrags-, Nachtrags- und Aufmaßsummen – auch nicht im HTML.
   if(!Session::can('commercial.read')){$order=ConfidentialDataFilter::salesValues($order);if($measurementOverview!==null)$measurementOverview=ConfidentialDataFilter::salesValues($measurementOverview);if($orderProgress!==null)$orderProgress=ConfidentialDataFilter::salesValues($orderProgress);}
   return$this->view->render('orders/show',[

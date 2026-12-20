@@ -260,11 +260,8 @@ final readonly class MeasurementService
         foreach ($items as $item) {
             $current[$this->itemKey($item)] = $item;
         }
-        $previous = $this->sumByKey($this->measurements->completedQuantities(
-            (string) $measurement['order_id'],
-            $id,
-            $completed ? ['at' => (string) $measurement['completed_at'], 'number' => (string) $measurement['measurement_number']] : null,
-        ));
+        $before = $completed ? ['at' => (string) $measurement['completed_at'], 'number' => (string) $measurement['measurement_number']] : null;
+        $previous = $this->sumByKey($this->measurements->completedQuantities((string) $measurement['order_id'], $id, $before));
 
         $resultSources = [];
         foreach ($sources as $source) {
@@ -292,6 +289,27 @@ final readonly class MeasurementService
             ], $this->measurements->sourceTotals($id))
             : $this->sourceTotals($sources, $items);
         $result['overruns'] = $completed ? [] : $this->overruns($items, $previous);
+        // Kumulierter Aufmaßstand zum Zeitpunkt dieses Aufmaßes (Phase 5.4.2): nur vorher abgeschlossene
+        // Aufmaße zählen als „bisher“; spätere Aufmaße verändern die Darstellung nicht.
+        $previousNet = BigDecimal::zero();
+        foreach ($this->measurements->completedNetTotals((string) $measurement['order_id'], $id, $before) as $value) {
+            $previousNet = $previousNet->plus($value);
+        }
+        $currentNet = BigDecimal::zero();
+        foreach ($result['totals'] as $total) {
+            $currentNet = $currentNet->plus((string) $total['netTotal']);
+        }
+        $state = $previous;
+        foreach ($items as $item) {
+            $key = $this->itemKey($item);
+            $state[$key] = ($state[$key] ?? BigDecimal::zero())->plus($item['quantity']);
+        }
+        $result['cumulative'] = [
+            'previousNetTotal' => Decimal::money($previousNet),
+            'currentNetTotal' => Decimal::money($currentNet),
+            'cumulativeNetTotal' => Decimal::money($previousNet->plus($currentNet)),
+            'overrunValue' => (new OrderProgress())->calculate($sources, $state)['totals']['overrunValue'],
+        ];
         return $result;
     }
 

@@ -38,6 +38,22 @@ final readonly class OrderService
   * @param array<string,mixed> $actor
   * @return array<string,mixed>
   */
+ /**
+  * Kalkulierte Stunden und Kosten aus Auftragsgrundlage und angenommenen Nachträgen (Phase 5.4.2).
+  * Interne Kalkulation: Aufrufer zeigen das Ergebnis nur mit costs.read.
+  *
+  * @return array<string,mixed>|null null bei Aufträgen ohne Kalkulationsgrundlage (Regie ohne Nachtrag)
+  */
+ public function plannedEffort(string $id):?array
+ {
+  $order=$this->orders->find($id);
+  if($order===null)return null;
+  $sources=[];
+  if($order['basis_json']!==null)$sources[]=['label'=>'Auftragsgrundlage','basis'=>json_decode((string)$order['basis_json'],true)];
+  foreach($this->orders->acceptedAddenda($id) as $index=>$addendum)$sources[]=['label'=>'Nachtrag '.($index+1),'basis'=>json_decode((string)$addendum['basis_json'],true)];
+  return $sources===[]?null:\App\Domain\Order\PlannedEffort::from($sources);
+ }
+
  public function readableDetail(string $id,array $actor):array
  {
   // Ohne allgemeinen Kontaktzugriff (Monteur) nur geschäftliche Kommunikationsdaten, nie private oder Fax.

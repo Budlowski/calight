@@ -126,6 +126,8 @@ final class OrderProgress
             if ($node['kind'] === 'title') {
                 $before = $sums;
                 $children = $this->walk($node['children'], $measured, $sums, $counts, $positions);
+                $titleAgreed = $sums['agreed']->minus($before['agreed']);
+                $titleWithin = $sums['within']->minus($before['within']);
                 $result[] = [
                     ...$node,
                     'children' => $children,
@@ -135,6 +137,9 @@ final class OrderProgress
                     'openValue' => Decimal::money($sums['agreed']->minus($before['agreed'])->minus($sums['within']->minus($before['within']))),
                     'overrunValue' => Decimal::money($sums['overrun']->minus($before['overrun'])),
                     'measuredValue' => Decimal::money($sums['measured']->minus($before['measured'])->plus($sums['optional']->minus($before['optional']))),
+                    // Wertgewichteter Vertragsfortschritt des Titels (Mehrmengen gleichen auch hier nichts aus);
+                    // der anteilige Nachlass der Quelle kürzt sich im Verhältnis heraus.
+                    'valueProgress' => $titleAgreed->isPositive() ? $this->percent($titleWithin, $titleAgreed) : null,
                 ];
                 continue;
             }

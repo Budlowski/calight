@@ -160,6 +160,28 @@ final readonly class MeasurementRepository
         return $statement->fetchAll();
     }
 
+    /**
+     * Nettosummen der vor einem Aufmaß abgeschlossenen Aufmaße (gleiche Reihenfolge wie completedQuantities);
+     * Grundlage des kumulierten Aufmaßstands, historisch unveränderlich.
+     *
+     * @param array{at:string,number:string}|null $completedBefore
+     * @return list<string>
+     */
+    public function completedNetTotals(string $orderId, ?string $excludeId = null, ?array $completedBefore = null): array
+    {
+        $sql = "SELECT m.net_total FROM measurements m WHERE m.order_id = :order AND m.status = 'completed' AND m.id <> :exclude";
+        $params = ['order' => $orderId, 'exclude' => $excludeId ?? ''];
+        if ($completedBefore !== null) {
+            $sql .= " AND (m.completed_at < :at1 OR (m.completed_at = :at2 AND (length(m.measurement_number) < length(:num1)
+                OR (length(m.measurement_number) = length(:num2) AND m.measurement_number < :num3))))";
+            $params += ['at1' => $completedBefore['at'], 'at2' => $completedBefore['at'],
+                'num1' => $completedBefore['number'], 'num2' => $completedBefore['number'], 'num3' => $completedBefore['number']];
+        }
+        $statement = $this->pdo->prepare($sql);
+        $statement->execute($params);
+        return array_map('strval', $statement->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
     /** @return list<array<string,mixed>> */
     public function sourceTotals(string $measurementId): array
     {
