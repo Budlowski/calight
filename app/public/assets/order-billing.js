@@ -40,10 +40,12 @@
           </div>
         </div>
         ${data.billings.length ? `<div class="offer-detail-list">${data.billings.map((billing) => `
-          <div class="offer-detail-row billing-row${billing.status === "discarded" ? " billing-discarded" : ""}">
-            <a class="offer-detail-main" href="${B.href(billing)}"><strong>${esc(billing.title)}</strong><small>${esc(B.numberLabel(billing))} · ${esc(billing.kindLabel)}${billing.externalNumber ? ` · Rechnung ${esc(billing.externalNumber)} vom ${esc(format.date(billing.externalDate))}` : billing.status === "draft" ? ` · geändert ${esc(format.date(billing.updatedAt))}` : billing.preparedAt ? ` · vorbereitet ${esc(format.date(billing.preparedAt))}` : ""}</small></a>
+          <div class="offer-detail-row order-list-row billing-row${billing.status === "discarded" ? " billing-discarded" : ""}">
+            <a class="offer-detail-main" href="${B.href(billing)}"><strong>${esc(billing.title)}</strong><small>${esc(B.numberLabel(billing))} · ${esc(billing.kindLabel)}${billing.externalNumber ? ` · Rechnung ${esc(billing.externalNumber)}` : billing.status === "draft" ? " · geändert" : billing.preparedAt ? " · vorbereitet" : ""}</small></a>
             <span class="purchase-status-stack">${B.statusBadge(billing)}${B.flags(billing)}</span>
-            <strong class="order-change-order-total">${B.amountHtml(billing)}</strong>
+            <strong class="order-list-amount">${B.amountHtml(billing)}</strong>
+            <time>${esc(format.date(billing.externalDate || (billing.status === "draft" ? billing.updatedAt : billing.preparedAt) || billing.updatedAt))}</time>
+            <a class="table-action" data-icon="eye" href="${B.href(billing)}">Öffnen</a>
           </div>`).join("")}</div>` : '<p class="empty-state">Noch keine Abrechnungen oder erfassten Rechnungen.</p>'}
       </section>
       <section class="card form-stack">

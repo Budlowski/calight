@@ -13,8 +13,75 @@
     if(focus)tab.focus();
   };
   tabs.forEach(tab=>tab.addEventListener('click',()=>{history.replaceState(null,'',tab.dataset.orderTab==='overview'?location.pathname+location.search:`#${tab.dataset.orderTab}`);showTab(tab.dataset.orderTab);}));
-  root.querySelectorAll('[data-order-tab-link]').forEach(link=>link.addEventListener('click',()=>{history.replaceState(null,'',`#${link.dataset.orderTabLink}`);showTab(link.dataset.orderTabLink,true);}));
-  showTab(location.hash.slice(1)||'overview');
+  // Phase 5.4.1: Ziele „bereich:abschnitt[:filter]“ (z. B. services:lv:overrun). Frühere Reiter-Direktlinks
+  // (#measurements, #material) führen auf den Abschnitt im neuen Hauptbereich.
+  const LEGACY={measurements:'services:measurements',material:'execution:material'};
+  const lvFilter=root.querySelector('[data-lv-filter]');
+  const openTarget=(target,focus=false)=>{
+    const [tab,section,filter]=(LEGACY[target]||target).split(':');
+    showTab(tab,focus&&!section);
+    if(!section)return;
+    const element=root.querySelector(`#order-section-${CSS.escape(section)}`);
+    if(!element)return;
+    if(element.tagName==='DETAILS')element.open=true;
+    if(filter!==undefined&&lvFilter){lvFilter.value=filter;lvFilter.dispatchEvent(new Event('change'));}
+    element.scrollIntoView({block:'start',behavior:'smooth'});
+    if(focus)element.querySelector('summary')?.focus({preventScroll:true});
+  };
+  root.querySelectorAll('[data-order-tab-link]').forEach(link=>link.addEventListener('click',()=>{const target=link.dataset.orderTabLink;history.replaceState(null,'',`#${target.split(':')[0]}`);openTarget(target,true);}));
+  openTarget(decodeURIComponent(location.hash.slice(1))||'overview');
+
+  // Leistungsverzeichnis: Suche, Filter und einklappbare Titel (rein clientseitig, Daten vom Server).
+  const lv=root.querySelector('[data-order-lv]');
+  if(lv){
+    const search=lv.querySelector('[data-lv-search]'),collapsed=new Set();
+    const rows=[...lv.querySelectorAll('[data-lv-row]')],titles=[...lv.querySelectorAll('[data-lv-title]')];
+    const parents=row=>(row.dataset.lvParents||'').split(' ').filter(Boolean);
+    const applyLv=()=>{
+      const query=search.value.trim().toLocaleLowerCase('de-DE'),filter=lvFilter.value;
+      const visibleTitles=new Set();
+      let shown=0;
+      for(const row of rows){
+        const match=(!query||row.dataset.lvText.includes(query))&&(!filter||row.dataset.lvFlags.split(' ').includes(filter));
+        const hiddenByTitle=parents(row).some(id=>collapsed.has(id));
+        row.hidden=!match||hiddenByTitle;
+        const detail=row.nextElementSibling;
+        if(detail?.matches('[data-lv-detail]'))detail.hidden=row.hidden||row.querySelector('.order-lv-detail-toggle').getAttribute('aria-expanded')!=='true';
+        if(match){parents(row).forEach(id=>visibleTitles.add(id));shown++;}
+      }
+      for(const title of titles){
+        const id=title.dataset.lvTitle;
+        title.hidden=!visibleTitles.has(id)||parents(title).some(parent=>collapsed.has(parent));
+        title.querySelector('[data-lv-toggle]').setAttribute('aria-expanded',collapsed.has(id)?'false':'true');
+      }
+      lv.querySelectorAll('.order-lv-source').forEach(source=>{source.hidden=![...source.querySelectorAll('[data-lv-row],[data-lv-title]')].some(row=>!row.hidden);});
+      lv.querySelector('[data-lv-empty]').hidden=shown>0;
+    };
+    search.addEventListener('input',applyLv);
+    lvFilter.addEventListener('change',applyLv);
+    lv.addEventListener('click',event=>{
+      const toggle=event.target.closest('[data-lv-toggle]');
+      if(toggle){const id=toggle.dataset.lvToggle;collapsed.has(id)?collapsed.delete(id):collapsed.add(id);applyLv();return;}
+      const detail=event.target.closest('.order-lv-detail-toggle');
+      if(detail){const open=detail.getAttribute('aria-expanded')!=='true';detail.setAttribute('aria-expanded',String(open));document.getElementById(detail.getAttribute('aria-controls')).hidden=!open;return;}
+      if(event.target.closest('[data-lv-collapse-all]')){titles.forEach(title=>collapsed.add(title.dataset.lvTitle));applyLv();}
+      if(event.target.closest('[data-lv-expand-all]')){collapsed.clear();applyLv();}
+    });
+  }
+
+  // Gesamtaufmaß: kumuliert aus abgeschlossenen Aufmaßen, optional bis zu einem Aufmaß bzw. Stichtag.
+  const summaryForm=root.querySelector('[data-measurement-summary]');
+  summaryForm?.addEventListener('click',event=>{
+    const button=event.target.closest('[data-summary-pdf]');
+    if(!button)return;
+    const params=new URLSearchParams();
+    const {until,date,signatures}=summaryForm.elements;
+    if(until.value)params.set('until',until.value);
+    if(date.value)params.set('date',date.value);
+    if(signatures.checked)params.set('signatures','1');
+    const path=button.dataset.summaryPdf==='priced'?'summary-pdf':'summary-proof-pdf';
+    window.open(`/api/measurements/order/${encodeURIComponent(summaryForm.dataset.measurementSummary)}/${path}${params.size?`?${params}`:''}`,'_blank','noopener');
+  });
   const request=async(url,options)=>{
     const response=await fetch(url,options),result=await response.json();
     if(!response.ok){const error=new Error((result.details||[result.error]).filter(Boolean).join(' ')||'Aktion fehlgeschlagen.');error.status=response.status;error.result=result;throw error;}

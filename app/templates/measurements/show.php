@@ -41,6 +41,8 @@ $mobile = (bool) ($mobile ?? false); ?>
         <div class="form-grid measurement-head-grid">
             <label><span class="field-label">Bezeichnung <span aria-hidden="true">*</span></span><input name="title" maxlength="200" required></label>
             <label><span class="field-label">Aufmaßdatum <span aria-hidden="true">*</span></span><input name="measurementDate" type="date" required></label>
+            <label><span class="field-label">Leistung von (optional)</span><input name="serviceFrom" type="date"></label>
+            <label><span class="field-label">Leistung bis (optional)</span><input name="serviceTo" type="date"></label>
         </div>
         <label><span class="field-label">Bemerkungen (optional)</span><textarea name="notes" rows="2" maxlength="5000"></textarea></label>
     </form>
@@ -54,7 +56,9 @@ $mobile = (bool) ($mobile ?? false); ?>
                     <option value="all">Alle Positionen</option>
                     <option value="entered">Nur mit Menge in diesem Aufmaß</option>
                     <option value="open">Mit offener Menge</option>
+                    <option value="overrun">Mit Mehrmenge</option>
                 </select>
+                <button class="button button-light" type="button" data-take-all-remainders data-icon="list-checks" hidden>Alle Restmengen übernehmen</button>
             </div>
         </div>
         <p class="muted measurement-hint" data-hint></p>

@@ -1101,7 +1101,7 @@ td { font-variant-numeric: tabular-nums; }
 
 /* Aufmaße */
 .measurement-type-badge { margin-left:var(--space-2); background:#f3ecfa; color:#5b3a7a; font-size:11px; }
-.measurement-head-grid { grid-template-columns:minmax(0, 2fr) minmax(160px, 1fr); }
+.measurement-head-grid { grid-template-columns:minmax(0, 2fr) repeat(3, minmax(140px, 1fr)); }
 .measurement-toolbar { flex-wrap:wrap; align-items:flex-end; }
 .measurement-filters { display:flex; flex-wrap:wrap; gap:var(--space-2); }
 .measurement-filters input { width:240px; }
@@ -2711,3 +2711,92 @@ details.card[open].order-history-card > summary.section-heading { margin-bottom:
 .breadcrumb a { padding: 3px 8px; margin: 0 -1px; }
 .breadcrumb li:first-child a { margin-left: -8px; padding-left: 8px; }
 .breadcrumb li + li::before { position: relative; z-index: 1; }
+
+/* Phase 5.4.1: Auftragsübersicht, Leistungsverzeichnis und einklappbare Auftragsabschnitte.
+   Kompakte Kennzahlentabellen und schmale Balken im Stil der Kalkulationsübersicht; keine Karten in Karten. */
+.order-actions-needed { margin: 0; padding: var(--space-3) var(--space-4); border: 1px solid #e6d3a3; border-left: 4px solid var(--warning); border-radius: var(--radius-md); background: #fffaf0; }
+.order-actions-needed h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); font-size: var(--font-md); }
+.order-actions-needed ul { display: grid; gap: 4px; margin: 0; padding-left: 20px; }
+.order-actions-needed .link-button { text-align: left; }
+.order-overview-sheet { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.order-figure-block { min-width: 0; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--hairline); border-left: 1px solid var(--hairline); margin: 0 0 -1px -1px; }
+.order-figure-block h2 { margin: 0 0 var(--space-2); color: #34566d; font-size: var(--font-md); }
+.order-figure-block h2 small { color: var(--muted); font-size: var(--font-small); font-weight: 400; }
+.order-figures { display: grid; margin: 0; }
+.order-figures > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: 4px 0; border-bottom: 1px solid #e7ebee; }
+.order-figures > div:last-child { border-bottom: 0; }
+.order-figures dt { flex: 0 1 auto; color: var(--muted); font-size: var(--font-small); }
+.order-figures dd { min-width: 0; margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
+.order-figures dd small { font-weight: 400; }
+.order-figures-money dd { font-variant-numeric: tabular-nums; }
+.order-figures > div.is-total { border-top: 2px solid #aebfca; border-bottom-width: 0; margin-top: 2px; }
+.order-figures > div.is-total + div { border-top: 1px solid #e7ebee; }
+.order-figures-inline { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); column-gap: var(--space-5, 24px); }
+.order-figure-block .offer-analysis-legend { margin-bottom: var(--space-2); }
+.order-progress-bar { margin: 4px 0 6px; height: 12px; }
+.order-progress-bar .done, .offer-analysis-legend i.done, .order-lv-meter .done { background: #4d9255; }
+.order-progress-bar .open, .offer-analysis-legend i.open { background: #c9d2d8; }
+.order-progress-bar .overrun, .offer-analysis-legend i.overrun, .order-lv-meter .overrun { background: #c27c1a; }
+.order-progress-bar .prepared, .offer-analysis-legend i.prepared { background: #8fb3c9; }
+.order-progress-bar i { display: block; height: 100%; flex: 0 0 auto; }
+.order-hours-compare { margin-bottom: var(--space-2); }
+.order-hours-compare .offer-analysis-bar-row { grid-template-columns: 80px minmax(80px, 1fr) minmax(70px, auto); }
+.offer-analysis-bar .planned { background: #65869a; }
+.offer-analysis-bar .actual { background: #397da6; }
+.offer-analysis-bar .over { background: #c27c1a; }
+.order-panel > details.card, .order-panel > section.card, .order-panel > .notice { margin: 0 0 var(--space-3); }
+.order-section > summary.section-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-3); }
+.order-section > summary.section-heading h2 { margin: 0; }
+.order-section > summary.section-heading > .muted { flex: 1 1 260px; font-size: var(--font-small); }
+.order-section-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-bottom: var(--space-2); }
+/* Einheitliche Listenzeilen in allen Auftragsabschnitten: Text, Status, Betrag/Menge, Datum, Aktion. */
+.order-list-row { grid-template-columns: minmax(220px, 1fr) minmax(90px, auto) minmax(110px, auto) 82px auto; }
+.order-list-row > * { min-width: 0; }
+.order-list-row .offer-detail-main strong, .order-list-row .offer-detail-main small { display: block; overflow-wrap: anywhere; }
+.order-list-row .order-list-amount { justify-self: end; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.order-list-row time { justify-self: end; }
+.order-summary-pdf { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--hairline); }
+.order-summary-pdf > strong { align-self: center; margin-right: var(--space-2); }
+.order-summary-pdf label { display: grid; gap: 2px; font-size: var(--font-small); color: var(--muted); }
+.order-summary-pdf label.check-inline { display: flex; align-items: center; align-self: center; }
+.order-lv-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
+.order-lv-search { flex: 1 1 260px; }
+.order-lv-search input { width: 100%; }
+.order-lv-source { margin-bottom: var(--space-4); }
+.order-lv-source h3 { margin: 0 0 var(--space-2); font-size: var(--font-md); }
+.order-lv-table .m-text { width: auto; min-width: 240px; max-width: 460px; }
+.order-lv-title th { background: #f7f9fa; text-align: left; }
+.order-lv-title td { background: #f7f9fa; color: var(--muted); font-size: var(--font-small); }
+.order-lv-title.depth-1 th { padding-left: 22px; }
+.order-lv-title.depth-2 th { padding-left: 36px; }
+.order-lv-title.depth-3 th, .order-lv-title.depth-4 th { padding-left: 50px; }
+.order-lv-toggle, .order-lv-detail-toggle { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.order-lv-toggle { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+.order-lv-caret::before { display: inline-block; width: 10px; color: var(--muted); content: "▾"; }
+.order-lv-toggle[aria-expanded="false"] .order-lv-caret::before { content: "▸"; }
+.order-lv-detail-toggle { border-bottom: 1px dotted currentColor; color: var(--primary); }
+.order-lv-row.status-lv-not_started td { color: var(--muted); }
+.order-lv-row.status-lv-not_started td.m-number, .order-lv-row.status-lv-not_started td.m-text { color: var(--text); }
+.order-lv-progress { min-width: 130px; }
+.order-lv-meter { display: inline-grid; grid-template-columns: 70px auto; align-items: center; gap: 6px; }
+.order-lv-meter .offer-analysis-bar { height: 8px; }
+.order-lv-meter small { min-width: 48px; text-align: right; }
+.order-lv-detail td { padding-top: 0; background: #fbfcfd; white-space: normal; }
+.order-lv-contributions { display: grid; gap: 2px; margin: 0; padding: 4px 0 6px 18px; font-size: var(--font-small); }
+.order-lv-addendum { background: #eef3f7; color: #34566d; }
+.order-lv-note { margin: 0; font-size: var(--font-small); }
+.order-measurement-badges { display: inline-flex; gap: 4px; }
+@media (max-width: 760px) {
+    .order-overview-sheet { grid-template-columns: 1fr; }
+    .order-list-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .order-list-row .order-list-amount, .order-list-row time { grid-column: 1; justify-self: start; }
+    .order-list-row > .table-action { grid-row: 1; grid-column: 2; justify-self: end; }
+    .order-figures > div { flex-wrap: wrap; }
+}
+.measurement-input-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.measurement-remainder { font-size: var(--font-small); font-weight: 600; white-space: nowrap; }
+.measurement-title-row .measurement-remainder { margin-left: var(--space-3); font-weight: 400; }
+.measurement-overrun.is-confirmed { color: #6b5a3a; font-weight: 600; }
+.measurement-overrun-note { display: block; color: var(--muted); font-size: 11px; }
+.billing-row .purchase-status-stack { flex-wrap: wrap; min-width: 0; }
+.billing-row .order-list-amount .muted { font-weight: 400; }

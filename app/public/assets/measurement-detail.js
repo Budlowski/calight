@@ -26,7 +26,18 @@
   // ---------------------------------------------------------------------------
   const QUANTITY_PATTERN = /^-?\d+(?:[.,]\d{1,3})?$/;
   const { toUnits, fromUnits, lineCents } = Calight.exact;
-  const quantityText = (units) => format.number(Number(fromUnits(units, 3)), 3);
+  // Mengen ohne überflüssige Nachkommastellen (50 statt 50,000), höchstens drei Stellen.
+  const quantityFormat = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 0, maximumFractionDigits: 3 });
+  const quantityText = (units) => quantityFormat.format(Number(fromUnits(units, 3)));
+  const unitText = (units, unit) => `${quantityText(units)}${unit ? ` ${unit}` : ""}`;
+  /** Ganzzahlige Division mit kaufmännischer Rundung (HalfUp, vorzeichenrichtig). */
+  const roundDiv = (numerator, denominator) => {
+    const negative = (numerator < 0n) !== (denominator < 0n);
+    const n = numerator < 0n ? -numerator : numerator;
+    const d = denominator < 0n ? -denominator : denominator;
+    const result = (n * 2n + d) / (2n * d);
+    return negative ? -result : result;
+  };
   const moneyText = (cents) => format.money(fromUnits(cents, 2));
 
   // ---------------------------------------------------------------------------
@@ -42,7 +53,35 @@
     const current = valid && entered !== "" ? toUnits(entered, 3) : 0n;
     const agreed = toUnits(position.agreedQuantity, 3);
     const total = toUnits(position.previousQuantity, 3) + current;
-    return { entered, valid, current, agreed, total, open: agreed - total, overrun: total > agreed && current > 0n };
+    const previous = toUnits(position.previousQuantity, 3);
+    const previousExcess = toUnits(position.previousExcess || "0", 3);
+    const remaining = agreed - previous > 0n ? agreed - previous : 0n;
+    // Nur neue bzw. erhöhte Mehrmengen sind zu bestätigen; frühere bleiben als bestätigt sichtbar.
+    return { entered, valid, current, agreed, previous, previousExcess, remaining, total, open: agreed - total, overrun: total > agreed && current > 0n };
+  }
+
+  // Restmenge übernehmen: nur leere Felder, nie negative Reste, keine automatischen Mehrmengen.
+  const canTakeRemainder = () => editable() && !measurement.correctionOfId;
+  function takeRemainder(positions) {
+    let taken = 0;
+    let kept = 0;
+    for (const position of positions) {
+      const state = positionState(position);
+      if (state.remaining <= 0n) continue;
+      if (state.entered !== "") {
+        kept++;
+        continue;
+      }
+      quantities[position.key] = fromUnits(state.remaining, 3).replace(/\.?0+$/, "");
+      taken++;
+    }
+    if (taken) setDirty(true);
+    renderSources();
+    renderTotals();
+    const text = taken
+      ? `${Calight.format.count(taken, "Restmenge", "Restmengen")} übernommen${kept ? `; ${kept} manuell erfasste Menge${kept === 1 ? "" : "n"} unverändert` : ""}.`
+      : kept ? "Alle betroffenen Positionen enthalten bereits manuell erfasste Mengen; nichts geändert." : "Keine offenen Restmengen vorhanden.";
+    notify(message, text, taken ? "success" : "info");
   }
 
   function matches(position) {
@@ -51,15 +90,19 @@
     const state = positionState(position);
     if (filter.value === "entered") return state.current !== 0n;
     if (filter.value === "open") return state.open > 0n;
+    if (filter.value === "overrun") return state.open < 0n;
     return true;
   }
 
   function positionRow(position) {
     const state = positionState(position);
+    const remainderButton = canTakeRemainder() && state.remaining > 0n && state.entered === ""
+      ? `<button class="link-button measurement-remainder" type="button" data-take-remainder="${esc(position.key)}" title="Offene Restmenge ${esc(unitText(state.remaining, position.unit))} übernehmen">Rest</button>` : "";
     const typeBadge = TYPE_LABELS[position.effectiveType] ? `<span class="status-badge measurement-type-badge">${TYPE_LABELS[position.effectiveType]}</span>` : "";
     const input = editable()
       ? `<input class="measurement-quantity" inputmode="decimal" autocomplete="off" data-quantity="${esc(position.key)}" value="${esc(state.entered.replace(".", ","))}" aria-label="Menge dieses Aufmaßes für Position ${esc(position.number)}">`
       : `<span>${state.current !== 0n ? quantityText(state.current) : "–"}</span>`;
+    const inputCell = editable() ? `<span class="measurement-input-wrap">${input}${remainderButton}</span>` : input;
     return `
       <tr class="measurement-row${state.overrun ? " is-overrun" : ""}${state.current !== 0n ? " has-quantity" : ""}" data-row="${esc(position.key)}">
         <td class="m-number" data-label="Pos.">${esc(position.number)}</td>
@@ -67,7 +110,7 @@
         ${commercial() ? `<td class="m-num" data-label="EP">${format.money(position.unitPrice)}</td>` : ""}
         <td class="m-num" data-label="Vereinbart">${quantityText(toUnits(position.agreedQuantity, 3))} ${esc(position.unit)}</td>
         <td class="m-num" data-label="Bisher">${quantityText(toUnits(position.previousQuantity, 3))}</td>
-        <td class="m-input" data-label="Dieses Aufmaß">${input}</td>
+        <td class="m-input" data-label="Dieses Aufmaß">${inputCell}</td>
         <td class="m-num" data-label="Gesamt" data-cell="total">${quantityText(state.total)}</td>
         <td class="m-num" data-label="Offen" data-cell="open">${openText(state, position)}</td>
         ${commercial() ? `<td class="m-num" data-label="Betrag" data-cell="value">${moneyText(lineCents(state.current, position.unitPrice))}</td>` : ""}
@@ -76,8 +119,14 @@
 
   function openText(state, position) {
     if (state.open < 0n) {
-      const confirmed = position.overrunConfirmed ? " (bestätigt)" : "";
-      return `<span class="measurement-overrun" title="Gesamtmenge übersteigt die vereinbarte Menge">+${quantityText(-state.open)} über${confirmed}</span>`;
+      const excess = -state.open;
+      // Mehrmenge aus früheren Aufmaßen: bereits bestätigt, keine erneute Bestätigung nötig.
+      if (state.current <= 0n || (position.overrunConfirmed && measurement.status === "completed")) {
+        const confirmed = state.previousExcess > 0n || position.overrunConfirmed;
+        return `<span class="measurement-overrun is-confirmed" title="Mehrmenge über der vereinbarten Menge">+${esc(unitText(excess, position.unit))}${confirmed ? " bestätigt" : ""}</span>`;
+      }
+      const added = excess - state.previousExcess;
+      return `<span class="measurement-overrun" title="Mehrmenge über der vereinbarten Menge">+${esc(unitText(excess, position.unit))}</span>${state.previousExcess > 0n ? `<small class="measurement-overrun-note">davon +${esc(unitText(added, position.unit))} neu</small>` : ""}`;
     }
     return quantityText(state.open);
   }
@@ -90,7 +139,9 @@
         const children = renderNodes(node.children, depth + 1);
         if (!children) continue;
         const typeBadge = TYPE_LABELS[node.effectiveType] ? ` <span class="status-badge measurement-type-badge">${TYPE_LABELS[node.effectiveType]}</span>` : "";
-        html += `<tr class="measurement-title-row depth-${Math.min(depth, 4)}"><th colspan="${commercial() ? 9 : 7}" scope="rowgroup">${esc(node.number)} ${esc(node.name)}${typeBadge}</th></tr>${children}`;
+        const titleRemainder = canTakeRemainder() && allPositions(node.children).some((position) => positionState(position).remaining > 0n && positionState(position).entered === "")
+          ? ` <button class="link-button measurement-remainder" type="button" data-take-title-remainder="${esc(titleKey(node))}">Restmengen dieses Titels übernehmen</button>` : "";
+        html += `<tr class="measurement-title-row depth-${Math.min(depth, 4)}"><th colspan="${commercial() ? 9 : 7}" scope="rowgroup">${esc(node.number)} ${esc(node.name)}${typeBadge}${titleRemainder}</th></tr>${children}`;
       } else if (matches(node)) {
         html += positionRow(node);
       }
@@ -129,22 +180,64 @@
     return nodes.flatMap((node) => (node.kind === "title" ? allPositions(node.children) : [node]));
   }
 
+  const titleKey = (node) => `${node.number}|${node.name}`;
+  function findTitle(key, nodes = measurement.sources.flatMap((source) => source.nodes)) {
+    for (const node of nodes) {
+      if (node.kind !== "title") continue;
+      if (titleKey(node) === key) return node;
+      const found = findTitle(key, node.children);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  /**
+   * Live-Summen je Quelle während der Erfassung (Entwurf): gleiche Regeln wie der Server –
+   * Betrag je Position kaufmännisch auf Cent, Nachlass/Aufschlag anteilig auf Normalpositionen.
+   * Abgeschlossene Aufmaße zeigen die festgeschriebenen Summen.
+   */
+  function liveTotals() {
+    if (measurement.status === "completed") return measurement.totals;
+    const result = [];
+    for (const source of measurement.sources) {
+      let items = 0n;
+      let adjustable = 0n;
+      for (const position of allPositions(source.nodes)) {
+        const state = positionState(position);
+        if (!state.valid || state.current === 0n) continue;
+        const cents = lineCents(state.current, position.unitPrice);
+        items += cents;
+        if (position.effectiveType === "normal") adjustable += cents;
+      }
+      if (items === 0n && adjustable === 0n && !allPositions(source.nodes).some((position) => positionState(position).current !== 0n)) continue;
+      const subtotal = toUnits(source.adjustment?.subtotal || "0", 2);
+      const signed = toUnits(source.adjustment?.signed || "0", 2);
+      const adjustment = subtotal !== 0n && signed !== 0n ? roundDiv(adjustable * signed, subtotal) : 0n;
+      result.push({ label: source.label, itemsTotal: fromUnits(items, 2), adjustmentAmount: fromUnits(adjustment, 2), netTotal: fromUnits(items + adjustment, 2) });
+    }
+    for (const item of measurement.orphanItems || []) {
+      result.push({ label: `${item.number} (nicht mehr in der Grundlage)`, itemsTotal: item.lineTotal, adjustmentAmount: "0.00", netTotal: item.lineTotal });
+    }
+    return result;
+  }
+
   function renderTotals() {
     const card = root.querySelector("[data-totals-card]");
     const netField = root.querySelector("[data-net-total]")?.closest("div");
     if (card) card.hidden = !commercial();
     if (netField) netField.hidden = !commercial();
     if (!commercial()) return;
-    const rows = measurement.totals.map((total) => `
+    const totals = liveTotals();
+    const rows = totals.map((total) => `
       <tr><th scope="row">${esc(total.label)}</th><td class="m-num">${format.money(total.itemsTotal)}</td>
         <td class="m-num">${Number(total.adjustmentAmount) !== 0 ? format.money(total.adjustmentAmount) : "–"}</td><td class="m-num"><strong>${format.money(total.netTotal)}</strong></td></tr>`).join("");
-    const sum = measurement.totals.reduce((cents, total) => cents + toUnits(total.netTotal, 2), 0n);
-    root.querySelector("[data-totals]").innerHTML = measurement.totals.length
+    const sum = totals.reduce((cents, total) => cents + toUnits(total.netTotal, 2), 0n);
+    root.querySelector("[data-totals]").innerHTML = totals.length
       ? `<div class="measurement-table-wrap"><table class="measurement-totals"><thead><tr><th>Grundlage</th><th class="m-num">Positionen</th><th class="m-num">Nachlass/Aufschlag</th><th class="m-num">Netto</th></tr></thead>
           <tbody>${rows}</tbody><tfoot><tr><th scope="row">Gesamt netto</th><td></td><td></td><td class="m-num"><strong>${moneyText(sum)}</strong></td></tr></tfoot></table></div>
-          ${dirty ? '<p class="muted">Summen werden beim Speichern aktualisiert.</p>' : ""}`
+          ${dirty ? '<p class="muted">Vorschau der Summen; verbindlich berechnet beim Speichern bzw. Abschluss.</p>' : ""}`
       : '<p class="empty-state">Noch keine Mengen erfasst.</p>';
-    root.querySelector("[data-net-total]").textContent = measurement.totals.length ? moneyText(sum) : "–";
+    root.querySelector("[data-net-total]").textContent = totals.length ? moneyText(sum) : "–";
   }
 
   function renderHeader() {
@@ -179,10 +272,12 @@
     if (more.length) actions.push(`<details class="context-menu"><summary class="button button-light" data-icon="menu">Weitere Aktionen</summary><div class="context-menu-panel">${more.join("")}</div></details>`);
     root.querySelector("[data-actions]").innerHTML = actions.join("");
 
-    for (const name of ["title", "measurementDate", "notes"]) {
+    for (const name of ["title", "measurementDate", "serviceFrom", "serviceTo", "notes"]) {
       headForm.elements[name].value = measurement[name] ?? "";
       headForm.elements[name].disabled = !editable();
     }
+    const takeAll = root.querySelector("[data-take-all-remainders]");
+    if (takeAll) takeAll.hidden = !canTakeRemainder();
     root.querySelector("[data-hint]").textContent = editable()
       ? (measurement.correctionOfId
         ? "Korrekturaufmaß: Erfassen Sie nur die Differenz; negative Mengen verringern die bisher aufgemessene Menge."
@@ -233,6 +328,28 @@
     renderTotals();
   });
 
+  sourcesBox.addEventListener("click", (event) => {
+    const single = event.target.closest("[data-take-remainder]");
+    if (single) {
+      takeRemainder(allPositions().filter((position) => position.key === single.dataset.takeRemainder));
+      sourcesBox.querySelector(`[data-quantity="${CSS.escape(single.dataset.takeRemainder)}"]`)?.focus();
+      return;
+    }
+    const title = event.target.closest("[data-take-title-remainder]");
+    if (title) {
+      const node = findTitle(title.dataset.takeTitleRemainder);
+      if (node) takeRemainder(allPositions(node.children));
+    }
+  });
+  root.querySelector("[data-take-all-remainders]")?.addEventListener("click", async () => {
+    const confirmed = await CalightModal.confirm({
+      title: "Alle Restmengen übernehmen",
+      content: "Für alle Positionen ohne eingetragene Menge wird die noch offene vereinbarte Restmenge übernommen. Bereits eingetragene Mengen bleiben unverändert; Mehrmengen entstehen dadurch nicht.",
+      confirmLabel: "Restmengen übernehmen",
+    });
+    if (confirmed) takeRemainder(allPositions());
+  });
+
   // Enter springt zur nächsten Mengeneingabe (schnelle Erfassung, auch mobil).
   sourcesBox.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || !event.target.matches("[data-quantity]")) return;
@@ -253,6 +370,8 @@
       version: measurement.version,
       title: headForm.elements.title.value.trim(),
       measurementDate: headForm.elements.measurementDate.value,
+      serviceFrom: headForm.elements.serviceFrom.value,
+      serviceTo: headForm.elements.serviceTo.value,
       notes: headForm.elements.notes.value.trim(),
       items,
     };
@@ -307,7 +426,7 @@
    */
   function confirmCompletion(overruns) {
     const positions = allPositions().filter((position) => positionState(position).current !== 0n).length;
-    const sum = measurement.totals.reduce((cents, total) => cents + toUnits(total.netTotal, 2), 0n);
+    const sum = liveTotals().reduce((cents, total) => cents + toUnits(total.netTotal, 2), 0n);
     const form = document.createElement("form");
     form.className = "form-stack";
     form.innerHTML = `
@@ -318,12 +437,12 @@
       </dl>
       ${overruns.length ? `
         <div class="notice notice-warning">
-          <strong>${overruns.length === 1 ? "1 Position übersteigt" : `${overruns.length} Positionen übersteigen`} die vereinbarte Menge.</strong>
-          Bitte prüfen, ob es sich um Mengenabweichungen der vereinbarten Leistung handelt. Zusätzliche Leistungen gehören in einen Nachtrag.
+          <strong>${overruns.length === 1 ? "1 Position erhält" : `${overruns.length} Positionen erhalten`} eine neue bzw. erhöhte Mehrmenge.</strong>
+          Bitte prüfen, ob es sich um Mengenabweichungen der vereinbarten Leistung handelt. Zusätzliche Leistungen gehören in einen Nachtrag. Bereits bestätigte Mehrmengen früherer Aufmaße sind hier nicht erneut aufgeführt.
         </div>
         <ul class="measurement-overrun-list">${overruns.map((item) => `<li><strong>${esc(item.number)} ${esc(item.shortText)}</strong><br>
-          vereinbart ${quantityText(toUnits(item.agreed, 3))} ${esc(item.unit)} · gesamt ${quantityText(toUnits(item.total, 3))} ${esc(item.unit)} ·
-          <span class="measurement-overrun">+${quantityText(toUnits(item.excess, 3))} ${esc(item.unit)}</span></li>`).join("")}</ul>
+          vereinbart ${esc(unitText(toUnits(item.agreed, 3), item.unit))} · gesamt ${esc(unitText(toUnits(item.total, 3), item.unit))} ·
+          <span class="measurement-overrun">+${esc(unitText(toUnits(item.excess, 3), item.unit))}</span>${item.previousExcess && toUnits(item.previousExcess, 3) > 0n ? ` <small>(bisher bestätigt +${esc(unitText(toUnits(item.previousExcess, 3), item.unit))}, neu +${esc(unitText(toUnits(item.newExcess, 3), item.unit))})</small>` : ""}</li>`).join("")}</ul>
         <label class="check-inline"><input type="checkbox" name="confirmOverrun" required> Ich habe die Mengenüberschreitungen geprüft und bestätige sie.</label>` : ""}`;
     return CalightModal.open({
       title: "Aufmaß abschließen",
