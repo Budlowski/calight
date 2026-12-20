@@ -50,6 +50,7 @@ final class OrderProgressTest extends TestCase
         $this->assertSame(2, $totals['counts']['positions']);
         $title = $result['sources'][0]['nodes'][0];
         $this->assertSame('250.00', $title['agreedValue'], 'Titelsumme der Normalpositionen ohne anteiligen Nachlass und ohne Bedarfspositionen.');
+        $this->assertSame('50.00', $title['valueProgress'], 'Phase 5.4.2: wertgewichteter Titelfortschritt (innerhalb / vereinbart).');
     }
 
     public function testProgressNotDeterminableWithoutPositiveContract(): void
@@ -60,6 +61,10 @@ final class OrderProgressTest extends TestCase
         $free = (new OrderProgress())->calculate([$this->source([$this->position('a', '5.000', '0.00')])], ['k:a' => '5']);
         $this->assertSame(false, $free['totals']['determinable'], 'Nullpreise: kein wertgewichteter Fortschritt.');
         $this->assertSame('complete', $free['positions']['k:a']['status'], 'Mengenstatus bleibt bestimmbar.');
+        $zeroTitle = (new OrderProgress())->calculate([$this->source([
+            ['kind' => 'title', 'number' => '1', 'name' => 'Ohne Preis', 'effectiveType' => 'normal', 'children' => [$this->position('a', '5.000', '0.00')]],
+        ])], []);
+        $this->assertSame(null, $zeroTitle['sources'][0]['nodes'][0]['valueProgress'], 'Titel ohne Wert: kein Fortschritt (nicht 0 %).');
     }
 
     /** @param list<array<string,mixed>> $nodes @param array<string,string> $adjustment @return array<string,mixed> */

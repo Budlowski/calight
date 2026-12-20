@@ -121,6 +121,22 @@ final class OrderProgressPracticeTest extends TestCase
             $this->assertSame(['30.000', '42.000'], array_column($positions['1.03']['contributions'], 'quantity'), 'Beiträge je Teilaufmaß nachvollziehbar.');
             $this->assertSame(['from' => '2026-12-07', 'to' => '2026-12-17'], $progress['period']);
 
+            // Phase 5.4.2: wertgewichteter Fortschritt je Titel.
+            $titles = [];
+            foreach ($progress['sources'][0]['nodes'] as $title) {
+                $titles[$title['number']] = [$title['agreedValue'], $title['measuredValue'], $title['valueProgress']];
+            }
+            $this->assertSame(['2722.68', '2669.64', '86.93'], $titles['1']);
+            $this->assertSame(['2213.40', '2279.50', '95.55'], $titles['2']);
+
+            // Kumulierter Stand je Aufmaß: historisch (AM1 bleibt nach AM2 unverändert).
+            $am2Detail = $service->detail($am2['id'], $office);
+            $this->assertSame(['previousNetTotal' => '2984.20', 'currentNetTotal' => '1964.94', 'cumulativeNetTotal' => '4949.14', 'overrunValue' => '467.26'], $am2Detail['cumulative']);
+            $am1Detail = $service->detail($am1['id'], $office);
+            $this->assertSame(['previousNetTotal' => '0.00', 'currentNetTotal' => '2984.20', 'cumulativeNetTotal' => '2984.20', 'overrunValue' => '164.50'], $am1Detail['cumulative']);
+            $technicianView = json_encode(ConfidentialDataFilter::salesValues($am2Detail), JSON_THROW_ON_ERROR);
+            $this->assertTrue(!str_contains($technicianView, 'cumulative') && !str_contains($technicianView, '4949.14'), 'Kumulierte Werte nicht für Monteure.');
+
             // Stand nach AM1 (Gesamtaufmaß bis einschließlich AM1).
             $untilFirst = $service->orderProgress($order['id'], $office, ['until' => $am1['id']]);
             $this->assertSame('2984.20', $untilFirst['totals']['measuredValue']);
