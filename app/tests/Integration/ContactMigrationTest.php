@@ -112,7 +112,11 @@ final class ContactMigrationTest extends TestCase
             (new Migrator($pdo, $tmp . '/migrations'))->migrate();
             $this->assertTrue(ContactMigrationService::isSwitched($pdo));
             $this->assertSame(null, MaintenanceGate::response($pdo, '/'));
-            $this->assertSame($before, $this->businessSnapshot($pdo), 'IDs, Nummern und Geschäftsreferenzen bleiben unverändert.');
+            // Spätere Migrationen dürfen neue Nummernkreise anlegen (z. B. 0067 „billing“); bestehende bleiben unverändert.
+            $after = $this->businessSnapshot($pdo);
+            $codes = array_column($before['numbers'], 0);
+            $after['numbers'] = array_values(array_filter($after['numbers'], static fn (array $row): bool => in_array($row[0], $codes, true)));
+            $this->assertSame($before, $after, 'IDs, Nummern und Geschäftsreferenzen bleiben unverändert.');
 
             $partners = new BusinessPartnerInfo($pdo);
             $c1 = $partners->customer('c1');

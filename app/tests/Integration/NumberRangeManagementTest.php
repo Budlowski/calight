@@ -28,7 +28,7 @@ final class NumberRangeManagementTest extends TestCase
             $groups = $service->overview($admin);
             $this->assertSame(['Geschäftsvorgänge', 'Stammdaten'], array_column($groups, 'label'));
             $codes = array_column(array_merge(...array_column($groups, 'items')), 'code');
-            $this->assertSame(['offer', 'order', 'change_order', 'measurement', 'work_report', 'purchase_order', 'customer', 'project', 'service_template'], $codes);
+            $this->assertSame(['offer', 'order', 'change_order', 'measurement', 'work_report', 'purchase_order', 'billing', 'customer', 'project', 'service_template'], $codes);
             $this->assertTrue(!in_array('supplement', $codes, true));
             $this->assertThrows(AccessDeniedException::class, fn () => $service->overview($office));
             $this->assertSame(['number_ranges.manage'], AuthorizationPolicy::required(new Request('GET', '/settings/number-ranges', [], [], [], '')));
