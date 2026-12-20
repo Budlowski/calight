@@ -15,6 +15,8 @@ Der Fokus liegt auf einer übersichtlichen Bedienung, detaillierter Kalkulation 
 - Normal-, Bedarfs-, Alternativ- und Textpositionen
 - Angebotsnummern und Angebotsstatus
 - Angebotsprüfung vor der Abgabe
+- Revisionen und Nachträge; Empfängerwechsel bei regulären Entwürfen
+- Interne Positionsvermerke (nur im internen Kalkulationsdruck)
 - Unveränderliche Archivierung abgegebener Angebote
 - PDF-Ausgabe und JSON-Import/-Export
 
@@ -26,8 +28,13 @@ Der Fokus liegt auf einer übersichtlichen Bedienung, detaillierter Kalkulation 
 - Wiederverwendbare Kalkulationsbausteine
 - Interne Kalkulationsübersicht und detaillierte Kalkulations-PDF
 
+### Übersicht
+- Persönliche Startseite: Begrüßung mit Zusammenfassung, Kennzahlen (verlinkt auf gleich gefilterte Listen), gruppierter Handlungsbedarf, offene Vorgänge aller Module, eigene Arbeitswoche und zuletzt geänderte Vorgänge
+- Inhalte nach Rolle und aktiven Modulen; Monteure sehen keine verkaufsseitigen Werte
+
 ### Stammdaten
-- Kontaktverwaltung mit Kunden- und Lieferantenrollen
+- Kontaktverwaltung mit Kunden- und Lieferantenrollen (vCard-basiert, lokale Kontaktbücher, optional CardDAV)
+- Ansprechpartner als eigenständige Kontakte, objektbezogene Ansprechpartner
 - Objektverwaltung (kundenunabhängige Gebäude, Standorte, Anlagen und Bauvorhaben)
 - Artikel- und Positionsstamm
 - Lohnkostengruppen
@@ -43,7 +50,15 @@ Dabei werden zwei grundlegende Abläufe unterstützt:
 - **Angebotsarbeiten:** Angebot → Auftrag → Aufmaß → Abrechnung
 - **Regiearbeiten:** Direkter Auftrag → Rapport → Abrechnung
 
-Tagesberichte dienen der internen Dokumentation und Ist-Kostenerfassung. Die Nachkalkulation stellt kalkulierte beziehungsweise abrechenbare Leistungen den tatsächlich entstandenen Kosten gegenüber.
+Tagesberichte dienen der internen Dokumentation und Ist-Kostenerfassung. Die geplante Nachkalkulation (Phase 3.5) stellt kalkulierte beziehungsweise abrechenbare Leistungen den tatsächlich entstandenen Kosten gegenüber.
+
+Bereits umgesetzt:
+
+- Aufträge aus Angeboten und direkte Regieaufträge, Nachträge, Mitarbeiterzuordnung und Statusregeln
+- Aufmaße, Rapporte (mit digitaler Kundenbestätigung) und Tagesberichte, jeweils mit PDF
+- Zeiterfassung mit Freigabe, Reisezeiten, Kilometern und Auslagen; allgemeine Kostenstellen
+- Bestellungen als Vorgang (Auftragsbestätigung, Lieferung, Rechnung, Zahlung) und Materialanforderungen
+- Zentrale Dokumentenübersicht und mobiles Monteurs-Frontend unter `/mobile/`
 
 ### Geplanter Geschäftsprozess
 
@@ -95,14 +110,14 @@ Aufmaße und Rapporte sind eigenständige Leistungsnachweise. Tagesberichte sind
 
 ## Roadmap
 
-Die folgenden Funktionen sind geplant und teilweise noch nicht implementiert.
+Überblick über umgesetzte und geplante Phasen (Stand 20.12.2026).
 
-| Phase | Geplante Funktionen | Status |
+| Phase | Funktionen | Status |
 |---|---|---|
 | 0 | Technische Grundlagen, Anmeldung, Datenbankmigrationen | Abgeschlossen |
 | 1 | Stammdaten, Artikel- und Positionsstamm | Abgeschlossen |
 | 2.1–2.3 | Angebotseditor, Kalkulation, PDF und JSON | Abgeschlossen |
-| 2.4 | Angebotsabgabe, Prüfung, Archivierung und Statusverwaltung | Implementiert, weitere Tests ausstehend |
+| 2.4 | Angebotsabgabe, Prüfung, Archivierung und Statusverwaltung | Implementiert |
 | 2.5 | Angebotsrevisionen und Nachträge | Implementiert |
 | 3.1 | Auftragsverwaltung, optionale Objekte (seit `0055` kundenunabhängig), direkte Regieaufträge, Rollen und Bearbeitungssperren | Implementiert |
 | 3.2 | Tagesberichte mit Zeiterfassung, Materialanforderungen, Fotos und Anhängen; einheitliche Listen mit Pagination und URL-Status | Implementiert |
@@ -111,15 +126,23 @@ Die folgenden Funktionen sind geplant und teilweise noch nicht implementiert.
 | 3.2.3 | PDF-Ausgabe für Rapporte, Aufmaße und Tagesberichte, digitale Kundenunterschrift, Rücklauf und Dokumentenarchiv | Implementiert; externe Ablage und E-Mail-Versand geplant |
 | 3.4.1 | Bestellungen: interne Bestellungen mit Bestell-PDF, extern erfasste Bestellungen, Liefer- und Zahlungsstatus, Lieferantenrechnungen, Ist-Kosten und Kostenverteilung auf Aufträge | Implementiert; E-Mail-Versand geplant |
 | 3.4.1.1 | Bestellungen als Vorgang: Auftragsbestätigungen, Lieferungen/Rücksendungen, Rechnungen/Gutschriften/Stornos, Zahlungen, Lieferantenanschrift | Implementiert |
+| 3.4.2 | Zentrale Dokumentenübersicht und geschäftsbezogene Anhänge | Implementiert |
+| 3.4.3 | Zeiterfassung mit Freigabe, Reisezeiten, Kilometern und Auslagen; Kostenstellen | Implementiert |
+| 3.4.4 | Mobiles Monteurs-Frontend (Zeiterfassung, Berichte, Rapporte, Aufmaße, Materialbedarf) | Implementiert |
 | 3.5 | Nachkalkulation und Soll-Ist-Vergleich | Geplant |
-| 3.6 | Abrechnungstracking | Geplant |
-| 4.1 | Einheitliche Kontaktverwaltung: vCard-basierte Kontakte, lokale Kontaktbücher, Kunden- und Lieferantenrollen (Basissystem) | Geplant |
-| 4.2 | Kontaktoberfläche mit Ansprechpartnern als eigenständigen Kontakten | Geplant |
-| 4.3 | Einheitliche Kontaktauswahl in Geschäftsvorgängen | Geplant |
-| 4.4 | Optionales Modul „CardDAV-Anbindung“: externe Kontaktbücher synchronisieren und bearbeiten | 4.4.1–4.4.2 implementiert (Verbindungen, Einbinden, lesender Abgleich); Schreiben geplant |
+| 3.6 | Abrechnungstracking (ohne Rechnungsstellung) | Geplant |
+| 3.7 | Lieferscheine mit PDF-Ausgabe | Geplant |
+| 4.1 | Einheitliche Kontaktverwaltung: vCard-basierte Kontakte, lokale Kontaktbücher, Kunden- und Lieferantenrollen (Basissystem) | Implementiert |
+| 4.2 | Kontaktoberfläche mit Ansprechpartnern als eigenständigen Kontakten | Implementiert |
+| 4.3 | Einheitliche Kontaktauswahl in Geschäftsvorgängen | Implementiert |
+| 4.4 | Optionales Modul „CardDAV-Anbindung“: externe Kontaktbücher synchronisieren und bearbeiten | Implementiert (Verbindungen, Einbinden, Abgleich, Schreiben mit ETags); offen: Verschieben zwischen externen Büchern |
 | 4.4.4 | Abschluss Kontaktverwaltung (ohne Dublettenverwaltung/Zusammenführen) | Implementiert (`0062`) |
 | 4.5 | Konsolidierung der bisherigen Kunden- und Lieferantenverwaltung | Implementiert |
 | 4.6 | Objektbezogene Ansprechpartner (Eigentümer, Betreiber, Hausmeister …) | Implementiert |
+| – | Persönliche Übersicht (Dashboard) und projektweites Designsystem „Werkbank“ | Implementiert |
+| 5.1–5.2 | Einsatzplanung und optionale CalDAV-Anbindung | Geplant |
+| 6.1–6.2 | Erweiterte Dokumentablage und optionales Kundenportal | Geplant |
+| 7.1–7.2 | Optionale Lexware-API und E-Mail-Versand | Geplant |
 
 Die Reihenfolge und der Funktionsumfang können sich während der Entwicklung ändern.
 
@@ -249,6 +272,12 @@ find app/public/assets -name '*.js' -print0 | xargs -0 -n1 node --check
 ```
 
 Dieselben Prüfungen laufen über den GitHub-Actions-Workflow `Quality`.
+
+In einer laufenden Docker-Installation (Container `kalkulationssoftware`) lassen sich die Tests ohne Eingriff in die Produktivdaten so ausführen:
+
+```bash
+docker exec -u www-data -w /var/www/app kalkulationssoftware php tests/run.php
+```
 
 ## Entwicklung
 

@@ -49,7 +49,7 @@ Vor einer Änderung sind die betroffenen Implementierungen und Dokumente zu lese
 
 ### Bekannte Dokumentationsabweichungen
 
-Stand 18.12.2026 gibt die Statustabelle in `docs/ROADMAP.md` den Implementierungsstand bis Migration `0064` (Versionsprüfung für Objekte; `0063` objektbezogene Ansprechpartner, Abschluss Kapitel 4) wieder; frühere Stände (u. a. Einsatzort je Zeitbuchung `0049`, Datenbereinigung `0050`, Statusrücknahme `0051`, Anmeldedrosselung `0052`, nachträgliche Objektzuordnung von Aufträgen `0053`, Nummernkreisverwaltung `0054`, kundenunabhängige Objekte `0055`). `docs/README.md` ist weniger detailliert und kann hinterherhinken. Verbleibende bekannte Abweichungen:
+Stand 20.12.2026 gibt die Statustabelle in `docs/ROADMAP.md` den Implementierungsstand bis Migration `0064` (Versionsprüfung für Objekte; `0063` objektbezogene Ansprechpartner, Abschluss Kapitel 4) sowie die migrationsfreien Ergänzungen danach (Übersicht/Dashboard, interner Positionsvermerk, Empfängerwechsel) wieder; der letzte vollständige PHP-Testlauf auf OMV (20.12.2026) war grün (307 Tests); frühere Stände (u. a. Einsatzort je Zeitbuchung `0049`, Datenbereinigung `0050`, Statusrücknahme `0051`, Anmeldedrosselung `0052`, nachträgliche Objektzuordnung von Aufträgen `0053`, Nummernkreisverwaltung `0054`, kundenunabhängige Objekte `0055`). `docs/README.md` ist weniger detailliert und kann hinterherhinken. Verbleibende bekannte Abweichungen:
 
 - `app/config/offer-schema-v1.json` bezeichnet `projectId` noch ausschließlich als UUID und bildet nicht alle später ergänzten Dokumentfelder ab. Der tatsächliche Import- und Speichervertrag ergibt sich aus `OfferValidator`, `OfferNormalizer`, `OfferService` und den Tests. Das Schema nicht isoliert als einzige Wahrheit behandeln.
 - Seit Migration `0057` (Phase 4.1) sind Kunden und Lieferanten Rollen (`customers`, `suppliers`) auf vCard-basierten Kontakten (`contacts`, `sabre/vobject`) in lokalen Kontaktbüchern; Ansprechpartner sind Personenkontakte mit `contact_relations`. Namen, Anschriften und Kommunikation nur über `ContactService`/`BusinessRoleService` schreiben und über `BusinessPartnerInfo` lesen. Die Altspalten und `customer_contacts`/`customer_addresses` sind eingefroren (nur Nachweis). Verbindlich: `docs/CONTACTS_CONCEPT.md` (Abweichungen Abschnitte 19 und 20). Seit Phase 4.2 (`0058`): Kontaktverwaltung über `ContactManagementService` (Rollen- und Buchrechte je Kontakt), Rollenlebenszyklus nur über `BusinessRoleService` (`role_ended_at` ⇒ `active = 0`, Trigger), Kontaktbücher über `ContactBookService`, Fotos über `ContactPhotoService` (GD). Seit Phase 4.4.4 (`0062`) bleibt die Kontaktverwaltung bewusst schlank: keine Dublettenverwaltung, kein Zusammenführen, keine automatische Bereinigung oder CRM-Funktionen (Pflege über CardDAV-Clients); Schreibfreigabe externer Bücher (`write_enabled`) ist vom Bürozugriff getrennt; kaufmännische Rollenfelder bleiben lokal (Abschnitt 27 des Konzepts).
@@ -182,6 +182,8 @@ Keine zweite Nummernlogik in einem Controller oder Frontend anlegen.
 - Berechnete Felder werden serverseitig erzeugt und nicht im kanonischen Entwurfs-/Export-JSON gespeichert.
 - Importierte Berechnungsergebnisse sind nicht vertrauenswürdig und werden verworfen; IDs und geschützte Dokumentidentität werden validiert.
 - Ein Schlepptext in einer Position ist ein unabhängiger Snapshot und wird nicht automatisch aus dem Stamm aktualisiert.
+- `position.internalNote` ist ein interner Vermerk: nur im internen Kalkulationsdruck, nie im Angebots-PDF; leere Werte werden beim Speichern weggelassen.
+- Listenfilter `status=awaiting` („In Entscheidung“): je Angebotskette der zuletzt abgegebene Stand, bis eine Folgerevision abgegeben, angenommen oder abgelehnt ist; ein Revisionsentwurf ersetzt ihn nicht. Der Filter `submitted` zeigt weiterhin nur die neueste Revision. Kennzahlen (z. B. Übersicht) und verlinkte Listen müssen denselben Filter nutzen.
 - JSON-Import in einen bestehenden Entwurf benötigt Vorschau, Bestätigung und aktuellen ETag.
 - Kunden-PDF und interne Kalkulations-PDF sind getrennte Ausgaben. Vertrauliche Kosten dürfen nie in den normalen Angebotsdruck gelangen.
 
@@ -431,6 +433,8 @@ Vor jeder Migration sind Upgrade-Pfad, Datenübernahme, Downtime/Locking, eindeu
 - `app/templates/partials/admin-nav.php`: gemeinsame vertikale Unternavigation für Stammdaten und Einstellungen (Gliederung, Rechte, Module zentral an dieser Stelle).
 - `app/templates/layout/mobile.php`, `app/public/assets/mobile.css`, `app/public/assets/mobile.js`: Layout und Hilfen des mobilen Frontends (siehe 4.19); nutzen `app.css` und die globalen Helfer weiter.
 - Lokale Lucide-SVGs liegen in `app/public/assets/icons/lucide`; keine CDN-Icons.
+- Kontakte in Vorgängen: Kontaktkarte als PHP-Partial `app/templates/partials/contact-card.php` (liefert eine Funktion) und gleiches Markup per `Calight.contactCard`; Kunden-/Lieferantennamen über `Calight.partnerLink` (Links `/customers/{id}` bzw. `/suppliers/{id}` leiten mit Buchrechtprüfung auf den Kontakt).
+- Startseite: `DashboardService` liest ausschließlich über die `page()`-Methoden der Fachdienste (gleiche Rechte, Sichtbarkeit und Filter wie die Modullisten); keine eigene Statuslogik, keine Angebots-JSONs. Gestaltung in `docs/ui-guidelines.md`, Abschnitt „Übersicht (Startseite)“.
 
 Vor einer neuen UI-Komponente vorhandene Helfer und CSS-Klassen durchsuchen und wiederverwenden.
 
@@ -448,7 +452,8 @@ Der aktuelle Standard aus Phase 3.2.1.2 gilt für Kunden, Objekte, Angebote, Auf
 - Karten und Tabellenzeilen dürfen den Datensatz öffnen. Redundante „Öffnen/Ansehen“-Aktionen vermeiden.
 - Aktionen innerhalb klickbarer Zeilen müssen die Zeilennavigation stoppen.
 - Bei vielen Nebenaktionen ein bestehendes Drei-Punkte-/Kontextmenü verwenden.
-- Breadcrumbs sind echte Links; letzter Eintrag ist die aktuelle Seite.
+- Breadcrumbs sind echte Links; letzter Eintrag ist die aktuelle Seite. Listen-/Übersichtsseiten: `.page-heading` ohne Kasten und ohne Brotkrümel; Detailseiten: Brotkrümel außerhalb, darunter die Kopfkarte (`section.card.order-header-card`).
+- Abschnittsüberschriften einheitlich (`.section-heading`, `.step-section-heading`) mit Icon im Kreis (`.section-icon`) statt Schrittnummern (der Angebotseditor behält seine nummerierten Abschnitte).
 - Leere, Lade-, Fehler-, Erfolg- und deaktivierte Zustände müssen verständlich sein.
 
 ### Listenstatus, Pagination und Sortierung
@@ -526,7 +531,7 @@ Im Bestand existieren einige sehr kompakte Einzeiler, besonders in jüngeren PHP
 
 - `app/tests/run.php` ist ein projektspezifischer Testläufer, kein PHPUnit.
 - `app/tests/Unit` prüft Kalkulation, Validierung, Normalisierung, Sicherheit und PDF-Bausteine.
-- `app/tests/Integration` prüft Migrationen, Persistenz, Stammdaten, Kunden/Objekte, Angebotsabgabe/-revision, Aufträge, Nachträge, Rechte/Sperren und Tagesberichte.
+- `app/tests/Integration` prüft Migrationen, Persistenz, Stammdaten, Kontakte/CardDAV, Objekte, Angebotsabgabe/-revision, Aufträge, Nachträge, Rechte/Sperren, Berichte, Aufmaße, Rapporte, Zeiterfassung, Bestellungen, Dokumente, Module, das mobile Frontend und die Übersicht (`DashboardTest`).
 - `app/tests/js` enthält Node-basierte JavaScript-Tests.
 - Composer-Script `test` ruft `php tests/run.php` auf.
 - GitHub Actions installiert Abhängigkeiten, validiert Composer, prüft PHP-Syntax, führt PHP-Tests und JS-Syntax aus, validiert Compose und baut das Image.

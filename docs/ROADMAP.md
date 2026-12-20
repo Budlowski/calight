@@ -15,7 +15,7 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 0 | Technische Grundlagen, Anmeldung, Migrationen | Abgeschlossen laut Entwicklungsstand |
 | 1 | Kunden, Projekte, Artikel- und Positionsstamm | Abgeschlossen laut Entwicklungsstand |
 | 2.1–2.3 | Angebotseditor, Kalkulation, PDF und JSON | Abgeschlossen laut Entwicklungsstand |
-| 2.4 | Angebotsabgabe, Validierung, Snapshot, archivierte PDF, Status | Implementiert; Integrationstests teilweise ausstehend |
+| 2.4 | Angebotsabgabe, Validierung, Snapshot, archivierte PDF, Status | Implementiert; Integrationstests für Abgabe, Archivierung und Revisionen vorhanden (`OfferSubmissionTest`, `OfferRevisionTest`) |
 | 2.5 | Angebotsrevisionen und Nachträge | Implementiert (Revisionen `0017`, Nachträge `0019`) |
 | 3.1 | Auftragsverwaltung, projektfreie Angebote, direkte Regieaufträge | Implementiert (`0018`), Rollen und Bearbeitungssperren (`0020`), Mitarbeiterzuordnung (`0048`), Statusrücknahme mit Prüfung offener Vorgänge (`0051`), nachträgliche Projektzuordnung mit Projektverlauf (`0053`) |
 | 3.2 | Tagesberichte und interne Ist-Erfassung | Implementiert: Mitarbeiter, Tagesberichte und berichtsbezogene Ist-Zeiten (`0021`); übergreifende Zeiterfassung seit Phase 3.4.3; Berichte ohne Auftrag (`0035`) |
@@ -42,10 +42,11 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 5.1–5.2 | Einsatzplanung und optionale CalDAV-Anbindung | Geplant |
 | 6.1–6.2 | Erweiterte Dokumentablage und optionales Kundenportal | Geplant |
 | 7.1–7.2 | Optionale Lexware-API und E-Mail-Versand | Geplant |
-| Übersicht | Persönliches Dashboard: Begrüßung mit Zusammenfassung, Kennzahlen mit gleich gefilterten Listen, gruppierter Handlungsbedarf, offene Vorgänge (Reiter „Alle“), eigene Arbeitswoche mit Wochenwechsel, zuletzt geändert; rollen- und modulabhängig, ausschließlich aus den bestehenden Modullisten (`DashboardService`). Neue Listenfilter: Angebote „In Entscheidung“ (`status=awaiting`: zuletzt abgegebener Stand je Angebotskette, bis eine Folgerevision abgegeben, angenommen oder abgelehnt ist), Aufträge „Laufend“ (`active`), Bestellungen „Nicht vollständig geliefert“ (`delivery=open`) | Implementiert (ohne Migration); PHP-Tests (`DashboardTest`) auf OMV ausstehend; Angebotsgültigkeit, persönlicher Bearbeitungsverlauf und Umsatzstatistik bewusst nicht enthalten |
+| Übersicht | Persönliches Dashboard: Begrüßung mit Zusammenfassung, Kennzahlen mit gleich gefilterten Listen, gruppierter Handlungsbedarf, offene Vorgänge (Reiter „Alle“), eigene Arbeitswoche mit Wochenwechsel, zuletzt geändert; rollen- und modulabhängig, ausschließlich aus den bestehenden Modullisten (`DashboardService`). Neue Listenfilter: Angebote „In Entscheidung“ (`status=awaiting`: zuletzt abgegebener Stand je Angebotskette, bis eine Folgerevision abgegeben, angenommen oder abgelehnt ist), Aufträge „Laufend“ (`active`), Bestellungen „Nicht vollständig geliefert“ (`delivery=open`) | Implementiert (ohne Migration); PHP-Tests inkl. `DashboardTest` auf OMV bestanden (20.12.2026, 307 Tests); Angebotsgültigkeit, persönlicher Bearbeitungsverlauf und Umsatzstatistik bewusst nicht enthalten |
+| Angebot | Interner Positionsvermerk (`position.internalNote`, nur im Kalkulationsdruck), Empfängerwechsel regulärer Entwürfe (`docs/CONTACTS_CONCEPT.md` Abschnitt 33), Textelemente im Positionsraster des Editors | Implementiert (ohne Migration); PHP-Tests auf OMV bestanden (20.12.2026, 307 Tests) |
 | UX | Projektweite Vereinheitlichung von Layout, Navigation und Aktionen | Umgesetzt (Regeln in `docs/ui-guidelines.md`); offene Einzelpunkte dort dokumentiert |
-| Admin | Benutzer/Mitarbeiter (`0047`), Datenbereinigung und Produktivstatus (`0050`), Anmeldedrosselung (`0052`), Nummernkreisverwaltung mit Änderungsverlauf (`0054`) | Implementiert; Laufzeittests auf OMV ausstehend |
-| Objekte | Universelle, kundenunabhängige Objektverwaltung ersetzt die Projektverwaltung (`0055`) | Implementiert; PHP-Tests auf OMV ausstehend |
+| Admin | Benutzer/Mitarbeiter (`0047`), Datenbereinigung und Produktivstatus (`0050`), Anmeldedrosselung (`0052`), Nummernkreisverwaltung mit Änderungsverlauf (`0054`) | Implementiert; PHP-Tests auf OMV bestanden (20.12.2026, 307 Tests) |
+| Objekte | Universelle, kundenunabhängige Objektverwaltung ersetzt die Projektverwaltung (`0055`) | Implementiert; PHP-Tests auf OMV bestanden (20.12.2026, 307 Tests) |
 
 ## Fachliche Grundregeln
 
