@@ -588,7 +588,7 @@ Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanaly
 
 **Geänderte Reihenfolge (20.12.2026):** 5.4 (Rapportabrechnung) wurde vor 5.3 umgesetzt. Aus 5.3 vorgezogen sind nur die Grundlagen für spätere Korrektur- und Freigabelogik (Verbrauch aus Belegzeilen und Zuordnungen, Aufhebung nur als Gegenbuchung); die vollständige Gutschriften- und Stornoverwaltung bleibt Teil von 5.3.
 
-**Spätere Ausbauten (nicht Teil von Phase 5):** operativer Auftragsstatus „Storniert“ (E1, erfordert Neuaufbau der Tabelle `orders`); Verrechnungssätze für Regieleistungen (E18).
+**Spätere Ausbauten (nicht Teil von Phase 5):** operativer Auftragsstatus „Storniert“ (E1, erfordert Neuaufbau der Tabelle `orders`); Verrechnungssätze für Regieleistungen (E18); zentrale chronologische Auftragshistorie: Ausbau des heutigen Auftragsverlaufs (Statusänderungen) zu einer Zeitleiste aller Vorgänge des Auftrags – Aufmaße, Rapporte, Tagesberichte, Nachträge, Abrechnungen, Korrekturen und Statusänderungen – mit direkten Verlinkungen; Einträge nur gemäß den Leserechten des jeweiligen Vorgangs (z. B. Abrechnungen nur mit `billing.read`, Werte nur mit `commercial.read`). Noch nicht umgesetzt.
 
 **Perspektive:** Optionale, austauschbare Schnittstellen zu Buchhaltungssoftware (Phase 9.1) erst nach Abschluss von Phase 5: zunächst lesender Abgleich von Belegdaten, später ggf. Übertragung vorbereiteter Abrechnungen als Entwurf.
 

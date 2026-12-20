@@ -1453,3 +1453,18 @@ Ein Auftrag, den ein Monteur beim Einreichen eines Rapports automatisch anlegt, 
 - „Rapporte übernehmen“ ist nur aktiv, wenn übernehmbare Rapportleistungen vorliegen; sonst ist die Aktion deaktiviert und mit Hinweis versehen.
 - Eine einzelne weitere Aktion im Aufmaß steht direkt als Schaltfläche da.
 - Ungültige Icon-Namen (`alert-triangle`, `list-checks`) wurden ersetzt.
+
+### 23.8 Feinschliff
+
+- Der Auftragskopf zeigt den kaufmännischen Status für Berechtigte (`commercial.read`) unabhängig vom operativen Status. Ohne Objekt steht dort „–“.
+- „Prognostizierter Auftragswert“ ersetzt „Prognose Endwert“.
+- Die Positionsanzahl erscheint als „x vollständig · y teilweise · z offen“.
+- Erfasste und festgeschriebene Stunden stehen in getrennten Zeilen.
+- Das Leistungsverzeichnis hat eine Aktion „Zurücksetzen“ bei aktiver Suche oder aktivem Filter. Der Versatz des fixierten Tabellenkopfs folgt der tatsächlichen Höhe der Werkzeugleiste.
+- Der Bereich „Ausführung“ hat nur noch die Kurzübersicht. Die Aktionen stehen ausschließlich in den Abschnittsköpfen.
+- Abrechnungseditor bei ungeprüftem Abrechnungsstand:
+  - Ein Hinweis erklärt die Sperre von „Rapporte übernehmen“.
+  - Die Aktion „Abrechnungsstand prüfen“ öffnet den Reiter „Abrechnung“ des Auftrags in einem neuen Tab, damit der Entwurf erhalten bleibt.
+  - Bei Rückkehr wird erneut geprüft.
+  - Die Sperre selbst ist unverändert.
+- Hinweise auf Entwicklungsphasen wurden aus der Oberfläche entfernt (Regel in `AGENTS.md`, Abschnitt 7).

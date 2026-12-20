@@ -509,6 +509,11 @@ Seit Phase 3.2.1.3 gilt für die fünf Übersichten:
 - Abgegebene/angenommene/abgelehnte Dokumente sauber read-only rendern; keine verbliebenen Event-Handler dürfen lokale Inhaltsänderungen verursachen.
 - Serverberechnung bleibt autoritativ; asynchrone Antworten dürfen neueren oder wiederhergestellten Zustand nicht überschreiben.
 
+### Texte der Benutzeroberfläche
+
+- Keine Hinweise auf Entwicklungsphasen, Roadmap oder geplante Funktionen in der Oberfläche (z. B. „folgt in Phase 5.5“). Entwicklungsstände und technische Planungen gehören ausschließlich in die Dokumentation unter `docs/`.
+- Gesperrte oder deaktivierte Aktionen nennen nach Möglichkeit den Grund und einen konkreten Lösungsweg, möglichst als direkte Aktion, ohne ungespeicherte Eingaben zu gefährden (z. B. Ziel in neuem Tab öffnen). Fachliche Sperren und Berechtigungen bleiben dabei unverändert.
+
 ## 8. Coding- und Architekturregeln
 
 ### Verbindlich für neuen oder geänderten Code
