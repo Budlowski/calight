@@ -192,7 +192,7 @@ final readonly class Bootstrap
             new SettingsController($view,$settingsService,new OperationalSettingsService($this->pdo,$modules),$modules),
             $offerPdfService,
             new InternalCalculationPdfService($this->pdo,$documentSettingsRepository,new OfferValidator(),$offerCalculator),
-            new OrderController($view,$orderService,$dailyReportService,$materialRequestService,$measurementService,$workReportService,$purchaseOrderService,$modules),
+            new OrderController($view,$orderService,$dailyReportService,$materialRequestService,$measurementService,$workReportService,$purchaseOrderService,$modules,$billingService),
             new DocumentLockController($documentLockService),
             $documentLockService,
             new UserAccessController($userAccess=new UserAccessService($userRepository,$this->pdo,$employeeRepository),$view),

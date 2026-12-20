@@ -401,6 +401,12 @@ final readonly class WorkReportService
             } else {
                 $bookings->syncWorkReport($id, (string) $actor['id'], $now);
             }
+            // Erster verbindlicher Leistungsnachweis: Auftrag „Offen“ → „In Bearbeitung“ (Phase 5.4.1).
+            // Ausnahme: beim Einreichen automatisch angelegte Regieaufträge bleiben offen; ihre Freigabe
+            // bleibt Sache des Büros (Sichtbarkeitsregel für Monteure).
+            if ($createdOrder === null) {
+                OrderWorkRules::startExecution($this->pdo, (string) $report['order_id'], (string) $actor['id'], 'Automatisch: Rapport ' . $number . ' eingereicht');
+            }
             $this->pdo->commit();
         } catch (Throwable $exception) {
             if ($this->pdo->inTransaction()) {

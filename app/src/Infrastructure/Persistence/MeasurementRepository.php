@@ -84,10 +84,24 @@ final readonly class MeasurementRepository
     /** Kundenanschrift und Objekt für die Dokumentausgabe. @return array<string,mixed> */
     public function documentContext(string $id): array
     {
-        $statement = $this->pdo->prepare('SELECT c.id AS customer_id, c.customer_number, p.project_number, p.name AS project_name
+        $statement = $this->pdo->prepare('SELECT c.id AS customer_id, c.customer_number, p.project_number, p.name AS project_name,
+                p.site_street, p.site_house_number, p.site_postal_code, p.site_city, p.site_address,
+                o.source_offer_id, (SELECT COALESCE(r.offer_number, root.offer_number) FROM offers r LEFT JOIN offers root ON root.id = r.revision_root_id
+                    WHERE r.id = o.source_offer_id) AS source_offer_number
             FROM measurements m JOIN orders o ON o.id = m.order_id JOIN customers c ON c.id = o.customer_id
             LEFT JOIN projects p ON p.id = o.project_id WHERE m.id = :id');
         $statement->execute(['id' => $id]);
+        $row = $statement->fetch();
+        return is_array($row) ? WorkReportRepository::withCustomerAddress($this->pdo, $row) : [];
+    }
+
+    /** Kundenanschrift, Objekt und Einsatzort eines Auftrags (Gesamtaufmaß). @return array<string,mixed> */
+    public function orderDocumentContext(string $orderId): array
+    {
+        $statement = $this->pdo->prepare('SELECT c.id AS customer_id, c.customer_number, p.project_number, p.name AS project_name,
+                p.site_street, p.site_house_number, p.site_postal_code, p.site_city, p.site_address
+            FROM orders o JOIN customers c ON c.id = o.customer_id LEFT JOIN projects p ON p.id = o.project_id WHERE o.id = :id');
+        $statement->execute(['id' => $orderId]);
         $row = $statement->fetch();
         return is_array($row) ? WorkReportRepository::withCustomerAddress($this->pdo, $row) : [];
     }
@@ -127,6 +141,25 @@ final readonly class MeasurementRepository
         return $statement->fetchAll();
     }
 
+    /**
+     * Positionsmengen aller abgeschlossenen Aufmaße eines Auftrags mit Aufmaßangaben, in
+     * Abschlussreihenfolge (Gesamtaufmaß, Beiträge je Position im Leistungsverzeichnis).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function completedItems(string $orderId): array
+    {
+        $statement = $this->pdo->prepare("SELECT i.source_type, i.source_id, i.node_id, i.quantity, i.line_total, i.overrun_confirmed,
+                m.id AS measurement_id, m.measurement_number, m.title, m.measurement_date, m.service_from, m.service_to,
+                m.completed_at, m.correction_of_id, c.measurement_number AS corrected_number
+            FROM measurement_items i JOIN measurements m ON m.id = i.measurement_id
+            LEFT JOIN measurements c ON c.id = m.correction_of_id
+            WHERE m.order_id = :order AND m.status = 'completed'
+            ORDER BY m.completed_at, length(m.measurement_number), m.measurement_number, i.sort_order");
+        $statement->execute(['order' => $orderId]);
+        return $statement->fetchAll();
+    }
+
     /** @return list<array<string,mixed>> */
     public function sourceTotals(string $measurementId): array
     {
@@ -159,11 +192,13 @@ final readonly class MeasurementRepository
     }
 
     /** Ändert einen Entwurf nur bei passender Version (optimistischer Konkurrenzschutz). */
-    public function updateDraft(string $id, int $version, string $title, string $date, string $notes, string $updatedAt): bool
+    public function updateDraft(string $id, int $version, string $title, string $date, string $notes, string $updatedAt, ?string $serviceFrom = null, ?string $serviceTo = null): bool
     {
         $statement = $this->pdo->prepare("UPDATE measurements SET title = :title, measurement_date = :date, notes = :notes,
+            service_from = :service_from, service_to = :service_to,
             version = version + 1, updated_at = :updated_at WHERE id = :id AND version = :version AND status = 'draft'");
-        $statement->execute(['title' => $title, 'date' => $date, 'notes' => $notes, 'updated_at' => $updatedAt, 'id' => $id, 'version' => $version]);
+        $statement->execute(['title' => $title, 'date' => $date, 'notes' => $notes, 'service_from' => $serviceFrom, 'service_to' => $serviceTo,
+            'updated_at' => $updatedAt, 'id' => $id, 'version' => $version]);
         return $statement->rowCount() === 1;
     }
 

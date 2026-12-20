@@ -541,6 +541,10 @@ final readonly class DailyReportService
                 (new ReportTimeBookings($this->pdo))->syncDailyReport((string) $report['id'], (string) $actor['id'], $now);
             }
             $this->event((string) $report['id'], $action, $reason, $actor, $now);
+            if ($action === 'submit' && ($report['order_id'] ?? null) !== null) {
+                // Erster verbindlicher Leistungsnachweis: Auftrag „Offen“ → „In Bearbeitung“ (Phase 5.4.1).
+                OrderWorkRules::startExecution($this->pdo, (string) $report['order_id'], (string) $actor['id'], 'Automatisch: Tagesbericht eingereicht');
+            }
             $this->pdo->commit();
         } catch (Throwable $exception) {
             if ($this->pdo->inTransaction()) {

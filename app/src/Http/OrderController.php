@@ -8,6 +8,7 @@ use App\Application\MeasurementService;
 use App\Application\WorkReportService;
 use App\Application\PurchaseOrderService;
 use App\Application\ModuleService;
+use App\Application\BillingService;
 use App\Domain\Order\OrderOpenItemsException;
 use App\Domain\Order\OrderValidationException;
 use App\Security\ConfidentialDataFilter;
@@ -15,7 +16,7 @@ use App\View\View;
 use JsonException;
 final readonly class OrderController
 {
- public function __construct(private View $view,private OrderService $service,private ?DailyReportService $dailyReports=null,private ?MaterialRequestService $materialRequests=null,private ?MeasurementService $measurements=null,private ?WorkReportService $workReports=null,private ?PurchaseOrderService $purchaseOrders=null,private ?ModuleService $modules=null){}
+ public function __construct(private View $view,private OrderService $service,private ?DailyReportService $dailyReports=null,private ?MaterialRequestService $materialRequests=null,private ?MeasurementService $measurements=null,private ?WorkReportService $workReports=null,private ?PurchaseOrderService $purchaseOrders=null,private ?ModuleService $modules=null,private ?BillingService $billing=null){}
  public function register(Router $r):void{
   $r->add('GET','/orders',fn():Response=>$this->page(fn()=> $this->view->render('orders/index',$this->service->referenceData())));
   $r->add('GET','/orders/{id}',fn(Request $q,array $p):Response=>$this->page(fn()=>$this->show((string)$p['id'])));
@@ -59,8 +60,16 @@ final readonly class OrderController
   $purchasePage=$this->purchaseOrders!==null&&Session::can('purchases.read')?$this->purchaseOrders->page(['order'=>$id,'per_page'=>'25'],$actor):null;
   $purchaseCosts=$purchasePage!==null&&Session::can('costs.read')?$this->purchaseOrders?->costsByOrder($id,$actor):null;
   $measurementOverview=$this->measurements!==null&&Session::can('measurements.read')?$this->measurements->forOrder($id,$actor):null;
+  // Phase 5.4.1: Leistungsverzeichnis und Leistungsstand aus der zentralen Berechnung (OrderProgress).
+  $orderProgress=$measurementOverview!==null&&$measurementOverview['measurable']?$this->measurements?->orderProgress($id,$actor):null;
+  // Abrechnungskennzahlen für die Übersicht aus demselben Dienst wie der Reiter „Abrechnung“.
+  $billingOverview=null;
+  if($this->billing!==null&&Session::can('billing.read')&&Session::can('commercial.read')){try{$billingOverview=$this->billing->orderOverview($id,$actor);}catch(OrderValidationException|AccessDeniedException){$billingOverview=null;}}
+  // Kalkulierte Stunden und Kosten der Auftragsgrundlage (interne Kalkulation): nur mit costs.read.
+  $analysis=is_array($order['basis']['calculation']['analysis']??null)?$order['basis']['calculation']['analysis']:null;
+  $planned=Session::can('costs.read')&&$analysis!==null?['hours'=>(string)($analysis['laborHours']??'0'),'costs'=>(string)($analysis['totalCosts']??'0'),'complete'=>(bool)($analysis['complete']??true)]:null;
   // Ohne commercial.read (Monteure) keine Preise, Auftrags-, Nachtrags- und Aufmaßsummen – auch nicht im HTML.
-  if(!Session::can('commercial.read')){$order=ConfidentialDataFilter::salesValues($order);if($measurementOverview!==null)$measurementOverview=ConfidentialDataFilter::salesValues($measurementOverview);}
+  if(!Session::can('commercial.read')){$order=ConfidentialDataFilter::salesValues($order);if($measurementOverview!==null)$measurementOverview=ConfidentialDataFilter::salesValues($measurementOverview);if($orderProgress!==null)$orderProgress=ConfidentialDataFilter::salesValues($orderProgress);}
   return$this->view->render('orders/show',[
    'order'=>$order,
    'orderProjects'=>$orderProjects,
@@ -70,6 +79,9 @@ final readonly class OrderController
    'materialRequests'=>$this->materialRequests?->openForOrder($id,$actor)??[],
    'workReports'=>$this->workReports!==null&&Session::can('workreports.read')?$this->workReports->forOrder($id,$actor):null,
    'measurementOverview'=>$measurementOverview,
+   'orderProgress'=>$orderProgress,
+   'billingOverview'=>$billingOverview,
+   'plannedEffort'=>$planned,
    'orderHours'=>$hours,
    'purchaseOrders'=>$purchasePage,
    'purchaseCosts'=>$purchaseCosts,

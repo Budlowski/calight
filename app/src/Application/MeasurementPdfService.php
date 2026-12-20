@@ -4,22 +4,33 @@ declare(strict_types=1);
 
 namespace App\Application;
 
+use App\Http\AccessDeniedException;
 use App\Infrastructure\Pdf\PdfNumberFormatter;
 use App\Infrastructure\Persistence\DocumentSettingsRepository;
 use App\Infrastructure\Persistence\MeasurementRepository;
+use App\Security\RolePermissions;
 use Brick\Math\BigDecimal;
 use DateTimeImmutable;
 
 /**
- * PDF eines Aufmaßes mit Titel-/Positionshierarchie und Mengenfortschritt.
+ * PDFs zu Aufmaßen (Phase 3.3, überarbeitet in Phase 5.4.1).
  *
- * Verwendet ausschließlich die vorhandenen Werte aus MeasurementService::detail()
- * (Snapshots, festgeschriebene Summen); es wird nichts neu berechnet.
- * Abgeschlossene Aufmaße werden einmal erzeugt und archiviert; Entwürfe nur als
- * Vorschau mit Wasserzeichen.
+ * - Aufmaßnachweis: Mengen ohne Preise (auch für Monteure).
+ * - Bewertetes Aufmaß: zusätzlich Einzelpreise, Beträge, Titelsummen, anteiliger Nachlass/Aufschlag
+ *   und Nettosumme (nur mit commercial.read).
+ * - Gesamtaufmaß eines Auftrags: kumuliert aus abgeschlossenen Aufmaßen (optional bis zu einem
+ *   Aufmaß oder Stichtag), mit nachvollziehbaren Teilaufmaßen; als Nachweis oder bewertet.
+ *
+ * Verwendet ausschließlich die Werte aus MeasurementService (Snapshots, festgeschriebene Summen,
+ * zentrale Leistungsstandsberechnung OrderProgress); es wird nichts neu kalkuliert.
+ * Abgeschlossene Einzelaufmaße werden je Stand archiviert; Entwürfe nur als Vorschau mit
+ * Wasserzeichen. Das Gesamtaufmaß ist eine Auswertung mit Stand und wird nicht archiviert.
  */
 final readonly class MeasurementPdfService
 {
+    /** Layoutstand der archivierten Einzelaufmaße; frühere Archivstände bleiben unverändert abrufbar. */
+    private const LAYOUT = 'v2';
+
     public function __construct(
         private MeasurementService $measurements,
         private MeasurementRepository $repository,
@@ -35,16 +46,15 @@ final readonly class MeasurementPdfService
         if ($measurement['status'] !== 'completed') {
             return ['pdf' => $this->render($measurement, 'ENTWURF'), 'fileName' => 'Aufmass_Entwurf.pdf'];
         }
-        // Abgeschlossene Aufmaße sind unveränderlich: ein Stand je Aufmaß.
-        $state = hash('sha256', $measurement['id'] . '|' . $measurement['measurementNumber'] . '|' . $measurement['completedAt'] . '|' . $measurement['netTotal']);
-        $fileName = 'Aufmass_' . preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) $measurement['measurementNumber']) . '.pdf';
+        // Abgeschlossene Aufmaße sind unveränderlich: ein Stand je Aufmaß und Layout.
+        $state = hash('sha256', self::LAYOUT . '|' . $measurement['id'] . '|' . $measurement['measurementNumber'] . '|' . $measurement['completedAt'] . '|' . $measurement['netTotal']);
+        $fileName = 'Aufmass_' . $this->safe((string) $measurement['measurementNumber']) . '.pdf';
         $document = $this->archive->fetchOrCreate('measurement', $id, $state, $fileName, fn (): string => $this->render($measurement, null), (string) $actor['id']);
         return ['pdf' => $document['pdf'], 'fileName' => $document['fileName']];
     }
 
     /**
-     * Aufmaßnachweis ohne Preise (auch für Monteure): gleiche Darstellung von Kopf, Positionen und
-     * Mengen, aber ohne Summenteil und Bewertungshinweis. Abgeschlossene Aufmaße werden je Stand
+     * Aufmaßnachweis ohne Preise (auch für Monteure). Abgeschlossene Aufmaße werden je Stand
      * archiviert (eigener Prüfwert, unabhängig vom bewerteten PDF); Entwürfe nur mit Wasserzeichen.
      *
      * @param array<string,mixed> $actor
@@ -56,10 +66,27 @@ final readonly class MeasurementPdfService
         if ($measurement['status'] !== 'completed') {
             return ['pdf' => $this->render($measurement, 'ENTWURF', false), 'fileName' => 'Aufmassnachweis_Entwurf.pdf'];
         }
-        $state = hash('sha256', 'proof|' . $measurement['id'] . '|' . $measurement['measurementNumber'] . '|' . $measurement['completedAt']);
-        $fileName = 'Aufmassnachweis_' . preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) $measurement['measurementNumber']) . '.pdf';
+        $state = hash('sha256', 'proof|' . self::LAYOUT . '|' . $measurement['id'] . '|' . $measurement['measurementNumber'] . '|' . $measurement['completedAt']);
+        $fileName = 'Aufmassnachweis_' . $this->safe((string) $measurement['measurementNumber']) . '.pdf';
         $document = $this->archive->fetchOrCreate('measurement', $id, $state, $fileName, fn (): string => $this->render($measurement, null, false), (string) $actor['id']);
         return ['pdf' => $document['pdf'], 'fileName' => $document['fileName']];
+    }
+
+    /**
+     * Gesamtaufmaß eines Auftrags (kumuliert, nicht archiviert).
+     *
+     * @param array<string,mixed> $actor
+     * @param array{until?:string,date?:string,signatures?:bool} $options
+     * @return array{pdf:string,fileName:string}
+     */
+    public function orderSummary(string $orderId, array $actor, bool $priced, array $options = []): array
+    {
+        if ($priced && !RolePermissions::allows((string) ($actor['role'] ?? ''), 'commercial.read')) {
+            throw new AccessDeniedException('commercial.read');
+        }
+        $progress = $this->measurements->orderProgress($orderId, $actor, $options);
+        $fileName = ($priced ? 'Gesamtaufmass_bewertet_' : 'Gesamtaufmass_') . $this->safe($progress['orderNumber']) . '.pdf';
+        return ['pdf' => $this->renderSummary($progress, $priced, (bool) ($options['signatures'] ?? false)), 'fileName' => $fileName];
     }
 
     /** @param array<string,mixed> $measurement @param bool $priced false: Aufmaßnachweis ohne Beträge */
@@ -68,39 +95,40 @@ final readonly class MeasurementPdfService
         $numbers = new PdfNumberFormatter();
         $context = $this->repository->documentContext((string) $measurement['id']);
         $pdf = new LetterheadPdf($this->settings->get(), $watermark);
-        $pdf->begin(
-            ($measurement['correctionOfId'] ? 'Korrekturaufmaß' : 'Aufmaß') . ($priced ? '' : 'nachweis'),
-            (string) $measurement['title'],
-            [
-                (string) $measurement['customerName'],
-                trim(($context['street'] ?? '') . ' ' . ($context['house_number'] ?? '')),
-                trim(($context['postal_code'] ?? '') . ' ' . ($context['city'] ?? '')),
-            ],
-            [
-                ['Aufmaßnummer', (string) ($measurement['measurementNumber'] ?? 'Entwurf')],
-                ['Aufmaßdatum', (new DateTimeImmutable((string) $measurement['measurementDate']))->format('d.m.Y')],
-                ['Kundennummer', (string) ($context['customer_number'] ?? '')],
-                ['Auftrag', trim($measurement['orderNumber'] . ' · ' . $measurement['orderTitle'])],
-                ['Objekt', ($context['project_number'] ?? null) ? trim($context['project_number'] . ' · ' . $context['project_name']) : ''],
-                ['Korrektur zu', (string) ($measurement['correctedNumber'] ?? '')],
-            ],
-        );
-        $pdf->paragraph('Aufgeführt sind die in diesem Aufmaß erfassten Mengen. „Bisher“ umfasst die vor diesem Aufmaß abgeschlossenen Aufmaße, „Gesamt“ den Stand einschließlich dieses Aufmaßes.', null, false, '.35 .4 .45');
+        $label = ($measurement['correctionOfId'] ? 'Korrekturaufmaß' : 'Aufmaß') . ($priced ? ' (bewertet)' : 'nachweis');
+        $pdf->begin($label, (string) $measurement['title'], $this->recipient((string) $measurement['customerName'], $context), [
+            ['Aufmaßnummer', (string) ($measurement['measurementNumber'] ?? 'Entwurf')],
+            ['Aufmaßdatum', $this->date((string) $measurement['measurementDate'])],
+            ['Leistungszeitraum', $this->period($measurement['serviceFrom'] ?? null, $measurement['serviceTo'] ?? null)],
+            ['Kundennummer', (string) ($context['customer_number'] ?? '')],
+            ['Auftrag', (string) $measurement['orderNumber']],
+            ['Angebot', (string) ($context['source_offer_number'] ?? '')],
+            ['Korrektur zu', (string) ($measurement['correctedNumber'] ?? '')],
+        ]);
+        $pdf->facts([
+            ['Auftrag', (string) $measurement['orderTitle']],
+            ['Objekt', $this->objectText($context)],
+            ['Einsatzort', $this->siteText($context)],
+        ]);
+        $pdf->paragraph('„Bisher“ umfasst die vor diesem Aufmaß abgeschlossenen Aufmaße, „Gesamt“ den Stand einschließlich dieses Aufmaßes. Aufgeführt sind nur Positionen mit Menge in diesem Aufmaß.', null, false, '.35 .4 .45');
         if (trim((string) ($measurement['notes'] ?? '')) !== '') {
             $pdf->paragraph((string) $measurement['notes']);
         }
 
-        $columns = [
-            ['label' => 'Pos.', 'width' => 45],
-            ['label' => 'Leistung', 'width' => 185, 'wrap' => 40],
-            ['label' => 'Einheit', 'width' => 40],
-            ['label' => 'Vereinbart', 'width' => 60, 'align' => 'right'],
-            ['label' => 'Bisher', 'width' => 55, 'align' => 'right'],
-            ['label' => 'Dieses Aufmaß', 'width' => 60, 'align' => 'right'],
-            ['label' => 'Gesamt', 'width' => 60, 'align' => 'right'],
-        ];
+        $columns = $priced
+            ? [
+                ['label' => 'Pos.', 'width' => 38], ['label' => 'Leistung', 'width' => 142, 'wrap' => 30], ['label' => 'Einh.', 'width' => 30],
+                ['label' => 'Vereinbart', 'width' => 50, 'align' => 'right'], ['label' => 'Bisher', 'width' => 45, 'align' => 'right'],
+                ['label' => 'Dieses Aufm.', 'width' => 52, 'align' => 'right'], ['label' => 'Gesamt', 'width' => 46, 'align' => 'right'],
+                ['label' => 'EP', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag', 'width' => 52, 'align' => 'right'],
+            ]
+            : [
+                ['label' => 'Pos.', 'width' => 45], ['label' => 'Leistung', 'width' => 185, 'wrap' => 40], ['label' => 'Einheit', 'width' => 40],
+                ['label' => 'Vereinbart', 'width' => 60, 'align' => 'right'], ['label' => 'Bisher', 'width' => 55, 'align' => 'right'],
+                ['label' => 'Dieses Aufmaß', 'width' => 60, 'align' => 'right'], ['label' => 'Gesamt', 'width' => 60, 'align' => 'right'],
+            ];
         foreach ($measurement['sources'] as $source) {
-            $rows = $this->rows($source['nodes'], 0, $numbers);
+            [$rows] = $this->rows($source['nodes'], 0, $numbers, $priced);
             if ($rows === []) {
                 continue;
             }
@@ -110,57 +138,246 @@ final readonly class MeasurementPdfService
 
         if ($priced && $measurement['totals'] !== []) {
             $pdf->section('Summen', 60);
-            $rows = array_map(static fn (array $total): array => ['cells' => [
-                (string) $total['label'], $numbers->money((string) $total['itemsTotal']),
-                !BigDecimal::of((string) $total['adjustmentAmount'])->isZero() ? $numbers->money((string) $total['adjustmentAmount']) : '–', $numbers->money((string) $total['netTotal']),
-            ]], $measurement['totals']);
-            if ($measurement['netTotal'] !== null) {
-                $rows[] = ['cells' => ['Gesamt netto', '', '', $numbers->money((string) $measurement['netTotal'])], 'bold' => true];
+            $rows = [];
+            foreach ($measurement['totals'] as $total) {
+                $rows[] = ['cells' => [(string) $total['label'], $numbers->money((string) $total['itemsTotal'])]];
+                if (!BigDecimal::of((string) $total['adjustmentAmount'])->isZero()) {
+                    $rows[] = ['cells' => ['Nachlass/Aufschlag anteilig auf Normalpositionen', $numbers->money((string) $total['adjustmentAmount'])], 'muted' => true];
+                }
             }
+            $net = $measurement['netTotal'] ?? $this->sum(array_column($measurement['totals'], 'netTotal'));
+            $rows[] = ['cells' => ['Nettosumme dieses Aufmaßes', $numbers->money((string) $net)], 'bold' => true];
+            $pdf->table([['label' => 'Grundlage', 'width' => 400, 'wrap' => 85], ['label' => 'Netto', 'width' => 105, 'align' => 'right']], $rows);
+            $pdf->paragraph('Bewertung zu den verbindlichen Einzelpreisen der Auftragsgrundlage bzw. der angenommenen Nachträge. Beträge zuzüglich gesetzlicher Umsatzsteuer.', null, false, '.35 .4 .45');
+        }
+        return $pdf->output();
+    }
+
+    /** @param array<string,mixed> $progress */
+    private function renderSummary(array $progress, bool $priced, bool $signatures): string
+    {
+        $numbers = new PdfNumberFormatter();
+        $context = $this->repository->orderDocumentContext((string) $progress['orderId']);
+        $pdf = new LetterheadPdf($this->settings->get(), null);
+        $stand = $progress['date'] !== null ? 'Stichtag ' . $this->date((string) $progress['date']) : 'Stand ' . (new DateTimeImmutable())->format('d.m.Y');
+        $last = $progress['measurements'] !== [] ? end($progress['measurements']) : null;
+        $pdf->begin($priced ? 'Gesamtaufmaß (bewertet)' : 'Gesamtaufmaß', (string) $progress['orderTitle'], $this->recipient((string) $progress['customerName'], $context), [
+            ['Auftrag', (string) $progress['orderNumber']],
+            ['Angebot', (string) ($progress['sourceOfferNumber'] ?? '')],
+            ['Kundennummer', (string) ($context['customer_number'] ?? '')],
+            ['Stand', $progress['until'] !== null && $last !== null ? 'nach ' . $last['measurementNumber'] : $stand],
+            ['Leistungszeitraum', $this->period($progress['period']['from'], $progress['period']['to'])],
+        ]);
+        $pdf->facts([['Objekt', $this->objectText($context)], ['Einsatzort', $this->siteText($context)]]);
+        $pdf->paragraph('Kumulierte Mengen aller einbezogenen abgeschlossenen Aufmaße einschließlich Korrekturaufmaßen. Das Gesamtaufmaß erzeugt keine eigenen Mengen. „Rest“ ist die noch nicht aufgemessene vereinbarte Menge, „Mehr“ die über die vereinbarte Menge hinaus aufgemessene Menge.', null, false, '.35 .4 .45');
+
+        $pdf->section('Einbezogene Teilaufmaße', 50);
+        if ($progress['measurements'] === []) {
+            $pdf->paragraph('Keine abgeschlossenen Aufmaße im gewählten Stand.');
+        } else {
             $pdf->table([
-                ['label' => 'Grundlage', 'width' => 235, 'wrap' => 50],
-                ['label' => 'Positionen', 'width' => 90, 'align' => 'right'],
-                ['label' => 'Nachlass/Aufschlag', 'width' => 90, 'align' => 'right'],
-                ['label' => 'Netto', 'width' => 90, 'align' => 'right'],
-            ], $rows);
-            $pdf->paragraph('Bewertung zu den verbindlichen Einzelpreisen der Auftragsgrundlage bzw. der angenommenen Nachträge; ein Nachlass bzw. Aufschlag des jeweiligen Angebots wird anteilig auf Normalpositionen angewendet.', null, false, '.35 .4 .45');
+                ['label' => 'Nummer', 'width' => 80], ['label' => 'Bezeichnung', 'width' => 230, 'wrap' => 48],
+                ['label' => 'Aufmaßdatum', 'width' => 75], ['label' => 'Leistungszeitraum', 'width' => 120],
+            ], array_map(fn (array $m): array => ['cells' => [
+                (string) $m['measurementNumber'], (string) $m['title'] . ($m['correction'] ? ' (Korrektur zu ' . $m['correctedNumber'] . ')' : ''),
+                $this->date((string) $m['measurementDate']), $this->period($m['serviceFrom'], $m['serviceTo']),
+            ]], $progress['measurements']));
+        }
+
+        $columns = $priced
+            ? [
+                ['label' => 'Pos.', 'width' => 38], ['label' => 'Leistung', 'width' => 152, 'wrap' => 32], ['label' => 'Einh.', 'width' => 30],
+                ['label' => 'Vereinbart', 'width' => 52, 'align' => 'right'], ['label' => 'Aufgem.', 'width' => 52, 'align' => 'right'],
+                ['label' => 'Rest', 'width' => 42, 'align' => 'right'], ['label' => 'Mehr', 'width' => 37, 'align' => 'right'],
+                ['label' => 'EP', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag', 'width' => 52, 'align' => 'right'],
+            ]
+            : [
+                ['label' => 'Pos.', 'width' => 45], ['label' => 'Leistung', 'width' => 200, 'wrap' => 42], ['label' => 'Einheit', 'width' => 40],
+                ['label' => 'Vereinbart', 'width' => 60, 'align' => 'right'], ['label' => 'Aufgemessen', 'width' => 60, 'align' => 'right'],
+                ['label' => 'Rest', 'width' => 50, 'align' => 'right'], ['label' => 'Mehr', 'width' => 50, 'align' => 'right'],
+            ];
+        foreach ($progress['sources'] as $source) {
+            $rows = $this->summaryRows($source['nodes'], 0, $numbers, $priced);
+            if ($rows === []) {
+                continue;
+            }
+            $pdf->section((string) $source['label']);
+            $pdf->table($columns, $rows);
+        }
+
+        if ($priced) {
+            $totals = $progress['totals'];
+            $pdf->section('Zusammenfassung', 80);
+            $rows = [['cells' => ['Vertragswert (Normalpositionen' . (BigDecimal::of($totals['adjustmentValue'])->isZero() ? '' : ', nach anteiligem Nachlass/Aufschlag') . ')', $numbers->money($totals['contractValue'])]]];
+            $rows[] = ['cells' => ['davon ausgeführt (innerhalb der vereinbarten Mengen)', $numbers->money($totals['withinValue'])]];
+            $rows[] = ['cells' => ['davon noch offen', $numbers->money($totals['openValue'])], 'muted' => true];
+            $rows[] = ['cells' => ['Mehrmengen über die vereinbarten Mengen', $numbers->money($totals['overrunValue'])]];
+            if (!BigDecimal::of($totals['optionalValue'])->isZero()) {
+                $rows[] = ['cells' => ['Ausgeführte Bedarfs-/Alternativpositionen', $numbers->money($totals['optionalValue'])]];
+            }
+            $rows[] = ['cells' => ['Aufgemessener Wert gesamt (netto)', $numbers->money($totals['measuredValue'])], 'bold' => true];
+            $pdf->table([['label' => 'Wert', 'width' => 400, 'wrap' => 85], ['label' => 'Netto', 'width' => 105, 'align' => 'right']], $rows);
+            $pdf->paragraph('Bewertung zu den verbindlichen Einzelpreisen der Auftragsgrundlage bzw. der angenommenen Nachträge. Die Zusammenfassung ist keine Rechnung; Beträge zuzüglich gesetzlicher Umsatzsteuer.', null, false, '.35 .4 .45');
+        }
+        if ($signatures) {
+            $pdf->confirmationBlock(['Die aufgeführten Mengen wurden gemeinsam festgestellt.'], []);
         }
         return $pdf->output();
     }
 
     /**
-     * Nur Positionen mit Menge in diesem Aufmaß; Titel nur, wenn sie solche Positionen enthalten.
+     * Positionen mit Menge in diesem Aufmaß; Titel nur, wenn sie solche Positionen enthalten.
+     * Bewertet zusätzlich mit Einzelpreis, Betrag und Titelsumme.
      *
      * @param list<array<string,mixed>> $nodes
-     * @return list<array{cells:list<string>,bold?:bool,muted?:bool,indent?:int}>
+     * @return array{0:list<array{cells:list<string>,bold?:bool,muted?:bool,indent?:int}>,1:BigDecimal}
      */
-    private function rows(array $nodes, int $depth, PdfNumberFormatter $numbers): array
+    private function rows(array $nodes, int $depth, PdfNumberFormatter $numbers, bool $priced): array
     {
         $rows = [];
+        $sum = BigDecimal::zero();
         foreach ($nodes as $node) {
             if ($node['kind'] === 'title') {
-                $children = $this->rows($node['children'], $depth + 1, $numbers);
+                [$children, $titleSum] = $this->rows($node['children'], $depth + 1, $numbers, $priced);
                 if ($children !== []) {
-                    $rows[] = ['cells' => [(string) $node['number'], (string) $node['name'], '', '', '', '', ''], 'bold' => true, 'indent' => $depth];
+                    $rows[] = ['cells' => [(string) $node['number'], (string) $node['name']], 'bold' => true, 'indent' => $depth];
                     array_push($rows, ...$children);
+                    if ($priced) {
+                        $rows[] = ['cells' => ['', 'Summe ' . $node['number'] . ' ' . $node['name'], '', '', '', '', '', '', $numbers->money((string) $titleSum)], 'bold' => true, 'indent' => $depth];
+                    }
+                    $sum = $sum->plus($titleSum);
                 }
                 continue;
             }
             if (($node['quantity'] ?? '') === '') {
                 continue;
             }
-            $text = (string) $node['shortText'];
-            if ($node['effectiveType'] !== 'normal') {
-                $text = '[' . ($node['effectiveType'] === 'bedarf' ? 'Bedarf' : 'Alternative') . '] ' . $text;
+            $text = $this->positionText($node);
+            $excess = str_starts_with((string) $node['openQuantity'], '-') ? ltrim((string) $node['openQuantity'], '-') : null;
+            if ($excess !== null) {
+                $text .= "\nMehrmenge +" . $numbers->quantity($excess) . ' ' . $node['unit'] . ($node['overrunConfirmed'] || !BigDecimal::of((string) ($node['previousExcess'] ?? '0'))->isZero() ? ' (bestätigt)' : '');
             }
-            if (str_starts_with((string) $node['openQuantity'], '-')) {
-                $text .= "\nMehrmenge " . $numbers->quantity(ltrim((string) $node['openQuantity'], '-')) . ' ' . $node['unit'] . ($node['overrunConfirmed'] ? ' (bestätigt)' : '');
-            }
-            $rows[] = ['cells' => [
+            $cells = [
                 (string) $node['number'], $text, (string) $node['unit'], $numbers->quantity((string) $node['agreedQuantity']),
                 $numbers->quantity((string) $node['previousQuantity']), $numbers->quantity((string) $node['quantity']), $numbers->quantity((string) $node['totalQuantity']),
-            ], 'indent' => $depth];
+            ];
+            if ($priced) {
+                $cells[] = $numbers->money((string) $node['unitPrice']);
+                $cells[] = $numbers->money((string) $node['lineTotal']);
+                $sum = $sum->plus((string) $node['lineTotal']);
+            }
+            $rows[] = ['cells' => $cells, 'indent' => $depth];
+        }
+        return [$rows, $sum];
+    }
+
+    /**
+     * Gesamtaufmaß: alle Positionen mit aufgemessener Menge oder offenem Rest; Titel mit Summen (bewertet).
+     *
+     * @param list<array<string,mixed>> $nodes
+     * @return list<array{cells:list<string>,bold?:bool,muted?:bool,indent?:int}>
+     */
+    private function summaryRows(array $nodes, int $depth, PdfNumberFormatter $numbers, bool $priced): array
+    {
+        $rows = [];
+        foreach ($nodes as $node) {
+            if ($node['kind'] === 'title') {
+                $children = $this->summaryRows($node['children'], $depth + 1, $numbers, $priced);
+                if ($children !== []) {
+                    $rows[] = ['cells' => [(string) $node['number'], (string) $node['name']], 'bold' => true, 'indent' => $depth];
+                    array_push($rows, ...$children);
+                    if ($priced) {
+                        $rows[] = ['cells' => ['', 'Summe ' . $node['number'] . ' ' . $node['name'], '', '', '', '', '', '', $numbers->money((string) $node['measuredValue'])], 'bold' => true, 'indent' => $depth];
+                    }
+                }
+                continue;
+            }
+            $measured = BigDecimal::of((string) $node['measuredQuantity']);
+            if ($node['optional'] && $measured->isZero()) {
+                continue; // nicht beauftragte Bedarfs-/Alternativpositionen ohne Ausführung
+            }
+            $text = $this->positionText($node);
+            foreach ($node['contributions'] ?? [] as $contribution) {
+                $text .= "\n" . $contribution['measurementNumber'] . ': ' . ($contribution['correction'] && !str_starts_with((string) $contribution['quantity'], '-') ? '+' : '') . $numbers->quantity((string) $contribution['quantity']);
+            }
+            $overrun = BigDecimal::of((string) $node['overrunQuantity']);
+            $cells = [
+                (string) $node['number'], $text, (string) $node['unit'], $numbers->quantity((string) $node['agreedQuantity']),
+                $numbers->quantity((string) $node['measuredQuantity']), $node['optional'] ? '–' : $numbers->quantity((string) $node['openQuantity']),
+                $overrun->isZero() || $node['optional'] ? '–' : '+' . $numbers->quantity((string) $overrun),
+            ];
+            if ($priced) {
+                $cells[] = $numbers->money((string) $node['unitPrice']);
+                $cells[] = $numbers->money((string) $node['measuredValue']);
+            }
+            $rows[] = ['cells' => $cells, 'indent' => $depth, 'muted' => $measured->isZero()];
         }
         return $rows;
+    }
+
+    /** @param array<string,mixed> $node */
+    private function positionText(array $node): string
+    {
+        $text = (string) $node['shortText'];
+        if (($node['effectiveType'] ?? 'normal') !== 'normal') {
+            $text = '[' . ($node['effectiveType'] === 'bedarf' ? 'Bedarf' : 'Alternative') . '] ' . $text;
+        }
+        return $text;
+    }
+
+    /** @param array<string,mixed> $context @return list<string> */
+    private function recipient(string $customerName, array $context): array
+    {
+        return [
+            $customerName,
+            trim(($context['street'] ?? '') . ' ' . ($context['house_number'] ?? '')),
+            trim(($context['postal_code'] ?? '') . ' ' . ($context['city'] ?? '')),
+        ];
+    }
+
+    /** @param array<string,mixed> $context */
+    private function objectText(array $context): string
+    {
+        return trim((string) ($context['project_number'] ?? '') . ' · ' . (string) ($context['project_name'] ?? ''), ' ·');
+    }
+
+    /** @param array<string,mixed> $context */
+    private function siteText(array $context): string
+    {
+        $street = trim((string) ($context['site_street'] ?? '') . ' ' . (string) ($context['site_house_number'] ?? ''));
+        $city = trim((string) ($context['site_postal_code'] ?? '') . ' ' . (string) ($context['site_city'] ?? ''));
+        $text = implode(', ', array_filter([$street, $city], static fn (string $part): bool => $part !== ''));
+        return $text !== '' ? $text : trim((string) ($context['site_address'] ?? ''));
+    }
+
+    private function period(?string $from, ?string $to): string
+    {
+        if ($from === null && $to === null) {
+            return '';
+        }
+        if ($from === null || $to === null || $from === $to) {
+            return $this->date((string) ($from ?? $to));
+        }
+        return $this->date($from) . ' – ' . $this->date($to);
+    }
+
+    private function date(string $date): string
+    {
+        return (new DateTimeImmutable($date))->format('d.m.Y');
+    }
+
+    /** @param list<string> $values */
+    private function sum(array $values): string
+    {
+        $sum = BigDecimal::zero();
+        foreach ($values as $value) {
+            $sum = $sum->plus($value);
+        }
+        return (string) $sum->toScale(2);
+    }
+
+    private function safe(string $value): string
+    {
+        return (string) preg_replace('/[^A-Za-z0-9_-]+/', '_', $value);
     }
 }

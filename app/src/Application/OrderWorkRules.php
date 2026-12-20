@@ -178,6 +178,27 @@ final class OrderWorkRules
     public const PREPARED_BILLINGS_MESSAGE = 'Es gibt vorbereitete Abrechnungen ohne erfasste Rechnung. Bitte zuerst die Rechnung erfassen oder die Abrechnung verwerfen.';
 
     /** [E6] Vorbereitete Abrechnungen ohne erfassten Beleg verhindern den kaufmännischen Abschluss. */
+    /**
+     * Automatischer Statuswechsel „Offen“ → „In Bearbeitung“ beim ersten verbindlichen operativen
+     * Ereignis (abgeschlossenes Aufmaß, eingereichter Rapport, eingereichter Tagesbericht; Phase 5.4.1).
+     * Läuft in der Transaktion des Aufrufers, wirkt nur auf offene Aufträge (atomar über den erwarteten
+     * Status) und schreibt einen Verlaufseintrag. Es gibt keine automatische Rückstufung und keinen
+     * automatischen Abschluss.
+     */
+    public static function startExecution(PDO $pdo, string $orderId, ?string $userId, string $reason): bool
+    {
+        $now = \App\Support\Clock::now();
+        $statement = $pdo->prepare("UPDATE orders SET status = 'in_progress', updated_at = :at WHERE id = :id AND status = 'open'");
+        $statement->execute(['at' => $now, 'id' => $orderId]);
+        if ($statement->rowCount() !== 1) {
+            return false;
+        }
+        $pdo->prepare("INSERT INTO order_status_history(id, order_id, previous_status, new_status, changed_at, changed_by_user_id, change_kind, reason, open_items_json)
+            VALUES(:hid, :id, 'open', 'in_progress', :at, :user, 'advance', :reason, '[]')")
+            ->execute(['hid' => \App\Support\Uuid::v4(), 'id' => $orderId, 'at' => $now, 'user' => $userId, 'reason' => mb_substr($reason, 0, 500)]);
+        return true;
+    }
+
     public static function preparedBillings(PDO $pdo, string $orderId): int
     {
         $statement = $pdo->prepare("SELECT COUNT(*) FROM billings WHERE order_id = :id AND status = 'prepared'");

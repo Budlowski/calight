@@ -44,6 +44,10 @@ final readonly class MeasurementController
             $document = ($this->pdf ?? throw new \RuntimeException('PDF-Ausgabe ist nicht konfiguriert.'))->proof($parameters['id'], $this->actor());
             return FileResponse::pdf($document['pdf'], $document['fileName']);
         });
+        // Gesamtaufmaß eines Auftrags (Phase 5.4.1): kumuliert aus abgeschlossenen Aufmaßen, optional bis zu
+        // einem Aufmaß (until) oder Stichtag (date); signatures=1 ergänzt Unterschriftsfelder. Nicht archiviert.
+        $router->add('GET', '/api/measurements/order/{orderId}/summary-pdf', fn (Request $request, array $parameters): Response => $this->summaryPdf($request, $parameters['orderId'], true));
+        $router->add('GET', '/api/measurements/order/{orderId}/summary-proof-pdf', fn (Request $request, array $parameters): Response => $this->summaryPdf($request, $parameters['orderId'], false));
         $router->add('POST', '/api/measurements/{id}/complete', fn (Request $request, array $parameters): Response => $this->complete($request, $parameters['id']));
     }
 
@@ -72,6 +76,14 @@ final readonly class MeasurementController
     private function actor(): array
     {
         return Session::user() ?? throw new AccessDeniedException('measurements.read');
+    }
+
+    private function summaryPdf(Request $request, string $orderId, bool $priced): Response
+    {
+        $text = static fn (string $key): string => is_string($request->query[$key] ?? null) ? $request->query[$key] : '';
+        $options = ['until' => $text('until'), 'date' => $text('date'), 'signatures' => $text('signatures') === '1'];
+        $document = ($this->pdf ?? throw new \RuntimeException('PDF-Ausgabe ist nicht konfiguriert.'))->orderSummary($orderId, $this->actor(), $priced, $options);
+        return FileResponse::pdf($document['pdf'], $document['fileName']);
     }
 
     /** Ohne Bestätigung von Mengenüberschreitungen antwortet der Abschluss mit 409 und der Liste. */

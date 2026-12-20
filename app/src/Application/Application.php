@@ -185,6 +185,11 @@ final readonly class Application
                 $message = 'Die Abrechnung ist in diesem Stand nicht mehr änderbar. Bitte die Seite neu laden.';
                 return Response::json(['error' => $message, 'details' => [$message]], 409);
             }
+            // Leistungszeitraum eines Aufmaßes (Migration 0070): ungültig oder nach dem Abschluss geändert.
+            if (str_contains($exception->getMessage(), 'calight_measurement_service_period')) {
+                $message = 'Der Leistungszeitraum ist ungültig oder das Aufmaß ist bereits abgeschlossen.';
+                return Response::json(['error' => $message, 'details' => [$message]], 409);
+            }
             // Rapportabrechnung (Migration 0069): Doppelabrechnungsschutz und abgerechnete Bewertungen.
             if (str_contains($exception->getMessage(), 'calight_work_report_billed')) {
                 $message = 'Die Leistungsbewertung dieses Rapports ist bereits zur Abrechnung vorbereitet oder abgerechnet und kann nicht mehr geändert werden.';

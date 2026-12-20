@@ -59,6 +59,8 @@ final class AuthorizationPolicy
         if (preg_match('#^/api/measurements/[^/]+/complete$#', $path) === 1) return ['measurements.read', 'measurements.complete'];
         // Aufmaß-PDF enthält Einzelpreise und Summen (Kundendokument): nur mit commercial.read.
         if (preg_match('#^/api/measurements/[^/]+/pdf$#', $path) === 1) return ['measurements.read', 'commercial.read'];
+        // Gesamtaufmaß (Phase 5.4.1): bewertet nur mit commercial.read, Nachweis ohne Preise mit Leserecht.
+        if (preg_match('#^/api/measurements/order/[^/]+/summary-pdf$#', $path) === 1) return ['measurements.read', 'commercial.read'];
         if (str_starts_with($path, '/measurements') || str_starts_with($path, '/api/measurements')) return [$write ? 'measurements.write' : 'measurements.read'];
         // Materialanforderungen: Erfassen wie Berichte, Erledigen/Wiedereröffnen nur durch Büro/Admin.
         if (preg_match('#^/api/material-requests/[^/]+/status$#', $path) === 1) return ['reports.read', 'materials.manage'];

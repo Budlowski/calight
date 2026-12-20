@@ -6,6 +6,7 @@ namespace App\Application;
 
 use App\Domain\Calculation\Decimal;
 use App\Domain\Order\OrderBasisPositions;
+use App\Domain\Order\OrderProgress;
 use App\Domain\Order\OrderValidationException;
 use App\Http\AccessDeniedException;
 use App\Infrastructure\Persistence\MeasurementRepository;
@@ -65,21 +66,17 @@ final readonly class MeasurementService
     public function forOrder(string $orderId, array $actor): array
     {
         $order = $this->accessibleOrder($orderId, $actor);
-        $positions = $this->positionMap($this->sources($order));
+        $sources = $this->sources($order);
         $completed = $this->sumByKey($this->measurements->completedQuantities($orderId));
-        $progress = ['positions' => count($positions), 'started' => 0, 'complete' => 0, 'overrun' => 0];
-        foreach ($positions as $key => $position) {
-            $total = $completed[$key] ?? BigDecimal::zero();
-            $agreed = BigDecimal::of($position['agreedQuantity']);
-            if ($total->isGreaterThan(0)) {
-                $progress['started']++;
-            }
-            if ($agreed->isGreaterThan(0) && $total->isGreaterThanOrEqualTo($agreed)) {
-                $progress['complete']++;
-            }
-            if ($total->isGreaterThan($agreed)) {
-                $progress['overrun']++;
-            }
+        // Positionszählung wie bisher über alle verbindlichen Positionen (einschließlich Bedarf/Alternative);
+        // Werte und Fortschritt aus der zentralen Leistungsstandsberechnung (summary).
+        $calculation = (new OrderProgress())->calculate($sources, $completed);
+        $progress = ['positions' => 0, 'started' => 0, 'complete' => 0, 'overrun' => 0];
+        foreach ($calculation['positions'] as $position) {
+            $progress['positions']++;
+            $progress['started'] += $position['status'] !== 'not_started' ? 1 : 0;
+            $progress['complete'] += in_array($position['status'], ['complete', 'overrun'], true) && BigDecimal::of($position['agreedQuantity'])->isPositive() ? 1 : 0;
+            $progress['overrun'] += $position['status'] === 'overrun' ? 1 : 0;
         }
         $rows = $this->measurements->forOrder($orderId);
         $net = BigDecimal::zero();
@@ -90,9 +87,97 @@ final readonly class MeasurementService
         }
         return [
             'measurements' => array_map(fn (array $row): array => $this->summary($row, $actor), $rows),
-            'measurable' => $positions !== [],
+            'measurable' => $this->positionMap($sources) !== [],
             'completedNetTotal' => Decimal::money($net),
             'progress' => $progress,
+            'summary' => $calculation['totals'],
+        ];
+    }
+
+    /**
+     * Leistungsverzeichnis bzw. Gesamtaufmaß eines Auftrags: verbindliche Positionen mit
+     * aufgemessenen Gesamtmengen, Rest, Mehrmenge und Beiträgen je abgeschlossenem Aufmaß.
+     * Optional bis einschließlich eines bestimmten Aufmaßes oder Stichtags (Aufmaßdatum).
+     * Erzeugt keine Mengen; alle Werte stammen aus abgeschlossenen Aufmaßen.
+     *
+     * @param array<string,mixed> $actor
+     * @param array{until?:?string,date?:?string} $options until: Aufmaß-ID (Stand nach diesem Aufmaß), date: Stichtag Y-m-d
+     * @return array<string,mixed>
+     */
+    public function orderProgress(string $orderId, array $actor, array $options = []): array
+    {
+        $order = $this->accessibleOrder($orderId, $actor);
+        $sources = $this->sources($order);
+        $rows = $this->measurements->completedItems($orderId);
+        $until = trim((string) ($options['until'] ?? ''));
+        $date = trim((string) ($options['date'] ?? ''));
+        if ($date !== '') {
+            $date = $this->validDate($date);
+        }
+        $all = [];
+        foreach ($rows as $row) {
+            $all[$row['measurement_id']] ??= $row;
+        }
+        if ($until !== '' && !isset($all[$until])) {
+            throw new OrderValidationException(['Das gewählte Aufmaß ist kein abgeschlossenes Aufmaß dieses Auftrags.']);
+        }
+        // Stand „nach Aufmaß X“: alle bis einschließlich X abgeschlossenen Aufmaße (Abschlussreihenfolge).
+        $included = [];
+        foreach ($all as $id => $row) {
+            if ($date === '' || (string) $row['measurement_date'] <= $date) {
+                $included[$id] = true;
+            }
+            if ($id === $until) {
+                break;
+            }
+        }
+        $measured = [];
+        $contributions = [];
+        foreach ($rows as $row) {
+            if (!isset($included[$row['measurement_id']])) {
+                continue;
+            }
+            $key = $this->itemKey($row);
+            $measured[$key] = ($measured[$key] ?? BigDecimal::zero())->plus($row['quantity']);
+            $contributions[$key][] = [
+                'measurementId' => $row['measurement_id'], 'measurementNumber' => $row['measurement_number'], 'title' => $row['title'],
+                'measurementDate' => $row['measurement_date'], 'quantity' => (string) $row['quantity'], 'lineTotal' => (string) $row['line_total'],
+                'correction' => $row['correction_of_id'] !== null, 'correctedNumber' => $row['corrected_number'],
+                'overrunConfirmed' => (int) $row['overrun_confirmed'] === 1,
+            ];
+        }
+        $calculation = (new OrderProgress())->calculate($sources, $measured);
+        $calculation['sources'] = array_map(fn (array $source): array => [...$source, 'nodes' => $this->withContributions($source['nodes'], $contributions)], $calculation['sources']);
+        $measurements = [];
+        $from = null;
+        $to = null;
+        foreach ($all as $id => $row) {
+            if (!isset($included[$id])) {
+                continue;
+            }
+            $measurements[] = ['id' => $id, 'measurementNumber' => $row['measurement_number'], 'title' => $row['title'], 'measurementDate' => $row['measurement_date'],
+                'serviceFrom' => $row['service_from'], 'serviceTo' => $row['service_to'], 'correction' => $row['correction_of_id'] !== null, 'correctedNumber' => $row['corrected_number']];
+            $start = (string) ($row['service_from'] ?? $row['measurement_date']);
+            $end = (string) ($row['service_to'] ?? $row['service_from'] ?? $row['measurement_date']);
+            $from = $from === null || $start < $from ? $start : $from;
+            $to = $to === null || $end > $to ? $end : $to;
+        }
+        return [
+            'orderId' => (string) $order['id'],
+            'orderNumber' => (string) $order['order_number'],
+            'orderTitle' => (string) $order['title'],
+            'orderType' => (string) $order['order_type'],
+            'customerName' => (string) ($order['customer_name'] ?? ''),
+            'sourceOfferNumber' => $order['source_offer_number'] ?? null,
+            'measurable' => $this->positionMap($sources) !== [],
+            'measurements' => $measurements,
+            'availableMeasurements' => array_values(array_map(static fn (array $row): array => ['id' => $row['measurement_id'],
+                'measurementNumber' => $row['measurement_number'], 'title' => $row['title'], 'measurementDate' => $row['measurement_date']], $all)),
+            'until' => $until !== '' ? $until : null,
+            'date' => $date !== '' ? $date : null,
+            'period' => ['from' => $from, 'to' => $to],
+            'sources' => $calculation['sources'],
+            'totals' => $calculation['totals'],
         ];
     }
 
@@ -224,13 +309,14 @@ final readonly class MeasurementService
         $date = trim((string) ($input['measurementDate'] ?? ''));
         $notes = trim((string) ($input['notes'] ?? ''));
         $this->validateHeader($title, $date, $notes);
+        [$serviceFrom, $serviceTo] = $this->servicePeriod($input);
         $order = $this->orders->find((string) $measurement['order_id']);
         $positions = $this->positionMap($this->sources((array) $order));
         $items = $this->validateItems($input['items'] ?? [], $positions, $id, $measurement['correction_of_id'] !== null);
 
         $this->pdo->exec('BEGIN IMMEDIATE');
         try {
-            if (!$this->measurements->updateDraft($id, $this->version($input), $title, $date, $notes, Clock::now())) {
+            if (!$this->measurements->updateDraft($id, $this->version($input), $title, $date, $notes, Clock::now(), $serviceFrom, $serviceTo)) {
                 throw new OrderValidationException(['Das Aufmaß wurde zwischenzeitlich geändert oder abgeschlossen. Bitte neu laden.']);
             }
             $this->measurements->replaceItems($id, $items);
@@ -298,6 +384,8 @@ final readonly class MeasurementService
             if (!$this->measurements->complete($id, $version, $number, Decimal::money($net), (string) $actor['id'], $now, $stored)) {
                 throw new OrderValidationException(['Das Aufmaß wurde zwischenzeitlich geändert oder abgeschlossen. Bitte neu laden.']);
             }
+            // Erster verbindlicher Leistungsnachweis: Auftrag „Offen“ → „In Bearbeitung“ (mit Verlaufseintrag).
+            OrderWorkRules::startExecution($this->pdo, (string) $measurement['order_id'], (string) $actor['id'], 'Automatisch: Aufmaß ' . $number . ' abgeschlossen');
             $this->pdo->commit();
         } catch (Throwable $exception) {
             if ($this->pdo->inTransaction()) {
@@ -482,7 +570,12 @@ final readonly class MeasurementService
             $total = ($previous[$key] ?? BigDecimal::zero())->plus($quantity);
             $agreed = BigDecimal::of($item['agreed_quantity']);
             if ($quantity->isPositive() && $total->isGreaterThan($agreed)) {
+                // Nur neue bzw. erhöhte Mehrmengen sind zu bestätigen; bereits bestätigte bleiben sichtbar.
+                $before = $previous[$key] ?? BigDecimal::zero();
+                $previousExcess = $before->isGreaterThan($agreed) ? $before->minus($agreed) : BigDecimal::zero();
                 $result[] = [
+                    'previousExcess' => $this->quantity($previousExcess),
+                    'newExcess' => $this->quantity($total->minus($agreed)->minus($previousExcess)),
                     'key' => $key,
                     'number' => $item['position_number'],
                     'shortText' => $item['short_text'],
@@ -543,9 +636,23 @@ final readonly class MeasurementService
                 'openQuantity' => $this->quantity($agreed->minus($total)),
                 'overrun' => $total->isGreaterThan($agreed),
                 'overrunConfirmed' => (int) ($item['overrun_confirmed'] ?? 0) === 1,
+                // Mehrmenge aus früheren, bereits bestätigten Aufmaßen (ohne erneute Bestätigung sichtbar).
+                'previousExcess' => $before->isGreaterThan($agreed) ? $this->quantity($before->minus($agreed)) : '0.000',
             ];
         }
         return $result;
+    }
+
+    /**
+     * @param list<array<string,mixed>> $nodes
+     * @param array<string,list<array<string,mixed>>> $contributions
+     * @return list<array<string,mixed>>
+     */
+    private function withContributions(array $nodes, array $contributions): array
+    {
+        return array_map(fn (array $node): array => $node['kind'] === 'title'
+            ? [...$node, 'children' => $this->withContributions($node['children'], $contributions)]
+            : [...$node, 'contributions' => $contributions[$node['key']] ?? []], $nodes);
     }
 
     /** @param list<array{source_type:string,source_id:string,node_id:string,quantity:string}> $rows @return array<string,BigDecimal> */
@@ -643,6 +750,32 @@ final readonly class MeasurementService
         }
     }
 
+    /**
+     * Optionaler Leistungszeitraum (von/bis) getrennt vom Aufmaßdatum.
+     *
+     * @param array<string,mixed> $input
+     * @return array{0:?string,1:?string}
+     */
+    private function servicePeriod(array $input): array
+    {
+        $from = trim((string) ($input['serviceFrom'] ?? ''));
+        $to = trim((string) ($input['serviceTo'] ?? ''));
+        $errors = [];
+        foreach (['von' => $from, 'bis' => $to] as $label => $value) {
+            $parsed = $value === '' ? null : DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+            if ($value !== '' && ($parsed === false || $parsed->format('Y-m-d') !== $value)) {
+                $errors[] = 'Leistungszeitraum ' . $label . ': Das Datum ist ungültig.';
+            }
+        }
+        if ($errors === [] && $from !== '' && $to !== '' && $to < $from) {
+            $errors[] = 'Der Leistungszeitraum endet vor seinem Beginn.';
+        }
+        if ($errors !== []) {
+            throw new OrderValidationException($errors);
+        }
+        return [$from !== '' ? $from : null, $to !== '' ? $to : null];
+    }
+
     private function validDate(string $date): string
     {
         $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
@@ -695,6 +828,8 @@ final readonly class MeasurementService
             'measurementNumber' => $row['measurement_number'],
             'title' => $row['title'],
             'measurementDate' => $row['measurement_date'],
+            'serviceFrom' => $row['service_from'] ?? null,
+            'serviceTo' => $row['service_to'] ?? null,
             'status' => $row['status'],
             'netTotal' => $row['net_total'],
             'itemCount' => (int) $row['item_count'],

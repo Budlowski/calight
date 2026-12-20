@@ -17,6 +17,9 @@ final class ConfidentialDataFilter
         'unitPrice', 'effectiveUnitPrice', 'lineTotal', 'netTotal', 'itemsTotal', 'adjustableTotal', 'adjustmentAmount', 'agreedTotal', 'totalValue',
         'completedNetTotal', 'contractNetTotal', 'originalNetTotal', 'acceptedAddendaNetTotal', 'currentContractNetTotal', 'acceptedNetTotal',
         'adjustment', 'basis', 'billingTotal',
+        // Leistungsstand (Phase 5.4.1, OrderProgress): Werte und wertgewichtete Anteile; Mengen bleiben sichtbar.
+        'contractValue', 'adjustmentValue', 'measuredValue', 'withinValue', 'openValue', 'overrunValue', 'optionalValue', 'forecastValue',
+        'agreedValue', 'valueProgress', 'measuredShare',
         // Kaufmännischer Abschluss (Phase 5.1): Monteure sehen nur die Sperrwirkung (acceptsChanges), keine kaufmännischen Angaben.
         'billingClosure', 'billingHistory', 'canCloseBilling',
     ];
