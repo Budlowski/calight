@@ -12,33 +12,40 @@
     return `${number > 0 ? "+" : ""}${money(value)}`;
   };
 
-  // --- Wirkungsübersicht -----------------------------------------------------
-  /** Kompakte Übersicht vor dem Speichern (Ergebnis des serverseitigen Probelaufs). */
+  // --- Vorschau ---------------------------------------------------------------
+  /**
+   * Vorschau vor dem Speichern (Ergebnis des serverseitigen Probelaufs): Erlös, Leistungen, offener Betrag
+   * und ggf. Nachlass vorher/nachher; Leistungsmengen mit ihrer tatsächlichen Wirkung.
+   */
   function impactHtml(impact) {
     const rows = [
       ["Erlös (berechnet)", "invoicedNetTotal"],
       ["Abgerechnete Leistung", "billedPerformanceNetTotal"],
       ["Gewährte Nachlässe", "reductionNetTotal"],
+      ["Erledigte Differenzen (Rundung, Sonstiges)", "settledDifferenceNetTotal"],
       ["Nicht berechnet (ausgebucht)", "waivedNetTotal"],
       ["Wirksame Abschläge", "progressNetTotal"],
+      ["Ohne Leistungszuordnung", "unassignedNetTotal"],
       ["Noch nicht berechneter Vertragswert", "remainingContractNetTotal"],
-    ].filter(([, key]) => impact.before[key] !== impact.after[key] || key === "invoicedNetTotal");
+    ].filter(([, key]) => key in impact.before && (impact.before[key] !== impact.after[key] || key === "invoicedNetTotal"));
     const documents = (impact.documents || []).map((doc) => `<li><strong>${esc(doc.kindLabel)}</strong> über ${esc(money(doc.amount))} netto · Wirkung auf den Erlös ${esc(signed(doc.effect))}</li>`).join("");
+    const label = (item) => (impact.transfer ? "Auf die Ersatzrechnung übertragen" : item.direction === "release" ? "Wieder abrechenbar" : "Erneut als abgerechnet belastet");
     const items = impact.releasedItems?.length
-      ? `<h3>Leistungen</h3><ul>${impact.releasedItems.map((item) => `<li>${item.direction === "release" ? "Wieder abrechenbar" : "Erneut abgerechnet"}: Rapport ${esc(item.reportNumber)} – ${esc(item.description)}, ${esc(B.quantityText(item.quantity))} ${esc(item.unit)} (${esc(money(item.amount))})</li>`).join("")}</ul>`
+      ? `<h3>Leistungen</h3><ul>${impact.releasedItems.map((item) => `<li>${label(item)}: Rapport ${esc(item.reportNumber)} – ${esc(item.description)}, ${esc(B.quantityText(item.quantity))} ${esc(item.unit)} (${esc(money(item.amount))})</li>`).join("")}</ul>
+        ${impact.transfer ? '<p class="muted">Die Leistungen sind zu keinem Zeitpunkt doppelt zugeordnet oder zwischenzeitlich wieder abrechenbar.</p>' : ""}`
       : '<p class="muted">Leistungsmengen bleiben unverändert abgerechnet; es wird nichts wieder abrechenbar.</p>';
     return `<div class="form-stack billing-impact">
       <ul>${documents}</ul>
       <table class="measurement-totals"><thead><tr><th>Auftrag</th><th class="m-num">Vorher</th><th class="m-num">Nachher</th></tr></thead>
-        <tbody>${rows.map(([label, key]) => `<tr><td>${esc(label)}</td><td class="m-num">${esc(money(impact.before[key]))}</td><td class="m-num">${esc(money(impact.after[key]))}</td></tr>`).join("")}</tbody></table>
+        <tbody>${rows.map(([text, key]) => `<tr><td>${esc(text)}</td><td class="m-num">${esc(money(impact.before[key]))}</td><td class="m-num">${esc(money(impact.after[key]))}</td></tr>`).join("")}</tbody></table>
       ${impact.remainingCorrectable !== undefined ? `<p>Danach noch korrigierbar: <strong>${esc(money(impact.remainingCorrectable))}</strong></p>` : ""}
       ${items}
       ${impact.closed ? '<p class="notice notice-warning">Der Auftrag ist kaufmännisch abgeschlossen. Der Abschluss und der Auftragsstatus bleiben unverändert; der Beleg wird als „nach Abschluss erfasst“ gekennzeichnet.</p>' : ""}
     </div>`;
   }
 
-  /** Probelauf (mit Hinweisbestätigung), Wirkung zeigen, danach verbindlich speichern. */
-  async function runWithImpact(path, fields, { file = null, title, confirmLabel }) {
+  /** Probelauf (mit Hinweisbestätigung), Vorschau zeigen, danach verbindlich speichern. */
+  async function runWithImpact(path, fields, { file = null, title = "Vorschau", confirmLabel }) {
     let confirmed = false;
     const preview = await B.withConfirmation((confirm) => {
       confirmed = confirm;
@@ -50,25 +57,29 @@
     return B.send(path, { ...fields, dryRun: false, confirm: confirmed }, { file });
   }
 
-  // --- Korrigieren, stornieren, ersetzen -------------------------------------
+  // --- Rechnungskorrektur (korrigieren, stornieren, stornieren und ersetzen) ----
   const MODES = {
-    correct: ["Korrigieren (Teilbetrag)", "Rechnungskorrektur bzw. Gutschrift an den Kunden über einen Teilbetrag"],
-    cancel: ["Stornieren", "Storno über den gesamten noch wirksamen Betrag"],
-    cancel_replace: ["Stornieren und Ersatzrechnung erfassen", "Storno und neue Rechnung in einem Schritt; die Leistungen gehen direkt auf die Ersatzrechnung über"],
+    correct: { label: "Teilbetrag korrigieren", hint: "Rechnungskorrektur bzw. Gutschrift an den Kunden über einen Teilbetrag",
+      number: "Belegnummer der Rechnungskorrektur", date: "Datum der Rechnungskorrektur", amount: "Korrekturbetrag netto" },
+    cancel: { label: "Stornieren", hint: "Storno über den gesamten noch wirksamen Betrag",
+      number: "Belegnummer des Stornos", date: "Datum des Stornos", amount: "Stornobetrag netto" },
+    cancel_replace: { label: "Stornieren und Ersatzrechnung erfassen", hint: "Storno und neue Rechnung in einem Schritt",
+      number: "Belegnummer des Stornos", date: "Datum des Stornos", amount: "Stornobetrag netto" },
   };
 
   function itemsTable(items) {
     const rows = items.filter((item) => Number(item.releasableQuantity) > 0);
     if (!rows.length) return '<p class="muted">Mit diesem Beleg sind keine Rapportleistungen abgerechnet.</p>';
-    return `<div class="measurement-table-wrap"><table class="measurement-totals"><thead><tr><th>Rapport</th><th>Leistung</th><th class="m-num">Abgerechnet</th><th class="m-num">Wieder abrechenbar</th></tr></thead>
+    return `<div class="measurement-table-wrap"><table class="measurement-totals"><thead><tr><th>Rapport</th><th>Leistung</th><th class="m-num">Abgerechnet</th><th class="m-num">Freigeben</th></tr></thead>
       <tbody>${rows.map((item) => `<tr><td>${esc(item.reportNumber)}</td><td>${esc(item.description)}</td>
         <td class="m-num">${esc(B.quantityText(item.releasableQuantity))} ${esc(item.unit)}</td>
-        <td class="m-num"><input class="billing-release-input" name="release" data-item="${esc(item.itemId)}" data-max="${esc(item.releasableQuantity)}" inputmode="decimal" placeholder="0" aria-label="Menge wieder abrechenbar"> ${esc(item.unit)}</td></tr>`).join("")}</tbody></table></div>`;
+        <td class="m-num"><input class="billing-release-input" name="release" data-item="${esc(item.itemId)}" data-max="${esc(item.releasableQuantity)}" inputmode="decimal" placeholder="0" aria-label="Menge freigeben"> ${esc(item.unit)}</td></tr>`).join("")}</tbody></table></div>`;
   }
 
   /**
-   * Korrektur-, Storno- bzw. Ersatzdialog zu einem erfassten Beleg.
-   * mode: correct | cancel | cancel_replace
+   * Dialog „Rechnungskorrektur“ zu einem erfassten Beleg; der konkrete Vorgang wird im Dialog gewählt.
+   * Unzulässige Vorgänge und Leistungsoptionen sind ausgeblendet bzw. begründet deaktiviert; gibt es nur
+   * eine zulässige Möglichkeit, ist sie vorausgewählt.
    */
   function correctionDialog(billing, mode, { onDone }) {
     const info = billing.correction;
@@ -76,35 +87,40 @@
     const isCorrection = ["credit", "cancellation"].includes(billing.kind);
     const reasons = Object.entries(info.reasons);
     const consumption = info.items.some((item) => Number(item.releasableQuantity) > 0);
-    const releaseAllowed = info.permissions.release || mode === "cancel_replace";
+    const releaseAllowed = info.permissions.release;
+    const modes = isCorrection ? ["cancel"] : ["correct", "cancel", "cancel_replace"].filter((key) => info.permissions[key === "cancel_replace" ? "replace" : key]);
+    const initial = modes.includes(mode) ? mode : modes[0];
     const form = document.createElement("form");
     form.className = "form-stack";
     form.noValidate = true;
-    const modes = isCorrection ? ["cancel"] : Object.keys(MODES).filter((key) => key !== "cancel_replace" || info.permissions.replace);
+    const releaseOption = (value, title, text, disabledReason) => `<label class="check-inline billing-choice-option" data-release-option="${value}">
+        <input type="radio" name="releaseMode" value="${value}"${disabledReason ? " disabled" : ""}><span><strong>${title}</strong><small class="muted">${disabledReason ? esc(disabledReason) : text}</small></span></label>`;
+    const noRelease = !consumption ? "Mit diesem Beleg sind keine Rapportleistungen abgerechnet." : !releaseAllowed ? "Nicht möglich: Auftrag kaufmännisch abgeschlossen." : "";
     form.innerHTML = `${B.facts([
-        ["Ursprungsbeleg", `${esc(billing.kindLabel)} ${esc(billing.externalNumber || billing.number)}<small>vom ${esc(format.date(billing.externalDate))}</small>`],
+        ["Ursprungsbeleg", `${esc(billing.kindLabel)} ${esc(billing.externalNumber || billing.number)}<small>vom ${esc(format.date(billing.externalDate))} · ${esc(info.issuerLabel)}</small>`],
         ["Betrag", esc(money(billing.externalNetTotal))],
-        ["Bereits korrigiert", esc(money(info.state.correctedNetTotal))],
+        info.state.correctedNetTotal !== "0.00" ? ["Bereits korrigiert", esc(money(info.state.correctedNetTotal))] : null,
         ["Noch korrigierbar", `<strong>${esc(money(remaining))}</strong>`],
-        ["Aussteller", esc(info.issuerLabel)],
       ])}
-      <fieldset class="billing-choice"><legend>Vorgang</legend>${modes.map((key) => `<label class="check-inline billing-choice-option"><input type="radio" name="mode" value="${key}"${key === mode ? " checked" : ""}><span><strong>${esc(MODES[key][0])}</strong><small class="muted">${esc(MODES[key][1])}</small></span></label>`).join("")}</fieldset>
+      ${modes.length > 1 ? `<fieldset class="billing-choice billing-choice-row"><legend>Vorgang</legend>${modes.map((key) => `<label class="check-inline billing-choice-option"><input type="radio" name="mode" value="${key}"${key === initial ? " checked" : ""}><span><strong>${esc(MODES[key].label)}</strong><small class="muted">${esc(MODES[key].hint)}</small></span></label>`).join("")}</fieldset>`
+        : `<input type="hidden" name="mode" value="${initial}">`}
       <div class="dialog-form-grid">
         ${B.field("Grund", `<select name="reasonCode" required><option value="">Bitte wählen</option>${reasons.map(([key, reason]) => `<option value="${esc(key)}">${esc(reason.label)}</option>`).join("")}</select>`, { required: true })}
         ${B.field("Begründung", '<input name="reasonText" maxlength="500" autocomplete="off">', { hint: "Bei „Sonstiges“ Pflicht" })}
-        ${B.field("Belegnummer (Korrektur/Storno)", '<input name="externalNumber" maxlength="100" autocomplete="off" required>', { required: true })}
-        ${B.field("Belegdatum", `<input name="externalDate" type="date" required value="${esc(B.today())}">`, { required: true })}
-        ${B.field("Betrag netto (positiv)", `<input name="externalNetTotal" inputmode="decimal" required placeholder="0,00">`, { required: true, hint: "Die Wirkung (Minderung bzw. Erhöhung) ergibt sich aus dem Ursprungsbeleg." })}
+        <label><span class="field-label" data-label-number></span><input name="externalNumber" maxlength="100" autocomplete="off" required></label>
+        <label><span class="field-label" data-label-date></span><input name="externalDate" type="date" required value="${esc(B.today())}"></label>
+        <label><span class="field-label" data-label-amount></span><input name="externalNetTotal" inputmode="decimal" required placeholder="0,00"><small class="muted">Positiv erfassen; die Wirkung ergibt sich aus dem Ursprungsbeleg.</small></label>
         ${B.field("Beleg-PDF (optional)", '<input name="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp">')}
       </div>
-      <fieldset class="billing-choice" data-release-section${isCorrection ? " hidden" : ""}><legend>Leistungsmengen</legend>
-        <label class="check-inline billing-choice-option"><input type="radio" name="releaseMode" value="none"><span><strong>Leistung bleibt abgerechnet</strong><small class="muted">z. B. Nachlass, Kulanz, Mängelabzug – nichts wird wieder abrechenbar</small></span></label>
-        <label class="check-inline billing-choice-option" data-release-option><input type="radio" name="releaseMode" value="partial"${consumption ? "" : " disabled"}><span><strong>Teilmengen wieder abrechenbar</strong><small class="muted">z. B. Mengenfehler – Mengen unten wählen</small></span></label>
-        <label class="check-inline billing-choice-option" data-release-option><input type="radio" name="releaseMode" value="full"${consumption ? "" : " disabled"}><span><strong>Alle Leistungen wieder abrechenbar</strong></span></label>
-        ${releaseAllowed ? "" : '<p class="notice notice-warning">Der Auftrag ist kaufmännisch abgeschlossen. Leistungen können nur mit „Stornieren und Ersatzrechnung erfassen“ übertragen werden; sonst bitte die Abrechnung wieder öffnen.</p>'}
+      <fieldset class="billing-choice" data-release-section${isCorrection ? " hidden" : ""}><legend>Leistungen</legend>
+        ${releaseOption("none", "Leistungen bleiben abgerechnet", "z. B. Nachlass, Kulanz, Mängelabzug – nichts wird wieder abrechenbar", "")}
+        ${releaseOption("partial", "Teilmengen freigeben", "z. B. Mengenfehler – Mengen unten wählen; sie werden wieder abrechenbar", noRelease)}
+        ${releaseOption("full", "Alle Leistungen freigeben", "Alle mit diesem Beleg abgerechneten Leistungen werden wieder abrechenbar", noRelease)}
+        ${consumption && !releaseAllowed ? '<p class="notice notice-warning">Der Auftrag ist kaufmännisch abgeschlossen. Leistungen können nur mit „Stornieren und Ersatzrechnung erfassen“ übertragen werden; zum Freigeben bitte die Abrechnung wieder öffnen.</p>' : ""}
         <div data-release-items hidden>${itemsTable(info.items)}</div>
       </fieldset>
-      ${isCorrection && info.releases.length ? '<p class="notice">Die mit dieser Korrektur wieder abrechenbar gewordenen Leistungen gelten nach dem Storno wieder als abgerechnet.</p>' : ""}
+      <p class="notice" data-transfer-note hidden>${consumption ? "Die bisherigen Leistungszuordnungen werden auf die Ersatzrechnung übertragen." : "Mit diesem Beleg sind keine Rapportleistungen abgerechnet; die Ersatzrechnung wird ohne Leistungszuordnung erfasst."}</p>
+      ${isCorrection && info.releases.length ? '<p class="notice">Die mit dieser Korrektur freigegebenen Leistungen gelten nach dem Storno wieder als abgerechnet. Sind sie inzwischen erneut abgerechnet, reserviert oder ausgebucht, ist das Storno nicht möglich.</p>' : ""}
       <fieldset class="form-stack" data-replacement hidden><legend>Ersatzrechnung</legend><div class="dialog-form-grid">
         ${B.field("Rechnungsnummer", '<input name="replacementNumber" maxlength="100" autocomplete="off">', { required: true })}
         ${B.field("Rechnungsdatum", `<input name="replacementDate" type="date" value="${esc(B.today())}">`, { required: true })}
@@ -112,17 +128,25 @@
       </div></fieldset>
       <p class="field-error" data-dialog-error hidden></p>`;
     const el = form.elements;
+    const currentMode = () => form.querySelector("[name=mode]:checked")?.value ?? form.querySelector("[name=mode]")?.value ?? initial;
     const apply = () => {
-      const current = form.querySelector("[name=mode]:checked")?.value ?? mode;
+      const current = currentMode();
+      const texts = MODES[current];
+      const mark = ' <span aria-hidden="true">*</span>';
+      form.querySelector("[data-label-number]").innerHTML = esc(texts.number) + mark;
+      form.querySelector("[data-label-date]").innerHTML = esc(texts.date) + mark;
+      form.querySelector("[data-label-amount]").innerHTML = esc(isCorrection ? "Stornobetrag netto" : texts.amount) + mark;
       const net = el.externalNetTotal;
       net.readOnly = current !== "correct";
       if (current !== "correct") net.value = String(remaining).replace(".", ",");
-      form.querySelector("[data-replacement]").hidden = current !== "cancel_replace";
-      // Storno mit Ersatz: alle Leistungen gehen auf die Ersatzrechnung über.
-      form.querySelectorAll("[name=releaseMode]").forEach((radio) => {
-        radio.disabled = current === "cancel_replace" ? radio.value !== "full" && consumption : (radio.value !== "none" && (!consumption || !releaseAllowed));
-      });
-      if (current === "cancel_replace" && consumption) form.querySelector("[name=releaseMode][value=full]").checked = true;
+      const replace = current === "cancel_replace";
+      form.querySelector("[data-replacement]").hidden = !replace;
+      // Stornieren und ersetzen: keine Freigabe – die Leistungen gehen unmittelbar auf die Ersatzrechnung über.
+      form.querySelector("[data-release-section]").hidden = isCorrection || replace;
+      form.querySelector("[data-transfer-note]").hidden = !replace;
+      // Nur eine zulässige Möglichkeit: automatisch wählen.
+      const enabled = [...form.querySelectorAll("[name=releaseMode]")].filter((radio) => !radio.disabled);
+      if (enabled.length === 1) enabled[0].checked = true;
       const release = form.querySelector("[name=releaseMode]:checked")?.value;
       form.querySelector("[data-release-items]").hidden = release !== "partial";
     };
@@ -130,28 +154,27 @@
       if (event.target.name === "reasonCode") {
         const preset = info.reasons[event.target.value]?.releaseMode;
         const radio = preset ? form.querySelector(`[name=releaseMode][value=${preset}]`) : null;
-        form.querySelectorAll("[name=releaseMode]").forEach((entry) => (entry.checked = false));
         if (radio && !radio.disabled) radio.checked = true;
         else if (preset) form.querySelector("[name=releaseMode][value=none]").checked = true;
       }
       apply();
     });
     apply();
-    const title = isCorrection ? "Korrektur stornieren" : MODES[mode][0];
     Calight.createDialog({
-      title,
+      title: isCorrection ? "Korrektur stornieren" : "Rechnungskorrektur",
       form,
       wide: true,
-      submitLabel: "Wirkung prüfen",
+      submitLabel: "Vorschau",
       discardMessage: "Den Vorgang abbrechen?",
-      initialFocus: "[name=reasonCode]",
+      initialFocus: modes.length > 1 ? "[name=mode]:checked" : "[name=reasonCode]",
       submit: async () => {
-        const current = form.querySelector("[name=mode]:checked")?.value ?? mode;
-        const releaseMode = isCorrection ? "none" : form.querySelector("[name=releaseMode]:checked")?.value;
+        const current = currentMode();
+        const releaseMode = isCorrection || current === "cancel_replace" ? "none" : form.querySelector("[name=releaseMode]:checked")?.value;
         if (!el.reasonCode.value) throw new Error("Bitte einen Grund wählen.");
-        if (!releaseMode) throw new Error("Bitte wählen, ob Leistungen wieder abrechenbar werden.");
+        if (!releaseMode) throw new Error("Bitte wählen, ob Leistungen abgerechnet bleiben oder freigegeben werden.");
         const releases = [...form.querySelectorAll("[name=release]")].filter((input) => input.value.trim())
           .map((input) => ({ itemId: input.dataset.item, quantity: B.amountInput(input.value) }));
+        if (releaseMode === "partial" && !releases.length) throw new Error("Bitte die freizugebenden Mengen eintragen.");
         const fields = {
           mode: current, reasonCode: el.reasonCode.value, reasonText: el.reasonText.value.trim(), releaseMode,
           releases: JSON.stringify(releaseMode === "partial" ? releases : []),
@@ -162,7 +185,7 @@
           fields.replacement = JSON.stringify({ externalNumber: el.replacementNumber.value.trim(), externalDate: el.replacementDate.value, externalNetTotal: B.amountInput(el.replacementNetTotal.value) });
         }
         const result = await runWithImpact(`/api/billings/${encodeURIComponent(billing.id)}/corrections`, fields,
-          { file: el.file.files?.[0] ?? null, title: "Wirkung prüfen", confirmLabel: "Verbindlich erfassen" });
+          { file: el.file.files?.[0] ?? null, title: "Vorschau", confirmLabel: "Verbindlich erfassen" });
         onDone?.(result);
       },
     });
@@ -196,29 +219,49 @@
   }
 
   // --- Ausbuchung ------------------------------------------------------------
-  /** Abrechnungsverzicht: Rapportleistungen bzw. Vertragsbetrag bewusst nicht berechnen. */
+  /**
+   * Abrechnungsverzicht: Rapportleistungen bzw. ein Vertragsbetrag werden bewusst nicht berechnet.
+   * Verfügbare Leistungen und der noch nicht berechnete Vertragswert werden angezeigt; Begründung
+   * Pflicht, Betrag Pflicht ohne ausgewählte Leistung. Die Prüfung erfolgt serverseitig.
+   */
   function writeOffDialog(overview, { onDone }) {
     const items = (overview.workReportBilling?.reports || []).filter((report) => report.selectable)
       .flatMap((report) => report.items.filter((item) => Number(item.availableQuantity) > 0).map((item) => ({ ...item, reportNumber: report.number })));
+    const remaining = overview.summary?.remainingContractNetTotal ?? null;
     const form = document.createElement("form");
     form.className = "form-stack";
     form.noValidate = true;
-    form.innerHTML = `<p class="muted">Ausgebuchte Leistungen und Beträge werden nicht berechnet, erzeugen keinen Erlös und gelten nicht mehr als offen. Die Ausbuchung bleibt sichtbar und kann aufgehoben werden.</p>
+    form.innerHTML = `<p class="muted">Nicht berechnete Leistungen und Beträge erzeugen keinen Erlös und gelten nicht mehr als offen. Die Ausbuchung bleibt sichtbar und kann aufgehoben werden.</p>
+      ${B.facts([
+        ["Noch abrechenbare Rapportleistungen", items.length ? esc(format.count(items.length, "Leistung", "Leistungen")) : "Keine"],
+        ["Noch nicht berechneter Vertragswert", remaining !== null ? esc(money(remaining)) : "Nicht bestimmbar"],
+      ])}
       ${items.length ? `<div class="measurement-table-wrap"><table class="measurement-totals"><thead><tr><th>Rapport</th><th>Leistung</th><th class="m-num">Noch abrechenbar</th><th class="m-num">Nicht berechnen</th></tr></thead>
-        <tbody>${items.map((item) => `<tr><td>${esc(item.reportNumber)}</td><td>${esc(item.description)}</td><td class="m-num">${esc(B.quantityText(item.availableQuantity))} ${esc(item.unit)}</td>
+        <tbody>${items.map((item) => `<tr><td>${esc(item.reportNumber)}</td><td>${esc(item.description)}</td><td class="m-num">${esc(B.quantityText(item.availableQuantity))} ${esc(item.unit)}<small class="muted">${esc(money(item.availableAmount))}</small></td>
           <td class="m-num"><input class="billing-release-input" name="waive" data-item="${esc(item.id)}" inputmode="decimal" placeholder="0" aria-label="Menge nicht berechnen"> ${esc(item.unit)}</td></tr>`).join("")}</tbody></table></div>` : ""}
       <div class="dialog-form-grid">
-        ${B.field("Nicht berechneter Vertragsbetrag netto (optional)", '<input name="amount" inputmode="decimal" placeholder="0,00">', { hint: "z. B. vereinbarter Verzicht auf einen Restbetrag" })}
+        <label><span class="field-label" data-amount-label></span><input name="amount" inputmode="decimal" placeholder="0,00"><small class="muted">z. B. vereinbarter Verzicht auf einen Restbetrag</small></label>
         ${B.field("Begründung", '<input name="reasonText" maxlength="500" required autocomplete="off">', { required: true })}
       </div>
       <p class="field-error" data-dialog-error hidden></p>`;
     const el = form.elements;
+    const chosen = () => [...form.querySelectorAll("[name=waive]")].filter((input) => input.value.trim() && Number(B.amountInput(input.value)) > 0);
+    const sync = () => {
+      const required = !chosen().length;
+      el.amount.required = required;
+      form.querySelector("[data-amount-label]").innerHTML = required ? 'Nicht berechneter Betrag netto <span aria-hidden="true">*</span>' : "Zusätzlich nicht berechneter Betrag netto (optional)";
+    };
+    form.addEventListener("input", sync);
+    sync();
     Calight.createDialog({
-      title: "Nicht berechnen (Ausbuchung)", form, wide: true, submitLabel: "Wirkung prüfen", discardMessage: "Den Vorgang abbrechen?", initialFocus: "[name=reasonText]",
+      title: "Nicht berechnen (Ausbuchung)", form, wide: true, submitLabel: "Vorschau", discardMessage: "Den Vorgang abbrechen?", initialFocus: "[name=reasonText]",
       submit: async () => {
-        const entries = [...form.querySelectorAll("[name=waive]")].filter((input) => input.value.trim()).map((input) => ({ itemId: input.dataset.item, quantity: B.amountInput(input.value) }));
-        const result = await runWithImpact("/api/billings/write-off", { orderId: overview.orderId, items: entries, amount: B.amountInput(el.amount.value), reasonText: el.reasonText.value.trim() },
-          { title: "Wirkung prüfen", confirmLabel: "Verbindlich ausbuchen" });
+        const entries = chosen().map((input) => ({ itemId: input.dataset.item, quantity: B.amountInput(input.value) }));
+        const amount = B.amountInput(el.amount.value);
+        if (!el.reasonText.value.trim()) throw new Error("Bitte begründen, warum nicht berechnet wird.");
+        if (!entries.length && !(Number(amount) > 0)) throw new Error("Bitte Leistungen auswählen oder einen Betrag größer als 0 € angeben.");
+        const result = await runWithImpact("/api/billings/write-off", { orderId: overview.orderId, items: entries, amount, reasonText: el.reasonText.value.trim() },
+          { title: "Vorschau", confirmLabel: "Verbindlich ausbuchen" });
         onDone?.(result);
       },
     });
@@ -232,10 +275,10 @@
       ${B.field("Begründung", '<input name="reasonText" maxlength="500" required autocomplete="off">', { required: true })}
       <p class="field-error" data-dialog-error hidden></p>`;
     Calight.createDialog({
-      title: "Ausbuchung aufheben", form, submitLabel: "Wirkung prüfen", discardMessage: "Den Vorgang abbrechen?", initialFocus: "[name=reasonText]",
+      title: "Ausbuchung aufheben", form, submitLabel: "Vorschau", discardMessage: "Den Vorgang abbrechen?", initialFocus: "[name=reasonText]",
       submit: async () => {
         const result = await runWithImpact(`/api/billings/${encodeURIComponent(billing.id)}/reverse-write-off`, { reasonText: form.elements.reasonText.value.trim() },
-          { title: "Wirkung prüfen", confirmLabel: "Ausbuchung aufheben" });
+          { title: "Vorschau", confirmLabel: "Ausbuchung aufheben" });
         onDone?.(result);
       },
     });

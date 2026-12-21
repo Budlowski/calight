@@ -2868,3 +2868,60 @@ details.card[open].order-history-card > summary.section-heading { margin-bottom:
 .billing-release-input { width: 6.5rem; text-align: right; }
 .billing-impact ul { margin: 0; padding-left: 1.2rem; }
 .billing-impact h3 { margin: .5rem 0 0; font-size: 1rem; }
+
+/* Abrechnung – Nachbesserung (Phase 5.3.1) */
+/* Positionen: Art und Beschreibung brechen um statt sich zu überlagern. */
+.billing-lines-table td, .billing-evidence-table td { white-space: normal; overflow-wrap: anywhere; }
+.billing-lines-table td.m-num, .billing-evidence-table td.m-num { white-space: nowrap; }
+.billing-lines-compact { min-width: 0; }
+.billing-line-text small { display: block; }
+/* Leistungsnachweise je Rapport */
+.billing-assignment-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-3); padding: var(--space-3); border: 1px solid var(--hairline); border-radius: var(--radius-md); background: var(--surface-sunken); }
+.billing-assignment-summary dt { color: var(--muted); font-size: var(--font-small); }
+.billing-assignment-summary dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.billing-assignment-summary dd small { display: block; color: var(--muted); font-weight: 400; }
+.billing-assignment-summary .is-warning dd { color: #8a5a00; }
+.billing-evidence { margin-top: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.billing-evidence-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: 8px 10px; background: #f7f9fa; border-bottom: 1px solid var(--border); }
+.billing-evidence-total { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+.billing-evidence .measurement-table-wrap { margin: 0; border: 0; }
+.billing-evidence-table { table-layout: fixed; min-width: 640px; }
+.billing-evidence-table td { vertical-align: top; }
+.billing-evidence-table td small { display: block; }
+.billing-col-qty-unit { width: 7.5rem; }
+.billing-col-source { width: 14rem; }
+.billing-col-action { width: 6.5rem; }
+/* Verlauf: Aktion, Benutzer · Zeitpunkt, Begründung, Vorher/Nachher */
+.billing-history { margin: 0; padding: 0; list-style: none; }
+.billing-history-entry { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.billing-history-entry:last-child { border-bottom: 0; }
+.billing-history-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px var(--space-3); }
+.billing-history-head .muted { font-size: var(--font-small); }
+.billing-history-note { margin: 2px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+.billing-history-changes { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px var(--space-3); margin: 4px 0 0; font-size: var(--font-small); }
+.billing-history-changes > div { display: contents; }
+.billing-history-changes dt { color: var(--muted); }
+.billing-history-changes dd { margin: 0; overflow-wrap: anywhere; }
+.billing-history-before { color: var(--muted); text-decoration: line-through; }
+/* Dialoge: Vorgang nebeneinander, Differenzart */
+.billing-choice-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-2); }
+.billing-choice-row legend { grid-column: 1 / -1; }
+.billing-choice-option[hidden] { display: none; }
+.billing-difference .billing-choice { margin: 0; }
+@media (max-width: 760px) {
+    .billing-assignment-summary { grid-template-columns: 1fr; }
+    .billing-evidence-total { margin-left: 0; }
+    .billing-history-changes { grid-template-columns: 1fr; }
+    .billing-history-changes dt { margin-top: 4px; }
+}
+@media (max-width: 760px) {
+    /* Leistungsnachweise mobil: je Leistung ein Block statt fester Tabellenspalten. */
+    .billing-evidence-table { min-width: 0; table-layout: auto; }
+    .billing-evidence-table colgroup, .billing-evidence-table thead { display: none; }
+    .billing-evidence-table tr { display: grid; grid-template-columns: repeat(3, auto) 1fr; gap: 2px var(--space-3); padding: 8px 10px; border-bottom: 1px solid var(--hairline); }
+    .billing-evidence-table td { display: block; padding: 0; }
+    .billing-evidence-table td:first-child, .billing-evidence-table td:nth-child(5), .billing-evidence-table td:nth-child(6) { grid-column: 1 / -1; }
+    .billing-evidence-table td.m-num { text-align: left; }
+    [data-sources-section] .step-section-actions { flex-wrap: wrap; min-width: 0; }
+    [data-sources-section] .billing-reports-hint { white-space: normal; }
+}

@@ -19,7 +19,10 @@
   /** Hinweise zu einem Beleg (Differenz, ohne PDF, ohne Leistungszuordnung, nach Abschluss erfasst). */
   const flags = (billing) => [
     billing.hasDifference ? '<span class="status-badge status-billing-flag" title="Rechnungsbetrag weicht vom vorbereiteten Betrag ab">Differenz</span>' : "",
-    billing.status === "booked" && billing.unassigned ? '<span class="status-badge status-billing-flag" title="Betrag ohne Leistungszuordnung">Ohne Leistungszuordnung</span>' : "",
+    // Leistungszuordnung (Phase 5.3.1): ohne bzw. teilweise; vollständig zugeordnete Belege erhalten keine Warnung.
+    billing.assignment?.key === "none" ? `<span class="status-badge status-billing-flag" title="Rechnungsbetrag ohne Leistungszuordnung: ${esc(money(billing.assignment.unassignedNetTotal))}">Ohne Leistungszuordnung</span>` : "",
+    billing.assignment?.key === "partial" ? `<span class="status-badge status-billing-flag" title="Zugeordnet ${esc(money(billing.assignment.assignedNetTotal))}, noch nicht zugeordnet ${esc(money(billing.assignment.unassignedNetTotal))}">Teilweise zugeordnet · ${esc(money(billing.assignment.unassignedNetTotal))} offen</span>` : "",
+    billing.unclassifiedDifference ? '<span class="status-badge status-billing-flag" title="Unterschreitung des vorbereiteten Betrags ohne fachliche Einordnung">Differenz ungeklärt</span>' : "",
     billing.status === "booked" && !billing.hasFile ? '<span class="status-badge status-billing-muted">Ohne PDF</span>' : "",
     billing.recordedAfterClosure ? '<span class="status-badge status-billing-muted" title="Nach dem kaufmännischen Abschluss nacherfasst">Nach Abschluss erfasst</span>' : "",
     // Korrekturkennzeichen: storniert, korrigiert, Bezug auf den Ursprungsbeleg, Aussteller Auftraggeber.
@@ -35,7 +38,8 @@
   const amountText = (billing) => (emptyDraft(billing) ? "Keine Positionen" : money(amount(billing)));
   const amountHtml = (billing) => (emptyDraft(billing) ? '<span class="muted">Keine Positionen</span>' : esc(money(amount(billing))));
   const numberLabel = (billing) => billing.number || "Entwurf";
-  const period = (from, to) => (from || to ? `${from ? format.date(from) : "…"} – ${to ? format.date(to) : "…"}` : "");
+  // Ein einzelner Tag erscheint einmal (nicht „02.11.2026 – 02.11.2026“).
+  const period = (from, to) => (from && from === to ? format.date(from) : from || to ? `${from ? format.date(from) : "…"} – ${to ? format.date(to) : "…"}` : "");
 
   /** Anfrage mit optionaler Datei (multipart) bzw. JSON; Fehler tragen status und result. */
   async function send(path, fields, { file = null, method = "POST" } = {}) {
@@ -415,31 +419,79 @@
   }
 
   // --- Bestehende Rechnung erfassen -----------------------------------------
-  const differenceMarkup = `<div class="notice notice-warning form-stack" data-difference hidden>
+  /**
+   * Einordnung einer Rechnungsdifferenz (Phase 5.3.1). Die Wirkung berechnet ausschließlich der Server;
+   * hier nur Auswahl und Erläuterung. Rundung nur innerhalb der Rundungstoleranz.
+   */
+  const DIFFERENCE_KINDS = {
+    rounding: ["Rundungsdifferenz", "Gilt nicht als offen."],
+    discount: ["Preisnachlass", "Der Unterschied ist ein gewährter Nachlass und bleibt nicht offen."],
+    goodwill: ["Kulanz", "Der Unterschied ist ein Kulanznachlass und bleibt nicht offen."],
+    partial: ["Teilabrechnung – Restbetrag bleibt offen", "Der Unterschied bleibt als noch nicht berechneter Betrag offen. Leistungsmengen werden nicht freigegeben."],
+    other: ["Sonstiges", "Begründung erforderlich. Gilt nicht als offen."],
+  };
+  const differenceMarkup = `<div class="notice notice-warning form-stack billing-difference" data-difference hidden>
       <p>Der Rechnungsbetrag weicht vom vorbereiteten Betrag ab: <strong data-difference-amount></strong></p>
-      ${field("Begründung der Differenz", '<input name="differenceReason" maxlength="500" autocomplete="off" placeholder="z. B. Rundungsdifferenz, Nachlass, Nachberechnung">', { required: true })}
+      <fieldset class="billing-choice" data-difference-kinds><legend>Art der Differenz</legend>${Object.entries(DIFFERENCE_KINDS).map(([key, [label]]) =>
+        `<label class="check-inline billing-choice-option" data-kind-option="${key}"><input type="radio" name="differenceKind" value="${key}"><span><strong>${esc(label)}</strong><small class="muted" data-kind-effect></small></span></label>`).join("")}</fieldset>
+      ${field("Begründung der Differenz", '<input name="differenceReason" maxlength="500" autocomplete="off">', { hint: "Bei „Sonstiges“ Pflicht" })}
     </div>`;
 
-  /** Differenzfeld [E5]: erscheint, sobald der Rechnungsbetrag vom vorbereiteten Betrag abweicht. */
-  function differenceField(form, preparedOf, tolerance, current = "") {
+  /**
+   * Differenzfeld [E5]: erscheint, sobald der Rechnungsbetrag vom vorbereiteten Betrag abweicht.
+   * Unterschreitung: Einordnung Pflicht. Überschreitung und Abschläge: Rundung oder Begründung.
+   */
+  function differenceField(form, preparedOf, tolerance, current = "", { currentKind = null, kindOf = () => "" } = {}) {
     const box = form.querySelector("[data-difference]");
     const sync = () => {
       const prepared = preparedOf();
       const net = amountInput(form.elements.externalNetTotal.value);
       const differs = prepared !== null && prepared !== undefined && net !== "" && !Number.isNaN(Number(net)) && Number(net).toFixed(2) !== Number(prepared).toFixed(2);
       box.hidden = !differs;
-      form.elements.differenceReason.required = differs;
-      if (differs) {
-        const diff = Number(net) - Number(prepared);
-        box.querySelector("[data-difference-amount]").textContent = `${diff > 0 ? "+" : ""}${format.money(diff)} gegenüber ${format.money(prepared)}`;
-        if (form.elements.differenceReason.value === "" && Math.abs(diff) <= Number(tolerance)) form.elements.differenceReason.value = "Rundungsdifferenz";
+      if (!differs) return;
+      const diff = Number(net) - Number(prepared);
+      const small = Math.abs(diff) <= Number(tolerance) + 1e-9;
+      const under = diff < 0 && kindOf() !== "progress";
+      box.querySelector("[data-difference-amount]").textContent = `${diff > 0 ? "+" : ""}${format.money(diff)} gegenüber ${format.money(prepared)}`;
+      const allowed = under ? ["discount", "goodwill", "partial", "other"] : ["other"];
+      if (small) allowed.unshift("rounding");
+      box.querySelectorAll("[data-kind-option]").forEach((option) => {
+        const key = option.dataset.kindOption;
+        const input = option.querySelector("input");
+        option.hidden = !allowed.includes(key);
+        input.disabled = option.hidden;
+        if (option.hidden) input.checked = false;
+        const effect = key === "partial" ? `${format.money(-diff)} bleiben offen. Leistungsmengen werden nicht freigegeben.`
+          : ["discount", "goodwill"].includes(key) ? `Erlös ${format.money(Number(net))}, Nachlass ${format.money(-diff)}, kein offener Rest.` : DIFFERENCE_KINDS[key][1];
+        option.querySelector("[data-kind-effect]").textContent = effect;
+      });
+      // Einzige Möglichkeit bzw. kleine Abweichung: sinnvoll vorbelegen.
+      if (!box.querySelector("[name=differenceKind]:checked")) {
+        const preset = small ? "rounding" : allowed.length === 1 ? allowed[0] : "";
+        if (preset) box.querySelector(`[name=differenceKind][value=${preset}]`).checked = true;
       }
+      const kind = box.querySelector("[name=differenceKind]:checked")?.value ?? "";
+      form.elements.differenceReason.required = kind === "other" || (!under && kind !== "rounding");
     };
     form.elements.differenceReason.value = current;
+    if (currentKind) {
+      const radio = form.querySelector(`[name=differenceKind][value=${currentKind}]`);
+      if (radio) radio.checked = true;
+    }
     form.elements.externalNetTotal.addEventListener("input", sync);
+    box.addEventListener("change", sync);
     sync();
     return sync;
   }
+
+  /** Eingaben des Differenzfelds (leer, solange keine Differenz besteht). */
+  const readDifference = (form) => {
+    const box = form.querySelector("[data-difference]");
+    if (!box || box.hidden) return { differenceReason: form.elements.differenceReason?.value.trim() ?? "" };
+    // Ohne Auswahl wird keine Einordnung gesendet; eine bestehende (auch fehlende) Einordnung bleibt dann unverändert.
+    const kind = box.querySelector("[name=differenceKind]:checked")?.value ?? "";
+    return { ...(kind ? { differenceKind: kind } : {}), differenceReason: form.elements.differenceReason.value.trim() };
+  };
 
   /**
    * Bestehende Rechnung erfassen. Gibt es zum Auftrag vorbereitete Abrechnungen, wird angeboten,
@@ -474,7 +526,7 @@
     let prefilled = "";
     let tolerance = context?.roundingTolerance ?? "0.05";
     const selected = () => prepared.find((billing) => billing.id === (form.querySelector("[name=preparedId]:checked")?.value ?? "")) ?? null;
-    const difference = differenceField(form, () => selected()?.preparedNetTotal ?? null, tolerance);
+    const difference = differenceField(form, () => selected()?.preparedNetTotal ?? null, tolerance, "", { kindOf: () => selected()?.kind ?? "" });
     const applyChoice = () => {
       const billing = selected();
       form.querySelectorAll(`[${recordOnly}]`).forEach((element) => (element.hidden = Boolean(billing)));
@@ -526,7 +578,7 @@
         const file = fileOf(form);
         const result = billing
           ? await withConfirmation((confirm) => send(`/api/billings/${encodeURIComponent(billing.id)}/book`, { version: billing.version, ...external,
-            differenceReason: form.elements.differenceReason.value.trim(), confirm }, { file }))
+            ...readDifference(form), confirm }, { file }))
           : await withConfirmation((confirm) => send("/api/billings/record", { orderId: form.elements.orderId.value, kind: form.elements.kind.value,
             title: form.elements.title.value.trim(), ...external, periodFrom: form.elements.periodFrom.value, periodTo: form.elements.periodTo.value,
             notes: form.elements.notes.value.trim(), confirm }, { file }));
@@ -558,7 +610,7 @@
       ${differenceMarkup}
       ${moreSection(externalMore())}
       <p class="field-error" data-dialog-error hidden></p>`;
-    differenceField(form, () => billing.preparedNetTotal, billing.roundingTolerance ?? "0.05");
+    differenceField(form, () => billing.preparedNetTotal, billing.roundingTolerance ?? "0.05", "", { kindOf: () => billing.kind });
     Calight.createDialog({
       title: "Rechnung erfassen",
       form,
@@ -567,7 +619,7 @@
       discardMessage: "Die Erfassung abbrechen?",
       initialFocus: "[name=externalNumber]",
       submit: async () => {
-        const fields = { version: billing.version, ...readExternal(form), differenceReason: form.elements.differenceReason.value.trim() };
+        const fields = { version: billing.version, ...readExternal(form), ...readDifference(form) };
         const result = await withConfirmation((confirm) => send(`/api/billings/${encodeURIComponent(billing.id)}/book`, { ...fields, confirm }, { file: fileOf(form) }));
         onDone?.(result);
       },
@@ -585,7 +637,7 @@
       ${moreSection(externalMore(billing), { open: Boolean(billing.externalGrossTotal || billing.externalReference) })}
       ${field("Begründung der Berichtigung", '<textarea name="reason" rows="2" maxlength="500" required></textarea>', { required: true })}
       <p class="field-error" data-dialog-error hidden></p>`;
-    if (billing.preparedNetTotal !== null) differenceField(form, () => billing.preparedNetTotal, billing.roundingTolerance, billing.differenceReason);
+    if (billing.preparedNetTotal !== null) differenceField(form, () => billing.preparedNetTotal, billing.roundingTolerance, billing.differenceReason, { currentKind: billing.differenceKind, kindOf: () => billing.kind });
     Calight.createDialog({
       title: "Referenzdaten berichtigen",
       form,
@@ -597,7 +649,7 @@
         const reason = form.elements.reason.value.trim();
         if (!reason) throw new Error("Bitte die Berichtigung begründen.");
         const result = await send(`/api/billings/${encodeURIComponent(billing.id)}/correct`, { version: billing.version, ...readExternal(form),
-          differenceReason: form.elements.differenceReason.value.trim(), reason }, { file: fileOf(form) });
+          ...readDifference(form), reason }, { file: fileOf(form) });
         onDone?.(result);
       },
     });
@@ -625,7 +677,29 @@
     });
   }
 
+  /** Rechnungsdifferenz nachträglich einordnen (z. B. ungeklärte Bestandsdifferenz); Betrag bleibt unverändert. */
+  function classifyDifferenceDialog(billing, { onDone }) {
+    const form = document.createElement("form");
+    form.className = "form-stack";
+    form.noValidate = true;
+    form.innerHTML = `${facts([["Vorbereitet netto", esc(money(billing.preparedNetTotal))], ["Rechnungsbetrag netto", esc(money(billing.externalNetTotal))],
+        ["Bisherige Einordnung", esc(billing.differenceKindLabel || "Nicht eingeordnet")]])}
+      <input type="hidden" name="externalNetTotal" value="${esc(String(billing.externalNetTotal ?? "").replace(".", ","))}">
+      ${differenceMarkup}
+      ${field("Begründung der Einordnung", '<textarea name="reason" rows="2" maxlength="500" required></textarea>', { required: true })}
+      <p class="field-error" data-dialog-error hidden></p>`;
+    differenceField(form, () => billing.preparedNetTotal, billing.roundingTolerance ?? "0.05", billing.differenceReason, { currentKind: billing.differenceKind, kindOf: () => billing.kind });
+    Calight.createDialog({
+      title: "Differenz einordnen", form, submitLabel: "Einordnen", discardMessage: "Die Einordnung abbrechen?", initialFocus: "[name=differenceKind]",
+      submit: async () => {
+        const reason = form.elements.reason.value.trim();
+        if (!reason) throw new Error("Bitte die Einordnung begründen.");
+        onDone?.(await api(`/api/billings/${encodeURIComponent(billing.id)}/difference`, { method: "POST", body: { version: billing.version, ...readDifference(form), reason } }));
+      },
+    });
+  }
+
   globalThis.CalightBilling = Object.freeze({ href, money, amountInput, statusBadge, flags, amount, amountText, amountHtml, numberLabel, period, send,
-    withConfirmation, field, facts, recipientHtml, today, recordDialog, newDraftDialog, bookDialog, correctDialog, discardDialog,
+    withConfirmation, field, facts, recipientHtml, today, recordDialog, newDraftDialog, bookDialog, correctDialog, discardDialog, classifyDifferenceDialog,
     reportTable, bindReportSelection, selectedReports, reportBillingBadge, reportPeriod, quantityText, billReports, allocationDialog, workReportHref });
 })();

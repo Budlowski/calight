@@ -35,9 +35,9 @@
         <div class="section-heading">
           <div><h2><span class="section-icon" data-icon="badge-euro" aria-hidden="true"></span>Abrechnungen und Rechnungen (${data.billings.length})</h2><span class="muted">${esc(s.state.label)}</span></div>
           <div class="form-actions">
-            ${p.writeOff ? '<button class="button button-light" type="button" data-write-off data-icon="x">Nicht berechnen</button>' : ""}
             ${p.record ? '<button class="button button-light" type="button" data-record data-icon="file-up">Bestehende Rechnung erfassen</button>' : ""}
             ${p.create ? '<button class="button" type="button" data-new data-icon="plus">Abrechnung vorbereiten</button>' : ""}
+            ${p.writeOff ? '<details class="context-menu"><summary class="button button-light" data-icon="menu">Weitere Aktionen</summary><div class="context-menu-panel"><button type="button" data-write-off data-icon="x">Nicht berechnen (Ausbuchung)</button></div></details>' : ""}
           </div>
         </div>
         ${data.billings.length ? `<div class="offer-detail-list">${data.billings.map((billing) => `
@@ -89,7 +89,7 @@
     const tile = (label, value, note = "", total = false) => `<div${total ? ' class="total"' : ""}><span>${esc(label)}</span><strong>${value}</strong>${note ? `<small class="muted">${note}</small>` : ""}</div>`;
     const invoicedNote = `${esc(format.count(s.counts.invoices ?? s.counts.booked, "erfasste Rechnung", "erfasste Rechnungen"))}${s.invoicedComplete ? "" : " · bekannte Teilsumme"}`
       + (s.progressNetTotal !== "0.00" ? ` · davon Abschläge ${esc(B.money(s.progressNetTotal))}` : "")
-      + (s.unassignedNetTotal !== "0.00" ? ` · ${esc(B.money(s.unassignedNetTotal))} ohne Leistungszuordnung` : "")
+      + (s.unassignedNetTotal !== "0.00" ? ` · ${esc(B.money(s.unassignedNetTotal))} noch ohne Leistungszuordnung` : "")
       + (s.counts.corrections ? ` · ${esc(format.count(s.counts.corrections, "Korrektur bzw. Storno", "Korrekturen bzw. Stornos"))} (${esc(B.money(s.correctionsNetTotal))})` : "");
     const tiles = [];
     const reports = data.workReportBilling?.totals;
@@ -107,6 +107,9 @@
     if (s.currentContractNetTotal !== null) {
       const deviation = (s.preparedDeviationNetTotal !== "0.00" ? ` · Abweichungen zu vorbereiteten Beträgen ${esc(B.money(s.preparedDeviationNetTotal))}` : "")
         + (s.reductionNetTotal !== "0.00" ? ` · gewährte Nachlässe ${esc(B.money(s.reductionNetTotal))}` : "")
+        + (s.settledDifferenceNetTotal && s.settledDifferenceNetTotal !== "0.00" ? ` · erledigte Differenzen ${esc(B.money(s.settledDifferenceNetTotal))}` : "")
+        + (s.openDifferenceNetTotal && s.openDifferenceNetTotal !== "0.00" ? ` · davon aus Teilabrechnungen offen ${esc(B.money(s.openDifferenceNetTotal))}` : "")
+        + (s.unclassifiedDifferenceNetTotal && s.unclassifiedDifferenceNetTotal !== "0.00" ? ` · ungeklärte Differenzen ${esc(B.money(s.unclassifiedDifferenceNetTotal))}` : "")
         + (s.waivedNetTotal !== "0.00" ? ` · nicht berechnet ${esc(B.money(s.waivedNetTotal))}` : "");
       const remaining = s.remainingContractNetTotal === null ? '<span class="muted">Abrechnungsstand ungeprüft</span>' : esc(B.money(s.remainingContractNetTotal));
       const note = s.contractOverrunNetTotal && s.contractOverrunNetTotal !== "0.00"
@@ -171,6 +174,7 @@
   panel.addEventListener("click", async (event) => {
     const button = event.target.closest("button");
     if (!button) return;
+    button.closest("details.context-menu")?.removeAttribute("open");
     try {
       if (button.matches("[data-bill-selection]")) {
         const reportIds = B.selectedReports(panel.querySelector("[data-report-table]"));

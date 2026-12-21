@@ -29,7 +29,8 @@
             <option value="">Alle Hinweise</option>
             <option value="difference">Mit Betragsdifferenz</option>
             <option value="nofile">Ohne Rechnungs-PDF</option>
-            <option value="unassigned">Ohne Leistungszuordnung</option>
+            <option value="unclassified">Differenz ungeklärt</option>
+            <option value="unassigned">Ohne oder teilweise Leistungszuordnung</option>
         </select>
         <select data-correction-filter aria-label="Korrekturen">
             <option value="">Alle Korrekturstände</option>

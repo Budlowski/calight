@@ -31,16 +31,31 @@
   const form = () => root.querySelector("[data-draft]");
 
   // --- Korrekturen (Kontextaktionen am erfassten Beleg) ------------------------
+  // Phase 5.3.1: eine Aktion „Rechnungskorrektur“ (Vorgang wird im Dialog gewählt); die Berichtigung von
+  // Erfassungsfehlern und seltene Aktionen stehen unter „Weitere Aktionen“.
   function correctionActions() {
     const c = billing.correction?.permissions ?? {};
     const isCorrection = ["credit", "cancellation"].includes(billing.kind);
+    const start = c.correct ? "correct" : c.cancel ? "cancel" : c.replace ? "cancel_replace" : "";
     return [
-      c.correct ? '<button class="button button-light" type="button" data-correction="correct" data-icon="square-pen">Korrigieren</button>' : "",
-      c.cancel ? `<button class="button button-light" type="button" data-correction="cancel" data-icon="x">${isCorrection ? "Korrektur stornieren" : "Stornieren"}</button>` : "",
-      c.replace ? '<button class="button button-light" type="button" data-correction="cancel_replace" data-icon="refresh-cw">Stornieren und ersetzen</button>' : "",
+      start ? `<button class="button button-light" type="button" data-correction="${start}" data-icon="${isCorrection ? "x" : "square-pen"}">${isCorrection ? "Korrektur stornieren" : "Rechnungskorrektur"}</button>` : "",
       c.recordReplacement ? '<button class="button button-light" type="button" data-replacement data-icon="file-plus">Ersatzrechnung erfassen</button>' : "",
       c.reverseWriteOff ? '<button class="button button-light" type="button" data-reverse-write-off data-icon="undo-2">Ausbuchung aufheben</button>' : "",
     ];
+  }
+  function moreActions() {
+    const p = billing.permissions;
+    return [
+      p.correct ? '<button type="button" data-correct data-icon="square-pen">Erfasste Rechnungsdaten berichtigen</button>' : "",
+      p.classifyDifference ? '<button type="button" data-classify data-icon="badge-euro">Differenz einordnen</button>' : "",
+      p.delete ? '<button type="button" data-delete data-icon="trash">Entwurf löschen</button>' : "",
+    ].filter(Boolean);
+  }
+  /** Eine einzelne weitere Aktion steht direkt da; erst ab zwei Aktionen gibt es das Menü (wie Rapport und Aufmaß). */
+  function moreMenu(items) {
+    if (!items.length) return "";
+    if (items.length === 1) return items[0].replace("<button ", `<button class="button ${items[0].includes("data-delete") ? "button-danger-light" : "button-light"}" `);
+    return `<details class="context-menu"><summary class="button button-light" data-icon="menu">Weitere Aktionen</summary><div class="context-menu-panel">${items.join("")}</div></details>`;
   }
 
   function renderRelations() {
@@ -66,8 +81,7 @@
       p.book ? '<button class="button" type="button" data-book data-icon="clipboard-check">Rechnung erfassen</button>' : "",
       p.discard ? '<button class="button button-light" type="button" data-discard data-icon="x">Verwerfen</button>' : "",
       ...correctionActions(),
-      p.correct ? '<button class="button button-light" type="button" data-correct data-icon="square-pen">Referenzdaten berichtigen</button>' : "",
-      p.delete ? '<button class="button button-danger-light" type="button" data-delete data-icon="trash">Entwurf löschen</button>' : "",
+      moreMenu(moreActions()),
     ].join("");
     const order = billing.order
       ? `<a href="/orders/${encodeURIComponent(billing.order.id)}#billing">${esc(billing.order.number)} · ${esc(billing.order.title)}</a>` : "–";
@@ -77,12 +91,17 @@
     if (!p.edit) {
       facts.push(["Rechnungsempfänger", `${B.recipientHtml(billing.recipient)}${billing.recipient?.historical ? "<small class=\"muted\">Stand bei Vorbereitung bzw. Erfassung</small>" : ""}`]);
       facts.push(["Leistungszeitraum", esc(B.period(billing.periodFrom, billing.periodTo) || "–")]);
-      facts.push(draft ? ["Entwurf netto", B.amountHtml(billing)] : ["Vorbereitet netto", esc(B.money(billing.preparedNetTotal))]);
+      if (draft) facts.push(["Entwurf netto", B.amountHtml(billing)]);
+      else if (billing.preparedNetTotal !== null) facts.push(["Vorbereitet netto", esc(B.money(billing.preparedNetTotal))]);
     }
     if (billing.status === "booked") {
       facts.push(["Rechnung", `${esc(billing.externalNumber)}<small>vom ${esc(format.date(billing.externalDate))}</small>`],
         ["Rechnungsbetrag netto", `${esc(B.money(billing.externalNetTotal))}${billing.externalGrossTotal !== null ? `<small>brutto ${esc(B.money(billing.externalGrossTotal))}</small>` : ""}`]);
-      if (billing.hasDifference) facts.push(["Differenz", `${esc(B.money(billing.difference))}<small>${esc(billing.differenceReason)}</small>`]);
+      if (billing.hasDifference) {
+        const kind = billing.differenceKindLabel ? esc(billing.differenceKindLabel) : (billing.unclassifiedDifference ? '<span class="status-badge status-billing-flag">Nicht eingeordnet</span>' : "");
+        const reason = billing.differenceReason && billing.differenceReason !== billing.differenceKindLabel ? esc(billing.differenceReason) : "";
+        facts.push(["Differenz zum vorbereiteten Betrag", `${esc(B.money(billing.difference))}<small>${[kind, reason].filter(Boolean).join(" · ")}</small>`]);
+      }
       if (billing.externalReference) facts.push(["Externe Referenz", esc(billing.externalReference)]);
     }
     if (billing.status === "discarded") facts.push(["Verworfen", `${esc(format.dateTime(billing.discardedAt))}<small>${esc(billing.discardReason)}</small>`]);
@@ -97,12 +116,22 @@
 
   function linesTable(lines) {
     if (!lines.length) return '<p class="empty-state">Keine Positionen.</p>';
+    if (billing.linesCompact) return compactLinesTable(lines);
     const total = lines.reduce((sum, line) => sum + exact.toUnits(line.lineTotal, 2), 0n);
     return `<div class="measurement-table-wrap"><table class="measurement-totals billing-lines-table">${colgroup(false)}${head(false)}
       <tbody>${lines.map((line, index) => `<tr><td>${index + 1}</td><td>${sourceLabel(line)}</td><td class="billing-line-text">${esc(line.description)}</td>
         <td class="m-num">${line.quantity !== null ? esc(format.number(line.quantity, 3)) : ""}</td><td>${esc(line.unit)}</td>
         <td class="m-num">${line.unitPrice !== null ? esc(B.money(line.unitPrice)) : ""}</td><td class="m-num">${esc(B.money(line.lineTotal))}</td></tr>`).join("")}</tbody>
       <tfoot><tr class="billing-total-row"><th colspan="6">Summe netto</th><th class="m-num">${esc(B.money(exact.fromUnits(total, 2)))}</th></tr></tfoot></table></div>`;
+  }
+
+  /** Nacherfasste Beträge ohne Einzelpositionen: Pos., Bezeichnung, Betrag – ohne leere Spalten. */
+  function compactLinesTable(lines) {
+    return `<div class="measurement-table-wrap"><table class="measurement-totals billing-lines-table billing-lines-compact">
+      <colgroup><col class="billing-col-pos"><col><col class="billing-col-money"></colgroup>
+      <thead><tr><th>Pos.</th><th>Bezeichnung</th><th class="m-num">Betrag netto</th></tr></thead>
+      <tbody>${lines.map((line, index) => `<tr><td>${index + 1}</td><td class="billing-line-text"><strong>${esc(line.kindLabel)}</strong>${line.description ? `<small class="muted">${esc(line.description)}</small>` : ""}</td>
+        <td class="m-num">${esc(B.money(line.lineTotal))}</td></tr>`).join("")}</tbody></table></div>`;
   }
 
   /** Art bzw. Herkunft einer Zeile; Rapportleistungen verweisen auf ihren Rapport. */
@@ -396,29 +425,54 @@
     container.innerHTML = `${linesTable(billing.lines)}${billing.notes ? `<p class="muted">Interne Bemerkung: ${esc(billing.notes)}</p>` : ""}`;
   }
 
-  /** Leistungsnachweise (verknüpfte Rapporte) und nachträgliche Leistungszuordnungen. */
+  /**
+   * Leistungsnachweise je Rapport (Phase 5.3.1): jeder Rapport genau einmal mit seinen Positionen und
+   * nachträglichen Zuordnungen, Gegenüberstellung Rechnungsbetrag/zugeordnet und – falls nichts mehr
+   * zuordenbar ist – deaktivierte Aktion mit Hinweis statt späterer Fehlermeldung.
+   */
   function renderSources() {
     const section = root.querySelector("[data-sources-section]");
     const p = billing.permissions;
-    section.hidden = !billing.workReports.length && !billing.allocations.length && !p.allocate;
+    section.hidden = !billing.evidence.length && !p.allocate;
     if (section.hidden) return;
+    const allocation = billing.allocation ?? { available: false, hint: "" };
     root.querySelector("[data-sources-actions]").innerHTML = p.allocate
-      ? '<button class="button button-light button-small" type="button" data-allocate data-icon="link">Rapportleistungen zuordnen</button>' : "";
-    const reports = billing.workReports.length ? `<div class="offer-detail-list">${billing.workReports.map((report) => `<div class="offer-detail-row">
-        <a class="offer-detail-main" href="/work-reports/${encodeURIComponent(report.id)}"><strong>Rapport ${esc(report.number)}</strong><small>${esc(B.period(report.workDate, report.workDateTo || report.workDate))}${report.superseded ? " · durch Korrektur ersetzt" : ""}</small></a>
-        <a class="table-action" data-icon="file-down" href="${esc(report.pdfUrl)}" target="_blank" rel="noopener">Leistungsnachweis (PDF)</a></div>`).join("")}</div>`
-      : '<p class="empty-state">Keine Rapporte verknüpft.</p>';
-    const allocations = billing.allocations.length ? `<h3>Nachträglich zugeordnete Leistungen <small class="muted">${esc(B.money(billing.allocatedNetTotal))} netto · Rechnungsbetrag unverändert</small></h3>
-      <div class="measurement-table-wrap"><table class="measurement-totals billing-allocation-table"><thead><tr><th>Rapport</th><th>Leistung</th><th class="m-num">Menge</th><th class="m-num">Betrag</th><th>Zugeordnet</th><th></th></tr></thead>
-      <tbody>${billing.allocations.map((entry) => `<tr class="${entry.direction === "reverse" || entry.reversed ? "billing-discarded" : ""}">
-        <td><a href="/work-reports/${encodeURIComponent(entry.workReportId)}">${esc(entry.workReportNumber)}</a></td>
-        <td class="billing-line-text">${esc(entry.description || "")}${entry.direction === "reverse" ? '<small class="billing-hint">Aufhebung</small>' : ""}${entry.reason ? `<small class="muted">${esc(entry.reason)}</small>` : ""}</td>
-        <td class="m-num">${entry.direction === "reverse" ? "−" : ""}${esc(B.quantityText(entry.quantity))} ${esc(entry.unit || "")}</td>
-        <td class="m-num">${entry.direction === "reverse" ? "−" : ""}${esc(B.money(entry.amount))}</td>
-        <td>${esc(entry.userName)}<small class="muted">${esc(format.dateTime(entry.at))}</small></td>
-        <td>${p.allocate && entry.direction === "allocate" && !entry.reversed ? `<button class="table-action" type="button" data-reverse="${esc(entry.id)}" data-icon="x">Aufheben</button>` : ""}</td>
-      </tr>`).join("")}</tbody></table></div>` : "";
-    root.querySelector("[data-sources]").innerHTML = reports + allocations;
+      ? `<button class="button button-light button-small" type="button" data-allocate data-icon="link"${allocation.available ? "" : ` disabled aria-describedby="billing-allocate-hint"`}>Rapportleistungen zuordnen</button>
+        ${allocation.available ? "" : `<small class="muted billing-reports-hint" id="billing-allocate-hint">${esc(allocation.hint)}</small>`}` : "";
+    const summary = billing.assignmentSummary;
+    const summaryHtml = summary && billing.evidence.length ? `<dl class="billing-assignment-summary">
+        <div><dt>Rechnungsbetrag</dt><dd>${esc(B.money(summary.invoiceNetTotal))}</dd></div>
+        <div><dt>Zugeordnete Leistung</dt><dd>${esc(B.money(summary.assignedNetTotal))}</dd></div>
+        <div class="${summary.differenceNetTotal !== "0.00" ? "is-warning" : ""}"><dt>Differenz</dt><dd>${esc(B.money(summary.differenceNetTotal))}${billing.assignment?.label ? `<small>${esc(billing.assignment.label)}</small>` : ""}</dd></div>
+      </dl>` : "";
+    const entryRow = (entry) => {
+      const sign = entry.reversed ? '<small class="billing-hint">Aufgehoben</small>' : "";
+      const who = entry.source === "allocation"
+        ? `<small class="muted">${esc(entry.userName || "")} · ${esc(format.dateTime(entry.at))}${entry.reason ? ` · ${esc(entry.reason)}` : ""}</small>
+          ${entry.reversal ? `<small class="muted">Aufgehoben: ${esc(entry.reversal.userName || "")} · ${esc(format.dateTime(entry.reversal.at))}${entry.reversal.reason ? ` · ${esc(entry.reversal.reason)}` : ""}</small>` : ""}` : "";
+      return `<tr class="${entry.reversed ? "billing-discarded" : ""}">
+        <td class="billing-line-text">${esc(entry.description || "")}</td>
+        <td class="m-num">${entry.quantity !== null ? `${esc(B.quantityText(entry.quantity))} ${esc(entry.unit || "")}` : ""}</td>
+        <td class="m-num">${entry.unitPrice !== null && entry.unitPrice !== undefined ? esc(B.money(entry.unitPrice)) : ""}</td>
+        <td class="m-num">${esc(B.money(entry.amount))}</td>
+        <td><span>${esc(entry.sourceLabel)}</span>${sign}${who}</td>
+        <td>${entry.canReverse && p.reverseAllocation ? `<button class="table-action" type="button" data-reverse="${esc(entry.allocationId)}" data-icon="x">Aufheben</button>` : ""}</td></tr>`;
+    };
+    const reports = billing.evidence.map((report) => `<section class="billing-evidence">
+        <header class="billing-evidence-head">
+          <a href="/work-reports/${encodeURIComponent(report.id)}"><strong>Rapport ${esc(report.number)}</strong></a>
+          <span class="muted">${esc(B.period(report.workDate, report.workDateTo || report.workDate))}${report.superseded ? " · durch Korrektur ersetzt" : ""}</span>
+          <span class="billing-evidence-total">${esc(B.money(report.total))}</span>
+          <a class="table-action" data-icon="file-down" href="${esc(report.pdfUrl)}" target="_blank" rel="noopener">PDF</a>
+        </header>
+        <div class="measurement-table-wrap"><table class="measurement-totals billing-evidence-table">
+          <colgroup><col><col class="billing-col-qty-unit"><col class="billing-col-money"><col class="billing-col-money"><col class="billing-col-source"><col class="billing-col-action"></colgroup>
+          <thead><tr><th>Leistung</th><th class="m-num">Menge</th><th class="m-num">Einzelpreis</th><th class="m-num">Netto</th><th>Zuordnung</th><th><span class="visually-hidden">Aktionen</span></th></tr></thead>
+          <tbody>${report.entries.map(entryRow).join("")}</tbody></table></div>
+      </section>`).join("");
+    const closedHint = billing.evidence.some((report) => report.entries.some((entry) => entry.source === "allocation" && !entry.reversed)) && p.allocate && !p.reverseAllocation
+      ? '<p class="muted">Zuordnungen können nicht aufgehoben werden, solange der Auftrag kaufmännisch abgeschlossen ist; dafür die Abrechnung des Auftrags wieder öffnen.</p>' : "";
+    root.querySelector("[data-sources]").innerHTML = summaryHtml + (reports || '<p class="empty-state">Noch keine Leistungsnachweise zugeordnet.</p>') + closedHint;
   }
 
   function renderFiles() {
@@ -434,15 +488,33 @@
       : '<p class="empty-state">Noch kein Rechnungs-PDF hinterlegt.</p>';
   }
 
+  // Verlauf (Phase 5.3.1): Aktion, Benutzer, Zeitpunkt, Begründung und geänderte Werte als Vorher/Nachher,
+  // deutsch formatiert; leere Werte werden ausgeblendet.
+  const DATE_FIELDS = ["Belegdatum", "Rechnungsdatum"];
+  const MONEY_FIELDS = ["Nettobetrag", "Bruttobetrag"];
+  const historyValue = (key, value) => {
+    if (value === null || value === undefined || value === "") return "–";
+    if (DATE_FIELDS.includes(key) && /^\d{4}-\d{2}-\d{2}$/.test(String(value))) return format.date(value);
+    if (MONEY_FIELDS.includes(key) && /^-?\d+(\.\d+)?$/.test(String(value))) return B.money(value);
+    return String(value);
+  };
+  function historyChanges(event) {
+    const keys = Object.keys({ ...(event.before || {}), ...(event.after || {}) })
+      .filter((key) => !["", null, undefined].includes(event.after?.[key]) || !["", null, undefined].includes(event.before?.[key]))
+      // Bei Änderungen nur tatsächlich geänderte Werte.
+      .filter((key) => !event.before || String(event.before[key] ?? "") !== String(event.after?.[key] ?? ""));
+    if (!keys.length) return "";
+    return `<dl class="billing-history-changes">${keys.map((key) => `<div><dt>${esc(key)}</dt><dd>${event.before
+      ? `<span class="billing-history-before">${esc(historyValue(key, event.before?.[key]))}</span><span aria-hidden="true"> → </span><span class="visually-hidden">geändert in</span>${esc(historyValue(key, event.after?.[key]))}`
+      : esc(historyValue(key, event.after?.[key]))}</dd></div>`).join("")}</dl>`;
+  }
   function renderHistory() {
-    root.querySelector("[data-history]").innerHTML = billing.events.map((event) => {
-      const keys = Object.keys({ ...(event.before || {}), ...(event.after || {}) });
-      const change = keys.length
-        ? `<br><small class="muted">${keys.map((key) => event.before
-          ? `${esc(key)}: ${esc(event.before?.[key] ?? "–")} → ${esc(event.after?.[key] ?? "–")}`
-          : `${esc(key)}: ${esc(event.after?.[key] ?? "–")}`).join(" · ")}</small>` : "";
-      return `<div class="order-status-entry"><span class="status-badge status-billing-muted">${esc(event.label)}</span><span>${esc(event.userName || "")}${event.note ? `<br><small class="muted">${esc(event.note)}</small>` : ""}${change}</span><time datetime="${esc(event.at)}">${esc(format.dateTime(event.at))}</time></div>`;
-    }).join("");
+    root.querySelector("[data-history]").innerHTML = billing.events.length ? `<ol class="billing-history">${billing.events.map((event) => `<li class="billing-history-entry">
+        <div class="billing-history-head"><strong>${event.billingId ? `<a href="/billings/${encodeURIComponent(event.billingId)}">${esc(event.label)}</a>` : esc(event.label)}</strong>
+          <span class="muted">${[event.userName ? esc(event.userName) : "", `<time datetime="${esc(event.at)}">${esc(format.dateTime(event.at))}</time>`].filter(Boolean).join(" · ")}</span></div>
+        ${event.note ? `<p class="billing-history-note">${esc(event.note)}</p>` : ""}
+        ${historyChanges(event)}
+      </li>`).join("")}</ol>` : '<p class="empty-state">Noch keine Einträge.</p>';
   }
 
   function render() {
@@ -458,6 +530,7 @@
   root.querySelector("[data-actions]").addEventListener("click", async (event) => {
     const target = event.target.closest("button");
     if (!target) return;
+    target.closest("details.context-menu")?.removeAttribute("open");
     try {
       if (target.matches("[data-save]")) {
         await save().catch(showDraftError);
@@ -474,7 +547,9 @@
       } else if (target.matches("[data-reverse-write-off]")) {
         CalightBillingCorrections.reverseWriteOffDialog(billing, { onDone: () => reload("Ausbuchung aufgehoben.").catch(fail) });
       } else if (target.matches("[data-correct]")) {
-        B.correctDialog(billing, { onDone: () => reload("Referenzdaten berichtigt.").catch(fail) });
+        B.correctDialog(billing, { onDone: () => reload("Rechnungsdaten berichtigt.").catch(fail) });
+      } else if (target.matches("[data-classify]")) {
+        B.classifyDifferenceDialog(billing, { onDone: () => reload("Differenz eingeordnet.").catch(fail) });
       } else if (target.matches("[data-delete]")) {
         if (!await CalightModal.confirm({ title: "Entwurf löschen", content: "Den Entwurf endgültig löschen? Entwürfe haben noch keine Nummer.", confirmLabel: "Löschen", danger: true })) return;
         await api(`/api/billings/${encodeURIComponent(id)}`, { method: "DELETE", body: { version: billing.version } });
