@@ -289,7 +289,12 @@ final class BillingCorrectionTest extends TestCase
     public function testLegacyOrder(): void
     {
         $this->withEnvironment(function (array $env): void {
-            $env['pdo']->prepare("UPDATE orders SET status = 'completed', billing_review_required = 1, billing_closed_at = '2026-12-31T00:00:00Z', billing_closure_kind = 'legacy' WHERE id = :id")->execute(['id' => $env['order']]);
+            // Altbestand entsteht nur durch Migration 0065: deren Ergebnis hier nachstellen (Trigger kurz aussetzen).
+            $pdo = $env['pdo'];
+            $trigger = (string) $pdo->query("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'orders_billing_closure_update'")->fetchColumn();
+            $pdo->exec('DROP TRIGGER orders_billing_closure_update');
+            $pdo->prepare("UPDATE orders SET status = 'completed', billing_review_required = 1, billing_closed_at = '2026-12-31T00:00:00Z', billing_closure_kind = 'legacy' WHERE id = :id")->execute(['id' => $env['order']]);
+            $pdo->exec($trigger);
             $invoice = $this->record($env, 'invoice', '800.00');
             $this->correct($env, $invoice['id'], ['mode' => 'cancel', 'reasonCode' => 'duplicate', 'releaseMode' => 'none', 'externalNetTotal' => '800.00']);
             $summary = $this->summary($env);
@@ -362,10 +367,12 @@ final class BillingCorrectionTest extends TestCase
             $this->assertSame([], $filtered());
 
             // Aufheben einer Zuordnung: wieder teilweise.
-            $allocationId = $env['billing']->detail($invoice['id'], $env['office'])['evidence'][0]['entries'][1]['allocationId'];
-            $after = $env['billing']->reverseAllocation($invoice['id'], $allocationId, ['reason' => 'Falsch zugeordnet'], $env['office']);
+            $entries = $env['billing']->detail($invoice['id'], $env['office'])['evidence'][0]['entries'];
+            $index = array_search('4', array_map(static fn (array $e): string => rtrim(rtrim((string) $e['quantity'], '0'), '.'), $entries), true);
+            $after = $env['billing']->reverseAllocation($invoice['id'], $entries[$index]['allocationId'], ['reason' => 'Falsch zugeordnet'], $env['office']);
             $this->assertSame(['partial', '240.00'], [$after['assignment']['key'], $after['assignment']['unassignedNetTotal']]);
-            $this->assertTrue($after['evidence'][0]['entries'][1]['reversed']);
+            $reversed = array_values(array_filter($after['evidence'][0]['entries'], static fn (array $e): bool => !empty($e['reversed'])));
+            $this->assertSame([$entries[$index]['allocationId']], array_column($reversed, 'allocationId'));
 
             // Abschläge benötigen keine Leistungszuordnung.
             $this->contract($env, '10000.00');
