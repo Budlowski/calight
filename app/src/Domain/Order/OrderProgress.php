@@ -115,7 +115,7 @@ final class OrderProgress
             }
         }
         $determinable = $counts['positions'] > 0 && $totals['contract']->isPositive();
-        return [
+        $result = [
             'sources' => $resultSources,
             'positions' => $positions,
             'totals' => [
@@ -135,8 +135,13 @@ final class OrderProgress
                 'valueProgress' => $determinable ? $this->percent($totals['within'], $totals['contract']) : null,
                 'measuredShare' => $determinable ? $this->percent($totals['measured'], $totals['contract']) : null,
                 'counts' => $counts,
-            ] + ($ledger !== null ? $this->commercialTotals($totals, $commercialTotals, $commercialCounts) : []),
+            ],
         ];
+        // Kaufmännische Sicht ersetzt u. a. die technische Prognose (array_replace: neue Werte haben Vorrang).
+        if ($ledger !== null) {
+            $result['totals'] = array_replace($result['totals'], $this->commercialTotals($totals, $commercialTotals, $commercialCounts));
+        }
+        return $result;
     }
 
     /** Kaufmännische Summen je Quelle (Mengen × Preis). */
