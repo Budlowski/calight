@@ -157,8 +157,12 @@ final readonly class MeasurementService
             }
             $measurements[] = ['id' => $id, 'measurementNumber' => $row['measurement_number'], 'title' => $row['title'], 'measurementDate' => $row['measurement_date'],
                 'serviceFrom' => $row['service_from'], 'serviceTo' => $row['service_to'], 'correction' => $row['correction_of_id'] !== null, 'correctedNumber' => $row['corrected_number']];
-            $start = (string) ($row['service_from'] ?? $row['measurement_date']);
-            $end = (string) ($row['service_to'] ?? $row['service_from'] ?? $row['measurement_date']);
+            // Leistungszeitraum nur aus belegten Angaben (Phase 5.3.1): Das Aufmaßdatum ist kein Leistungszeitraum.
+            if ($row['service_from'] === null && $row['service_to'] === null) {
+                continue;
+            }
+            $start = (string) ($row['service_from'] ?? $row['service_to']);
+            $end = (string) ($row['service_to'] ?? $row['service_from']);
             $from = $from === null || $start < $from ? $start : $from;
             $to = $to === null || $end > $to ? $end : $to;
         }

@@ -159,13 +159,15 @@ final readonly class MeasurementPdfService
         $numbers = new PdfNumberFormatter();
         $context = $this->repository->orderDocumentContext((string) $progress['orderId']);
         $pdf = new LetterheadPdf($this->settings->get(), null);
-        $stand = $progress['date'] !== null ? 'Stichtag ' . $this->date((string) $progress['date']) : 'Stand ' . (new DateTimeImmutable())->format('d.m.Y');
+        // Beschriftung und Wert getrennt (kein doppeltes „Stand“).
+        $standLabel = $progress['date'] !== null ? 'Stichtag' : 'Stand';
+        $stand = $progress['date'] !== null ? $this->date((string) $progress['date']) : (new DateTimeImmutable())->format('d.m.Y');
         $last = $progress['measurements'] !== [] ? end($progress['measurements']) : null;
         $pdf->begin($priced ? 'Gesamtaufmaß (bewertet)' : 'Gesamtaufmaß', (string) $progress['orderTitle'], $this->recipient((string) $progress['customerName'], $context), [
             ['Auftrag', (string) $progress['orderNumber']],
             ['Angebot', (string) ($progress['sourceOfferNumber'] ?? '')],
             ['Kundennummer', (string) ($context['customer_number'] ?? '')],
-            ['Stand', $progress['until'] !== null && $last !== null ? 'nach ' . $last['measurementNumber'] : $stand],
+            [$progress['until'] !== null && $last !== null ? 'Stand' : $standLabel, $progress['until'] !== null && $last !== null ? 'nach ' . $last['measurementNumber'] : $stand],
             ['Leistungszeitraum', $this->period($progress['period']['from'], $progress['period']['to'])],
         ]);
         $pdf->facts([['Objekt', $this->objectText($context)], ['Einsatzort', $this->siteText($context)]]);
