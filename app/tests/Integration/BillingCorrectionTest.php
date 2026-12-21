@@ -270,6 +270,7 @@ final class BillingCorrectionTest extends TestCase
     {
         $this->withEnvironment(function (array $env): void {
             [$invoice] = $this->reportInvoice($env);
+            $env['orders']->changeStatus($env['order'], 'in_progress', 'completed', true, $env['office']);
             $env['orders']->closeBilling($env['order'], 'complete', 'Abgerechnet', true, $env['office']);
             $status = $env['pdo']->query("SELECT status FROM orders WHERE id = '" . $env['order'] . "'")->fetchColumn();
             $this->assertThrows(OrderValidationException::class, fn () => $this->correct($env, $invoice['id'], ['mode' => 'correct', 'reasonCode' => 'quantity_error', 'releaseMode' => 'full', 'externalNetTotal' => '60.00']));
@@ -288,7 +289,7 @@ final class BillingCorrectionTest extends TestCase
     public function testLegacyOrder(): void
     {
         $this->withEnvironment(function (array $env): void {
-            $env['pdo']->prepare("UPDATE orders SET billing_review_required = 1, billing_closed_at = '2026-12-31T00:00:00Z', billing_closure_kind = 'legacy' WHERE id = :id")->execute(['id' => $env['order']]);
+            $env['pdo']->prepare("UPDATE orders SET status = 'completed', billing_review_required = 1, billing_closed_at = '2026-12-31T00:00:00Z', billing_closure_kind = 'legacy' WHERE id = :id")->execute(['id' => $env['order']]);
             $invoice = $this->record($env, 'invoice', '800.00');
             $this->correct($env, $invoice['id'], ['mode' => 'cancel', 'reasonCode' => 'duplicate', 'releaseMode' => 'none', 'externalNetTotal' => '800.00']);
             $summary = $this->summary($env);

@@ -134,8 +134,9 @@ final class OrderProgressPracticeTest extends TestCase
             $this->assertSame(['previousNetTotal' => '2984.20', 'currentNetTotal' => '1964.94', 'cumulativeNetTotal' => '4949.14', 'overrunValue' => '467.26'], $am2Detail['cumulative']);
             $am1Detail = $service->detail($am1['id'], $office);
             $this->assertSame(['previousNetTotal' => '0.00', 'currentNetTotal' => '2984.20', 'cumulativeNetTotal' => '2984.20', 'overrunValue' => '164.50'], $am1Detail['cumulative']);
-            $technicianView = json_encode(ConfidentialDataFilter::salesValues($am2Detail), JSON_THROW_ON_ERROR);
-            $this->assertTrue(!str_contains($technicianView, 'cumulative') && !str_contains($technicianView, '4949.14'), 'Kumulierte Werte nicht für Monteure.');
+            $technicianDetail = ConfidentialDataFilter::salesValues($am2Detail);
+            $technicianView = json_encode($technicianDetail, JSON_THROW_ON_ERROR);
+            $this->assertTrue($technicianDetail['cumulative'] === null && !str_contains($technicianView, '4949.14'), 'Kumulierte Werte nicht für Monteure.');
 
             // Stand nach AM1 (Gesamtaufmaß bis einschließlich AM1).
             $untilFirst = $service->orderProgress($order['id'], $office, ['until' => $am1['id']]);
