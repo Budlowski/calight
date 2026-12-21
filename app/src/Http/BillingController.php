@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Application\BillingService;
+use App\Application\QuantityDecisionService;
 use App\Domain\Order\OrderValidationException;
 use App\View\View;
 use JsonException;
@@ -12,7 +13,7 @@ use JsonException;
 /** Abrechnungen (Phase 5.2): Übersicht, Abrechnungsseite und JSON-API (Rechte siehe AuthorizationPolicy). */
 final readonly class BillingController
 {
-    public function __construct(private View $view, private BillingService $service)
+    public function __construct(private View $view, private BillingService $service, private ?QuantityDecisionService $quantities = null)
     {
     }
 
@@ -30,6 +31,13 @@ final readonly class BillingController
         $router->add('POST', '/api/billings/order/{orderId}/review', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (): array => $this->service->markReviewed($parameters['orderId'], $this->actor())));
         $router->add('PUT', '/api/billings/order/{orderId}/recipient', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->setOrderRecipient($parameters['orderId'], $data, $this->actor())));
         // Rapportabrechnung (Phase 5.4): Stand je Auftrag bzw. Rapport, Entwurf aus Rapporten.
+        // Mengenentscheidungen (Phase 5.5.1): Mehr- und Mindermengen, Überträge, Alternativpositionen.
+        if ($this->quantities !== null) {
+            $quantities = $this->quantities;
+            $router->add('GET', '/api/billings/order/{orderId}/quantities', fn (Request $request, array $parameters): Response => Response::json(['data' => $quantities->overview($parameters['orderId'], $this->actor())]));
+            $router->add('POST', '/api/billings/order/{orderId}/quantity-decisions', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $quantities->decide($parameters['orderId'], $data, $this->actor()), 201));
+            $router->add('POST', '/api/billings/order/{orderId}/quantity-decisions/recognize', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $quantities->recognizeAll($parameters['orderId'], $data, $this->actor()), 201));
+        }
         $router->add('GET', '/api/billings/order/{orderId}/work-reports', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->service->orderWorkReports($parameters['orderId'], $this->actor())]));
         $router->add('GET', '/api/billings/work-report/{reportId}', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->service->workReportBilling($parameters['reportId'], $this->actor())]));
         $router->add('POST', '/api/billings/from-work-reports', fn (Request $request): Response => $this->mutate($request, fn (array $data): array => $this->service->fromWorkReports($data, $this->actor()), 201));

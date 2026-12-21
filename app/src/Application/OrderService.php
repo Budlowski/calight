@@ -20,7 +20,7 @@ use PDOException;
 use Throwable;
 final readonly class OrderService
 {
- public function __construct(private PDO $pdo,private OrderRepository $orders,private OfferRepository $offers,private OfferService $offerService,private NumberRangeRepository $numbers){}
+ public function __construct(private PDO $pdo,private OrderRepository $orders,private OfferRepository $offers,private OfferService $offerService,private NumberRangeRepository $numbers,private ?MeasurementService $measurements=null){}
  /** @return list<array<string,mixed>> */ public function overview(bool $releasedOnly=false):array{$items=array_map($this->map(...),$this->orders->all());return$releasedOnly?array_values(array_filter($items,static fn(array $order):bool=>$order['status']!=='open')):$items;}
  /** @return array<string,list<array<string,mixed>>> */ public function referenceData():array{return['customers'=>$this->pdo->query("SELECT cu.id,cu.customer_number,k.display_name name FROM customers cu JOIN contacts k ON k.id=cu.contact_id WHERE ".BusinessPartnerInfo::activeRole('cu','k')." ORDER BY name")->fetchAll(),'projects'=>$this->pdo->query("SELECT id,project_number,name FROM projects WHERE status='active' ORDER BY name COLLATE NOCASE,id")->fetchAll()];}
  /**
@@ -311,6 +311,7 @@ final readonly class OrderService
    if (OrderWorkRules::preparedBillings($this->pdo, $id) > 0) {
     throw new OrderValidationException([OrderWorkRules::PREPARED_BILLINGS_MESSAGE]);
    }
+   $this->assertQuantitiesDecided($id, $actor);
    $items = OrderWorkRules::closureItems($this->pdo, $id);
    if ($items !== [] && !$confirmOpen) {
     throw new OrderOpenItemsException($items);
@@ -334,6 +335,33 @@ final readonly class OrderService
    throw $e;
   }
   return $this->detail($id);
+ }
+
+ /**
+  * Abschlusssperre (Phase 5.5.1, Konzept 9.1): ungeklärte, in Klärung befindliche und noch nicht
+  * wirksam übertragene Mehrmengen, offene Mindermengenklärungen und Mengenkonflikte. Eine pauschale
+  * Bestätigung darf ungeklärte Mengen nicht verschwinden lassen; die Sperre ist daher nicht bestätigbar.
+  *
+  * @param array<string,mixed> $actor
+  */
+ private function assertQuantitiesDecided(string $id, array $actor): void
+ {
+  if ($this->measurements === null) {
+   return;
+  }
+  $positions = $this->measurements->quantityState($id, $actor)['progress']['positions'];
+  $blocked = [];
+  $labels = ['overrun_unclarified' => 'ungeklärte Mehrmenge', 'overrun_deferred' => 'Mehrmenge in Klärung', 'transfer_pending' => 'Übertrag in Nachtrag nicht abgeschlossen',
+   'shortfall_pending' => 'Mindermenge in Klärung', 'conflict' => 'Mengenkonflikt nach Aufmaßkorrektur oder Nachtragsablehnung'];
+  foreach ($positions as $position) {
+   $found = array_values(array_intersect_key($labels, array_flip($position['commercial']['flags'] ?? [])));
+   if ($found !== []) {
+    $blocked[] = 'Pos. ' . $position['number'] . ' ' . $position['shortText'] . ': ' . implode(', ', $found);
+   }
+  }
+  if ($blocked !== []) {
+   throw new OrderValidationException(['Der Auftrag kann noch nicht kaufmännisch abgeschlossen werden: Mengen sind nicht entschieden. Bitte im Leistungsverzeichnis über den Filter „Handlungsbedarf Mengen“ entscheiden.', ...array_slice($blocked, 0, 20)]);
+  }
  }
 
  /**

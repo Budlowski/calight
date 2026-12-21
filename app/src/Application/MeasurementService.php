@@ -8,10 +8,12 @@ use App\Domain\Calculation\Decimal;
 use App\Domain\Order\OrderBasisPositions;
 use App\Domain\Order\OrderProgress;
 use App\Domain\Order\OrderValidationException;
+use App\Domain\Order\QuantityLedger;
 use App\Http\AccessDeniedException;
 use App\Infrastructure\Persistence\MeasurementRepository;
 use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Infrastructure\Persistence\OrderRepository;
+use App\Infrastructure\Persistence\QuantityDecisionRepository;
 use App\Security\RolePermissions;
 use App\Support\Clock;
 use App\Support\ListQuery;
@@ -41,6 +43,7 @@ final readonly class MeasurementService
         private OrderRepository $orders,
         private NumberRangeRepository $numbers,
         private OrderBasisPositions $basis = new OrderBasisPositions(),
+        private ?QuantityDecisionRepository $decisions = null,
     ) {
     }
 
@@ -101,7 +104,8 @@ final readonly class MeasurementService
      * Erzeugt keine Mengen; alle Werte stammen aus abgeschlossenen Aufmaßen.
      *
      * @param array<string,mixed> $actor
-     * @param array{until?:?string,date?:?string} $options until: Aufmaß-ID (Stand nach diesem Aufmaß), date: Stichtag Y-m-d
+     * @param array{until?:?string,date?:?string,commercial?:bool} $options until: Aufmaß-ID (Stand nach diesem Aufmaß), date: Stichtag Y-m-d,
+     *        commercial: kaufmännische Mengenentscheidungen einrechnen (nur mit billing.read und commercial.read)
      * @return array<string,mixed>
      */
     public function orderProgress(string $orderId, array $actor, array $options = []): array
@@ -146,7 +150,11 @@ final readonly class MeasurementService
                 'overrunConfirmed' => (int) $row['overrun_confirmed'] === 1,
             ];
         }
-        $calculation = (new OrderProgress())->calculate($sources, $measured);
+        $ledger = null;
+        if (($options['commercial'] ?? false) && $this->commercialView($actor)) {
+            $ledger = $this->ledger((string) $order['id'], $sources, array_values(array_filter($rows, static fn (array $row): bool => isset($included[$row['measurement_id']]))));
+        }
+        $calculation = (new OrderProgress())->calculate($sources, $measured, $ledger);
         $calculation['sources'] = array_map(fn (array $source): array => [...$source, 'nodes' => $this->withContributions($source['nodes'], $contributions)], $calculation['sources']);
         $measurements = [];
         $from = null;
@@ -183,6 +191,87 @@ final readonly class MeasurementService
             'sources' => $calculation['sources'],
             'totals' => $calculation['totals'],
         ];
+    }
+
+    /**
+     * Kaufmännischer Mengenstand eines Auftrags für Mengenentscheidungen (QuantityDecisionService):
+     * Quellen, Positionen, Ledger je Position und Leistungsstand mit kaufmännischer Sicht.
+     * Liest im Kontext des Aufrufers (auch innerhalb seiner Transaktion).
+     *
+     * @param array<string,mixed> $actor
+     * @return array{order:array<string,mixed>,positions:array<string,array<string,mixed>>,ledger:array<string,array<string,mixed>>,progress:array<string,mixed>,lastMeasurementId:?string}
+     */
+    public function quantityState(string $orderId, array $actor): array
+    {
+        $order = $this->accessibleOrder($orderId, $actor);
+        $sources = $this->sources($order);
+        $rows = $this->measurements->completedItems($orderId);
+        $ledger = $this->ledger($orderId, $sources, $rows);
+        $last = $rows === [] ? null : (string) $rows[array_key_last($rows)]['measurement_id'];
+        return ['order' => $order, 'positions' => $this->positionMap($sources), 'ledger' => $ledger,
+            'progress' => (new OrderProgress())->calculate($sources, $this->sumByKey($rows), $ledger), 'lastMeasurementId' => $last];
+    }
+
+    /**
+     * @param list<array<string,mixed>> $sources
+     * @param list<array<string,mixed>> $rows abgeschlossene Aufmaßzeilen (Abschlussreihenfolge)
+     * @return array<string,array<string,mixed>>
+     */
+    private function ledger(string $orderId, array $sources, array $rows): array
+    {
+        if ($this->decisions === null) {
+            return [];
+        }
+        $included = array_flip(array_map(static fn (array $row): string => (string) $row['measurement_id'], $rows));
+        // Stichtag: Entscheidungen nach einem nicht enthaltenen Aufmaß gehören nicht zum Stand.
+        $decisions = array_values(array_filter($this->decisions->forOrder($orderId),
+            static fn (array $row): bool => $row['after_measurement_id'] === null || isset($included[(string) $row['after_measurement_id']])));
+        $contributions = array_map(fn (array $row): array => ['key' => $this->itemKey($row), 'measurement_id' => (string) $row['measurement_id'],
+            'quantity' => (string) $row['quantity'], 'correction_of_id' => $row['correction_of_id'] ?? null], $rows);
+        return (new QuantityLedger())->calculate($this->positionMap($sources), $contributions, $decisions, $this->decisions->changeOrderStates($orderId));
+    }
+
+    /** @param array<string,mixed> $actor */
+    private function commercialView(array $actor): bool
+    {
+        return $this->decisions !== null && $this->can($actor, 'billing.read') && $this->can($actor, 'commercial.read');
+    }
+
+    /**
+     * Wiederaufnahme (Konzept 4.5): Positionen, deren als entfallen entschiedene Menge durch dieses
+     * Aufmaß ausgeführt würde.
+     *
+     * @param array<string,mixed> $measurement
+     * @param list<array<string,mixed>> $items
+     * @return list<array<string,mixed>>
+     */
+    private function resumptions(array $measurement, array $items): array
+    {
+        if ($this->decisions === null) {
+            return [];
+        }
+        $orderId = (string) $measurement['order_id'];
+        $sources = $this->sources((array) $this->orders->find($orderId));
+        $rows = $this->measurements->completedItems($orderId);
+        $before = $this->ledger($orderId, $sources, $rows);
+        foreach ($items as $item) {
+            $rows[] = [...$item, 'measurement_id' => (string) $measurement['id'], 'correction_of_id' => $measurement['correction_of_id'] ?? null];
+        }
+        $after = $this->ledger($orderId, $sources, $rows);
+        $result = [];
+        foreach ($items as $item) {
+            $key = $this->itemKey($item);
+            $entry = $after[$key] ?? null;
+            if ($entry === null || !BigDecimal::of((string) $item['quantity'])->isPositive() || !in_array('resumption', $entry['conflicts'], true)
+                || in_array('resumption', $before[$key]['conflicts'] ?? [], true)) {
+                continue;
+            }
+            $remaining = BigDecimal::of($entry['openQuantity']);
+            $result[] = ['key' => $key, 'number' => $item['position_number'], 'shortText' => $item['short_text'], 'unit' => $item['unit'],
+                'decisionId' => $entry['shortfall']['id'], 'decision' => $entry['shortfall']['decision'], 'label' => $entry['shortfall']['label'],
+                'omittedQuantity' => $entry['shortfall']['quantity'], 'remainingQuantity' => $this->quantity($remaining)];
+        }
+        return $result;
     }
 
     /**
@@ -367,6 +456,7 @@ final readonly class MeasurementService
         }
         $version = $this->version($input);
         $confirmed = filter_var($input['confirmOverrun'] ?? false, FILTER_VALIDATE_BOOL);
+        $confirmedResumption = filter_var($input['confirmResumption'] ?? false, FILTER_VALIDATE_BOOL);
 
         // Die Prüfung gegen bereits abgeschlossene Mengen und der Abschluss laufen in
         // derselben Schreibtransaktion: Ein gleichzeitig abgeschlossenes Aufmaß desselben
@@ -388,6 +478,15 @@ final readonly class MeasurementService
                 $this->pdo->rollBack();
                 return ['completed' => false, 'overruns' => $overruns];
             }
+            // Wiederaufnahme entfallener Leistung bestätigen lassen (D-Regel 3.2) und als neues Ereignis festhalten.
+            $resumptions = $this->resumptions($measurement, $items);
+            if ($resumptions !== [] && !$confirmedResumption) {
+                $this->pdo->rollBack();
+                return ['completed' => false, 'resumptions' => $resumptions, 'canDecide' => $this->can($actor, 'billing.write')];
+            }
+            if ($resumptions !== [] && !$this->can($actor, 'billing.write')) {
+                throw new OrderValidationException(['Das Aufmaß führt als entfallen entschiedene Leistung wieder aus. Die Wiederaufnahme bestätigt ein Benutzer mit Abrechnungsrechten; bitte das Büro informieren.']);
+            }
             $this->measurements->markOverrunsConfirmed($id, array_column($overruns, 'key'));
 
             $order = $this->orders->find((string) $measurement['order_id']);
@@ -408,6 +507,9 @@ final readonly class MeasurementService
             }
             // Erster verbindlicher Leistungsnachweis: Auftrag „Offen“ → „In Bearbeitung“ (mit Verlaufseintrag).
             OrderWorkRules::startExecution($this->pdo, (string) $measurement['order_id'], (string) $actor['id'], 'Automatisch: Aufmaß ' . $number . ' abgeschlossen');
+            foreach ($resumptions as $resumption) {
+                $this->recordResumption($resumption, $id, $number, $actor, $now);
+            }
             $this->pdo->commit();
         } catch (Throwable $exception) {
             if ($this->pdo->inTransaction()) {
@@ -416,6 +518,31 @@ final readonly class MeasurementService
             throw $exception;
         }
         return ['completed' => true, 'measurement' => $this->detail($id, $actor)];
+    }
+
+    /**
+     * Wiederaufnahme festhalten: neue Entscheidung ersetzt die Entfallsentscheidung; verbleibender
+     * Entfall = noch offene Menge nach diesem Aufmaß, sonst „Noch auszuführen“.
+     *
+     * @param array<string,mixed> $resumption
+     * @param array<string,mixed> $actor
+     */
+    private function recordResumption(array $resumption, string $measurementId, string $number, array $actor, string $now): void
+    {
+        $previous = (array) $this->decisions?->find((string) $resumption['decisionId']);
+        $remaining = BigDecimal::of((string) $resumption['remainingQuantity']);
+        $keep = $remaining->isPositive();
+        $this->decisions?->insert([
+            'id' => Uuid::v4(), 'order_id' => $previous['order_id'], 'target_source_type' => $previous['target_source_type'],
+            'target_source_id' => $previous['target_source_id'], 'target_node_id' => $previous['target_node_id'],
+            'position_number' => $previous['position_number'], 'short_text' => $previous['short_text'], 'unit' => $previous['unit'],
+            'contract_unit_price' => $previous['contract_unit_price'], 'kind' => 'shortfall',
+            'decision' => $keep ? ($previous['decision'] === 'position_omitted' ? 'omitted' : (string) $previous['decision']) : 'execute', 'quantity' => $keep ? $this->quantity($remaining) : null,
+            'unit_price' => null, 'basis_quantity' => $this->quantity($remaining), 'after_measurement_id' => $measurementId,
+            'measurement_id' => $measurementId, 'agreement_reference' => (string) ($previous['agreement_reference'] ?? ''),
+            'reason' => 'Wiederaufnahme bestätigt mit Aufmaß ' . $number, 'supersedes_id' => $previous['id'],
+            'user_id' => (string) $actor['id'], 'created_at' => $now,
+        ]);
     }
 
     /** @param array<string,mixed> $actor */

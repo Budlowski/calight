@@ -135,7 +135,10 @@ final readonly class Bootstrap
         $settingsService=new DocumentSettingsService($documentSettingsRepository);
         $offerPdfService=new OfferPdfService($this->pdo,$documentSettingsRepository,new OfferValidator(),$offerCalculator);
         $offerService=new OfferService($this->pdo,$projects,$offers,$store,$offerCalculator,$numberRanges,$offerPdfService);
-        $orderService=new OrderService($this->pdo,new OrderRepository($this->pdo),$offers,$offerService,$numberRanges);
+        $measurementRepository=new MeasurementRepository($this->pdo);
+        $quantityDecisions=new \App\Infrastructure\Persistence\QuantityDecisionRepository($this->pdo);
+        $measurementService=new MeasurementService($this->pdo,$measurementRepository,new OrderRepository($this->pdo),$numberRanges,new \App\Domain\Order\OrderBasisPositions(),$quantityDecisions);
+        $orderService=new OrderService($this->pdo,new OrderRepository($this->pdo),$offers,$offerService,$numberRanges,$measurementService);
         // Kontaktverwaltung (Phase 4.2): Buchrechte, Rollen, Beziehungen, Fotos und Kontaktbücher.
         $contactRepository = new \App\Infrastructure\Persistence\ContactRepository($this->pdo);
         $contactBookAccess = new \App\Security\ContactBookAccess($this->pdo);
@@ -163,8 +166,6 @@ final readonly class Bootstrap
         $documentStore=new AttachmentStore($this->config->documentsPath);
         $documentArchive=new DocumentArchive(new GeneratedDocumentRepository($this->pdo),$documentStore);
         $dailyReportService=new DailyReportService($this->pdo,$dailyReportRepository,$employeeRepository,new OrderRepository($this->pdo),$documentStore,new DocumentSettingsRepository($this->pdo));
-        $measurementRepository=new MeasurementRepository($this->pdo);
-        $measurementService=new MeasurementService($this->pdo,$measurementRepository,new OrderRepository($this->pdo),$numberRanges);
         $workReportService=new WorkReportService($this->pdo,new WorkReportRepository($this->pdo),new OrderRepository($this->pdo),$numberRanges,$priceCalculator,$documentStore,$orderService);
         $purchaseOrderService=new PurchaseOrderService($this->pdo,new PurchaseOrderRepository($this->pdo),$numberRanges,$documentStore,new PurchaseOrderPdfService($documentSettingsRepository));
         $materialRequestService=new MaterialRequestService(new MaterialRequestRepository($this->pdo),new OrderRepository($this->pdo),$dailyReportRepository,$modules);
@@ -218,7 +219,7 @@ final readonly class Bootstrap
                 new ContactPickerService($this->pdo, new BusinessPartnerInfo($this->pdo), $contactManagementAccess, $contactService),
                 $this->cardDavConnections($root, $modules), $cardDavSync, $cardDavBooks),
             $dashboard,
-            new \App\Http\BillingController($view, $billingService),
+            new \App\Http\BillingController($view, $billingService, new QuantityDecisionService($this->pdo, $quantityDecisions, $measurementService, $billingService, $modules)),
         );
     }
 }

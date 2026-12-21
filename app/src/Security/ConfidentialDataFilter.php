@@ -22,6 +22,11 @@ final class ConfidentialDataFilter
         'agreedValue', 'valueProgress', 'measuredShare', 'cumulative',
         // Kaufmännischer Abschluss (Phase 5.1): Monteure sehen nur die Sperrwirkung (acceptsChanges), keine kaufmännischen Angaben.
         'billingClosure', 'billingHistory', 'canCloseBilling',
+        // Mengenentscheidungen (Phase 5.5.1): kaufmännische Bewertung von Mehr- und Mindermengen.
+        'recognizedOverrunValue', 'recognizedContractPriceValue', 'recognizedDeviatingValue', 'unclarifiedOverrunValue', 'deferredOverrunValue',
+        'pendingTransferValue', 'possibleAdditionalValue', 'notChargedOverrunValue', 'omittedValue', 'adjustedContractValue', 'adjustedValueProgress',
+        'technicalForecastValue', 'recognizedValue', 'unclarifiedValue', 'deferredValue', 'transferPendingValue', 'notChargedValue', 'recognizedDeviating',
+        'contractUnitPrice', 'overrunWaivedNetTotal',
     ];
 
     /** @param array<string,mixed> $data @return array<string,mixed> */

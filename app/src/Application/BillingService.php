@@ -15,6 +15,7 @@ use App\Http\AccessDeniedException;
 use App\Infrastructure\Persistence\AttachmentStore;
 use App\Infrastructure\Persistence\BillingRepository;
 use App\Infrastructure\Persistence\NumberRangeRepository;
+use App\Infrastructure\Persistence\QuantityDecisionRepository;
 use App\Infrastructure\Persistence\WorkReportBillingRepository;
 use App\Security\RolePermissions;
 use App\Support\Clock;
@@ -96,7 +97,11 @@ final readonly class BillingService
         private ModuleService $modules,
     ) {
         $this->reportBilling = new WorkReportBillingRepository($pdo);
+        $this->quantityDecisions = new QuantityDecisionRepository($pdo);
     }
+
+    /** Mengenentscheidungen (Phase 5.5.1): Aufheben einer Ausbuchung hebt „nicht berechnen“ mit auf. */
+    private QuantityDecisionRepository $quantityDecisions;
 
     /** Rapportabrechnung (Phase 5.4): Verbrauch, Zuordnungen und Leistungszeitraum. */
     private WorkReportBillingRepository $reportBilling;
@@ -1388,8 +1393,17 @@ final readonly class BillingService
                         'direction' => 'release', 'quantity' => (string) $line['quantity'], 'unit_price' => (string) $line['unit_price'], 'amount' => (string) $line['line_total']];
                 }
             }
-            $line = ['effect' => 'not_charged'] + $this->line($reversalId, (string) $order['id'], 1, 'amount_correction', 'Aufhebung der Ausbuchung', null, '', null, Decimal::money($total->negated()), $now);
+            $decisions = $this->quantityDecisions->activeForWriteOff($id);
+            $line = ['effect' => 'not_charged', 'quantity_decision_id' => $decisions[0]['id'] ?? null]
+                + $this->line($reversalId, (string) $order['id'], 1, 'amount_correction', 'Aufhebung der Ausbuchung', null, '', null, Decimal::money($total->negated()), $now);
             $this->insertWriteOff($reversalId, $order, $id, 'Aufhebung: ' . $row['title'], $reason, [$line], $actor, $now);
+            // Mehrmengen, die mit dieser Ausbuchung nicht berechnet wurden, sind danach wieder ungeklärt (neue Entscheidung, Historie bleibt).
+            foreach ($decisions as $decision) {
+                $this->quantityDecisions->insert($this->quantityDecisions->successor($decision, [
+                    'decision' => 'withdrawn', 'quantity' => null, 'reason' => 'Ausbuchung ' . ($row['billing_number'] ?? '') . ' aufgehoben: ' . $reason,
+                    'user_id' => (string) $actor['id'], 'created_at' => $now,
+                ]));
+            }
             foreach ($releases as $release) {
                 $this->reportBilling->insertRelease($release + ['id' => Uuid::v4(), 'billing_id' => $reversalId, 'order_id' => $order['id'], 'target_kind' => 'work_report_item',
                     'user_id' => (string) $actor['id'], 'created_at' => $now]);
@@ -1401,6 +1415,29 @@ final readonly class BillingService
             return ['dryRun' => true, 'impact' => $impact];
         }
         return ['dryRun' => false, 'impact' => $impact, 'createdIds' => [$reversalId], 'billing' => $this->detail($id, $actor)];
+    }
+
+    /**
+     * Mehrmenge nicht berechnen (Phase 5.5.1): bucht innerhalb der Transaktion des Aufrufers eine
+     * Ausbuchung mit einer Positionszeile (Wirkung „nicht berechnet“, Bezug zur Mengenentscheidung)
+     * über die bestehende Ausbuchungslogik (Phase 5.3). Liefert die Beleg-ID.
+     *
+     * @param array<string,mixed> $position Positionsangaben (sourceType, sourceId, nodeId, number, shortText, unit, unitPrice)
+     * @param array<string,mixed> $actor
+     */
+    public function writeOffOverrun(string $orderId, string $decisionId, array $position, string $quantity, string $amount, string $reason, array $actor, string $now): string
+    {
+        $this->requireWrite($actor);
+        $order = $this->billings->orderState($orderId) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
+        if ($order['billing_closed_at'] !== null) {
+            throw new OrderValidationException(['Der Auftrag ist kaufmännisch abgeschlossen. Bitte die Abrechnung bei Bedarf wieder öffnen.']);
+        }
+        $id = Uuid::v4();
+        $line = ['effect' => 'not_charged', 'target_source_type' => $position['sourceType'], 'target_source_id' => $position['sourceId'],
+            'target_node_id' => $position['nodeId'], 'quantity_decision_id' => $decisionId]
+            + $this->line($id, $orderId, 1, 'position', 'Mehrmenge Pos. ' . $position['number'] . ' ' . $position['shortText'], $quantity, (string) $position['unit'], (string) $position['unitPrice'], $amount, $now);
+        $this->insertWriteOff($id, $order, null, 'Mehrmenge nicht berechnet – Pos. ' . $position['number'], $reason, [$line], $actor, $now);
+        return $id;
     }
 
     /**

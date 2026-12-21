@@ -176,6 +176,11 @@ final readonly class Application
             if (str_contains($exception->getMessage(), 'calight_order_billing_closed')) {
                 return Response::json(['error' => OrderWorkRules::CLOSED_MESSAGE, 'details' => [OrderWorkRules::CLOSED_MESSAGE]], 409);
             }
+            // Mengenentscheidungen (Migration 0073): unveränderlich, nur zu Positionen und Belegen des Auftrags.
+            if (str_contains($exception->getMessage(), 'calight_quantity_decision_')) {
+                $message = 'Die Mengenentscheidung passt nicht (mehr) zum Stand des Auftrags. Es wurde nichts gespeichert. Bitte neu laden.';
+                return Response::json(['error' => $message, 'details' => [$message]], 409);
+            }
             // Abrechnungen (Migration 0067): erfasste Belege unveränderlich, Abschluss nur ohne offene Vorbereitungen.
             if (str_contains($exception->getMessage(), 'calight_billing_prepared_open')) {
                 $message = OrderWorkRules::PREPARED_BILLINGS_MESSAGE;
