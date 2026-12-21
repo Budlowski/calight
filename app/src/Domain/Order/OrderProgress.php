@@ -285,6 +285,16 @@ final class OrderProgress
      */
     private function commercial(array $position, ?array $entry, array &$sums): array
     {
+        // Positionen ohne Aufmaß und ohne Entscheidung haben keinen Ledger-Eintrag: vollständige Nullwerte,
+        // damit alle Aufrufer (Leistungsverzeichnis, Dialoge, Abschlussprüfung) dieselben Felder vorfinden.
+        $entry ??= [
+            'normal' => !$position['optional'], 'measuredQuantity' => '0.000', 'effectiveQuantity' => '0.000', 'transferredInQuantity' => '0.000',
+            'transferredOutQuantity' => '0.000', 'overrunQuantity' => '0.000', 'recognizedContractQuantity' => '0.000', 'recognizedDeviating' => [],
+            'deferredQuantity' => '0.000', 'notChargedQuantity' => '0.000', 'transferPendingQuantity' => '0.000', 'unclarifiedQuantity' => '0.000',
+            'decidedQuantity' => '0.000', 'openQuantity' => (string) $position['openQuantity'], 'omittedQuantity' => '0.000',
+            'remainingQuantity' => (string) $position['openQuantity'], 'decisions' => [], 'shortfall' => null, 'alternativeCommissioned' => false,
+            'alternativeDecisionId' => null, 'conflicts' => [], 'transferIn' => [], 'history' => [],
+        ];
         $price = (string) $position['unitPrice'];
         $zero = BigDecimal::zero();
         $q = static fn (string $key): BigDecimal => BigDecimal::of((string) ($entry[$key] ?? '0'));
@@ -327,8 +337,8 @@ final class OrderProgress
         } elseif (($position['effectiveType'] ?? '') === 'alternative' && BigDecimal::of($position['measuredQuantity'])->isPositive() && !($entry['alternativeCommissioned'] ?? false)) {
             $flags[] = 'alternative_unconfirmed';
         }
-        $position['measuredQuantity'] = $entry['measuredQuantity'] ?? $position['measuredQuantity'];
-        $position['commercial'] = ($entry ?? []) + [
+        $position['measuredQuantity'] = $entry['measuredQuantity'];
+        $position['commercial'] = $entry + [
             'recognizedValue' => Decimal::money($values['recognized']->plus($values['deviating'])),
             'unclarifiedValue' => Decimal::money($values['unclarified']),
             'deferredValue' => Decimal::money($values['deferred']),
