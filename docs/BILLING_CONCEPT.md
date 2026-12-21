@@ -1468,3 +1468,65 @@ Ein Auftrag, den ein Monteur beim Einreichen eines Rapports automatisch anlegt, 
   - Bei Rückkehr wird erneut geprüft.
   - Die Sperre selbst ist unverändert.
 - Hinweise auf Entwicklungsphasen wurden aus der Oberfläche entfernt (Regel in `AGENTS.md`, Abschnitt 7).
+
+---
+
+## 24. Phase 5.3 – Rechnungskorrekturen, Gutschriften, Stornos, Ersatzrechnungen und Ausbuchungen
+
+### 24.1 Ausgangsstand
+
+Vor 5.3 waren die Belegarten (`credit`, `cancellation`, `replacement`, `client_credit`, `write_off`), Felder (`related_billing_id`, `reason_code`, `release_mode`, `external_issuer`) und die Vorzeichenregel (8.4, `BillingCalculator::sign/effect`) im Datenmodell bzw. in der Berechnung vorhanden, aber nicht nutzbar: Dienst und Oberfläche ließen nur Rechnung, Teil- und Abschlagsrechnung zu; Freigaben, Korrekturgrenzen, Ketten und Ausbuchungen fehlten. Abschnitt 21.1 beschreibt die vorgezogenen Grundlagen (Verbrauch aus Belegzeilen und Zuordnungen).
+
+### 24.2 Datenmodell (Migration `0071_billing_corrections`, additiv)
+
+- **`billing_releases`**: ausdrückliche Leistungsfreigaben (`release`) und Wiederbelastungen (`rebill`) eines Korrekturbelegs (`billing_id`) gegen den Verbrauch eines Ursprungsbelegs (`source_billing_id`). Ziel: Rapportposition (`work_report_item`) oder – vorbereitet für 5.5 – Vertragsposition (`position`, Spalten `target_*`, im Dienst noch nicht zugelassen). Unveränderlich; aufgehoben wird nur durch das Storno des Korrekturbelegs.
+  - **Abweichung von 8.4:** Freigaben sind keine `billing_lines.release`-Zeilen, weil Verbrauch auch aus nachträglichen Zuordnungen (`billing_allocations`) ohne Belegzeile stammt und `release`-Zeilen eine Originalzeile verlangen. Eine eigene Tabelle trägt beide Fälle und später Aufmaßpositionen.
+- Trigger: Freigabe höchstens bis zum Verbrauch des Ursprungs abzüglich bisheriger Freigaben, Wiederbelastung höchstens bis zur Freigabe und nur bei freier Kapazität (`calight_billing_overcorrected`, `calight_work_report_overbilled`); alle Kapazitätsprüfungen aus `0069` berücksichtigen Freigaben; eine Zuordnung kann nicht unter ihre freigegebene Menge aufgehoben werden.
+- Belegbeziehungen (`calight_billing_relation_invalid`): Ursprung gebucht und am selben Auftrag; Korrektur/Storno nie zu Ausbuchungen; Ersatzrechnung nur zu Basisbelegen; Rechnungen ohne Ursprung. Bezüge sind nach dem Buchen unveränderlich, Zyklen damit ausgeschlossen.
+- Korrekturgrenze als Absicherung der exakten Dienstprüfung (Σ wirksame direkte Korrekturen ≤ Betrag des Ursprungs) und Schutz bei Berichtigung des Ursprungsbetrags.
+- **Dublettenschutz je Aussteller unabhängig von der Buchhaltungssoftware** (`calight_billing_external_duplicate`, gilt für neue Erfassungen und Berichtigungen; bestehende Daten unverändert, der bisherige Index bleibt). Aussteller: leer = eigener Betrieb, `customer:<Kundenrolle>` = Auftraggeber (Gutschriftsverfahren). Gleiche Nummern verschiedener Aussteller sind zulässig.
+
+### 24.3 Berechnung
+
+- **`Domain\Billing\BillingChain`** (einzige Stelle für Ketten): wirksamer Betrag einer Korrektur = Betrag − ihre wirksamen Korrekturen; Restbetrag = Betrag − Σ wirksame direkte Korrekturen; Stand `open`, `corrected`, `fully_corrected`, `cancelled`.
+- **`BillingCalculator::orderSummary`** (erweitert, weiterhin einzige Summenlogik): Erlös wie bisher über σ; Abschläge über den Ursprung der Kette (Korrekturen und Stornos von Abschlagsrechnungen mindern die wirksamen Abschläge, keine Mengen); freigegebene Leistung mindert die abgerechnete Leistung; neue Kennzahlen `correctionsNetTotal`, `reductionNetTotal` (gewährte Nachlässe), `waivedNetTotal` (Ausbuchungen), `releasedNetTotal` und Zähler `invoices`, `corrections`, `cancelled`, `corrected`, `writeOffs`.
+- **Nachlass** = nicht freigegebener Teil einer Rechnungskorrektur mit kaufmännischem Grund (Kulanz, Nachlass, Mängelabzug, Preisfehler) sowie – **geänderte Regel gegenüber 5.2** – die Unterschreitung des vorbereiteten Betrags bei Rechnungen (nicht bei Abschlägen). Das Storno einer Korrektur hebt deren Nachlass auf; Stornos von Rechnungen sind kein Nachlass.
+- **Verbleibender Vertragswert** = aktueller Auftragswert − Erlös − Nachlässe − Ausbuchungen. Historische Werte (ursprünglicher/aktueller Auftragswert, Belegbeträge) bleiben unverändert; ein Angebotsrabatt ist bereits im Auftragswert enthalten und wird nicht erneut gezählt.
+- Rapportpositionen: zusätzlich „ausgebucht“ (`waivedQuantity`), Status „Ausgebucht (nicht berechnet)“.
+
+### 24.4 Abläufe und Regeln
+
+| Vorgang | Belegart | Betrag | Leistungsmengen |
+|---|---|---|---|
+| Korrigieren (Teilbetrag, auch Gutschrift an Kunden) | `credit` | ≤ Restbetrag | keine, Teilmengen oder alle – ausdrücklich gewählt, Vorbelegung nach Grund (9.2) |
+| Stornieren | `cancellation` | = Restbetrag | wie oben |
+| Stornieren und ersetzen (atomar) | `cancellation` + `replacement` | Storno = Restbetrag, Ersatz frei | alle Leistungen gehen per Zuordnung direkt auf die Ersatzrechnung über (keine Zwischenphase) |
+| Ersatzrechnung nachträglich | `replacement` | frei | Zuordnung danach; nur zu vollständig storniertem Beleg, höchstens einmal |
+| Gutschrift des Auftraggebers | `client_credit` | Erlös + | wie Rechnung; Korrekturen mindern |
+| Korrektur stornieren | `cancellation` zur Korrektur | = wirksamer Betrag | Freigaben werden erneut belastet (nur bei freier Kapazität) |
+| Nicht berechnen (Ausbuchung) | `write_off` | kein Erlös | Rapportleistungen „nicht berechnet“ und/oder Vertragsbetrag; Begründung Pflicht |
+| Ausbuchung aufheben | `write_off` mit Bezug | kein Erlös | ausgebuchte Leistungen wieder abrechenbar; einmalig |
+
+- Korrekturen sind nachträglich erfasste Belege (Herkunft `recorded`) mit eigener Belegnummer, Datum, Betrag (positiv), Grund und optionalem PDF; Empfänger und Leistungszeitraum stammen aus dem Ursprung.
+- Vor jedem verbindlichen Vorgang führt der Dienst einen vollständigen Probelauf in einer zurückgerollten Transaktion aus (`dryRun`) und liefert die Wirkung (Belege, Erlöswirkung, Kennzahlen vorher/nachher, freigegebene Leistungen, Restbetrag). Alle Vorgänge laufen unter `BEGIN IMMEDIATE`; `expectedRemaining` erkennt zwischenzeitliche Änderungen (HTTP 409).
+- **Abgeschlossene Aufträge [E14]:** Korrekturen ohne Leistungsfreigabe und Stornos von Korrekturen sind zulässig (gekennzeichnet „nach Abschluss erfasst“, ohne Datumsgrenze); steigt dadurch der rechnerische Vertragsrest, ist eine Bestätigung nötig. Freigebende Korrekturen nur als „Stornieren und ersetzen“, sonst Wiedereröffnung. Ausbuchen und Aufheben nur bei offener Abrechnung. Kein automatischer Status- oder Abschlusswechsel. Altbestand (`legacy`) folgt denselben Regeln.
+- **Berichtigung ≠ Korrektur:** Die Berichtigung bleibt auf Übertragungsfehler beschränkt; der Aussteller bleibt erhalten, Stornobeträge sind nicht berichtigbar, Korrekturbeträge nur innerhalb des Restbetrags, Ursprünge nicht unter ihre Korrekturen; Ausbuchungen haben keine Referenzdaten. Ketten, Freigaben und Zuordnungen bleiben unberührt.
+- Verlauf: Belegereignisse sind technisch fest (Aktionen aus `0067`); Folgebelege erscheinen am Ursprung als abgeleitete Einträge („Storniert durch …“), Freigaben mit Benutzer und Zeitpunkt.
+
+### 24.5 Oberfläche
+
+- Kontextaktionen am erfassten Beleg: Korrigieren, Stornieren, Stornieren und ersetzen, Ersatzrechnung erfassen, Ausbuchung aufheben (Rechte serverseitig, `detail()['correction']['permissions']`). Dialoge sind vorbelegt; die Wirkungsübersicht erscheint vor dem Speichern.
+- Abschnitt „Bezüge und Korrekturen“ auf der Abrechnungsseite; Listen-Kennzeichen „Storniert“, „Korrigiert“, „zu …“, „Aussteller Auftraggeber“; Filter „Korrekturen“ in der Abrechnungsliste; alle Belegarten im Belegartfilter.
+- Auftrag, Reiter Abrechnung: „Nicht berechnen“, Gutschrift des Auftraggebers bei „Bestehende Rechnung erfassen“, Kennzahlen mit Nachlässen und Ausbuchungen. Die Auftragsübersicht (5.4.2) zählt nur noch Rechnungen als „erfasste Rechnungen“; sonst unverändert.
+- Neues Skript `billing-corrections.js` (gemeinsam für Abrechnungsseite und Auftrag), keine neuen Hauptmenüs oder Reiter.
+
+### 24.6 Auswirkungen auf 5.4 und Vorbereitung 5.5
+
+- Rapportabrechnung: verfügbar = abrechenbar − reserviert − abgerechnet (netto nach Freigaben) − ausgebucht; die Listenfilter der Rapporte rechnen Freigaben mit. Freigegebene Mengen sind sofort wieder über „Auswahl abrechnen“ verfügbar.
+- 5.5 (Aufmaßabrechnung) nutzt dieselbe Freigabetabelle mit `target_kind = 'position'`; nötig sind dort nur die Verbrauchsermittlung je Vertragsposition und die Zulassung im Dienst. Schlussrechnung (`final`) und Sammelrechnung bleiben späteren Phasen vorbehalten; die wirksamen Abschlagsbeträge stehen über `progressNetTotal` bereit.
+
+### 24.7 Risiken
+
+- Die Abweichung „unter vorbereitetem Betrag = Nachlass“ ändert den Vertragsrest bestehender Aufträge mit solchen Rechnungen (bewusst, Anforderung „Nachlass nie offen“).
+- Belegnummern, die bisher in verschiedenen Buchhaltungsprogrammen doppelt erfasst wurden, bleiben bestehen; neue Dubletten werden gesperrt.
+- Die Wirkungsübersicht nutzt einen zurückgerollten Probelauf; die verbindliche Ausführung prüft erneut und kann bei zwischenzeitlichen Änderungen abweichen (dann Konflikt bzw. neue Bestätigung).
