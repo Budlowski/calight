@@ -1527,6 +1527,44 @@ Vor 5.3 waren die Belegarten (`credit`, `cancellation`, `replacement`, `client_c
 
 ### 24.7 Risiken
 
-- Die Abweichung „unter vorbereitetem Betrag = Nachlass“ ändert den Vertragsrest bestehender Aufträge mit solchen Rechnungen (bewusst, Anforderung „Nachlass nie offen“).
+- (Durch 5.3.1 ersetzt, siehe Abschnitt 25.3.) Die Abweichung „unter vorbereitetem Betrag = Nachlass“ ändert den Vertragsrest bestehender Aufträge mit solchen Rechnungen (bewusst, Anforderung „Nachlass nie offen“).
 - Belegnummern, die bisher in verschiedenen Buchhaltungsprogrammen doppelt erfasst wurden, bleiben bestehen; neue Dubletten werden gesperrt.
 - Die Wirkungsübersicht nutzt einen zurückgerollten Probelauf; die verbindliche Ausführung prüft erneut und kann bei zwischenzeitlichen Änderungen abweichen (dann Konflikt bzw. neue Bestätigung).
+
+## 25. Phase 5.3.1 – Nachbesserung der Abrechnung
+
+### 25.1 Leistungszuordnung je Beleg
+
+Einzige Auswertung: `BillingCalculator::assignment()`. Maßstab ist der bei der Erfassung ohne Einzelpositionen übernommene Betrag (Zeilen „Betrag ohne Leistungszuordnung“), gemindert um wirksame nachträgliche Zuordnungen (Zuordnungen − Aufhebungen). Ergebnis: *Ohne Leistungszuordnung*, *Teilweise zugeordnet* (mit noch nicht zugeordnetem Betrag) oder *Vollständig zugeordnet* (keine Warnung). Korrekturen, Freigaben, Nachlässe und Ausbuchungen sind eigene Vorgänge und verändern diesen Stand nicht; eine Geldkorrektur erzeugt nie eine künstlich fehlende Zuordnung. Abschläge, Korrekturbelege, Ausbuchungen und stornierte Belege benötigen keine Zuordnung. Ersatzrechnungen übernehmen die Zuordnungen des stornierten Belegs; ein Mehrbetrag erscheint als „teilweise zugeordnet“. Liste, Karten, Filter (exakt in Cent), Auftrag und Belegdetail nutzen dieselbe Regel. Ursache des Praxisfehlers: Liste, Detail und Filter prüften bisher nur, ob eine solche Zeile existiert.
+
+### 25.2 Leistungsnachweise
+
+Je Rapport genau ein Block mit Positionen und nachträglichen Zuordnungen (Menge, Einheit, Einzelpreis, Netto, Art der Zuordnung, Benutzer und Zeitpunkt, Aufhebung), PDF-Link und Gegenüberstellung Rechnungsbetrag / zugeordnete Leistung / Differenz. „Rapportleistungen zuordnen“ ist deaktiviert und erläutert, wenn keine zuordenbaren Leistungen bestehen.
+
+### 25.3 Rechnungsdifferenzen
+
+Die Regel aus 5.3 („geringerer Betrag = Nachlass“) ist aufgehoben. Eine Unterschreitung des vorbereiteten Betrags muss eingeordnet werden (`billings.difference_kind`):
+
+| Einordnung | Wirkung |
+|---|---|
+| Rundungsdifferenz (nur bis 0,05 €) | erledigt, nicht offen |
+| Preisnachlass, Kulanz | gewährter Nachlass, nicht offen |
+| Teilabrechnung | Rest bleibt offen, keine Mengenfreigabe |
+| Sonstiges (Begründung Pflicht) | erledigt, nicht offen |
+| nicht eingeordnet (Bestand) | offen, als „Differenz ungeklärt“ gekennzeichnet |
+
+Überschreitungen und Abschläge: Begründung bzw. Rundung wie bisher. Bestehende Differenzen werden nicht rückwirkend gedeutet; sie lassen sich über „Differenz einordnen“ begründet nachträglich einordnen (Verlauf mit Vorher/Nachher). Doppelzählung: Angebotsnachlässe stecken im Auftragswert, Rechnungsdifferenzen im Unterschied zum vorbereiteten Betrag, Korrekturen in eigenen Belegen – jeder Betrag wird genau einmal berücksichtigt.
+
+### 25.4 Korrekturketten
+
+- Storno einer freigebenden Korrektur belastet die Freigabe erneut; abgewiesen (Dienst mit Erläuterung, Trigger als Absicherung), wenn die Leistung inzwischen erneut abgerechnet, reserviert oder ausgebucht ist.
+- „Zuordnung aufheben“ ist eine Leistungsfreigabe und bei kaufmännisch abgeschlossenen Aufträgen gesperrt (Dienst und Trigger `billing_allocations_reverse_closed`).
+- „Stornieren und ersetzen“ überträgt die Leistungen unmittelbar auf die Ersatzrechnung; keine zwischenzeitliche Verfügbarkeit.
+
+### 25.5 Oberfläche
+
+Eine Aktion „Rechnungskorrektur“ (Vorgang im Dialog), „Erfasste Rechnungsdaten berichtigen“ und „Differenz einordnen“ unter „Weitere Aktionen“, „Nicht berechnen“ im Auftrag unter „Weitere Aktionen“; „Vorschau“ statt „Wirkung prüfen“; nacherfasste Beträge ohne Einzelpositionen in reduzierter Tabelle; Verlauf mit Aktion, Benutzer, Zeitpunkt, Begründung und geänderten Werten (deutsch formatiert, nur tatsächliche Änderungen).
+
+### 25.6 Gesamtaufmaß-PDF
+
+„Stand“ erscheint nur noch einmal. Der Leistungszeitraum stammt ausschließlich aus erfassten Leistungszeiträumen der Aufmaße, nie aus dem Aufmaßdatum; fehlt er überall, entfällt die Angabe. Weitere Optimierungen sind für 5.7 vorgemerkt (ROADMAP). Archivierte Dokumente bleiben unverändert.
