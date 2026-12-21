@@ -19,6 +19,16 @@ final readonly class BillingRepository
     private const CANCELLED = "EXISTS (SELECT 1 FROM billings cx WHERE cx.related_billing_id = b.id AND cx.status = 'booked' AND cx.kind = 'cancellation'
         AND NOT EXISTS (SELECT 1 FROM billings cy WHERE cy.related_billing_id = cx.id AND cy.status = 'booked' AND cy.kind = 'cancellation'))";
 
+    /**
+     * Noch nicht zugeordneter Betrag in Cent (Phase 5.3.1): Zeilen „Betrag ohne Leistungszuordnung“ −
+     * wirksame nachträgliche Zuordnungen. Nur für den Listenfilter; die Anzeige rechnet exakt über
+     * BillingCalculator::assignment() mit denselben Bausteinen.
+     */
+    private const UNASSIGNED_CENTS = "((SELECT COALESCE(SUM(CAST(ROUND(CAST(l.line_total AS REAL) * 100) AS INTEGER)), 0) FROM billing_lines l
+            WHERE l.billing_id = b.id AND l.line_kind = 'unassigned_amount' AND l.effect = 'billed')
+        - (SELECT COALESCE(SUM(CASE a.direction WHEN 'reverse' THEN -1 ELSE 1 END * CAST(ROUND(CAST(a.amount AS REAL) * 100) AS INTEGER)), 0)
+            FROM billing_allocations a WHERE a.billing_id = b.id))";
+
     private const CUSTOMER_NAME = '(SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id)';
     private const SELECT = "b.*, c.customer_number, (SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id) AS customer_name,
         o.order_number, o.title AS order_title, o.status AS order_status, o.billing_closed_at AS order_billing_closed_at, o.project_id,
@@ -29,7 +39,10 @@ final readonly class BillingRepository
         rb.billing_number AS related_number, rb.kind AS related_kind, rb.external_number AS related_external_number,
         (SELECT COUNT(*) FROM billings cc WHERE cc.related_billing_id = b.id AND cc.status = 'booked' AND cc.kind = 'credit') AS correction_count,
         (SELECT COUNT(*) FROM billings cc WHERE cc.related_billing_id = b.id AND cc.status = 'booked' AND cc.kind = 'cancellation') AS cancellation_count,
-        (SELECT COUNT(*) FROM billings cc WHERE cc.related_billing_id = b.id AND cc.status = 'booked' AND cc.kind IN ('replacement', 'write_off')) AS follow_count";
+        (SELECT COUNT(*) FROM billings cc WHERE cc.related_billing_id = b.id AND cc.status = 'booked' AND cc.kind IN ('replacement', 'write_off')) AS follow_count,
+        (SELECT group_concat(l.line_total, '|') FROM billing_lines l WHERE l.billing_id = b.id AND l.line_kind = 'unassigned_amount' AND l.effect = 'billed') AS unassigned_line_totals,
+        (SELECT group_concat(CASE a.direction WHEN 'reverse' THEN '-' || a.amount ELSE a.amount END, '|') FROM billing_allocations a WHERE a.billing_id = b.id) AS allocation_amounts,
+        CASE WHEN " . self::CANCELLED . " THEN 1 ELSE 0 END AS is_cancelled";
     private const FROM = 'billings b JOIN customers c ON c.id = b.customer_id LEFT JOIN orders o ON o.id = b.order_id LEFT JOIN projects p ON p.id = o.project_id
         LEFT JOIN billings rb ON rb.id = b.related_billing_id';
 
@@ -66,7 +79,13 @@ final readonly class BillingRepository
         } elseif ($issue === 'nofile') {
             $page->where("b.status = 'booked' AND NOT EXISTS (SELECT 1 FROM billing_files f WHERE f.billing_id = b.id AND f.kind = 'external_invoice' AND f.status = 'current')");
         } elseif ($issue === 'unassigned') {
-            $page->where("b.status = 'booked' AND EXISTS (SELECT 1 FROM billing_lines l WHERE l.billing_id = b.id AND l.line_kind = 'unassigned_amount')");
+            // Ohne oder mit nur teilweiser Leistungszuordnung (gleiche Regel wie BillingCalculator::assignment()).
+            $page->where("b.status = 'booked' AND b.kind IN ('invoice', 'partial', 'final', 'replacement', 'client_credit') AND NOT " . self::CANCELLED
+                . ' AND ' . self::UNASSIGNED_CENTS . ' > 0');
+        } elseif ($issue === 'unclassified') {
+            // Unterschreitung des vorbereiteten Betrags ohne fachliche Einordnung (Phase 5.3.1).
+            $page->where("b.status = 'booked' AND b.kind <> 'progress' AND b.prepared_net_total IS NOT NULL AND b.difference_kind IS NULL
+                AND CAST(ROUND(CAST(b.external_net_total AS REAL) * 100) AS INTEGER) < CAST(ROUND(CAST(b.prepared_net_total AS REAL) * 100) AS INTEGER)");
         }
         // Korrekturstand (Phase 5.3): korrigierte, stornierte Belege bzw. Korrekturbelege und Ausbuchungen.
         $correction = $query->filter('correction');

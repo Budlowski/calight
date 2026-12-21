@@ -72,6 +72,8 @@ final readonly class BillingService
         'position' => 'Vertragsposition', 'work_report_item' => 'Rapportleistung', 'progress_deduction' => 'Verrechneter Abschlag',
         'release' => 'Freigabe', 'amount_correction' => 'Betragskorrektur',
     ];
+    /** Anzeige der Zeilenart, wo der gespeicherte Text missverständlich wäre (Phase 5.3.1). */
+    private const LINE_DISPLAY_LABELS = ['unassigned_amount' => 'Erfasster Rechnungsbetrag'];
     public const EVENT_LABELS = [
         'created' => 'Angelegt', 'updated' => 'Entwurf geändert', 'prepared' => 'Vorbereitet', 'discarded' => 'Verworfen', 'booked' => 'Rechnung erfasst',
         'recorded' => 'Bestehende Rechnung nacherfasst', 'reference_corrected' => 'Referenzdaten berichtigt', 'file_added' => 'Rechnungs-PDF hinterlegt',
@@ -148,6 +150,8 @@ final readonly class BillingService
         }
         $reportNumbers = array_column($sources['reports'], 'number', 'id');
         $correction = $this->correctionView($row, $lines, $order, $writable);
+        $mayAllocate = $writable && $row['status'] === 'booked' && in_array($row['kind'], BillingCalculator::BASE_KINDS, true) && $row['order_id'] !== null
+            && $correction['state']['key'] !== 'cancelled';
         return $item + [
             'version' => (int) $row['version'],
             'notes' => (string) $row['notes'],
@@ -162,9 +166,13 @@ final readonly class BillingService
             'differenceReason' => (string) $row['difference_reason'],
             'discardReason' => (string) $row['discard_reason'],
             'preparedAt' => $row['prepared_at'], 'bookedAt' => $row['booked_at'], 'discardedAt' => $row['discarded_at'], 'createdAt' => $row['created_at'],
+            // Nacherfasste Beträge ohne Einzelpositionen: reduzierte Darstellung ohne leere Spalten (Phase 5.3.1).
+            'linesCompact' => $lines !== [] && array_filter($lines, static fn (array $line): bool => $line['quantity'] !== null || $line['unit_price'] !== null) === [],
             'lines' => array_map(static fn (array $line): array => [
-                'id' => $line['id'], 'kind' => $line['line_kind'], 'kindLabel' => self::LINE_LABELS[$line['line_kind']] ?? $line['line_kind'],
-                'description' => $line['description'], 'quantity' => $line['quantity'], 'unit' => $line['unit'], 'unitPrice' => $line['unit_price'],
+                'id' => $line['id'], 'kind' => $line['line_kind'], 'kindLabel' => self::LINE_DISPLAY_LABELS[$line['line_kind']] ?? self::LINE_LABELS[$line['line_kind']] ?? $line['line_kind'],
+                // Beschreibung nur, wenn sie mehr sagt als die Art (keine Doppelanzeige).
+                'description' => in_array($line['description'], [self::LINE_LABELS[$line['line_kind']] ?? null, self::LINE_DISPLAY_LABELS[$line['line_kind']] ?? null], true) ? '' : $line['description'],
+                'quantity' => $line['quantity'], 'unit' => $line['unit'], 'unitPrice' => $line['unit_price'],
                 'lineTotal' => $line['line_total'],
                 // Rapportleistung: dauerhafte Herkunft und (im Entwurf) noch verfügbare Menge.
                 'workReportId' => $line['work_report_id'], 'workReportNumber' => $line['work_report_id'] !== null ? ($reportNumbers[$line['work_report_id']] ?? null) : null,
@@ -183,6 +191,11 @@ final readonly class BillingService
                 'amount' => $allocation['amount'], 'reason' => $allocation['reason'], 'userName' => $allocation['user_name'], 'at' => $allocation['created_at'],
             ], $allocations),
             'allocatedNetTotal' => Decimal::money($allocated),
+            // Phase 5.3.1: Leistungsnachweise je Rapport (Positionen und nachträgliche Zuordnungen zusammengefasst),
+            // Gegenüberstellung Rechnungsbetrag/zugeordnet und Verfügbarkeit weiterer zuordenbarer Leistungen.
+            'evidence' => $this->evidence($lines, $allocations, $sources['reports'], $writable && $orderOpen),
+            'assignmentSummary' => $this->assignmentSummary($row, $lines, $allocated),
+            'allocation' => $mayAllocate ? $this->allocationAvailability((string) $row['order_id']) : ['available' => false, 'hint' => ''],
             // Phase 5.3: Korrekturstand, Belegbeziehungen, Freigaben und mögliche Korrekturvorgänge.
             'correction' => $correction,
             'reasonCode' => $row['reason_code'],
@@ -206,9 +219,13 @@ final readonly class BillingService
                 'upload' => $writable && in_array($row['status'], ['prepared', 'booked'], true),
                 // Phase 5.4: Rapporte übernehmen (Entwurf) bzw. nachträglich zuordnen (erfasste Rechnung, auch nach dem Abschluss).
                 'addWorkReports' => $writable && $row['status'] === 'draft' && $orderOpen && in_array($row['kind'], ['invoice', 'partial'], true),
-                'allocate' => $writable && $row['status'] === 'booked' && in_array($row['kind'], BillingCalculator::BASE_KINDS, true) && $row['order_id'] !== null
-                    && $correction['state']['key'] !== 'cancelled',
+                'allocate' => $mayAllocate,
+                // Aufheben einer Zuordnung gibt Leistung frei: nur bei offener Abrechnung (Phase 5.3.1).
+                'reverseAllocation' => $writable && $orderOpen,
+                // Differenz zum vorbereiteten Betrag (nachträglich) einordnen.
+                'classifyDifference' => $writable && $row['status'] === 'booked' && BillingCalculator::differs($row),
             ],
+            'differenceKinds' => BillingCalculator::DIFFERENCE_KINDS,
         ];
     }
 
@@ -473,14 +490,15 @@ final readonly class BillingService
                 if ($row['status'] !== 'prepared') {
                     throw new OrderValidationException(['Eine Rechnung kann nur zu einer vorbereiteten Abrechnung erfasst werden.']);
                 }
-                $difference = $this->differenceReason((string) $row['prepared_net_total'], $external['external_net_total'], $input['differenceReason'] ?? '');
+                $difference = $this->differenceFields((string) $row['kind'], (string) $row['prepared_net_total'], $external['external_net_total'],
+                    $input['differenceKind'] ?? null, $input['differenceReason'] ?? '');
                 $this->confirmWarnings($this->externalWarnings($external, $id, (string) $row['order_id']), ($input['confirm'] ?? false) === true);
-                if (!$this->billings->update($id, $this->version($input), $external + [
-                    'status' => 'booked', 'difference_reason' => $difference, 'booked_by_user_id' => (string) $actor['id'], 'booked_at' => $now, 'updated_at' => $now,
+                if (!$this->billings->update($id, $this->version($input), $external + $difference + [
+                    'status' => 'booked', 'booked_by_user_id' => (string) $actor['id'], 'booked_at' => $now, 'updated_at' => $now,
                 ])) {
                     throw new BillingConflictException();
                 }
-                $this->billings->addEvent($id, 'booked', (string) $actor['id'], $now, '', null, self::referenceValues($external + ['difference_reason' => $difference]));
+                $this->billings->addEvent($id, 'booked', (string) $actor['id'], $now, '', null, self::referenceValues($external + $difference));
                 if ($file !== null) {
                     $this->billings->addFile($file);
                     $this->billings->addEvent($id, 'file_added', (string) $actor['id'], $now);
@@ -715,6 +733,12 @@ final readonly class BillingService
             }
             if ((int) $allocation['reversed'] === 1) {
                 throw new BillingConflictException();
+            }
+            // Aufheben macht Leistung wieder abrechenbar (Freigabe): wie jede Freigabe nur bei offener Abrechnung.
+            $order = $this->billings->orderState((string) $allocation['order_id']);
+            if ($order !== null && $order['billing_closed_at'] !== null) {
+                throw new OrderValidationException(['Der Auftrag ist kaufmännisch abgeschlossen. Eine Zuordnung kann nicht aufgehoben werden, weil die Leistung dadurch wieder abrechenbar würde. '
+                    . 'Bitte bei Bedarf die Abrechnung des Auftrags wieder öffnen.']);
             }
             $this->reportBilling->insertAllocation([
                 'id' => Uuid::v4(), 'billing_id' => $billingId, 'order_id' => $allocation['order_id'], 'work_report_id' => $allocation['work_report_id'],
@@ -1176,6 +1200,9 @@ final readonly class BillingService
                 [$releaseMode, $releases] = $isCorrection
                     ? ['none', $this->rebillRows($id)]
                     : $this->releaseRows($id, $mode === 'cancel_replace' ? 'full' : (string) ($input['releaseMode'] ?? ''), $input['releases'] ?? []);
+                if ($isCorrection) {
+                    $this->assertRebillCapacity($releases);
+                }
                 $closed = $order['billing_closed_at'] !== null;
                 $releasing = array_filter($releases, static fn (array $release): bool => $release['direction'] === 'release') !== [];
                 if ($closed && $releasing && $mode !== 'cancel_replace') {
@@ -1236,6 +1263,8 @@ final readonly class BillingService
                 }
                 $this->confirmWarnings($warnings, self::flag($input['confirm'] ?? false));
                 $impact = $this->impact($before, $after, $releases, $closed) + [
+                    // Stornieren und ersetzen: Leistungen werden auf die Ersatzrechnung übertragen, nie zwischenzeitlich frei.
+                    'transfer' => $replacement !== null,
                     'remainingCorrectable' => Decimal::money((new BillingChain($this->billings->forOrder((string) $order['id'])))->remaining($id)),
                     'documents' => array_values(array_filter([
                         ['kind' => $kind, 'kindLabel' => self::KIND_LABELS[$kind], 'amount' => Decimal::money($amount),
@@ -1504,6 +1533,41 @@ final readonly class BillingService
     }
 
     /**
+     * Storno einer freigebenden Korrektur (Phase 5.3.1): Die freigegebenen Mengen werden wieder als
+     * abgerechnet belastet. Das ist nur möglich, soweit sie noch verfügbar sind – nicht, wenn sie
+     * inzwischen erneut abgerechnet, in einer vorbereiteten Abrechnung reserviert oder ausgebucht wurden.
+     * Exakt innerhalb der Transaktion; die Datenbankregel billing_releases_rebill_capacity sichert zusätzlich ab.
+     *
+     * @param list<array<string,mixed>> $rows
+     */
+    private function assertRebillCapacity(array $rows): void
+    {
+        $needed = [];
+        foreach ($rows as $row) {
+            if ($row['direction'] === 'rebill') {
+                $key = (string) $row['work_report_billing_item_id'];
+                $needed[$key] = ($needed[$key] ?? BigDecimal::zero())->plus((string) $row['quantity']);
+            }
+        }
+        if ($needed === []) {
+            return;
+        }
+        $usage = $this->reportBilling->usage(array_keys($needed));
+        foreach ($needed as $itemId => $quantity) {
+            $item = $this->reportBilling->item($itemId);
+            if ($item === null) {
+                continue;
+            }
+            $state = WorkReportBillingState::item($item, (string) $item['report_billing_mode'], $usage[$itemId] ?? []);
+            if ($quantity->isGreaterThan($state['availableQuantity'])) {
+                throw new OrderValidationException(['Die Korrektur kann nicht storniert werden: Die damit freigegebene Leistung (Rapport ' . $item['report_number'] . ', '
+                    . $item['description'] . ') wurde inzwischen erneut abgerechnet, in einer vorbereiteten Abrechnung reserviert oder ausgebucht. '
+                    . 'Sie würde sonst mehrfach belastet. Bitte zuerst den späteren Vorgang korrigieren bzw. stornieren oder die Ausbuchung aufheben.']);
+            }
+        }
+    }
+
+    /**
      * Wirkungsübersicht vor dem Speichern: Erlös, abgerechnete Leistung, Nachlass, Verzicht und
      * verbleibender Vertragswert vorher/nachher sowie freigegebene bzw. erneut belastete Leistungen.
      *
@@ -1512,7 +1576,8 @@ final readonly class BillingService
      */
     private function impact(array $before, array $after, array $releases, bool $closed): array
     {
-        $keys = ['invoicedNetTotal', 'billedPerformanceNetTotal', 'reductionNetTotal', 'waivedNetTotal', 'progressNetTotal', 'remainingContractNetTotal', 'currentContractNetTotal'];
+        $keys = ['invoicedNetTotal', 'billedPerformanceNetTotal', 'reductionNetTotal', 'settledDifferenceNetTotal', 'waivedNetTotal', 'progressNetTotal', 'unassignedNetTotal',
+            'remainingContractNetTotal', 'currentContractNetTotal'];
         $pick = static fn (array $summary): array => array_intersect_key($summary, array_flip($keys));
         $items = [];
         $itemIds = array_values(array_unique(array_map(static fn (array $release): string => (string) $release['work_report_billing_item_id'], $releases)));
@@ -1669,8 +1734,12 @@ final readonly class BillingService
      */
     private function eventsView(string $id, array $row, array $correction): array
     {
+        $classified = static function (array $event): bool {
+            $keys = array_keys(json_decode((string) ($event['after_json'] ?? '{}'), true) ?: []);
+            return $event['action'] === 'reference_corrected' && $keys !== [] && array_diff($keys, ['Einordnung der Differenz', 'Begründung der Differenz']) === [];
+        };
         $events = array_map(static fn (array $event): array => [
-            'action' => $event['action'], 'label' => self::EVENT_LABELS[$event['action']] ?? $event['action'], 'note' => $event['note'],
+            'action' => $event['action'], 'label' => $classified($event) ? 'Differenz eingeordnet' : (self::EVENT_LABELS[$event['action']] ?? $event['action']), 'note' => $event['note'],
             'before' => $event['before_json'] !== null ? json_decode((string) $event['before_json'], true) : null,
             'after' => $event['after_json'] !== null ? json_decode((string) $event['after_json'], true) : null,
             'userName' => $event['user_name'], 'at' => $event['created_at'],
@@ -1728,10 +1797,14 @@ final readonly class BillingService
                 // Der Aussteller ergibt sich aus der Belegart und bleibt bei der Berichtigung erhalten.
                 $external['external_issuer'] = (string) $row['external_issuer'];
                 $this->assertCorrectionAmount($row, $external['external_net_total']);
-                $difference = $row['prepared_net_total'] !== null
-                    ? $this->differenceReason((string) $row['prepared_net_total'], $external['external_net_total'], $input['differenceReason'] ?? $row['difference_reason'])
-                    : '';
-                $after = $external + ['difference_reason' => $difference];
+                $unchangedAmount = BigDecimal::of((string) $row['external_net_total'])->isEqualTo($external['external_net_total']);
+                $difference = $row['prepared_net_total'] !== null && $unchangedAmount && !array_key_exists('differenceKind', $input)
+                    ? ['difference_kind' => $row['difference_kind'], 'difference_reason' => (string) ($input['differenceReason'] ?? $row['difference_reason'])]
+                    : ($row['prepared_net_total'] !== null
+                    ? $this->differenceFields((string) $row['kind'], (string) $row['prepared_net_total'], $external['external_net_total'],
+                        array_key_exists('differenceKind', $input) ? $input['differenceKind'] : $row['difference_kind'], $input['differenceReason'] ?? $row['difference_reason'])
+                    : ['difference_kind' => null, 'difference_reason' => '']);
+                $after = $external + $difference;
                 $before = array_intersect_key($row, $after);
                 $changed = array_keys(array_filter($after, static fn ($value, string $key): bool => (string) ($before[$key] ?? '') !== (string) ($value ?? ''), ARRAY_FILTER_USE_BOTH));
                 if ($changed === [] && $file === null) {
@@ -1873,7 +1946,10 @@ final readonly class BillingService
                 }
             }
         }
-        $kinds = array_filter(explode(',', (string) ($row['line_kinds'] ?? '')));
+        $assignment = BillingCalculator::assignment($row, self::sumList($row['unassigned_line_totals'] ?? null), self::sumList($row['allocation_amounts'] ?? null),
+            (int) ($row['is_cancelled'] ?? 0) === 1);
+        $underrun = $row['status'] === 'booked' && $row['prepared_net_total'] !== null && $row['external_net_total'] !== null
+            && BigDecimal::of((string) $row['external_net_total'])->isLessThan((string) $row['prepared_net_total']);
         return [
             'id' => $row['id'],
             'version' => (int) $row['version'],
@@ -1893,7 +1969,13 @@ final readonly class BillingService
             'difference' => BillingCalculator::difference($row['prepared_net_total'], $row['external_net_total']),
             'hasDifference' => $row['status'] === 'booked' && BillingCalculator::differs($row),
             'hasFile' => (int) ($row['file_count'] ?? 0) > 0,
-            'unassigned' => in_array('unassigned_amount', $kinds, true),
+            // Leistungszuordnung (Phase 5.3.1): eine Auswertung für Liste, Karten, Filter, Auftrag und Detail.
+            'assignment' => $assignment,
+            'unassigned' => in_array($assignment['key'], ['none', 'partial'], true),
+            // Einordnung einer Rechnungsdifferenz; ungeklärt = Unterschreitung ohne Einordnung (Bestand).
+            'differenceKind' => $row['difference_kind'] ?? null,
+            'differenceKindLabel' => isset($row['difference_kind']) ? (BillingCalculator::DIFFERENCE_KINDS[(string) $row['difference_kind']] ?? null) : null,
+            'unclassifiedDifference' => $underrun && $row['kind'] !== 'progress' && ($row['difference_kind'] ?? null) === null,
             'recordedAfterClosure' => (int) $row['recorded_after_closure'] === 1,
             // Phase 5.3: Bezug, Aussteller und Korrekturkennzeichen (Liste, Auftrag).
             'relatedId' => $row['related_billing_id'],
@@ -1910,6 +1992,100 @@ final readonly class BillingService
             'createdAt' => $row['created_at'],
             'updatedAt' => $row['updated_at'],
         ];
+    }
+
+    /**
+     * Leistungsnachweise eines Belegs je Rapport: Abrechnungspositionen und nachträgliche Zuordnungen
+     * (mit Aufhebung) zusammengefasst; jeder Rapport erscheint genau einmal.
+     *
+     * @param list<array<string,mixed>> $lines @param list<array<string,mixed>> $allocations @param list<array<string,mixed>> $reports
+     * @return list<array<string,mixed>>
+     */
+    private function evidence(array $lines, array $allocations, array $reports, bool $canReverse): array
+    {
+        $byReport = [];
+        foreach ($reports as $report) {
+            $byReport[(string) $report['id']] = $report + ['entries' => [], 'total' => BigDecimal::zero()];
+        }
+        foreach ($lines as $line) {
+            $reportId = (string) ($line['work_report_id'] ?? '');
+            if ($line['line_kind'] !== 'work_report_item' || !isset($byReport[$reportId])) {
+                continue;
+            }
+            $byReport[$reportId]['entries'][] = ['source' => 'position', 'sourceLabel' => ($line['effect'] ?? 'billed') === 'not_charged' ? 'Ausgebucht' : 'Abrechnungsposition',
+                'description' => $line['description'], 'quantity' => $line['quantity'], 'unit' => $line['unit'], 'unitPrice' => $line['unit_price'], 'amount' => $line['line_total']];
+            $byReport[$reportId]['total'] = $byReport[$reportId]['total']->plus((string) $line['line_total']);
+        }
+        $reversals = [];
+        foreach ($allocations as $allocation) {
+            if ($allocation['direction'] === 'reverse' && $allocation['reverses_allocation_id'] !== null) {
+                $reversals[(string) $allocation['reverses_allocation_id']] = $allocation;
+            }
+        }
+        foreach ($allocations as $allocation) {
+            $reportId = (string) $allocation['work_report_id'];
+            if ($allocation['direction'] !== 'allocate' || !isset($byReport[$reportId])) {
+                continue;
+            }
+            $reversal = $reversals[(string) $allocation['id']] ?? null;
+            $byReport[$reportId]['entries'][] = ['source' => 'allocation', 'sourceLabel' => 'Nachträglich zugeordnet', 'allocationId' => $allocation['id'],
+                'description' => $allocation['item_description'], 'quantity' => $allocation['quantity'], 'unit' => $allocation['unit'],
+                'unitPrice' => $allocation['unit_price'], 'amount' => $allocation['amount'],
+                'userName' => $allocation['user_name'], 'at' => $allocation['created_at'], 'reason' => (string) $allocation['reason'],
+                'reversed' => $reversal !== null,
+                'reversal' => $reversal === null ? null : ['userName' => $reversal['user_name'], 'at' => $reversal['created_at'], 'reason' => (string) $reversal['reason']],
+                'canReverse' => $canReverse && $reversal === null];
+            if ($reversal === null) {
+                $byReport[$reportId]['total'] = $byReport[$reportId]['total']->plus((string) $allocation['amount']);
+            }
+        }
+        return array_values(array_map(static fn (array $entry): array => ['total' => Decimal::money($entry['total'])] + $entry,
+            array_filter($byReport, static fn (array $entry): bool => $entry['entries'] !== [])));
+    }
+
+    /**
+     * Rechnungsbetrag, zugeordnete Leistung und verbleibende Differenz eines erfassten Belegs (nur Belege,
+     * die Leistung abrechnen; Abschläge sind Betragsabrechnungen).
+     *
+     * @param array<string,mixed> $row @param list<array<string,mixed>> $lines
+     * @return array{invoiceNetTotal:string,assignedNetTotal:string,differenceNetTotal:string}|null
+     */
+    private function assignmentSummary(array $row, array $lines, BigDecimal $allocated): ?array
+    {
+        if ($row['status'] !== 'booked' || $row['kind'] === 'progress' || !in_array($row['kind'], BillingCalculator::BASE_KINDS, true) || $row['external_net_total'] === null) {
+            return null;
+        }
+        $assigned = $allocated;
+        foreach ($lines as $line) {
+            if (in_array($line['line_kind'], BillingCalculator::PERFORMANCE_LINES, true) && ($line['effect'] ?? 'billed') === 'billed') {
+                $assigned = $assigned->plus((string) $line['line_total']);
+            }
+        }
+        $invoice = BigDecimal::of((string) $row['external_net_total']);
+        return ['invoiceNetTotal' => Decimal::money($invoice), 'assignedNetTotal' => Decimal::money($assigned), 'differenceNetTotal' => Decimal::money($invoice->minus($assigned))];
+    }
+
+    /** Gibt es zum Auftrag noch bewertete, zuordenbare Rapportleistungen? @return array{available:bool,hint:string} */
+    private function allocationAvailability(string $orderId): array
+    {
+        $reports = $this->reportBilling->reportsForOrder($orderId);
+        $states = $this->reportStates($reports);
+        foreach ($reports as $report) {
+            if ($this->reportSelectable($report, $states[(string) $report['id']])) {
+                return ['available' => true, 'hint' => ''];
+            }
+        }
+        return ['available' => false, 'hint' => 'Keine weiteren zuordenbaren Rapportleistungen. Neue Leistungen werden zuordenbar, sobald ein Rapport zu diesem Auftrag bewertet ist.'];
+    }
+
+    /** Summe einer mit „|“ verketteten Betragsliste (exakt). */
+    private static function sumList(mixed $values): string
+    {
+        $total = BigDecimal::zero();
+        foreach (array_filter(explode('|', (string) $values), static fn (string $value): bool => $value !== '') as $value) {
+            $total = $total->plus($value);
+        }
+        return Decimal::money($total);
     }
 
     /** @param array<string,mixed> $billing @param array<string,mixed> $file @return array<string,mixed> */
@@ -2202,20 +2378,86 @@ final readonly class BillingService
         ];
     }
 
-    /** Differenzbegründung [E5]: Pflicht bei Abweichung. */
-    private function differenceReason(string $prepared, string $external, mixed $input): string
+    /**
+     * Differenz zwischen vorbereitetem und erfasstem Betrag [E5], Phase 5.3.1: Eine Unterschreitung muss
+     * fachlich eingeordnet werden (Rundung nur innerhalb der Rundungstoleranz, Preisnachlass, Kulanz,
+     * Teilabrechnung mit offenem Rest, Sonstiges mit Begründung). Eine Überschreitung braucht weiterhin
+     * eine Begründung (bzw. die Einordnung als Rundung). Abschläge sind Betragsabrechnungen: Begründung
+     * genügt, eine Einordnung entfällt.
+     *
+     * @return array{difference_kind:?string,difference_reason:string}
+     */
+    private function differenceFields(string $billingKind, string $prepared, string $external, mixed $kindInput, mixed $reasonInput): array
     {
-        $reason = $this->text($input, 500, 'Begründung der Differenz');
-        if (BigDecimal::of($prepared)->isEqualTo($external)) {
-            return '';
+        $reason = $this->text($reasonInput, 500, 'Begründung der Differenz');
+        $kind = is_string($kindInput) && $kindInput !== '' ? $kindInput : null;
+        $difference = BigDecimal::of($external)->minus($prepared);
+        if ($difference->isZero()) {
+            return ['difference_kind' => null, 'difference_reason' => ''];
         }
-        if ($reason === '') {
-            $difference = BigDecimal::of($external)->minus($prepared)->abs();
-            throw new OrderValidationException([$difference->isLessThanOrEqualTo(self::ROUNDING_TOLERANCE)
-                ? 'Der Rechnungsbetrag weicht geringfügig vom vorbereiteten Betrag ab. Bitte die Differenz begründen (z. B. „Rundungsdifferenz“).'
-                : 'Der Rechnungsbetrag weicht vom vorbereiteten Betrag ab. Bitte die Differenz begründen.']);
+        $small = $difference->abs()->isLessThanOrEqualTo(self::ROUNDING_TOLERANCE);
+        if ($kind !== null && !isset(BillingCalculator::DIFFERENCE_KINDS[$kind])) {
+            throw new OrderValidationException(['Bitte die Art der Differenz wählen.']);
         }
-        return $reason;
+        if ($kind === 'rounding' && !$small) {
+            throw new OrderValidationException(['Eine Rundungsdifferenz ist nur bis ' . self::euro(BigDecimal::of(self::ROUNDING_TOLERANCE)) . ' möglich. Bitte die Differenz anders einordnen.']);
+        }
+        if ($billingKind === 'progress' || $difference->isPositive()) {
+            // Überschreitung bzw. Abschlag: nur Rundung oder Sonstiges; Begründung wie bisher Pflicht.
+            if ($kind !== null && !in_array($kind, ['rounding', 'other'], true)) {
+                throw new OrderValidationException(['Diese Einordnung gilt nur für einen geringeren Rechnungsbetrag.']);
+            }
+            if ($reason === '' && $kind !== 'rounding') {
+                throw new OrderValidationException([$small
+                    ? 'Der Rechnungsbetrag weicht geringfügig vom vorbereiteten Betrag ab. Bitte die Differenz begründen (z. B. „Rundungsdifferenz“).'
+                    : 'Der Rechnungsbetrag weicht vom vorbereiteten Betrag ab. Bitte die Differenz begründen.']);
+            }
+            return ['difference_kind' => $kind, 'difference_reason' => $reason !== '' ? $reason : BillingCalculator::DIFFERENCE_KINDS[(string) $kind]];
+        }
+        if ($kind === null) {
+            throw new OrderValidationException(['Der Rechnungsbetrag ist geringer als der vorbereitete Betrag. Bitte die Differenz einordnen: '
+                . ($small ? 'Rundungsdifferenz, ' : '') . 'Preisnachlass, Kulanz, Teilabrechnung (Rest bleibt offen) oder Sonstiges.']);
+        }
+        if ($kind === 'other' && $reason === '') {
+            throw new OrderValidationException(['Bitte die sonstige Differenz begründen.']);
+        }
+        return ['difference_kind' => $kind, 'difference_reason' => $reason !== '' ? $reason : BillingCalculator::DIFFERENCE_KINDS[$kind]];
+    }
+
+    /**
+     * Differenz eines erfassten Belegs nachträglich einordnen (Phase 5.3.1), z. B. eine ungeklärte
+     * Bestandsdifferenz. Betrag und Belegdaten bleiben unverändert; Begründung Pflicht, Vorher/Nachher
+     * im Verlauf.
+     *
+     * @param array<string,mixed> $input version, differenceKind, differenceReason, reason
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function classifyDifference(string $id, array $input, array $actor): array
+    {
+        $this->requireWrite($actor);
+        $note = $this->text($input['reason'] ?? '', 500, 'Begründung');
+        if ($note === '') {
+            throw new OrderValidationException(['Bitte begründen, warum die Differenz so eingeordnet wird.']);
+        }
+        $now = Clock::now();
+        $this->transaction(function () use ($id, $input, $note, $actor, $now): void {
+            $row = $this->billings->find($id) ?? throw new OrderValidationException(['Abrechnung wurde nicht gefunden.']);
+            if ($row['status'] !== 'booked' || $row['prepared_net_total'] === null || !BillingCalculator::differs($row)) {
+                throw new OrderValidationException(['Für diesen Beleg gibt es keine Differenz zum vorbereiteten Betrag.']);
+            }
+            $after = $this->differenceFields((string) $row['kind'], (string) $row['prepared_net_total'], (string) $row['external_net_total'],
+                $input['differenceKind'] ?? null, $input['differenceReason'] ?? '');
+            $before = ['difference_kind' => $row['difference_kind'], 'difference_reason' => (string) $row['difference_reason']];
+            if ($before['difference_kind'] === $after['difference_kind'] && $before['difference_reason'] === $after['difference_reason']) {
+                throw new OrderValidationException(['Es wurde nichts geändert.']);
+            }
+            if (!$this->billings->update($id, $this->version($input), $after + ['updated_at' => $now])) {
+                throw new BillingConflictException();
+            }
+            $this->billings->addEvent($id, 'reference_corrected', (string) $actor['id'], $now, $note, self::referenceValues($before), self::referenceValues($after));
+        });
+        return $this->detail($id, $actor);
     }
 
     /**
@@ -2307,11 +2549,13 @@ final readonly class BillingService
     {
         $labels = ['external_number' => 'Rechnungsnummer', 'external_date' => 'Belegdatum', 'external_net_total' => 'Nettobetrag',
             'external_gross_total' => 'Bruttobetrag', 'external_reference' => 'Externe Referenz', 'external_kind_label' => 'Belegart laut Buchhaltung',
-            'external_system' => 'Buchhaltungssoftware', 'difference_reason' => 'Begründung der Differenz'];
+            'external_system' => 'Buchhaltungssoftware', 'difference_kind' => 'Einordnung der Differenz', 'difference_reason' => 'Begründung der Differenz'];
         $result = [];
         foreach ($labels as $key => $label) {
             if (array_key_exists($key, $values)) {
-                $result[$label] = $values[$key];
+                $result[$label] = $key === 'difference_kind'
+                    ? ($values[$key] !== null ? BillingCalculator::DIFFERENCE_KINDS[(string) $values[$key]] ?? (string) $values[$key] : 'Nicht eingeordnet')
+                    : $values[$key];
             }
         }
         return $result;

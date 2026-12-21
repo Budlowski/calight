@@ -34,6 +34,18 @@ final class BillingCalculator
      * gilt nie als offen oder erneut abrechenbar.
      */
     public const REDUCTION_REASONS = ['goodwill', 'discount', 'defect_deduction', 'price_error'];
+    /**
+     * Einordnung einer Unterschreitung des vorbereiteten Rechnungsbetrags (Phase 5.3.1). Nur Preisnachlass
+     * und Kulanz sind Nachlass; Rundung und Sonstiges gelten als erledigte Differenz; bei einer
+     * Teilabrechnung bleibt der Unterschied offen. Nicht eingeordnete Bestandsdifferenzen bleiben offen
+     * und werden als ungeklärt gekennzeichnet – nie pauschal als Nachlass gedeutet.
+     */
+    public const DIFFERENCE_KINDS = [
+        'rounding' => 'Rundungsdifferenz', 'discount' => 'Preisnachlass', 'goodwill' => 'Kulanz',
+        'partial' => 'Teilabrechnung – Restbetrag bleibt offen', 'other' => 'Sonstiges',
+    ];
+    private const DIFFERENCE_REDUCTION = ['discount', 'goodwill'];
+    private const DIFFERENCE_SETTLED = ['rounding', 'other'];
 
     /**
      * Wirtschaftliches Vorzeichen eines Belegs (rekursiv über die Korrekturkette).
@@ -133,8 +145,11 @@ final class BillingCalculator
         $reduction = $zero;
         $waived = $zero;
         $released = $zero;
+        $settled = $zero;
+        $openDifference = $zero;
+        $unclassified = $zero;
         $counts = ['draft' => 0, 'prepared' => 0, 'booked' => 0, 'discarded' => 0, 'progress' => 0, 'unassigned' => 0, 'difference' => 0, 'unknown' => 0,
-            'corrections' => 0, 'cancelled' => 0, 'corrected' => 0, 'writeOffs' => 0, 'invoices' => 0];
+            'unclassified' => 0, 'corrections' => 0, 'cancelled' => 0, 'corrected' => 0, 'writeOffs' => 0, 'invoices' => 0];
         foreach ($billings as $billing) {
             $status = (string) $billing['status'];
             $counts[$status] = ($counts[$status] ?? 0) + 1;
@@ -199,16 +214,25 @@ final class BillingCalculator
             }
             if (self::differs($billing)) {
                 $counts['difference']++;
-                // Abweichung erfasst − vorbereitet (z. B. Nachlass, Rundung, Nachberechnung).
+                // Abweichung erfasst − vorbereitet (z. B. Nachlass, Rundung, Teilabrechnung, Nachberechnung).
                 $difference = BigDecimal::of((string) $billing['external_net_total'])->minus((string) $billing['prepared_net_total']);
                 $deviation = $deviation->plus($difference);
-                // Unter dem vorbereiteten Betrag berechnet: Die Leistung ist vollständig abgerechnet, der
-                // Unterschied ist ein gewährter Nachlass und nie offen (Phase 5.3).
+                // Unterschreitung (Phase 5.3.1): Wirkung nach der ausdrücklichen Einordnung, nie pauschal.
                 if ($difference->isNegative() && $kind !== 'progress') {
-                    $reduction = $reduction->plus($difference->negated());
+                    $gap = $difference->negated();
+                    $differenceKind = (string) ($billing['difference_kind'] ?? '');
+                    if (in_array($differenceKind, self::DIFFERENCE_REDUCTION, true)) {
+                        $reduction = $reduction->plus($gap);
+                    } elseif (in_array($differenceKind, self::DIFFERENCE_SETTLED, true)) {
+                        $settled = $settled->plus($gap);
+                    } elseif ($differenceKind === 'partial') {
+                        $openDifference = $openDifference->plus($gap);
+                    } else {
+                        $unclassified = $unclassified->plus($gap);
+                        $counts['unclassified']++;
+                    }
                 }
             }
-            $ownUnassigned = $zero;
             foreach ($own as $line) {
                 if (($line['effect'] ?? 'billed') !== 'billed') {
                     continue;
@@ -217,8 +241,6 @@ final class BillingCalculator
                     $performance = $performance->plus((string) $line['line_total']);
                 } elseif ($line['line_kind'] === 'progress_deduction') {
                     $deducted = $deducted->plus(BigDecimal::of((string) $line['line_total'])->abs());
-                } elseif ($line['line_kind'] === 'unassigned_amount') {
-                    $ownUnassigned = $ownUnassigned->plus((string) $line['line_total']);
                 }
             }
             // Nachträgliche Leistungszuordnung (Phase 5.4): mindert nur den Anteil ohne Leistungszuordnung,
@@ -226,10 +248,9 @@ final class BillingCalculator
             $assigned = isset($allocated[(string) $billing['id']]) ? BigDecimal::of($allocated[(string) $billing['id']]) : $zero;
             $allocatedTotal = $allocatedTotal->plus($assigned);
             $performance = $performance->plus($assigned);
-            $ownUnassigned = $ownUnassigned->minus($assigned);
-            // Stornierte Belege: kein offener Klärungsbedarf „ohne Leistungszuordnung“ mehr.
-            if ($ownUnassigned->isPositive() && !$cancelled) {
-                $unassigned = $unassigned->plus($ownUnassigned);
+            $assignment = self::assignment($billing, self::unassignedLineTotal($own), Decimal::money($assigned), $cancelled);
+            if (in_array($assignment['key'], ['none', 'partial'], true)) {
+                $unassigned = $unassigned->plus($assignment['unassignedNetTotal']);
                 $counts['unassigned']++;
             }
         }
@@ -238,7 +259,7 @@ final class BillingCalculator
         $complete = !$state['reviewRequired'] || $state['reviewed'];
         $known = $complete && $counts['unknown'] === 0;
         // Verbleibender Vertragswert: weder berechnet noch als Nachlass gewährt noch bewusst ausgebucht.
-        $remaining = $current !== null && $known ? $current->minus($invoiced)->minus($reduction)->minus($waived) : null;
+        $remaining = $current !== null && $known ? $current->minus($invoiced)->minus($reduction)->minus($settled)->minus($waived) : null;
         $openProgress = $progress->minus($deducted);
 
         return [
@@ -261,6 +282,11 @@ final class BillingCalculator
             'reductionNetTotal' => Decimal::money($reduction),
             'waivedNetTotal' => Decimal::money($waived),
             'releasedNetTotal' => Decimal::money($released),
+            // Phase 5.3.1: eingeordnete Unterschreitungen ohne Nachlasscharakter (Rundung, Sonstiges; nicht offen),
+            // bewusst offen gelassene Teilabrechnungsreste und noch nicht eingeordnete (ungeklärte) Differenzen.
+            'settledDifferenceNetTotal' => Decimal::money($settled),
+            'openDifferenceNetTotal' => Decimal::money($openDifference),
+            'unclassifiedDifferenceNetTotal' => Decimal::money($unclassified),
             // Summe der begründeten Abweichungen erfasster Rechnungen von ihrem vorbereiteten Betrag (8.6).
             // Ein gewährter Nachlass mindert den berechneten Betrag und erhöht damit den rechnerischen
             // Restwert; er wird nicht als offene Leistung gedeutet, sondern hier gesondert ausgewiesen.
@@ -299,6 +325,51 @@ final class BillingCalculator
         return $value->isNegative() ? BigDecimal::zero() : $value;
     }
 
+    /**
+     * Leistungszuordnung eines erfassten Belegs (Phase 5.3.1) – einzige Auswertung für Liste, Karten,
+     * Filter, Auftrag und Belegdetail.
+     *
+     * Maßstab ist der bei der Erfassung ohne Leistungszuordnung übernommene Betrag (Zeilen „Betrag ohne
+     * Leistungszuordnung“); er wird durch wirksame nachträgliche Zuordnungen (Zuordnungen −
+     * Aufhebungen) gemindert. Korrekturen, Freigaben, Nachlässe und Ausbuchungen sind eigene Belege
+     * bzw. Vorgänge und verändern diesen Stand nicht: Eine Geldkorrektur erzeugt nie eine künstlich
+     * fehlende Zuordnung. Abschläge (Betragsabrechnung), Korrekturbelege, Ausbuchungen und stornierte
+     * Belege benötigen keine Leistungszuordnung.
+     *
+     * @param array<string,mixed> $billing
+     * @return array{key:string,label:string,unassignedNetTotal:string,assignedNetTotal:string}
+     */
+    public static function assignment(array $billing, string $unassignedLines, string $allocated, bool $cancelled): array
+    {
+        $applicable = ($billing['status'] ?? null) === 'booked' && in_array((string) $billing['kind'], self::BASE_KINDS, true)
+            && $billing['kind'] !== 'progress' && !$cancelled;
+        $basis = BigDecimal::of($unassignedLines === '' ? '0' : $unassignedLines);
+        if (!$applicable || !$basis->isPositive()) {
+            return ['key' => 'not_applicable', 'label' => '', 'unassignedNetTotal' => '0.00', 'assignedNetTotal' => Decimal::money(BigDecimal::of($allocated === '' ? '0' : $allocated))];
+        }
+        $assigned = BigDecimal::of($allocated === '' ? '0' : $allocated);
+        $assigned = $assigned->isNegative() ? BigDecimal::zero() : $assigned;
+        $open = $basis->minus($assigned);
+        if (!$open->isPositive()) {
+            return ['key' => 'full', 'label' => 'Vollständig zugeordnet', 'unassignedNetTotal' => '0.00', 'assignedNetTotal' => Decimal::money($assigned)];
+        }
+        return $assigned->isPositive()
+            ? ['key' => 'partial', 'label' => 'Teilweise zugeordnet', 'unassignedNetTotal' => Decimal::money($open), 'assignedNetTotal' => Decimal::money($assigned)]
+            : ['key' => 'none', 'label' => 'Ohne Leistungszuordnung', 'unassignedNetTotal' => Decimal::money($open), 'assignedNetTotal' => '0.00'];
+    }
+
+    /** Summe der gebuchten Zeilen „Betrag ohne Leistungszuordnung“ eines Belegs. @param list<array<string,mixed>> $lines */
+    public static function unassignedLineTotal(array $lines): string
+    {
+        $total = BigDecimal::zero();
+        foreach ($lines as $line) {
+            if ($line['line_kind'] === 'unassigned_amount' && ($line['effect'] ?? 'billed') === 'billed') {
+                $total = $total->plus((string) $line['line_total']);
+            }
+        }
+        return Decimal::money($total);
+    }
+
     /** Weicht der externe Betrag vom vorbereiteten ab? @param array<string,mixed> $billing */
     public static function differs(array $billing): bool
     {
@@ -332,7 +403,10 @@ final class BillingCalculator
             $flags[] = ['key' => 'prepared', 'label' => 'Abrechnung vorbereitet'];
         }
         if ($counts['unassigned'] > 0) {
-            $flags[] = ['key' => 'unassigned', 'label' => 'Belege ohne Leistungszuordnung'];
+            $flags[] = ['key' => 'unassigned', 'label' => 'Belege ohne vollständige Leistungszuordnung'];
+        }
+        if (($counts['unclassified'] ?? 0) > 0) {
+            $flags[] = ['key' => 'unclassified', 'label' => 'Ungeklärte Rechnungsdifferenz'];
         }
         if ($pending) {
             $flags[] = ['key' => 'unverified', 'label' => 'Abrechnungsstand ungeprüft'];
