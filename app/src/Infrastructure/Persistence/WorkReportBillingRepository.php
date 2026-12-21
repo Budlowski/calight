@@ -72,11 +72,13 @@ final readonly class WorkReportBillingRepository
     }
 
     /**
-     * Verbrauch je Position: reserviert (vorbereitet), abgerechnet (gebucht + Zuordnungen netto).
-     * Entwürfe und verworfene Abrechnungen zählen nicht.
+     * Verbrauch je Position: reserviert (vorbereitet), abgerechnet (gebucht + Zuordnungen netto,
+     * abzüglich ausdrücklicher Leistungsfreigaben durch Korrekturen, Phase 5.3) und ausgebucht
+     * (Ausbuchung „nicht berechnet“, abzüglich aufgehobener Ausbuchungen). Entwürfe und verworfene
+     * Abrechnungen zählen nicht.
      *
      * @param list<string> $itemIds
-     * @return array<string,array{reservedQuantity:string,reservedAmount:string,billedQuantity:string,billedAmount:string}>
+     * @return array<string,array{reservedQuantity:string,reservedAmount:string,billedQuantity:string,billedAmount:string,waivedQuantity:string,waivedAmount:string}>
      */
     public function usage(array $itemIds): array
     {
@@ -85,11 +87,11 @@ final readonly class WorkReportBillingRepository
         }
         $marks = implode(',', array_fill(0, count($itemIds), '?'));
         $result = [];
-        $lines = $this->pdo->prepare("SELECT l.work_report_billing_item_id AS item_id, b.status, l.quantity, l.line_total FROM billing_lines l JOIN billings b ON b.id = l.billing_id
+        $lines = $this->pdo->prepare("SELECT l.work_report_billing_item_id AS item_id, b.status, b.kind, l.quantity, l.line_total FROM billing_lines l JOIN billings b ON b.id = l.billing_id
             WHERE l.line_kind = 'work_report_item' AND b.status IN ('prepared', 'booked') AND l.work_report_billing_item_id IN ({$marks})");
         $lines->execute(array_values($itemIds));
         foreach ($lines->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $key = $row['status'] === 'prepared' ? 'reserved' : 'billed';
+            $key = $row['status'] === 'prepared' ? 'reserved' : ($row['kind'] === 'write_off' ? 'waived' : 'billed');
             self::add($result, (string) $row['item_id'], $key, (string) ($row['quantity'] ?? '0'), (string) $row['line_total'], false);
         }
         $allocations = $this->pdo->prepare("SELECT work_report_billing_item_id AS item_id, direction, quantity, amount FROM billing_allocations WHERE work_report_billing_item_id IN ({$marks})");
@@ -97,13 +99,19 @@ final readonly class WorkReportBillingRepository
         foreach ($allocations->fetchAll(PDO::FETCH_ASSOC) as $row) {
             self::add($result, (string) $row['item_id'], 'billed', (string) $row['quantity'], (string) $row['amount'], $row['direction'] === 'reverse');
         }
+        $releases = $this->pdo->prepare("SELECT r.work_report_billing_item_id AS item_id, r.direction, r.quantity, r.amount, s.kind AS source_kind FROM billing_releases r
+            JOIN billings s ON s.id = r.source_billing_id WHERE r.target_kind = 'work_report_item' AND r.work_report_billing_item_id IN ({$marks})");
+        $releases->execute(array_values($itemIds));
+        foreach ($releases->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            self::add($result, (string) $row['item_id'], $row['source_kind'] === 'write_off' ? 'waived' : 'billed', (string) $row['quantity'], (string) $row['amount'], $row['direction'] === 'release');
+        }
         return $result;
     }
 
     /** @param array<string,array<string,string>> $result */
     private static function add(array &$result, string $itemId, string $key, string $quantity, string $amount, bool $negative): void
     {
-        $entry = $result[$itemId] ?? ['reservedQuantity' => '0', 'reservedAmount' => '0', 'billedQuantity' => '0', 'billedAmount' => '0'];
+        $entry = $result[$itemId] ?? ['reservedQuantity' => '0', 'reservedAmount' => '0', 'billedQuantity' => '0', 'billedAmount' => '0', 'waivedQuantity' => '0', 'waivedAmount' => '0'];
         $sign = $negative ? -1 : 1;
         $entry[$key . 'Quantity'] = (string) BigDecimal::of($entry[$key . 'Quantity'])->plus(BigDecimal::of($quantity)->multipliedBy($sign));
         $entry[$key . 'Amount'] = (string) BigDecimal::of($entry[$key . 'Amount'])->plus(BigDecimal::of($amount)->multipliedBy($sign));
@@ -130,9 +138,12 @@ final readonly class WorkReportBillingRepository
                 UNION ALL
                 SELECT a.billing_id, a.work_report_id, 'allocation' AS source,
                     CASE a.direction WHEN 'reverse' THEN '-' || a.amount ELSE a.amount END AS amount FROM billing_allocations a WHERE a.work_report_id IN ({$marks})
+                UNION ALL
+                SELECT r.billing_id, r.work_report_id, 'release' AS source,
+                    CASE r.direction WHEN 'release' THEN '-' || r.amount ELSE r.amount END AS amount FROM billing_releases r WHERE r.work_report_id IN ({$marks})
             ) src JOIN billings b ON b.id = src.billing_id
             GROUP BY b.id, src.work_report_id, src.source ORDER BY b.created_at");
-        $statement->execute([...array_values($reportIds), ...array_values($reportIds)]);
+        $statement->execute([...array_values($reportIds), ...array_values($reportIds), ...array_values($reportIds)]);
         return $statement->fetchAll(PDO::FETCH_ASSOC);
     }
 
@@ -227,6 +238,71 @@ final readonly class WorkReportBillingRepository
         return $result;
     }
 
+    /**
+     * Leistungsverbrauch eines gebuchten Belegs je Rapportposition (Belegzeilen und Zuordnungen netto)
+     * und bisher freigegebene Menge (Freigaben abzüglich Wiederbelastungen) – Grundlage der
+     * Leistungsfreigabe durch Korrekturen (Phase 5.3).
+     *
+     * @return list<array{itemId:string,reportId:string,reportNumber:string,description:string,unit:string,unitPrice:string,consumedQuantity:string,consumedAmount:string,releasedQuantity:string,releasedAmount:string}>
+     */
+    public function consumption(string $billingId): array
+    {
+        $statement = $this->pdo->prepare("SELECT src.item_id, i.report_id, w.report_number, i.description, i.unit, i.unit_price, src.kind, src.quantity, src.amount
+            FROM (
+                SELECT l.work_report_billing_item_id AS item_id, 'consumed' AS kind, l.quantity, l.line_total AS amount, l.sort_order AS sort FROM billing_lines l
+                    WHERE l.billing_id = :a AND l.line_kind = 'work_report_item'
+                UNION ALL
+                SELECT a.work_report_billing_item_id, 'consumed', CASE a.direction WHEN 'reverse' THEN '-' || a.quantity ELSE a.quantity END,
+                    CASE a.direction WHEN 'reverse' THEN '-' || a.amount ELSE a.amount END, 100000 FROM billing_allocations a WHERE a.billing_id = :b
+                UNION ALL
+                SELECT r.work_report_billing_item_id, 'released', CASE r.direction WHEN 'rebill' THEN '-' || r.quantity ELSE r.quantity END,
+                    CASE r.direction WHEN 'rebill' THEN '-' || r.amount ELSE r.amount END, 200000 FROM billing_releases r
+                    WHERE r.source_billing_id = :c AND r.target_kind = 'work_report_item'
+            ) src JOIN work_report_billing_items i ON i.id = src.item_id JOIN work_reports w ON w.id = i.report_id
+            ORDER BY w.work_date, w.report_number, i.sort_order, i.id");
+        $statement->execute(['a' => $billingId, 'b' => $billingId, 'c' => $billingId]);
+        $result = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $id = (string) $row['item_id'];
+            $entry = $result[$id] ?? [
+                'itemId' => $id, 'reportId' => (string) $row['report_id'], 'reportNumber' => (string) $row['report_number'], 'description' => (string) $row['description'],
+                'unit' => (string) $row['unit'], 'unitPrice' => (string) $row['unit_price'],
+                'consumedQuantity' => '0', 'consumedAmount' => '0', 'releasedQuantity' => '0', 'releasedAmount' => '0',
+            ];
+            $key = (string) $row['kind'];
+            $entry[$key . 'Quantity'] = (string) BigDecimal::of($entry[$key . 'Quantity'])->plus((string) $row['quantity']);
+            $entry[$key . 'Amount'] = (string) BigDecimal::of($entry[$key . 'Amount'])->plus((string) $row['amount']);
+            $result[$id] = $entry;
+        }
+        return array_values($result);
+    }
+
+    /** Freigaben und Wiederbelastungen eines Korrekturbelegs bzw. einer Aufhebung. @return list<array<string,mixed>> */
+    public function releasesForBilling(string $billingId): array
+    {
+        $statement = $this->pdo->prepare("SELECT r.*, w.report_number, i.description AS item_description, i.unit, s.billing_number AS source_number, u.display_name AS user_name
+            FROM billing_releases r JOIN billings s ON s.id = r.source_billing_id LEFT JOIN work_reports w ON w.id = r.work_report_id
+            LEFT JOIN work_report_billing_items i ON i.id = r.work_report_billing_item_id JOIN users u ON u.id = r.user_id
+            WHERE r.billing_id = :id ORDER BY r.created_at, w.report_number, i.sort_order, r.id");
+        $statement->execute(['id' => $billingId]);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** Alle Freigaben eines Auftrags (für BillingCalculator). @return list<array<string,mixed>> */
+    public function releasesForOrder(string $orderId): array
+    {
+        $statement = $this->pdo->prepare('SELECT billing_id, source_billing_id, direction, quantity, amount FROM billing_releases WHERE order_id = :order');
+        $statement->execute(['order' => $orderId]);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** @param array<string,mixed> $row */
+    public function insertRelease(array $row): void
+    {
+        $columns = array_keys($row);
+        $this->pdo->prepare('INSERT INTO billing_releases (' . implode(', ', $columns) . ') VALUES (:' . implode(', :', $columns) . ')')->execute($row);
+    }
+
     /** Datum aller Arbeitszeilen der Rapporte (Leistungszeitraum). @param list<string> $reportIds @return array{0:?string,1:?string} */
     public function period(array $reportIds): array
     {
@@ -253,7 +329,9 @@ final readonly class WorkReportBillingRepository
         $used = "((SELECT COALESCE(SUM(CAST(l.quantity AS REAL)), 0) FROM billing_lines l JOIN billings b ON b.id = l.billing_id
                 WHERE l.work_report_billing_item_id = i.id AND l.line_kind = 'work_report_item' AND b.status IN ('prepared', 'booked'))
             + (SELECT COALESCE(SUM(CASE a.direction WHEN 'allocate' THEN CAST(a.quantity AS REAL) ELSE -CAST(a.quantity AS REAL) END), 0)
-                FROM billing_allocations a WHERE a.work_report_billing_item_id = i.id))";
+                FROM billing_allocations a WHERE a.work_report_billing_item_id = i.id)
+            - (SELECT COALESCE(SUM(CASE r.direction WHEN 'release' THEN CAST(r.quantity AS REAL) ELSE -CAST(r.quantity AS REAL) END), 0)
+                FROM billing_releases r WHERE r.work_report_billing_item_id = i.id))";
         $open = "EXISTS (SELECT 1 FROM work_report_billing_items i WHERE i.report_id = w.id AND {$billable} - {$used} > 0.0005)";
         $usedAny = "EXISTS (SELECT 1 FROM work_report_billing_items i WHERE i.report_id = w.id AND {$used} > 0.0005)";
         $billableAny = "EXISTS (SELECT 1 FROM work_report_billing_items i WHERE i.report_id = w.id AND {$billable} > 0)";

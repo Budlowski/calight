@@ -18,7 +18,9 @@ use Brick\Math\RoundingMode;
  *   (ohne Angabe die bewertete Menge); alle anderen Arten sind nicht abrechenbar (Menge 0).
  * - reserviert: Zeilen vorbereiteter Abrechnungen. Entwürfe reservieren nichts.
  * - abgerechnet: Zeilen gebuchter Abrechnungen sowie nachträgliche Zuordnungen (netto, abzüglich Gegenbuchungen).
- * - verfügbar: abrechenbar − reserviert − abgerechnet, nie negativ.
+ *   Ausdrückliche Leistungsfreigaben durch Korrekturen (Phase 5.3) mindern die abgerechnete Menge.
+ * - ausgebucht: bewusst nicht berechnet (Ausbuchung, Phase 5.3), abzüglich aufgehobener Ausbuchungen.
+ * - verfügbar: abrechenbar − reserviert − abgerechnet − ausgebucht, nie negativ.
  */
 final class WorkReportBillingState
 {
@@ -30,7 +32,7 @@ final class WorkReportBillingState
     public const STATUS_LABELS = [
         'not_evaluated' => 'Noch nicht bewertet', 'billable' => 'Abrechenbar', 'partial' => 'Teilweise abgerechnet',
         'prepared' => 'Zur Abrechnung vorbereitet', 'billed' => 'Vollständig abgerechnet', 'not_billable' => 'Nicht abrechenbar',
-        'included' => 'Vertraglich enthalten',
+        'included' => 'Vertraglich enthalten', 'waived' => 'Ausgebucht (nicht berechnet)',
     ];
 
     public static function mode(array $item, string $reportMode): string
@@ -67,7 +69,8 @@ final class WorkReportBillingState
         $billable = self::billableQuantity($item, $reportMode);
         $reserved = BigDecimal::of($usage['reservedQuantity'] ?? '0');
         $billed = BigDecimal::of($usage['billedQuantity'] ?? '0');
-        $available = $billable->minus($reserved)->minus($billed);
+        $waived = BigDecimal::of($usage['waivedQuantity'] ?? '0');
+        $available = $billable->minus($reserved)->minus($billed)->minus($waived);
         if ($available->isNegative()) {
             $available = BigDecimal::zero();
         }
@@ -87,6 +90,8 @@ final class WorkReportBillingState
             'reservedAmount' => Decimal::money(BigDecimal::of($usage['reservedAmount'] ?? '0')),
             'billedQuantity' => self::quantity($billed),
             'billedAmount' => Decimal::money(BigDecimal::of($usage['billedAmount'] ?? '0')),
+            'waivedQuantity' => self::quantity($waived),
+            'waivedAmount' => Decimal::money(BigDecimal::of($usage['waivedAmount'] ?? '0')),
             'availableQuantity' => self::quantity($available),
             'availableAmount' => Decimal::money(self::amount($available, $price)),
         ];
@@ -96,7 +101,7 @@ final class WorkReportBillingState
      * Stand eines Rapports aus seinen Positionen.
      *
      * @param list<array<string,mixed>> $items Ergebnisse von item()
-     * @return array{status:string,statusLabel:string,evaluatedAmount:string,billableAmount:string,reservedAmount:string,billedAmount:string,availableAmount:string,fullyAvailable:bool}
+     * @return array{status:string,statusLabel:string,evaluatedAmount:string,billableAmount:string,reservedAmount:string,billedAmount:string,waivedAmount:string,availableAmount:string,fullyAvailable:bool}
      */
     public static function report(string $reportStatus, array $items): array
     {
@@ -111,14 +116,15 @@ final class WorkReportBillingState
         $available = $sum('availableQuantity');
         $reserved = $sum('reservedQuantity');
         $billed = $sum('billedQuantity');
+        $waived = $sum('waivedQuantity');
         if ($reportStatus !== 'processed') {
             $status = 'not_evaluated';
         } elseif ($billableQuantity->isZero()) {
             $included = $items !== [] && array_filter($items, static fn (array $item): bool => $item['mode'] !== 'included') === [];
             $status = $included ? 'included' : 'not_billable';
         } elseif ($available->isZero()) {
-            $status = $reserved->isPositive() ? 'prepared' : 'billed';
-        } elseif ($reserved->isPositive() || $billed->isPositive()) {
+            $status = $reserved->isPositive() ? 'prepared' : ($billed->isZero() && $waived->isPositive() ? 'waived' : 'billed');
+        } elseif ($reserved->isPositive() || $billed->isPositive() || $waived->isPositive()) {
             $status = 'partial';
         } else {
             $status = 'billable';
@@ -130,6 +136,7 @@ final class WorkReportBillingState
             'billableAmount' => Decimal::money($sum('billableAmount')),
             'reservedAmount' => Decimal::money($sum('reservedAmount')),
             'billedAmount' => Decimal::money($sum('billedAmount')),
+            'waivedAmount' => Decimal::money($sum('waivedAmount')),
             'availableAmount' => Decimal::money($sum('availableAmount')),
             // Vollständig verfügbar: bewertet, abrechenbar und noch nichts reserviert oder abgerechnet.
             'fullyAvailable' => $status === 'billable',

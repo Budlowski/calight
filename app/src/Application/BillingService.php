@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application;
 
 use App\Domain\Billing\BillingCalculator;
+use App\Domain\Billing\BillingChain;
 use App\Domain\Billing\BillingConfirmationException;
 use App\Domain\Billing\BillingConflictException;
 use App\Domain\Billing\WorkReportBillingState;
@@ -51,8 +52,19 @@ final readonly class BillingService
         'replacement' => 'Ersatzrechnung', 'client_credit' => 'Gutschrift des Auftraggebers', 'credit' => 'Rechnungskorrektur',
         'cancellation' => 'Storno', 'write_off' => 'Ausbuchung',
     ];
-    /** In Phase 5.2 anlegbare Belegarten. */
+    /** Im Abrechnungseditor anlegbare Belegarten. */
     public const KINDS = ['invoice', 'partial', 'progress'];
+    /** Nacherfassbare Belegarten (Phase 5.3: zusätzlich Gutschrift des Auftraggebers und Ersatzrechnung zu einem stornierten Beleg). */
+    public const RECORD_KINDS = ['invoice', 'partial', 'progress', 'client_credit', 'replacement'];
+    /**
+     * Gründe einer Korrektur bzw. eines Stornos mit vorgeschlagener Leistungswirkung (9.2). Die Vorgabe
+     * ist nur Vorbelegung; bei „Sonstiges“ ist die Auswahl Pflicht.
+     */
+    public const REASONS = [
+        'goodwill' => ['Kulanz', 'none'], 'discount' => ['Nachträglicher Nachlass', 'none'], 'defect_deduction' => ['Mängelabzug', 'none'],
+        'price_error' => ['Preisfehler', 'none'], 'quantity_error' => ['Mengenfehler', 'partial'], 'wrong_recipient' => ['Falscher Rechnungsempfänger', 'full'],
+        'reissue' => ['Neuausstellung', 'full'], 'duplicate' => ['Doppelte Berechnung', 'none'], 'other' => ['Sonstiges', null],
+    ];
     public const STATUS_LABELS = ['draft' => 'Entwurf', 'prepared' => 'Vorbereitet', 'booked' => 'Rechnung erfasst', 'discarded' => 'Verworfen'];
     public const ORIGIN_LABELS = ['prepared' => 'In Calight vorbereitet', 'recorded' => 'Nacherfasst', 'legacy' => 'Altbestand'];
     public const LINE_LABELS = [
@@ -106,6 +118,9 @@ final readonly class BillingService
         $this->requireRead($actor);
         return [
             'kinds' => array_intersect_key(self::KIND_LABELS, array_flip(self::KINDS)),
+            'recordKinds' => array_intersect_key(self::KIND_LABELS, array_flip(['invoice', 'partial', 'progress', 'client_credit'])),
+            // Filter der Abrechnungsliste: alle Belegarten (Phase 5.3).
+            'allKinds' => self::KIND_LABELS,
             'statuses' => self::STATUS_LABELS,
             'moduleEnabled' => $this->modules->isEnabled('billing'),
             'canWrite' => $this->canWrite($actor),
@@ -132,6 +147,7 @@ final readonly class BillingService
             $allocated = $allocation['direction'] === 'reverse' ? $allocated->minus((string) $allocation['amount']) : $allocated->plus((string) $allocation['amount']);
         }
         $reportNumbers = array_column($sources['reports'], 'number', 'id');
+        $correction = $this->correctionView($row, $lines, $order, $writable);
         return $item + [
             'version' => (int) $row['version'],
             'notes' => (string) $row['notes'],
@@ -167,13 +183,11 @@ final readonly class BillingService
                 'amount' => $allocation['amount'], 'reason' => $allocation['reason'], 'userName' => $allocation['user_name'], 'at' => $allocation['created_at'],
             ], $allocations),
             'allocatedNetTotal' => Decimal::money($allocated),
+            // Phase 5.3: Korrekturstand, Belegbeziehungen, Freigaben und mögliche Korrekturvorgänge.
+            'correction' => $correction,
+            'reasonCode' => $row['reason_code'],
             'lineKinds' => array_intersect_key(self::LINE_LABELS, array_flip(self::EDITOR_LINES[$row['kind']] ?? [])),
-            'events' => array_map(static fn (array $event): array => [
-                'action' => $event['action'], 'label' => self::EVENT_LABELS[$event['action']] ?? $event['action'], 'note' => $event['note'],
-                'before' => $event['before_json'] !== null ? json_decode((string) $event['before_json'], true) : null,
-                'after' => $event['after_json'] !== null ? json_decode((string) $event['after_json'], true) : null,
-                'userName' => $event['user_name'], 'at' => $event['created_at'],
-            ], $this->billings->events($id)),
+            'events' => $this->eventsView($id, $row, $correction),
             'files' => array_map(fn (array $file): array => $this->fileView($id, $file), $this->billings->files($id)),
             'order' => $order === null ? null : [
                 'id' => $order['id'], 'number' => $order['order_number'], 'title' => $order['title'], 'status' => $order['status'],
@@ -187,11 +201,13 @@ final readonly class BillingService
                 'delete' => $writable && $row['status'] === 'draft',
                 'book' => $completable,
                 'discard' => $completable,
-                'correct' => $writable && $row['status'] === 'booked',
+                // Berichtigung der Referenzdaten (keine Korrektur des Geschäftsvorfalls); Ausbuchungen haben keine.
+                'correct' => $writable && $row['status'] === 'booked' && $row['kind'] !== 'write_off',
                 'upload' => $writable && in_array($row['status'], ['prepared', 'booked'], true),
                 // Phase 5.4: Rapporte übernehmen (Entwurf) bzw. nachträglich zuordnen (erfasste Rechnung, auch nach dem Abschluss).
                 'addWorkReports' => $writable && $row['status'] === 'draft' && $orderOpen && in_array($row['kind'], ['invoice', 'partial'], true),
-                'allocate' => $writable && $row['status'] === 'booked' && $row['kind'] !== 'write_off' && $row['order_id'] !== null,
+                'allocate' => $writable && $row['status'] === 'booked' && in_array($row['kind'], BillingCalculator::BASE_KINDS, true) && $row['order_id'] !== null
+                    && $correction['state']['key'] !== 'cancelled',
             ],
         ];
     }
@@ -257,10 +273,13 @@ final readonly class BillingService
             'permissions' => [
                 'create' => $writable && !$closed,
                 'record' => $writable,
+                // Ausbuchung (Abrechnungsverzicht) nur bei offener Abrechnung.
+                'writeOff' => $writable && !$closed,
                 'review' => $writable && $reviewPending,
                 'recipient' => $writable,
             ],
             'kinds' => array_intersect_key(self::KIND_LABELS, array_flip(self::KINDS)),
+            'recordKinds' => array_intersect_key(self::KIND_LABELS, array_flip(['invoice', 'partial', 'progress', 'client_credit'])),
             'roundingTolerance' => self::ROUNDING_TOLERANCE,
         ];
     }
@@ -270,7 +289,7 @@ final readonly class BillingService
     {
         $orderId = (string) $order['id'];
         return BillingCalculator::orderSummary(self::contract($order), $rows ?? $this->billings->forOrder($orderId), $this->billings->linesForOrder($orderId),
-            self::orderState($order), $this->reportBilling->allocatedByBilling($orderId));
+            self::orderState($order), $this->reportBilling->allocatedByBilling($orderId), $this->reportBilling->releasesForOrder($orderId));
     }
 
     /** Datei herunterladen (nur mit Abrechnungsrecht). @param array<string,mixed> $actor @return array{contents:string,name:string,mimeType:string} */
@@ -515,7 +534,8 @@ final readonly class BillingService
                 'id' => $row['id'], 'number' => $row['billing_number'], 'title' => $row['title'], 'status' => $row['status'],
                 'statusLabel' => self::STATUS_LABELS[$row['status']] ?? $row['status'], 'kindLabel' => self::KIND_LABELS[$row['kind']] ?? $row['kind'],
                 'externalNumber' => $row['external_number'], 'externalDate' => $row['external_date'],
-                'source' => $row['source'], 'sourceLabel' => $row['source'] === 'allocation' ? 'Nachträglich zugeordnet' : 'Abrechnungsposition',
+                'source' => $row['source'],
+                'sourceLabel' => match ($row['source']) { 'allocation' => 'Nachträglich zugeordnet', 'release' => 'Leistungsfreigabe', default => $row['kind'] === 'write_off' ? 'Ausgebucht' : 'Abrechnungsposition' },
                 'amount' => Decimal::money($amount),
             ];
         }
@@ -647,8 +667,11 @@ final readonly class BillingService
         $now = Clock::now();
         $this->transaction(function () use ($billingId, $entries, $reason, $input, $actor, $now): void {
             $billing = $this->billings->find($billingId) ?? throw new OrderValidationException(['Abrechnung wurde nicht gefunden.']);
-            if ($billing['status'] !== 'booked' || $billing['kind'] === 'write_off' || $billing['order_id'] === null) {
+            if ($billing['status'] !== 'booked' || !in_array($billing['kind'], BillingCalculator::BASE_KINDS, true) || $billing['order_id'] === null) {
                 throw new OrderValidationException(['Rapportleistungen können nur einer erfassten Rechnung zugeordnet werden.']);
+            }
+            if ((new BillingChain($this->billings->forOrder((string) $billing['order_id'])))->state($billingId)['key'] === 'cancelled') {
+                throw new OrderValidationException(['Die Rechnung ist storniert. Bitte die Leistungen der Ersatzrechnung bzw. einer neuen Rechnung zuordnen.']);
             }
             $requested = $this->requestedItems($entries, (string) $billing['order_id'], true);
             $total = BigDecimal::zero();
@@ -708,7 +731,8 @@ final readonly class BillingService
     {
         $reports = $this->reportBilling->reportsForOrder((string) $order['id']);
         $states = $this->reportStates($reports);
-        $sums = ['evaluatedAmount' => BigDecimal::zero(), 'billableAmount' => BigDecimal::zero(), 'reservedAmount' => BigDecimal::zero(), 'billedAmount' => BigDecimal::zero(), 'availableAmount' => BigDecimal::zero()];
+        $sums = ['evaluatedAmount' => BigDecimal::zero(), 'billableAmount' => BigDecimal::zero(), 'reservedAmount' => BigDecimal::zero(), 'billedAmount' => BigDecimal::zero(),
+            'waivedAmount' => BigDecimal::zero(), 'availableAmount' => BigDecimal::zero()];
         $entries = [];
         $pending = 0;
         foreach ($reports as $report) {
@@ -716,14 +740,14 @@ final readonly class BillingService
             $superseded = $report['superseded_by_id'] !== null;
             foreach ($sums as $key => $value) {
                 // Ersetzte Fassungen zählen nur mit dem, was bereits reserviert oder abgerechnet ist.
-                if (!$superseded || in_array($key, ['reservedAmount', 'billedAmount'], true)) {
+                if (!$superseded || in_array($key, ['reservedAmount', 'billedAmount', 'waivedAmount'], true)) {
                     $sums[$key] = $value->plus($state['summary'][$key]);
                 }
             }
             if (!$superseded && $report['status'] === 'submitted') {
                 $pending++;
             }
-            if ($superseded && BigDecimal::of($state['summary']['reservedAmount'])->plus($state['summary']['billedAmount'])->isZero()) {
+            if ($superseded && BigDecimal::of($state['summary']['reservedAmount'])->plus($state['summary']['billedAmount'])->plus($state['summary']['waivedAmount'])->isZero()) {
                 continue;
             }
             $entries[] = $this->reportEntry($report, $state);
@@ -989,7 +1013,7 @@ final readonly class BillingService
     public function record(array $input, ?array $upload, array $actor): array
     {
         $this->requireWrite($actor);
-        $kind = $this->kind($input['kind'] ?? 'invoice');
+        $kind = $this->kind($input['kind'] ?? 'invoice', true);
         $external = $this->externalInput($input);
         $id = Uuid::v4();
         $file = $upload !== null ? $this->acceptFile($id, $upload, $actor) : null;
@@ -1006,6 +1030,29 @@ final readonly class BillingService
                 [$recipientId, $addressKey] = $this->recipientInput($input, $this->defaultRecipientRow($order));
                 // Bestehende Belege dürfen auf inzwischen beendete Kundenrollen verweisen (historischer Empfänger).
                 $snapshot = $this->recipientSnapshot($recipientId ?? (string) $order['customer_id'], $addressKey, false);
+                $relatedId = null;
+                if ($kind === 'replacement') {
+                    // Ersatzrechnung: nur zu einem stornierten Beleg desselben Auftrags, höchstens einmal (keine doppelten Erlöse).
+                    $chain = new BillingChain($this->billings->forOrder((string) $order['id']));
+                    $original = $chain->find(trim((string) ($input['relatedBillingId'] ?? '')));
+                    if ($original === null || $original['status'] !== 'booked' || !in_array($original['kind'], BillingCalculator::BASE_KINDS, true) || $original['kind'] === 'progress') {
+                        throw new OrderValidationException(['Bitte die stornierte Rechnung wählen, die ersetzt wird.']);
+                    }
+                    if ($chain->state((string) $original['id'])['key'] !== 'cancelled') {
+                        throw new OrderValidationException(['Eine Ersatzrechnung setzt voraus, dass die ursprüngliche Rechnung vollständig storniert ist. Bitte zuerst das Storno erfassen oder „Stornieren und ersetzen“ verwenden.']);
+                    }
+                    foreach ($chain->children((string) $original['id']) as $child) {
+                        if ($child['kind'] === 'replacement') {
+                            throw new OrderValidationException(['Zu dieser Rechnung ist bereits eine Ersatzrechnung erfasst.']);
+                        }
+                    }
+                    $relatedId = (string) $original['id'];
+                    $root = $chain->root($original) ?? $original;
+                    $external['external_issuer'] = $root['kind'] === 'client_credit' ? self::customerIssuer($order) : '';
+                } elseif ($kind === 'client_credit') {
+                    // Gutschriftsverfahren: Aussteller ist der Auftraggeber (eigener Nummernkreis des Auftraggebers).
+                    $external['external_issuer'] = self::customerIssuer($order);
+                }
                 $warnings = $this->externalWarnings($external, null, (string) $order['id']);
                 if ($this->billings->preparedCountForOrder((string) $order['id']) > 0) {
                     // Eine vorbereitete Abrechnung wird über „Rechnung erfassen“ abgeschlossen, nicht durch einen weiteren Beleg.
@@ -1022,6 +1069,7 @@ final readonly class BillingService
                     'customer_id' => $order['customer_id'], 'order_id' => $order['id'],
                     'recipient_customer_id' => $snapshot['customerId'], 'recipient_address_key' => $addressKey,
                     'period_from' => $from, 'period_to' => $to, 'notes' => $this->text($input['notes'] ?? '', 2000, 'Bemerkung'),
+                    'related_billing_id' => $relatedId,
                     'created_by_user_id' => (string) $actor['id'], 'created_at' => $now, 'updated_at' => $now,
                 ]);
                 $lineKind = $kind === 'progress' ? 'progress_amount' : 'unassigned_amount';
@@ -1044,6 +1092,608 @@ final readonly class BillingService
             throw $exception;
         }
         return $this->detail($id, $actor);
+    }
+
+    // -------------------------------------------------------------------------
+    // Rechnungskorrekturen, Stornos, Ersatzrechnungen, Ausbuchungen (Phase 5.3, BILLING_CONCEPT 24)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Korrektur eines erfassten Belegs: Rechnungskorrektur bzw. Gutschrift (Teilbetrag), Storno
+     * (gesamter noch wirksamer Betrag) oder Storno mit Ersatzrechnung (atomar). Beträge positiv; die
+     * Wirkung folgt dem Vorzeichen des Ursprungs. Leistungsmengen werden nur ausdrücklich freigegeben.
+     * Mit „dryRun“ wird der Vorgang vollständig geprüft und berechnet, aber nicht gespeichert
+     * (Wirkungsübersicht vor dem Speichern).
+     *
+     * @param array<string,mixed> $input mode (correct|cancel|cancel_replace), reasonCode, reasonText, releaseMode,
+     *        releases [{itemId, quantity}], externe Belegangaben, replacement {externe Angaben}, expectedRemaining, confirm, dryRun
+     * @param array{path:string,name:string}|null $upload Korrekturbeleg als PDF
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function correct(string $id, array $input, ?array $upload, array $actor): array
+    {
+        $this->requireWrite($actor);
+        $mode = (string) ($input['mode'] ?? 'correct');
+        if (!in_array($mode, ['correct', 'cancel', 'cancel_replace'], true)) {
+            throw new OrderValidationException(['Bitte wählen, ob der Beleg korrigiert oder storniert wird.']);
+        }
+        $dryRun = self::flag($input['dryRun'] ?? false);
+        $reasonCode = (string) ($input['reasonCode'] ?? '');
+        if (!isset(self::REASONS[$reasonCode])) {
+            throw new OrderValidationException(['Bitte einen Grund wählen.']);
+        }
+        $reasonText = $this->text($input['reasonText'] ?? '', 500, 'Begründung');
+        if ($reasonCode === 'other' && $reasonText === '') {
+            throw new OrderValidationException(['Bitte den Grund beschreiben.']);
+        }
+        $external = $this->externalInput($input);
+        $replacement = $mode === 'cancel_replace' ? $this->externalInput(self::nested($input['replacement'] ?? null)) : null;
+        if ($replacement !== null && $replacement['external_number_key'] === $external['external_number_key']) {
+            throw new OrderValidationException(['Storno und Ersatzrechnung benötigen unterschiedliche Rechnungsnummern.']);
+        }
+        $createdId = Uuid::v4();
+        $replacementId = $replacement !== null ? Uuid::v4() : null;
+        $file = $upload !== null && !$dryRun ? $this->acceptFile($createdId, $upload, $actor) : null;
+        $now = Clock::now();
+        $impact = [];
+        try {
+            $this->transaction(function () use ($id, $input, $actor, $mode, $reasonCode, $reasonText, $external, $replacement, $createdId, $replacementId, $file, $now, &$impact): void {
+                $row = $this->billings->find($id) ?? throw new OrderValidationException(['Abrechnung wurde nicht gefunden.']);
+                if ($row['status'] !== 'booked' || $row['kind'] === 'write_off' || $row['order_id'] === null) {
+                    throw new OrderValidationException(['Korrigiert oder storniert werden können nur erfasste Rechnungen und Gutschriften.']);
+                }
+                $order = $this->billings->orderState((string) $row['order_id']) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
+                $before = $this->summary($order);
+                $chain = new BillingChain($this->billings->forOrder((string) $order['id']));
+                $isCorrection = in_array($row['kind'], BillingCalculator::CORRECTION_KINDS, true);
+                if ($isCorrection && $mode !== 'cancel') {
+                    throw new OrderValidationException(['Rechnungskorrekturen und Stornos können nur vollständig storniert werden. Für einen anderen Betrag bitte die Korrektur stornieren und neu erfassen.']);
+                }
+                if ($mode === 'cancel_replace' && ($row['kind'] === 'progress' || !in_array($row['kind'], BillingCalculator::BASE_KINDS, true))) {
+                    throw new OrderValidationException(['Eine Ersatzrechnung ist nur für Rechnungen, Teilrechnungen und Gutschriften des Auftraggebers vorgesehen. Abschlagsrechnungen bitte stornieren und neu erfassen.']);
+                }
+                $remaining = $chain->remaining($id);
+                if (!$remaining->isPositive()) {
+                    throw new OrderValidationException(['Dieser Beleg ist bereits vollständig korrigiert bzw. storniert.']);
+                }
+                $expected = $this->money($input['expectedRemaining'] ?? '', 'Korrigierbarer Betrag');
+                if ($expected !== null && !$remaining->isEqualTo($expected)) {
+                    throw new BillingConflictException();
+                }
+                $amount = BigDecimal::of($external['external_net_total']);
+                if (!$amount->isPositive()) {
+                    throw new OrderValidationException(['Der Betrag muss größer als 0 € sein.']);
+                }
+                if ($mode === 'correct' && $amount->isGreaterThan($remaining)) {
+                    throw new OrderValidationException(['Der Korrekturbetrag übersteigt den noch korrigierbaren Betrag (' . self::euro($remaining) . '). Ein Beleg kann höchstens bis zu seinem Restbetrag korrigiert werden.']);
+                }
+                if ($mode !== 'correct' && !$amount->isEqualTo($remaining)) {
+                    throw new OrderValidationException(['Ein Storno umfasst immer den gesamten noch wirksamen Betrag (' . self::euro($remaining) . '). Für einen Teilbetrag bitte „Korrigieren“ wählen.']);
+                }
+
+                // Leistungsmengen: Storno einer Korrektur belastet deren Freigaben erneut; sonst nur ausdrücklich gewählte Freigaben.
+                [$releaseMode, $releases] = $isCorrection
+                    ? ['none', $this->rebillRows($id)]
+                    : $this->releaseRows($id, $mode === 'cancel_replace' ? 'full' : (string) ($input['releaseMode'] ?? ''), $input['releases'] ?? []);
+                $closed = $order['billing_closed_at'] !== null;
+                $releasing = array_filter($releases, static fn (array $release): bool => $release['direction'] === 'release') !== [];
+                if ($closed && $releasing && $mode !== 'cancel_replace') {
+                    throw new OrderValidationException(['Der Auftrag ist kaufmännisch abgeschlossen. Eine Korrektur, die Leistungen wieder abrechenbar macht, erfordert die Wiedereröffnung der Abrechnung. '
+                        . 'Alternativ die Korrektur ohne Leistungsfreigabe erfassen oder den Beleg stornieren und die Ersatzrechnung im selben Schritt erfassen.']);
+                }
+
+                $root = $chain->root($row) ?? $row;
+                $issuer = $root['kind'] === 'client_credit' ? self::customerIssuer($order) : '';
+                $external['external_issuer'] = $issuer;
+                $warnings = $this->externalWarnings($external, null, (string) $order['id']);
+                $releaseValue = BigDecimal::zero();
+                foreach ($releases as $release) {
+                    $releaseValue = $release['direction'] === 'release' ? $releaseValue->plus($release['amount']) : $releaseValue;
+                }
+                if ($mode === 'correct' && $releaseValue->isGreaterThan($amount)) {
+                    $warnings[] = ['key' => 'release_value', 'message' => 'Die wieder abrechenbaren Leistungen (' . self::euro($releaseValue) . ') übersteigen den Korrekturbetrag (' . self::euro($amount)
+                        . '). Sie können erneut abgerechnet werden, obwohl nur ein Teil gutgeschrieben wird. Trotzdem so erfassen?'];
+                }
+
+                $kind = $mode === 'correct' ? 'credit' : 'cancellation';
+                $title = $this->text($input['title'] ?? '', 200, 'Bezeichnung');
+                $this->insertBooked($createdId, $kind, $order, $row, $external, $title !== '' ? $title : self::KIND_LABELS[$kind] . ' zu ' . self::documentName($row),
+                    ['reason_code' => $reasonCode, 'reason_text' => $reasonText, 'release_mode' => $releaseMode],
+                    [$this->line($createdId, (string) $order['id'], 1, 'amount_correction', self::LINE_LABELS['amount_correction'], null, '', null, Decimal::money($amount), $now)],
+                    $closed, $actor, $now, self::KIND_LABELS[$kind] . ' zu ' . self::documentName($row) . '. Grund: ' . self::REASONS[$reasonCode][0] . ($reasonText !== '' ? ' – ' . $reasonText : ''));
+                if ($file !== null) {
+                    $this->billings->addFile($file);
+                    $this->billings->addEvent($createdId, 'file_added', (string) $actor['id'], $now);
+                }
+                foreach ($releases as $release) {
+                    $this->reportBilling->insertRelease($release + ['id' => Uuid::v4(), 'billing_id' => $createdId, 'order_id' => $order['id'], 'target_kind' => 'work_report_item',
+                        'user_id' => (string) $actor['id'], 'created_at' => $now]);
+                }
+
+                if ($replacement !== null && $replacementId !== null) {
+                    $replacement['external_issuer'] = $issuer;
+                    $warnings = [...$warnings, ...$this->externalWarnings($replacement, null, (string) $order['id'])];
+                    $this->insertBooked($replacementId, 'replacement', $order, $row, $replacement, self::KIND_LABELS['replacement'] . ' zu ' . self::documentName($row),
+                        ['reason_code' => $reasonCode, 'reason_text' => $reasonText],
+                        [$this->line($replacementId, (string) $order['id'], 1, 'unassigned_amount', self::LINE_LABELS['unassigned_amount'], null, '', null, $replacement['external_net_total'], $now)],
+                        $closed, $actor, $now, 'Ersatzrechnung zu ' . self::documentName($row) . ', im selben Schritt mit dem Storno erfasst.');
+                    // Die Ersatzrechnung übernimmt alle freigegebenen Leistungen (keine Zwischenphase mit offener Leistung).
+                    foreach ($releases as $release) {
+                        $this->reportBilling->insertAllocation([
+                            'id' => Uuid::v4(), 'billing_id' => $replacementId, 'order_id' => $order['id'], 'work_report_id' => $release['work_report_id'],
+                            'work_report_billing_item_id' => $release['work_report_billing_item_id'], 'direction' => 'allocate', 'reverses_allocation_id' => null,
+                            'quantity' => $release['quantity'], 'unit_price' => $release['unit_price'], 'amount' => $release['amount'],
+                            'reason' => 'Übernommen aus ' . self::documentName($row) . ' (Storno mit Ersatzrechnung)', 'user_id' => (string) $actor['id'], 'created_at' => $now,
+                        ]);
+                    }
+                }
+
+                $after = $this->summary($this->billings->orderState((string) $order['id']) ?? $order);
+                if ($closed && self::remainingIncrease($before, $after)->isPositive()) {
+                    $warnings[] = ['key' => 'closed_remaining', 'message' => 'Der Auftrag ist kaufmännisch abgeschlossen. Durch diesen Beleg steigt der rechnerisch noch nicht berechnete Vertragswert um '
+                        . self::euro(self::remainingIncrease($before, $after)) . '. Der Abschluss bleibt bestehen. Trotzdem erfassen?'];
+                }
+                $this->confirmWarnings($warnings, self::flag($input['confirm'] ?? false));
+                $impact = $this->impact($before, $after, $releases, $closed) + [
+                    'remainingCorrectable' => Decimal::money((new BillingChain($this->billings->forOrder((string) $order['id'])))->remaining($id)),
+                    'documents' => array_values(array_filter([
+                        ['kind' => $kind, 'kindLabel' => self::KIND_LABELS[$kind], 'amount' => Decimal::money($amount),
+                            'effect' => Decimal::money($amount->multipliedBy(-BillingCalculator::sign($row, $chain->byId())))],
+                        $replacement !== null ? ['kind' => 'replacement', 'kindLabel' => self::KIND_LABELS['replacement'], 'amount' => $replacement['external_net_total'], 'effect' => $replacement['external_net_total']] : null,
+                    ])),
+                ];
+            }, $dryRun);
+        } catch (Throwable $exception) {
+            $this->discardStoredFile($file);
+            throw $exception;
+        }
+        if ($dryRun) {
+            return ['dryRun' => true, 'impact' => $impact];
+        }
+        return ['dryRun' => false, 'impact' => $impact, 'createdIds' => array_values(array_filter([$createdId, $replacementId])), 'billing' => $this->detail($id, $actor)];
+    }
+
+    /**
+     * Ausbuchung (Abrechnungsverzicht): Rapportleistungen bzw. ein Vertragsbetrag werden bewusst nicht
+     * berechnet. Kein Erlös; die Leistungen gelten als erledigt und sind nicht mehr abrechenbar; der
+     * Betrag gilt nicht als offen. Nur an kaufmännisch offenen Aufträgen; aufhebbar.
+     *
+     * @param array<string,mixed> $input orderId, reasonText, title, items [{itemId, quantity}], amount, confirm, dryRun
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function writeOff(array $input, array $actor): array
+    {
+        $this->requireWrite($actor);
+        $dryRun = self::flag($input['dryRun'] ?? false);
+        $reason = $this->text($input['reasonText'] ?? '', 500, 'Begründung');
+        if ($reason === '') {
+            throw new OrderValidationException(['Bitte begründen, warum die Leistungen nicht berechnet werden.']);
+        }
+        $entries = is_array($input['items'] ?? null) && array_is_list($input['items']) ? $input['items'] : [];
+        if (count($entries) > self::MAX_LINES) {
+            throw new OrderValidationException(['Es können höchstens ' . self::MAX_LINES . ' Leistungen auf einmal ausgebucht werden.']);
+        }
+        $amount = $this->money($input['amount'] ?? '', 'Betrag');
+        if ($amount !== null && !BigDecimal::of($amount)->isPositive()) {
+            throw new OrderValidationException(['Der Betrag muss größer als 0 € sein.']);
+        }
+        if ($entries === [] && $amount === null) {
+            throw new OrderValidationException(['Bitte Rapportleistungen auswählen oder einen Betrag angeben, der nicht berechnet wird.']);
+        }
+        $id = Uuid::v4();
+        $now = Clock::now();
+        $impact = [];
+        $this->transaction(function () use ($input, $actor, $reason, $entries, $amount, $id, $now, &$impact): void {
+            $order = $this->billings->orderState(trim((string) ($input['orderId'] ?? ''))) ?? throw new OrderValidationException(['Bitte einen Auftrag wählen.']);
+            if ($order['billing_closed_at'] !== null) {
+                throw new OrderValidationException(['Der Auftrag ist kaufmännisch abgeschlossen. Ausbuchen ist nur möglich, solange die Abrechnung offen ist. Bitte die Abrechnung bei Bedarf wieder öffnen.']);
+            }
+            $before = $this->summary($order);
+            $lines = [];
+            $sort = 0;
+            if ($entries !== []) {
+                $this->assertReviewed($order);
+                foreach ($this->requestedItems($entries, (string) $order['id'], false) as $itemId => [$item, $quantity, $state]) {
+                    $total = $quantity->isEqualTo($state['availableQuantity']) ? $state['availableAmount'] : Decimal::money(WorkReportBillingState::amount($quantity, (string) $item['unit_price']));
+                    $lines[] = ['effect' => 'not_charged', 'work_report_id' => $item['report_id'], 'work_report_billing_item_id' => $itemId]
+                        + $this->line($id, (string) $order['id'], ++$sort, 'work_report_item', (string) $item['description'], (string) $quantity->toScale(Decimal::QUANTITY_SCALE), (string) $item['unit'], (string) $item['unit_price'], $total, $now);
+                }
+            }
+            if ($amount !== null) {
+                $lines[] = ['effect' => 'not_charged'] + $this->line($id, (string) $order['id'], ++$sort, 'amount_correction', 'Nicht berechneter Betrag', null, '', null, $amount, $now);
+            }
+            $title = $this->text($input['title'] ?? '', 200, 'Bezeichnung');
+            $this->insertWriteOff($id, $order, null, $title !== '' ? $title : 'Ausbuchung – ' . $order['title'], $reason, $lines, $actor, $now);
+            $after = $this->summary($this->billings->orderState((string) $order['id']) ?? $order);
+            $impact = $this->impact($before, $after, [], false) + ['documents' => [['kind' => 'write_off', 'kindLabel' => self::KIND_LABELS['write_off'], 'amount' => $after['waivedNetTotal'], 'effect' => '0.00']]];
+        }, $dryRun);
+        if ($dryRun) {
+            return ['dryRun' => true, 'impact' => $impact];
+        }
+        return ['dryRun' => false, 'impact' => $impact, 'createdIds' => [$id], 'billing' => $this->detail($id, $actor)];
+    }
+
+    /**
+     * Ausbuchung aufheben: Gegenbeleg, der die ausgebuchten Leistungen wieder abrechenbar macht und den
+     * Verzicht aufhebt. Nur einmal, nur an offenen Aufträgen; die Ausbuchung bleibt sichtbar.
+     *
+     * @param array<string,mixed> $input reasonText, dryRun
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function reverseWriteOff(string $id, array $input, array $actor): array
+    {
+        $this->requireWrite($actor);
+        $dryRun = self::flag($input['dryRun'] ?? false);
+        $reason = $this->text($input['reasonText'] ?? '', 500, 'Begründung');
+        if ($reason === '') {
+            throw new OrderValidationException(['Bitte begründen, warum die Ausbuchung aufgehoben wird.']);
+        }
+        $reversalId = Uuid::v4();
+        $now = Clock::now();
+        $impact = [];
+        $this->transaction(function () use ($id, $actor, $reason, $reversalId, $now, &$impact): void {
+            $row = $this->billings->find($id) ?? throw new OrderValidationException(['Abrechnung wurde nicht gefunden.']);
+            if ($row['kind'] !== 'write_off' || $row['status'] !== 'booked' || $row['related_billing_id'] !== null || $row['order_id'] === null) {
+                throw new OrderValidationException(['Nur eine erfasste Ausbuchung kann aufgehoben werden.']);
+            }
+            if ($this->billings->children($id) !== []) {
+                throw new OrderValidationException(['Diese Ausbuchung wurde bereits aufgehoben.']);
+            }
+            $order = $this->billings->orderState((string) $row['order_id']) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
+            if ($order['billing_closed_at'] !== null) {
+                throw new OrderValidationException(['Der Auftrag ist kaufmännisch abgeschlossen. Eine Ausbuchung kann nur bei offener Abrechnung aufgehoben werden. Bitte die Abrechnung zuerst wieder öffnen.']);
+            }
+            $before = $this->summary($order);
+            $total = BigDecimal::zero();
+            $releases = [];
+            foreach ($this->billings->lines($id) as $line) {
+                if ($line['effect'] !== 'not_charged') {
+                    continue;
+                }
+                $total = $total->plus((string) $line['line_total']);
+                if ($line['line_kind'] === 'work_report_item') {
+                    $releases[] = ['source_billing_id' => $id, 'work_report_id' => $line['work_report_id'], 'work_report_billing_item_id' => $line['work_report_billing_item_id'],
+                        'direction' => 'release', 'quantity' => (string) $line['quantity'], 'unit_price' => (string) $line['unit_price'], 'amount' => (string) $line['line_total']];
+                }
+            }
+            $line = ['effect' => 'not_charged'] + $this->line($reversalId, (string) $order['id'], 1, 'amount_correction', 'Aufhebung der Ausbuchung', null, '', null, Decimal::money($total->negated()), $now);
+            $this->insertWriteOff($reversalId, $order, $id, 'Aufhebung: ' . $row['title'], $reason, [$line], $actor, $now);
+            foreach ($releases as $release) {
+                $this->reportBilling->insertRelease($release + ['id' => Uuid::v4(), 'billing_id' => $reversalId, 'order_id' => $order['id'], 'target_kind' => 'work_report_item',
+                    'user_id' => (string) $actor['id'], 'created_at' => $now]);
+            }
+            $after = $this->summary($this->billings->orderState((string) $order['id']) ?? $order);
+            $impact = $this->impact($before, $after, $releases, false) + ['documents' => [['kind' => 'write_off', 'kindLabel' => 'Aufhebung der Ausbuchung', 'amount' => Decimal::money($total), 'effect' => '0.00']]];
+        }, $dryRun);
+        if ($dryRun) {
+            return ['dryRun' => true, 'impact' => $impact];
+        }
+        return ['dryRun' => false, 'impact' => $impact, 'createdIds' => [$reversalId], 'billing' => $this->detail($id, $actor)];
+    }
+
+    /**
+     * Gebuchten Folgebeleg (Korrektur, Storno, Ersatzrechnung) anlegen: Nacherfassung in derselben
+     * Transaktion, Empfänger und Leistungszeitraum wie der Ursprung.
+     *
+     * @param array<string,mixed> $order @param array<string,mixed> $origin @param array<string,mixed> $external
+     * @param array<string,mixed> $extra @param list<array<string,mixed>> $lines @param array<string,mixed> $actor
+     */
+    private function insertBooked(string $id, string $kind, array $order, array $origin, array $external, string $title, array $extra, array $lines, bool $closed, array $actor, string $now, string $note): void
+    {
+        $this->billings->insert([
+            'id' => $id, 'kind' => $kind, 'status' => 'draft', 'origin' => 'recorded', 'title' => mb_substr($title, 0, 200),
+            'customer_id' => $origin['customer_id'], 'order_id' => $order['id'],
+            'recipient_customer_id' => $origin['recipient_customer_id'], 'recipient_address_key' => (string) $origin['recipient_address_key'],
+            'related_billing_id' => $origin['id'], 'period_from' => $origin['period_from'], 'period_to' => $origin['period_to'],
+            'created_by_user_id' => (string) $actor['id'], 'created_at' => $now, 'updated_at' => $now,
+        ] + $extra);
+        $this->billings->replaceLines($id, $lines);
+        $number = $this->numberRanges->allocate('billing', 'billing', $id, Uuid::v4(), new DateTimeImmutable($now));
+        $snapshot = $origin['recipient_snapshot'] ?? json_encode($this->recipientSnapshot((string) ($origin['recipient_customer_id'] ?? $origin['customer_id']), (string) $origin['recipient_address_key'], false), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        if (!$this->billings->update($id, 1, $external + [
+            'status' => 'booked', 'billing_number' => $number, 'recipient_snapshot' => $snapshot,
+            'recorded_after_closure' => $closed ? 1 : 0, 'booked_by_user_id' => (string) $actor['id'], 'booked_at' => $now, 'updated_at' => $now,
+        ])) {
+            throw new BillingConflictException();
+        }
+        $this->billings->addEvent($id, 'recorded', (string) $actor['id'], $now, mb_substr($note, 0, 1000), null, self::referenceValues($external));
+    }
+
+    /** @param array<string,mixed> $order @param list<array<string,mixed>> $lines @param array<string,mixed> $actor */
+    private function insertWriteOff(string $id, array $order, ?string $relatedId, string $title, string $reason, array $lines, array $actor, string $now): void
+    {
+        $this->billings->insert([
+            'id' => $id, 'kind' => 'write_off', 'status' => 'draft', 'origin' => 'recorded', 'title' => mb_substr($title, 0, 200),
+            'customer_id' => $order['customer_id'], 'order_id' => $order['id'], 'related_billing_id' => $relatedId,
+            'reason_code' => $relatedId === null ? 'waiver' : 'waiver_reversed', 'reason_text' => $reason,
+            'created_by_user_id' => (string) $actor['id'], 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->billings->replaceLines($id, $lines);
+        $number = $this->numberRanges->allocate('billing', 'billing', $id, Uuid::v4(), new DateTimeImmutable($now));
+        if (!$this->billings->update($id, 1, ['status' => 'booked', 'billing_number' => $number, 'booked_by_user_id' => (string) $actor['id'], 'booked_at' => $now, 'updated_at' => $now])) {
+            throw new BillingConflictException();
+        }
+        $this->billings->addEvent($id, 'recorded', (string) $actor['id'], $now, mb_substr(($relatedId === null ? 'Ausbuchung (nicht berechnet). Grund: ' : 'Ausbuchung aufgehoben. Grund: ') . $reason, 0, 1000));
+    }
+
+    /**
+     * Freigaben eines Basisbelegs je Rapportposition: keine (none), alle noch nicht freigegebenen
+     * Mengen (full) oder ausdrücklich gewählte Mengen (partial). Nie mehr als verbraucht.
+     *
+     * @return array{0:string,1:list<array<string,mixed>>}
+     */
+    private function releaseRows(string $billingId, string $mode, mixed $requested): array
+    {
+        if (!in_array($mode, ['none', 'partial', 'full'], true)) {
+            throw new OrderValidationException(['Bitte wählen, ob und welche Leistungen wieder abrechenbar werden.']);
+        }
+        if ($mode === 'none') {
+            return ['none', []];
+        }
+        $items = [];
+        foreach ($this->reportBilling->consumption($billingId) as $entry) {
+            $releasable = BigDecimal::of($entry['consumedQuantity'])->minus($entry['releasedQuantity']);
+            if ($releasable->isPositive()) {
+                $items[$entry['itemId']] = $entry + ['releasable' => $releasable];
+            }
+        }
+        $quantities = [];
+        if ($mode === 'full') {
+            foreach ($items as $itemId => $entry) {
+                $quantities[$itemId] = $entry['releasable'];
+            }
+        } else {
+            $requested = self::nested($requested, true);
+            foreach ($requested as $index => $entry) {
+                $itemId = is_array($entry) ? trim((string) ($entry['itemId'] ?? '')) : '';
+                $quantity = $this->decimal(is_array($entry) ? ($entry['quantity'] ?? '') : '', Decimal::QUANTITY_SCALE, 'Freigabe ' . ($index + 1) . ': Menge');
+                if ($quantity === null || BigDecimal::of($quantity)->isZero()) {
+                    continue;
+                }
+                if (!isset($items[$itemId])) {
+                    throw new OrderValidationException(['Freigabe ' . ($index + 1) . ': Diese Leistung ist mit dem Beleg nicht (mehr) abgerechnet.']);
+                }
+                $quantities[$itemId] = ($quantities[$itemId] ?? BigDecimal::zero())->plus($quantity);
+            }
+            if ($quantities === []) {
+                throw new OrderValidationException(['Bitte mindestens eine Leistung und Menge wählen, die wieder abrechenbar wird.']);
+            }
+        }
+        $rows = [];
+        foreach ($quantities as $itemId => $quantity) {
+            $entry = $items[$itemId];
+            if (!$quantity->isPositive() || $quantity->isGreaterThan($entry['releasable'])) {
+                throw new OrderValidationException(['„' . $entry['description'] . '“ (Rapport ' . $entry['reportNumber'] . '): höchstens ' . self::formatQuantity((string) $entry['releasable']) . ' ' . $entry['unit']
+                    . ' können freigegeben werden. Bereits freigegebene Leistungen werden nicht erneut freigegeben.']);
+            }
+            // Wert zum Preis des Verbrauchs; vollständige Freigabe exakt zum verbrauchten Restbetrag (keine Rundungsreste).
+            $amount = $quantity->isEqualTo($entry['releasable'])
+                ? BigDecimal::of($entry['consumedAmount'])->minus($entry['releasedAmount'])
+                : WorkReportBillingState::amount($quantity, $entry['unitPrice']);
+            $rows[] = ['source_billing_id' => $billingId, 'work_report_id' => $entry['reportId'], 'work_report_billing_item_id' => $itemId, 'direction' => 'release',
+                'quantity' => (string) $quantity->toScale(Decimal::QUANTITY_SCALE), 'unit_price' => $entry['unitPrice'], 'amount' => Decimal::money($amount->isNegative() ? BigDecimal::zero() : $amount),
+                'description' => $entry['description'], 'unit' => $entry['unit'], 'reportNumber' => $entry['reportNumber']];
+        }
+        return [$rows === [] ? 'none' : $mode, array_map(static fn (array $row): array => array_diff_key($row, ['description' => 1, 'unit' => 1, 'reportNumber' => 1]), $rows)];
+    }
+
+    /** Storno einer freigebenden Korrektur: deren Freigaben erneut belasten (Kapazität prüft die Datenbank). @return list<array<string,mixed>> */
+    private function rebillRows(string $correctionId): array
+    {
+        $net = [];
+        foreach ($this->reportBilling->releasesForBilling($correctionId) as $release) {
+            $key = $release['source_billing_id'] . '|' . $release['work_report_billing_item_id'];
+            $sign = $release['direction'] === 'release' ? 1 : -1;
+            $entry = $net[$key] ?? ['source_billing_id' => $release['source_billing_id'], 'work_report_id' => $release['work_report_id'],
+                'work_report_billing_item_id' => $release['work_report_billing_item_id'], 'direction' => 'rebill', 'quantity' => BigDecimal::zero(),
+                'unit_price' => (string) $release['unit_price'], 'amount' => BigDecimal::zero()];
+            $entry['quantity'] = $entry['quantity']->plus(BigDecimal::of((string) $release['quantity'])->multipliedBy($sign));
+            $entry['amount'] = $entry['amount']->plus(BigDecimal::of((string) $release['amount'])->multipliedBy($sign));
+            $net[$key] = $entry;
+        }
+        $rows = [];
+        foreach ($net as $entry) {
+            if ($entry['quantity']->isPositive()) {
+                $rows[] = ['quantity' => (string) $entry['quantity']->toScale(Decimal::QUANTITY_SCALE), 'amount' => Decimal::money($entry['amount'])] + $entry;
+            }
+        }
+        return $rows;
+    }
+
+    /**
+     * Wirkungsübersicht vor dem Speichern: Erlös, abgerechnete Leistung, Nachlass, Verzicht und
+     * verbleibender Vertragswert vorher/nachher sowie freigegebene bzw. erneut belastete Leistungen.
+     *
+     * @param array<string,mixed> $before @param array<string,mixed> $after @param list<array<string,mixed>> $releases
+     * @return array<string,mixed>
+     */
+    private function impact(array $before, array $after, array $releases, bool $closed): array
+    {
+        $keys = ['invoicedNetTotal', 'billedPerformanceNetTotal', 'reductionNetTotal', 'waivedNetTotal', 'progressNetTotal', 'remainingContractNetTotal', 'currentContractNetTotal'];
+        $pick = static fn (array $summary): array => array_intersect_key($summary, array_flip($keys));
+        $items = [];
+        $itemIds = array_values(array_unique(array_map(static fn (array $release): string => (string) $release['work_report_billing_item_id'], $releases)));
+        $details = [];
+        foreach ($itemIds as $itemId) {
+            $details[$itemId] = $this->reportBilling->item($itemId);
+        }
+        foreach ($releases as $release) {
+            $item = $details[(string) $release['work_report_billing_item_id']] ?? null;
+            $items[] = [
+                'direction' => $release['direction'], 'quantity' => $release['quantity'], 'amount' => $release['amount'],
+                'description' => $item['description'] ?? '', 'unit' => $item['unit'] ?? '', 'reportNumber' => $item['report_number'] ?? '',
+            ];
+        }
+        return [
+            'revenueEffect' => Decimal::money(BigDecimal::of($after['invoicedNetTotal'])->minus($before['invoicedNetTotal'])),
+            'releasedItems' => $items,
+            'before' => $pick($before),
+            'after' => $pick($after),
+            'closed' => $closed,
+        ];
+    }
+
+    /** @param array<string,mixed> $before @param array<string,mixed> $after */
+    private static function remainingIncrease(array $before, array $after): BigDecimal
+    {
+        if ($before['remainingContractNetTotal'] === null || $after['remainingContractNetTotal'] === null) {
+            return BigDecimal::zero();
+        }
+        return BigDecimal::of($after['remainingContractNetTotal'])->minus($before['remainingContractNetTotal']);
+    }
+
+    /** Aussteller einer Auftraggebergutschrift: der Auftraggeber (Kundenrolle des Auftrags). @param array<string,mixed> $order */
+    private static function customerIssuer(array $order): string
+    {
+        return 'customer:' . $order['customer_id'];
+    }
+
+    /** @param array<string,mixed> $row */
+    private static function documentName(array $row): string
+    {
+        $external = trim((string) ($row['external_number'] ?? ''));
+        return (self::KIND_LABELS[$row['kind']] ?? 'Beleg') . ' ' . ($external !== '' ? $external : (string) $row['billing_number']);
+    }
+
+    private static function euro(BigDecimal|string $value): string
+    {
+        return number_format((float) (string) $value, 2, ',', '.') . ' €';
+    }
+
+    private static function flag(mixed $value): bool
+    {
+        return in_array($value, [true, 1, '1', 'true'], true);
+    }
+
+    /** Verschachtelte Angaben (JSON-Objekt bzw. bei Formularen als JSON-Text). @return array<int|string,mixed> */
+    private static function nested(mixed $value, bool $list = false): array
+    {
+        if (is_string($value) && trim($value) !== '') {
+            try {
+                $value = json_decode($value, true, 8, JSON_THROW_ON_ERROR);
+            } catch (\JsonException) {
+                throw new OrderValidationException(['Ungültige Angaben.']);
+            }
+        }
+        if (!is_array($value) || ($list && !array_is_list($value))) {
+            return [];
+        }
+        return $value;
+    }
+
+    /**
+     * Korrekturstand und Belegbeziehungen für die Abrechnungsseite.
+     *
+     * @param array<string,mixed> $row @param list<array<string,mixed>> $lines @param array<string,mixed>|null $order
+     * @return array<string,mixed>
+     */
+    private function correctionView(array $row, array $lines, ?array $order, bool $writable): array
+    {
+        $chain = new BillingChain($row['order_id'] !== null ? $this->billings->forOrder((string) $row['order_id']) : [$row]);
+        $id = (string) $row['id'];
+        $state = $chain->state($id);
+        $remaining = $chain->remaining($id);
+        $booked = $row['status'] === 'booked';
+        $base = in_array($row['kind'], BillingCalculator::BASE_KINDS, true);
+        $isCorrection = in_array($row['kind'], BillingCalculator::CORRECTION_KINDS, true);
+        $closed = $order !== null && $order['billing_closed_at'] !== null;
+        $root = $chain->root($row);
+        $link = fn (array $billing): array => [
+            'id' => $billing['id'], 'number' => $billing['billing_number'], 'kind' => $billing['kind'], 'kindLabel' => $this->kindLabel($billing),
+            'externalNumber' => $billing['external_number'], 'externalDate' => $billing['external_date'], 'amount' => $billing['external_net_total'],
+            'reasonLabel' => isset(self::REASONS[(string) $billing['reason_code']]) ? self::REASONS[(string) $billing['reason_code']][0] : null,
+            'reasonText' => (string) $billing['reason_text'],
+            'effective' => in_array($billing['kind'], BillingCalculator::CORRECTION_KINDS, true) ? Decimal::money($chain->effective((string) $billing['id'])) : null,
+            'state' => $chain->state((string) $billing['id']),
+            'bookedAt' => $billing['booked_at'],
+        ];
+        $origin = $row['related_billing_id'] !== null ? $chain->find((string) $row['related_billing_id']) : null;
+        $children = $chain->children($id);
+        $items = [];
+        if ($booked && ($base || $row['kind'] === 'write_off')) {
+            foreach ($this->reportBilling->consumption($id) as $entry) {
+                $releasable = BigDecimal::of($entry['consumedQuantity'])->minus($entry['releasedQuantity']);
+                $items[] = $entry + ['releasableQuantity' => (string) ($releasable->isNegative() ? BigDecimal::zero() : $releasable)->toScale(Decimal::QUANTITY_SCALE),
+                    'releasableAmount' => Decimal::money(BigDecimal::of($entry['consumedAmount'])->minus($entry['releasedAmount']))];
+            }
+        }
+        $releases = array_map(static fn (array $release): array => [
+            'direction' => $release['direction'], 'directionLabel' => $release['direction'] === 'release' ? 'Wieder abrechenbar' : 'Erneut abgerechnet',
+            'sourceId' => $release['source_billing_id'], 'sourceNumber' => $release['source_number'], 'workReportId' => $release['work_report_id'], 'workReportNumber' => $release['report_number'],
+            'description' => $release['item_description'], 'quantity' => $release['quantity'], 'unit' => $release['unit'], 'amount' => $release['amount'],
+            'userName' => $release['user_name'], 'at' => $release['created_at'],
+        ], $this->reportBilling->releasesForBilling($id));
+        $replacements = array_values(array_filter($children, static fn (array $child): bool => $child['kind'] === 'replacement'));
+        $hasConsumption = array_filter($items, static fn (array $item): bool => BigDecimal::of($item['releasableQuantity'])->isPositive()) !== [];
+        $effect = $booked && $row['kind'] !== 'write_off' && $row['external_net_total'] !== null ? BillingCalculator::effect($row, $chain->byId(), $lines) : null;
+        $reversed = $row['kind'] === 'write_off' && $children !== [];
+        return [
+            'state' => $state,
+            'effect' => $effect !== null ? Decimal::money($effect) : null,
+            'issuer' => (string) $row['external_issuer'] !== '' ? 'customer' : 'own',
+            'issuerLabel' => (string) $row['external_issuer'] !== '' ? 'Auftraggeber (Gutschriftsverfahren)' : 'Eigener Betrieb',
+            'rootKind' => $root['kind'] ?? null,
+            'origin' => $origin !== null ? $link($origin) : null,
+            'children' => array_map($link, $children),
+            'items' => $items,
+            'releases' => $releases,
+            'releaseMode' => $row['release_mode'],
+            'reasonLabel' => isset(self::REASONS[(string) $row['reason_code']]) ? self::REASONS[(string) $row['reason_code']][0] : null,
+            'reasonText' => (string) $row['reason_text'],
+            'reasons' => array_map(static fn (array $reason): array => ['label' => $reason[0], 'releaseMode' => $reason[1]], self::REASONS),
+            'closed' => $closed,
+            'reversed' => $reversed,
+            'hasConsumption' => $hasConsumption,
+            'permissions' => [
+                'correct' => $writable && $booked && $base && $remaining->isPositive(),
+                'cancel' => $writable && $booked && ($base || $isCorrection) && $remaining->isPositive(),
+                'replace' => $writable && $booked && $base && $row['kind'] !== 'progress' && $remaining->isPositive(),
+                // Ersatzrechnung zu einem bereits stornierten Beleg nachträglich erfassen.
+                'recordReplacement' => $writable && $booked && $base && $row['kind'] !== 'progress' && $state['key'] === 'cancelled' && $replacements === [],
+                'reverseWriteOff' => $writable && $booked && $row['kind'] === 'write_off' && $row['related_billing_id'] === null && !$reversed && !$closed,
+                // Freigebende Korrekturen an abgeschlossenen Aufträgen nur mit atomarer Ersatzrechnung [E14].
+                'release' => !$closed,
+            ],
+        ];
+    }
+
+    /**
+     * Verlauf eines Belegs: eigene Ereignisse und – aus den Belegbeziehungen abgeleitet – spätere
+     * Korrekturen, Stornos, Ersatzrechnungen und Aufhebungen (nachvollziehbar am Ursprung).
+     *
+     * @param array<string,mixed> $row @param array<string,mixed> $correction
+     * @return list<array<string,mixed>>
+     */
+    private function eventsView(string $id, array $row, array $correction): array
+    {
+        $events = array_map(static fn (array $event): array => [
+            'action' => $event['action'], 'label' => self::EVENT_LABELS[$event['action']] ?? $event['action'], 'note' => $event['note'],
+            'before' => $event['before_json'] !== null ? json_decode((string) $event['before_json'], true) : null,
+            'after' => $event['after_json'] !== null ? json_decode((string) $event['after_json'], true) : null,
+            'userName' => $event['user_name'], 'at' => $event['created_at'],
+        ], $this->billings->events($id));
+        $labels = ['credit' => 'Korrigiert durch', 'cancellation' => 'Storniert durch', 'replacement' => 'Ersetzt durch', 'write_off' => 'Aufgehoben durch'];
+        foreach ($correction['children'] as $child) {
+            $events[] = [
+                'action' => 'related', 'label' => ($labels[$child['kind']] ?? 'Folgebeleg') . ' ' . $child['kindLabel'] . ' ' . ($child['externalNumber'] ?? $child['number']),
+                'note' => trim(($child['reasonLabel'] ?? '') . ($child['reasonText'] !== '' ? ' – ' . $child['reasonText'] : ''), ' –'),
+                'before' => null, 'after' => null, 'userName' => null, 'at' => $child['bookedAt'], 'billingId' => $child['id'],
+            ];
+        }
+        usort($events, static fn (array $a, array $b): int => strcmp((string) $b['at'], (string) $a['at']));
+        return $events;
+    }
+
+    /** Belegart; Aufhebungen einer Ausbuchung gesondert bezeichnet. @param array<string,mixed> $row */
+    private function kindLabel(array $row): string
+    {
+        if ($row['kind'] === 'write_off' && ($row['related_billing_id'] ?? null) !== null) {
+            return 'Aufhebung der Ausbuchung';
+        }
+        return self::KIND_LABELS[$row['kind']] ?? (string) $row['kind'];
     }
 
     // -------------------------------------------------------------------------
@@ -1072,9 +1722,12 @@ final readonly class BillingService
         try {
             $this->transaction(function () use ($id, $input, $actor, $reason, $external, $file, $now): void {
                 $row = $this->billings->find($id) ?? throw new OrderValidationException(['Abrechnung wurde nicht gefunden.']);
-                if ($row['status'] !== 'booked') {
-                    throw new OrderValidationException(['Berichtigt werden können nur erfasste Rechnungen.']);
+                if ($row['status'] !== 'booked' || $row['kind'] === 'write_off') {
+                    throw new OrderValidationException(['Berichtigt werden können nur erfasste Rechnungen und Gutschriften.']);
                 }
+                // Der Aussteller ergibt sich aus der Belegart und bleibt bei der Berichtigung erhalten.
+                $external['external_issuer'] = (string) $row['external_issuer'];
+                $this->assertCorrectionAmount($row, $external['external_net_total']);
                 $difference = $row['prepared_net_total'] !== null
                     ? $this->differenceReason((string) $row['prepared_net_total'], $external['external_net_total'], $input['differenceReason'] ?? $row['difference_reason'])
                     : '';
@@ -1105,6 +1758,35 @@ final readonly class BillingService
             throw $exception;
         }
         return $this->detail($id, $actor);
+    }
+
+    /**
+     * Berichtigung des Betrags innerhalb von Korrekturketten (Phase 5.3): Stornobeträge ergeben sich
+     * aus dem Ursprung; Korrekturen bleiben innerhalb des Restbetrags; ein Ursprung nicht unter seine
+     * wirksamen Korrekturen (zusätzlich durch Trigger abgesichert). Freigegebene Mengen bleiben unberührt.
+     *
+     * @param array<string,mixed> $row
+     */
+    private function assertCorrectionAmount(array $row, string $amount): void
+    {
+        if (BigDecimal::of((string) $row['external_net_total'])->isEqualTo($amount) || $row['order_id'] === null) {
+            return;
+        }
+        $chain = new BillingChain($this->billings->forOrder((string) $row['order_id']));
+        $id = (string) $row['id'];
+        if ($row['kind'] === 'cancellation') {
+            throw new OrderValidationException(['Der Betrag eines Stornos ergibt sich aus dem stornierten Beleg und kann nicht berichtigt werden. Bei einem falschen Storno bitte das Storno stornieren und neu erfassen.']);
+        }
+        if ($chain->corrected($id)->isGreaterThan($amount)) {
+            throw new OrderValidationException(['Der Betrag kann nicht unter die bereits wirksamen Korrekturen (' . self::euro($chain->corrected($id)) . ') berichtigt werden.']);
+        }
+        if ($row['kind'] === 'credit') {
+            $origin = (string) $row['related_billing_id'];
+            $limit = $chain->remaining($origin)->plus($chain->effective($id));
+            if (BigDecimal::of($amount)->minus($chain->corrected($id))->isGreaterThan($limit)) {
+                throw new OrderValidationException(['Der berichtigte Korrekturbetrag übersteigt den noch korrigierbaren Betrag des Ursprungsbelegs (' . self::euro($limit) . ').']);
+            }
+        }
     }
 
     /**
@@ -1198,7 +1880,7 @@ final readonly class BillingService
             'number' => $row['billing_number'],
             'title' => $row['title'],
             'periodFrom' => $row['period_from'], 'periodTo' => $row['period_to'],
-            'kind' => $row['kind'], 'kindLabel' => self::KIND_LABELS[$row['kind']] ?? $row['kind'],
+            'kind' => $row['kind'], 'kindLabel' => $this->kindLabel($row),
             'status' => $row['status'], 'statusLabel' => self::STATUS_LABELS[$row['status']] ?? $row['status'],
             'origin' => $row['origin'], 'originLabel' => self::ORIGIN_LABELS[$row['origin']] ?? $row['origin'],
             'customerId' => $row['customer_id'], 'customerName' => $row['customer_name'] ?? '', 'customerNumber' => $row['customer_number'] ?? null,
@@ -1213,6 +1895,15 @@ final readonly class BillingService
             'hasFile' => (int) ($row['file_count'] ?? 0) > 0,
             'unassigned' => in_array('unassigned_amount', $kinds, true),
             'recordedAfterClosure' => (int) $row['recorded_after_closure'] === 1,
+            // Phase 5.3: Bezug, Aussteller und Korrekturkennzeichen (Liste, Auftrag).
+            'relatedId' => $row['related_billing_id'],
+            'relatedNumber' => $row['related_number'] ?? null,
+            'relatedLabel' => isset($row['related_kind']) ? (self::KIND_LABELS[$row['related_kind']] ?? null) . ' ' . ($row['related_external_number'] ?? $row['related_number']) : null,
+            'issuer' => (string) $row['external_issuer'] !== '' ? 'customer' : 'own',
+            'isCorrection' => in_array($row['kind'], BillingCalculator::CORRECTION_KINDS, true),
+            'correctionCount' => (int) ($row['correction_count'] ?? 0),
+            'cancellationCount' => (int) ($row['cancellation_count'] ?? 0),
+            'followCount' => (int) ($row['follow_count'] ?? 0),
             // Datumsangaben getrennt: externes Rechnungsdatum (nur erfasste Rechnungen), Vorbereitung, Anlage, Änderung.
             'date' => $row['external_date'] ?? substr((string) ($row['prepared_at'] ?? $row['created_at']), 0, 10),
             'preparedAt' => $row['prepared_at'],
@@ -1450,9 +2141,9 @@ final readonly class BillingService
     }
 
     /**
-     * Doppelschutz: dieselbe Rechnungsnummer desselben Ausstellers (bisher stets der eigene Betrieb,
-     * external_issuer leer; später z. B. Gutschriften des Auftraggebers) und derselben
-     * Buchhaltungssoftware nie zweimal – harte Sperre. Hinweise mit Bestätigung: ähnliche Nummer (ohne
+     * Doppelschutz: dieselbe Belegnummer desselben Ausstellers (eigener Betrieb: external_issuer leer;
+     * Gutschriften des Auftraggebers: „customer:<Kundenrolle>“) nie zweimal, unabhängig von der
+     * Buchhaltungssoftware (Phase 5.3) – harte Sperre. Gleiche Nummern verschiedener Aussteller sind zulässig. Hinweise mit Bestätigung: ähnliche Nummer (ohne
      * Trennzeichen gleich, auch aus anderer Software) sowie gleicher Betrag und gleiches Datum am Auftrag.
      *
      * @param array<string,mixed> $external
@@ -1460,10 +2151,10 @@ final readonly class BillingService
      */
     private function externalWarnings(array $external, ?string $excludeId, string $orderId): array
     {
-        $existing = $this->billings->bookedWithExternalNumber((string) $external['external_system'], (string) $external['external_issuer'], (string) $external['external_number_key'], $excludeId);
+        $existing = $this->billings->bookedWithExternalNumber((string) $external['external_issuer'], (string) $external['external_number_key'], $excludeId);
         if ($existing !== null) {
-            throw new OrderValidationException(['Die Rechnungsnummer „' . $external['external_number'] . '“ ist bereits erfasst (' . $existing['billing_number']
-                . ($existing['order_number'] !== null ? ', Auftrag ' . $existing['order_number'] : '') . '). Eine Rechnung kann nur einmal erfasst werden.']);
+            throw new OrderValidationException(['Die Belegnummer „' . $external['external_number'] . '“ ist ' . ((string) $external['external_issuer'] !== '' ? 'von diesem Auftraggeber ' : '') . 'bereits erfasst (' . $existing['billing_number']
+                . ($existing['order_number'] !== null ? ', Auftrag ' . $existing['order_number'] : '') . '). Ein Beleg kann nur einmal erfasst werden – auch wenn er aus einer anderen Buchhaltungssoftware stammt.']);
         }
         $warnings = [];
         $similar = $this->billings->bookedWithSimilarNumber(self::compactNumberKey((string) $external['external_number']), $excludeId);
@@ -1665,11 +2356,13 @@ final readonly class BillingService
         return $order;
     }
 
-    private function kind(mixed $value): string
+    private function kind(mixed $value, bool $record = false): string
     {
         $kind = (string) $value;
-        if (!in_array($kind, self::KINDS, true)) {
-            throw new OrderValidationException(['Bitte eine gültige Belegart wählen (Rechnung, Teilrechnung oder Abschlagsrechnung).']);
+        if (!in_array($kind, $record ? self::RECORD_KINDS : self::KINDS, true)) {
+            throw new OrderValidationException([$record
+                ? 'Bitte eine gültige Belegart wählen (Rechnung, Teilrechnung, Abschlagsrechnung, Gutschrift des Auftraggebers oder Ersatzrechnung).'
+                : 'Bitte eine gültige Belegart wählen (Rechnung, Teilrechnung oder Abschlagsrechnung).']);
         }
         return $kind;
     }
@@ -1732,12 +2425,19 @@ final readonly class BillingService
         return (int) ($input['version'] ?? 0);
     }
 
-    /** @param callable():void $operation */
-    private function transaction(callable $operation): void
+    /**
+     * @param callable():void $operation
+     * @param bool $rollback Probelauf: vollständig ausführen und prüfen, danach nichts speichern.
+     */
+    private function transaction(callable $operation, bool $rollback = false): void
     {
         $this->pdo->exec('BEGIN IMMEDIATE');
         try {
             $operation();
+            if ($rollback) {
+                $this->pdo->rollBack();
+                return;
+            }
             $this->pdo->commit();
         } catch (Throwable $exception) {
             if ($this->pdo->inTransaction()) {

@@ -12,7 +12,12 @@ use PDO;
 final readonly class BillingRepository
 {
     public const LIST_SORTS = ['updated' => 'desc', 'number' => 'desc', 'date' => 'desc', 'customer' => 'asc', 'order' => 'desc', 'amount' => 'desc'];
-    public const LIST_FILTERS = ['status', 'kind', 'order', 'customer', 'issue'];
+    public const LIST_FILTERS = ['status', 'kind', 'order', 'customer', 'issue', 'correction'];
+    public const KINDS = ['invoice', 'partial', 'progress', 'final', 'replacement', 'client_credit', 'credit', 'cancellation', 'write_off'];
+
+    /** Wirksam storniert: gebuchtes Storno, das nicht selbst storniert ist (Phase 5.3). */
+    private const CANCELLED = "EXISTS (SELECT 1 FROM billings cx WHERE cx.related_billing_id = b.id AND cx.status = 'booked' AND cx.kind = 'cancellation'
+        AND NOT EXISTS (SELECT 1 FROM billings cy WHERE cy.related_billing_id = cx.id AND cy.status = 'booked' AND cy.kind = 'cancellation'))";
 
     private const CUSTOMER_NAME = '(SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id)';
     private const SELECT = "b.*, c.customer_number, (SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id) AS customer_name,
@@ -20,8 +25,13 @@ final readonly class BillingRepository
         p.name AS project_name, p.project_number,
         (SELECT k.display_name FROM contacts k JOIN customers rc ON rc.contact_id = k.id WHERE rc.id = b.recipient_customer_id) AS recipient_name,
         (SELECT COUNT(*) FROM billing_files f WHERE f.billing_id = b.id AND f.kind = 'external_invoice' AND f.status = 'current') AS file_count,
-        (SELECT COALESCE(group_concat(l.line_kind, ','), '') FROM billing_lines l WHERE l.billing_id = b.id) AS line_kinds";
-    private const FROM = 'billings b JOIN customers c ON c.id = b.customer_id LEFT JOIN orders o ON o.id = b.order_id LEFT JOIN projects p ON p.id = o.project_id';
+        (SELECT COALESCE(group_concat(l.line_kind, ','), '') FROM billing_lines l WHERE l.billing_id = b.id) AS line_kinds,
+        rb.billing_number AS related_number, rb.kind AS related_kind, rb.external_number AS related_external_number,
+        (SELECT COUNT(*) FROM billings cc WHERE cc.related_billing_id = b.id AND cc.status = 'booked' AND cc.kind = 'credit') AS correction_count,
+        (SELECT COUNT(*) FROM billings cc WHERE cc.related_billing_id = b.id AND cc.status = 'booked' AND cc.kind = 'cancellation') AS cancellation_count,
+        (SELECT COUNT(*) FROM billings cc WHERE cc.related_billing_id = b.id AND cc.status = 'booked' AND cc.kind IN ('replacement', 'write_off')) AS follow_count";
+    private const FROM = 'billings b JOIN customers c ON c.id = b.customer_id LEFT JOIN orders o ON o.id = b.order_id LEFT JOIN projects p ON p.id = o.project_id
+        LEFT JOIN billings rb ON rb.id = b.related_billing_id';
 
     public function __construct(private PDO $pdo)
     {
@@ -41,7 +51,7 @@ final readonly class BillingRepository
             // Standard: verworfene Abrechnungen nur auf ausdrücklichen Wunsch.
             $page->where("b.status <> 'discarded'");
         }
-        if (in_array($query->filter('kind'), ['invoice', 'partial', 'progress'], true)) {
+        if (in_array($query->filter('kind'), self::KINDS, true)) {
             $page->where('b.kind = :b_kind', ['b_kind' => (string) $query->filter('kind')]);
         }
         if ($query->filter('order') !== null) {
@@ -57,6 +67,19 @@ final readonly class BillingRepository
             $page->where("b.status = 'booked' AND NOT EXISTS (SELECT 1 FROM billing_files f WHERE f.billing_id = b.id AND f.kind = 'external_invoice' AND f.status = 'current')");
         } elseif ($issue === 'unassigned') {
             $page->where("b.status = 'booked' AND EXISTS (SELECT 1 FROM billing_lines l WHERE l.billing_id = b.id AND l.line_kind = 'unassigned_amount')");
+        }
+        // Korrekturstand (Phase 5.3): korrigierte, stornierte Belege bzw. Korrekturbelege und Ausbuchungen.
+        $correction = $query->filter('correction');
+        if ($correction === 'corrected') {
+            $page->where("b.status = 'booked' AND EXISTS (SELECT 1 FROM billings cx WHERE cx.related_billing_id = b.id AND cx.status = 'booked' AND cx.kind IN ('credit', 'cancellation'))");
+        } elseif ($correction === 'cancelled') {
+            $page->where("b.status = 'booked' AND " . self::CANCELLED);
+        } elseif ($correction === 'corrections') {
+            $page->where("b.kind IN ('credit', 'cancellation')");
+        } elseif ($correction === 'replacement') {
+            $page->where("b.kind IN ('replacement', 'client_credit')");
+        } elseif ($correction === 'write_off') {
+            $page->where("b.kind = 'write_off'");
         }
         $amount = "CAST(COALESCE(b.external_net_total, b.prepared_net_total, (SELECT SUM(CAST(l.line_total AS REAL)) FROM billing_lines l WHERE l.billing_id = b.id)) AS REAL)";
         return $page->fetch(self::SELECT, self::FROM, [
@@ -140,12 +163,17 @@ final readonly class BillingRepository
         return is_array($row) ? $row : null;
     }
 
-    /** Bereits gebuchter Beleg mit derselben externen Nummer desselben Ausstellers. @return array<string,mixed>|null */
-    public function bookedWithExternalNumber(string $system, string $issuer, string $key, ?string $excludeId): ?array
+    /**
+     * Bereits gebuchter Beleg mit derselben externen Nummer desselben Ausstellers – unabhängig von der
+     * Buchhaltungssoftware (Phase 5.3). Aussteller: leer = eigener Betrieb, „customer:<id>“ = Auftraggeber.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function bookedWithExternalNumber(string $issuer, string $key, ?string $excludeId): ?array
     {
         $statement = $this->pdo->prepare("SELECT b.id, b.billing_number, b.external_number, o.order_number FROM billings b LEFT JOIN orders o ON o.id = b.order_id
-            WHERE b.status = 'booked' AND b.external_system = :system AND b.external_issuer = :issuer AND b.external_number_key = :key AND b.id <> :exclude");
-        $statement->execute(['system' => $system, 'issuer' => $issuer, 'key' => $key, 'exclude' => $excludeId ?? '']);
+            WHERE b.status = 'booked' AND b.external_issuer = :issuer AND b.external_number_key = :key AND b.id <> :exclude LIMIT 1");
+        $statement->execute(['issuer' => $issuer, 'key' => $key, 'exclude' => $excludeId ?? '']);
         $row = $statement->fetch(PDO::FETCH_ASSOC);
         return is_array($row) ? $row : null;
     }
@@ -308,6 +336,14 @@ final readonly class BillingRepository
     public function preparedCount(): int
     {
         return (int) $this->pdo->query("SELECT COUNT(*) FROM billings WHERE status = 'prepared'")->fetchColumn();
+    }
+
+    /** Gebuchte Folgebelege (Korrekturen, Stornos, Ersatz, Aufhebungen) eines Belegs. @return list<array<string,mixed>> */
+    public function children(string $billingId): array
+    {
+        $statement = $this->pdo->prepare('SELECT ' . self::SELECT . ' FROM ' . self::FROM . " WHERE b.related_billing_id = :id AND b.status = 'booked' ORDER BY b.booked_at, b.created_at");
+        $statement->execute(['id' => $billingId]);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /** Für die Dokumentenübersicht: aktuelle und ersetzte Rechnungs-PDFs mit Kontext. @return list<array<string,mixed>> */

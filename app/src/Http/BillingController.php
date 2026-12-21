@@ -35,6 +35,8 @@ final readonly class BillingController
         $router->add('POST', '/api/billings/from-work-reports', fn (Request $request): Response => $this->mutate($request, fn (array $data): array => $this->service->fromWorkReports($data, $this->actor()), 201));
         // Bestehende Rechnung nacherfassen (optional mit Rechnungs-PDF im Feld „file“).
         $router->add('POST', '/api/billings/record', fn (Request $request): Response => $this->event($request, fn (array $data, ?array $upload): array => $this->service->record($data, $upload, $this->actor()), 201));
+        // Ausbuchung (Abrechnungsverzicht), Phase 5.3.
+        $router->add('POST', '/api/billings/write-off', fn (Request $request): Response => $this->mutate($request, fn (array $data): array => $this->service->writeOff($data, $this->actor()), 201));
         $router->add('GET', '/api/billings', fn (Request $request): Response => Response::json(['data' => $this->service->page($request->query, $this->actor())]));
         $router->add('POST', '/api/billings', fn (Request $request): Response => $this->mutate($request, fn (array $data): array => $this->service->createDraft($data, $this->actor()), 201));
         $router->add('GET', '/api/billings/{id}', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->service->detail($parameters['id'], $this->actor())]));
@@ -44,6 +46,9 @@ final readonly class BillingController
         $router->add('POST', '/api/billings/{id}/discard', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->discard($parameters['id'], $data, $this->actor())));
         $router->add('POST', '/api/billings/{id}/book', fn (Request $request, array $parameters): Response => $this->event($request, fn (array $data, ?array $upload): array => $this->service->book($parameters['id'], $data, $upload, $this->actor())));
         $router->add('POST', '/api/billings/{id}/correct', fn (Request $request, array $parameters): Response => $this->event($request, fn (array $data, ?array $upload): array => $this->service->correctReference($parameters['id'], $data, $upload, $this->actor())));
+        // Phase 5.3: Rechnungskorrektur, Storno, Storno mit Ersatzrechnung (optional mit Beleg-PDF) und Aufhebung einer Ausbuchung.
+        $router->add('POST', '/api/billings/{id}/corrections', fn (Request $request, array $parameters): Response => $this->event($request, fn (array $data, ?array $upload): array => $this->service->correct($parameters['id'], $data, $upload, $this->actor())));
+        $router->add('POST', '/api/billings/{id}/reverse-write-off', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->reverseWriteOff($parameters['id'], $data, $this->actor())));
         // Nachträgliche Leistungszuordnung zu einer erfassten Rechnung und begründete Aufhebung (Gegenbuchung).
         $router->add('POST', '/api/billings/{id}/allocations', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->allocate($parameters['id'], $data, $this->actor())));
         $router->add('POST', '/api/billings/{id}/allocations/{allocation}/reverse', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->reverseAllocation($parameters['id'], $parameters['allocation'], $data, $this->actor())));
@@ -74,8 +79,10 @@ final readonly class BillingController
     /** Formularwerte: Bestätigung kommt dort als Text. @param array<string,mixed> $data @return array<string,mixed> */
     private static function normalize(array $data): array
     {
-        if (array_key_exists('confirm', $data)) {
-            $data['confirm'] = in_array($data['confirm'], [true, 1, '1', 'true'], true);
+        foreach (['confirm', 'dryRun'] as $key) {
+            if (array_key_exists($key, $data)) {
+                $data[$key] = in_array($data[$key], [true, 1, '1', 'true'], true);
+            }
         }
         return $data;
     }

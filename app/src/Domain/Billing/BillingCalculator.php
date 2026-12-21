@@ -28,6 +28,12 @@ final class BillingCalculator
     public const CORRECTION_KINDS = ['credit', 'cancellation'];
     /** Leistungszeilen (abgerechnete Leistung, 8.2). */
     public const PERFORMANCE_LINES = ['position', 'work_report_item', 'manual', 'flat'];
+    /**
+     * Gründe einer kaufmännischen Erlösminderung (Phase 5.3): Der nicht freigegebene Teil einer solchen
+     * Korrektur ist ein gewährter Nachlass. Er mindert den Erlös, nicht die abgerechnete Leistung, und
+     * gilt nie als offen oder erneut abrechenbar.
+     */
+    public const REDUCTION_REASONS = ['goodwill', 'discount', 'defect_deduction', 'price_error'];
 
     /**
      * Wirtschaftliches Vorzeichen eines Belegs (rekursiv über die Korrekturkette).
@@ -83,13 +89,24 @@ final class BillingCalculator
      * @param list<array<string,mixed>> $lines Zeilen dieser Belege
      * @param array{reviewRequired:bool,reviewed:bool,closureKind:?string} $state
      * @param array<string,string> $allocated nachträglich zugeordnete Leistungen je Beleg (Phase 5.4, netto)
+     * @param list<array<string,mixed>> $releases Leistungsfreigaben des Auftrags (Phase 5.3)
      * @return array<string,mixed>
      */
-    public static function orderSummary(array $contract, array $billings, array $lines, array $state, array $allocated = []): array
+    public static function orderSummary(array $contract, array $billings, array $lines, array $state, array $allocated = [], array $releases = []): array
     {
-        $byId = [];
-        foreach ($billings as $billing) {
-            $byId[(string) $billing['id']] = $billing;
+        $chain = new BillingChain($billings);
+        $byId = $chain->byId();
+        // Freigegebener Leistungswert je Korrekturbeleg (Freigaben − Wiederbelastungen). Freigaben aus
+        // Ausbuchungen betreffen nie berechnete Leistung und mindern nur den Verzicht.
+        $releasedBy = [];
+        foreach ($releases as $release) {
+            $source = $byId[(string) $release['source_billing_id']] ?? null;
+            if ($source === null || $source['kind'] === 'write_off') {
+                continue;
+            }
+            $amount = BigDecimal::of((string) $release['amount']);
+            $key = (string) $release['billing_id'];
+            $releasedBy[$key] = ($releasedBy[$key] ?? BigDecimal::zero())->plus($release['direction'] === 'release' ? $amount : $amount->negated());
         }
         $linesByBilling = [];
         foreach ($lines as $line) {
@@ -112,7 +129,12 @@ final class BillingCalculator
         $performance = $zero;
         $deviation = $zero;
         $allocatedTotal = $zero;
-        $counts = ['draft' => 0, 'prepared' => 0, 'booked' => 0, 'discarded' => 0, 'progress' => 0, 'unassigned' => 0, 'difference' => 0, 'unknown' => 0];
+        $corrections = $zero;
+        $reduction = $zero;
+        $waived = $zero;
+        $released = $zero;
+        $counts = ['draft' => 0, 'prepared' => 0, 'booked' => 0, 'discarded' => 0, 'progress' => 0, 'unassigned' => 0, 'difference' => 0, 'unknown' => 0,
+            'corrections' => 0, 'cancelled' => 0, 'corrected' => 0, 'writeOffs' => 0, 'invoices' => 0];
         foreach ($billings as $billing) {
             $status = (string) $billing['status'];
             $counts[$status] = ($counts[$status] ?? 0) + 1;
@@ -124,20 +146,67 @@ final class BillingCalculator
             if ($status !== 'booked') {
                 continue;
             }
+            $kind = (string) $billing['kind'];
+            if ($kind === 'write_off') {
+                // Ausbuchung: kein Erlös; bewusst nicht berechnete Leistungen und Beträge (Verzicht).
+                foreach ($own as $line) {
+                    if (($line['effect'] ?? 'billed') === 'not_charged') {
+                        $waived = $waived->plus((string) $line['line_total']);
+                    }
+                }
+                if ($billing['related_billing_id'] === null) {
+                    $counts['writeOffs']++;
+                }
+                continue;
+            }
+            if (in_array($kind, self::BASE_KINDS, true)) {
+                // Erfasste Rechnungen und Gutschriften des Auftraggebers (ohne Korrekturbelege und Ausbuchungen).
+                $counts['invoices']++;
+            }
             $effect = self::effect($billing, $byId, $own);
             if ($effect === null) {
                 $counts['unknown']++;
                 continue;
             }
             $invoiced = $invoiced->plus($effect);
-            if ($billing['kind'] === 'progress') {
+            // Abschläge: wirksamer Abschlagsbetrag einschließlich Korrekturen und Stornos (8.4a, Phase 5.3).
+            $root = $chain->root($billing);
+            if ($root !== null && $root['kind'] === 'progress') {
                 $progress = $progress->plus($effect);
+            }
+            if ($kind === 'progress') {
                 $counts['progress']++;
+            }
+            $cancelled = false;
+            if (in_array($kind, self::CORRECTION_KINDS, true)) {
+                $counts['corrections']++;
+                $corrections = $corrections->plus($effect);
+                $value = $releasedBy[(string) $billing['id']] ?? $zero;
+                $released = $released->plus($value);
+                // Freigegebene Leistung gilt nicht mehr als abgerechnet (ausdrückliche Freigabe, nie automatisch).
+                $performance = $performance->minus($value);
+                if ($root === null || $root['kind'] !== 'progress') {
+                    $reduction = $reduction->plus(self::reduction($billing, $chain, $releasedBy));
+                }
+            } else {
+                $correctionState = $chain->state((string) $billing['id']);
+                if ($correctionState['key'] === 'cancelled') {
+                    $counts['cancelled']++;
+                    $cancelled = true;
+                } elseif (in_array($correctionState['key'], ['corrected', 'fully_corrected'], true)) {
+                    $counts['corrected']++;
+                }
             }
             if (self::differs($billing)) {
                 $counts['difference']++;
-                // Abweichung erfasst − vorbereitet (z. B. Nachlass, Rundung, Nachberechnung); nur Information.
-                $deviation = $deviation->plus(BigDecimal::of((string) $billing['external_net_total'])->minus((string) $billing['prepared_net_total']));
+                // Abweichung erfasst − vorbereitet (z. B. Nachlass, Rundung, Nachberechnung).
+                $difference = BigDecimal::of((string) $billing['external_net_total'])->minus((string) $billing['prepared_net_total']);
+                $deviation = $deviation->plus($difference);
+                // Unter dem vorbereiteten Betrag berechnet: Die Leistung ist vollständig abgerechnet, der
+                // Unterschied ist ein gewährter Nachlass und nie offen (Phase 5.3).
+                if ($difference->isNegative() && $kind !== 'progress') {
+                    $reduction = $reduction->plus($difference->negated());
+                }
             }
             $ownUnassigned = $zero;
             foreach ($own as $line) {
@@ -158,7 +227,8 @@ final class BillingCalculator
             $allocatedTotal = $allocatedTotal->plus($assigned);
             $performance = $performance->plus($assigned);
             $ownUnassigned = $ownUnassigned->minus($assigned);
-            if ($ownUnassigned->isPositive()) {
+            // Stornierte Belege: kein offener Klärungsbedarf „ohne Leistungszuordnung“ mehr.
+            if ($ownUnassigned->isPositive() && !$cancelled) {
                 $unassigned = $unassigned->plus($ownUnassigned);
                 $counts['unassigned']++;
             }
@@ -167,7 +237,8 @@ final class BillingCalculator
         // Datenstand: vollständig, wenn der Auftrag nach Einführung angelegt oder ausdrücklich geprüft wurde.
         $complete = !$state['reviewRequired'] || $state['reviewed'];
         $known = $complete && $counts['unknown'] === 0;
-        $remaining = $current !== null && $known ? $current->minus($invoiced) : null;
+        // Verbleibender Vertragswert: weder berechnet noch als Nachlass gewährt noch bewusst ausgebucht.
+        $remaining = $current !== null && $known ? $current->minus($invoiced)->minus($reduction)->minus($waived) : null;
         $openProgress = $progress->minus($deducted);
 
         return [
@@ -183,6 +254,13 @@ final class BillingCalculator
             'unassignedNetTotal' => Decimal::money($unassigned),
             'allocatedNetTotal' => Decimal::money($allocatedTotal),
             'billedPerformanceNetTotal' => Decimal::money($performance),
+            // Phase 5.3: Erlöswirkung aller Korrekturen und Stornos (meist negativ), gewährte Nachlässe
+            // (Erlösminderung ohne Leistungsfreigabe), bewusst nicht berechnete Werte (Ausbuchungen) und
+            // ausdrücklich freigegebene Leistung (wieder abrechenbar).
+            'correctionsNetTotal' => Decimal::money($corrections),
+            'reductionNetTotal' => Decimal::money($reduction),
+            'waivedNetTotal' => Decimal::money($waived),
+            'releasedNetTotal' => Decimal::money($released),
             // Summe der begründeten Abweichungen erfasster Rechnungen von ihrem vorbereiteten Betrag (8.6).
             // Ein gewährter Nachlass mindert den berechneten Betrag und erhöht damit den rechnerischen
             // Restwert; er wird nicht als offene Leistung gedeutet, sondern hier gesondert ausgewiesen.
@@ -195,6 +273,30 @@ final class BillingCalculator
             'counts' => $counts,
             'state' => self::state($state, $counts),
         ];
+    }
+
+    /**
+     * Gewährter Nachlass einer Korrektur (Phase 5.3): der nicht freigegebene Teil einer Rechnungskorrektur
+     * mit kaufmännischem Grund; das Storno einer Korrektur hebt deren Nachlass wieder auf. Stornos von
+     * Rechnungen neutralisieren und sind kein Nachlass.
+     *
+     * @param array<string,mixed> $billing
+     * @param array<string,BigDecimal> $releasedBy
+     */
+    public static function reduction(array $billing, BillingChain $chain, array $releasedBy, int $depth = 0): BigDecimal
+    {
+        $origin = $chain->find((string) ($billing['related_billing_id'] ?? ''));
+        if ($origin === null || $depth > 20 || !in_array($billing['kind'], self::CORRECTION_KINDS, true)) {
+            return BigDecimal::zero();
+        }
+        if (in_array($origin['kind'], self::CORRECTION_KINDS, true)) {
+            return self::reduction($origin, $chain, $releasedBy, $depth + 1)->negated();
+        }
+        if ($billing['kind'] !== 'credit' || !in_array((string) ($billing['reason_code'] ?? ''), self::REDUCTION_REASONS, true)) {
+            return BigDecimal::zero();
+        }
+        $value = BillingChain::amount($billing)->minus($releasedBy[(string) $billing['id']] ?? BigDecimal::zero());
+        return $value->isNegative() ? BigDecimal::zero() : $value;
     }
 
     /** Weicht der externe Betrag vom vorbereiteten ab? @param array<string,mixed> $billing */

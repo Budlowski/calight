@@ -199,6 +199,19 @@ final readonly class Application
                 $message = 'Die Rapportleistung ist zwischenzeitlich bereits reserviert oder abgerechnet worden. Bitte die Seite neu laden.';
                 return Response::json(['error' => $message, 'details' => [$message]], 409);
             }
+            // Rechnungskorrekturen (Migration 0071): Korrektur- und Mengengrenzen, Belegbeziehungen, Dubletten.
+            if (str_contains($exception->getMessage(), 'calight_billing_overcorrected')) {
+                $message = 'Der Beleg bzw. die Leistung ist zwischenzeitlich bereits korrigiert oder freigegeben worden. Bitte die Seite neu laden.';
+                return Response::json(['error' => $message, 'details' => [$message]], 409);
+            }
+            if (str_contains($exception->getMessage(), 'calight_billing_release_invalid') || str_contains($exception->getMessage(), 'calight_billing_relation_invalid')) {
+                $message = 'Der Bezug auf den ursprünglichen Beleg ist nicht (mehr) zulässig. Bitte die Seite neu laden.';
+                return Response::json(['error' => $message, 'details' => [$message]], 409);
+            }
+            if (str_contains($exception->getMessage(), 'calight_billing_external_duplicate')) {
+                $message = 'Diese Belegnummer ist für diesen Aussteller bereits erfasst.';
+                return Response::json(['error' => $message, 'details' => [$message]], 409);
+            }
             if (str_contains($exception->getMessage(), 'calight_evaluated_replacement_unconfirmed')) {
                 $message = 'Der korrigierte Rapport ist bereits bewertet. Das Ersetzen muss ausdrücklich bestätigt werden.';
                 return Response::json(['error' => $message, 'details' => [$message]], 409);
