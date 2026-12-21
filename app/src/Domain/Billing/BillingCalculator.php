@@ -144,6 +144,7 @@ final class BillingCalculator
         $corrections = $zero;
         $reduction = $zero;
         $waived = $zero;
+        $overrunWaived = $zero;
         $released = $zero;
         $settled = $zero;
         $openDifference = $zero;
@@ -167,6 +168,10 @@ final class BillingCalculator
                 foreach ($own as $line) {
                     if (($line['effect'] ?? 'billed') === 'not_charged') {
                         $waived = $waived->plus((string) $line['line_total']);
+                        // Nicht berechnete Mehrmengen (Phase 5.5.1) lagen außerhalb des Vertragswerts und mindern ihn nicht.
+                        if (($line['quantity_decision_id'] ?? null) !== null) {
+                            $overrunWaived = $overrunWaived->plus((string) $line['line_total']);
+                        }
                     }
                 }
                 if ($billing['related_billing_id'] === null) {
@@ -259,7 +264,7 @@ final class BillingCalculator
         $complete = !$state['reviewRequired'] || $state['reviewed'];
         $known = $complete && $counts['unknown'] === 0;
         // Verbleibender Vertragswert: weder berechnet noch als Nachlass gewährt noch bewusst ausgebucht.
-        $remaining = $current !== null && $known ? $current->minus($invoiced)->minus($reduction)->minus($settled)->minus($waived) : null;
+        $remaining = $current !== null && $known ? $current->minus($invoiced)->minus($reduction)->minus($settled)->minus($waived->minus($overrunWaived)) : null;
         $openProgress = $progress->minus($deducted);
 
         return [
@@ -281,6 +286,7 @@ final class BillingCalculator
             'correctionsNetTotal' => Decimal::money($corrections),
             'reductionNetTotal' => Decimal::money($reduction),
             'waivedNetTotal' => Decimal::money($waived),
+            'overrunWaivedNetTotal' => Decimal::money($overrunWaived),
             'releasedNetTotal' => Decimal::money($released),
             // Phase 5.3.1: eingeordnete Unterschreitungen ohne Nachlasscharakter (Rundung, Sonstiges; nicht offen),
             // bewusst offen gelassene Teilabrechnungsreste und noch nicht eingeordnete (ungeklärte) Differenzen.
