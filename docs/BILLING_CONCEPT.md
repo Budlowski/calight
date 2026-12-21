@@ -1568,3 +1568,14 @@ Eine Aktion „Rechnungskorrektur“ (Vorgang im Dialog), „Erfasste Rechnungsd
 ### 25.6 Gesamtaufmaß-PDF
 
 „Stand“ erscheint nur noch einmal. Der Leistungszeitraum stammt ausschließlich aus erfassten Leistungszeiträumen der Aufmaße, nie aus dem Aufmaßdatum; fehlt er überall, entfällt die Angabe. Weitere Optimierungen sind für 5.7 vorgemerkt (ROADMAP). Archivierte Dokumente bleiben unverändert.
+
+## 26. Phase 5.5.1 – Mengenmodell und kaufmännische Mengenentscheidungen
+
+Details siehe `BILLING_MEASUREMENT_CONCEPT.md` Abschnitt 17. Für die Abrechnung relevant:
+
+- **Mengenentscheidungen** (`order_quantity_decisions`, Migration 0073): Sie werden nur hinzugefügt und gelten je Position und Menge. Es gibt keine pauschale Bestätigung, technisch bestätigte Mehrmengen bleiben ungeklärt.
+- **Prognose:** nur anerkannte Mehrmengen. Ungeklärte, zurückgestellte und noch nicht wirksam übertragene Mengen erscheinen als „möglich“. Entfall mindert den bereinigten Auftragswert.
+- **„Nicht berechnen“:** Es wird die bestehende Ausbuchung (24) mit einer Positionszeile und `billing_lines.quantity_decision_id` verwendet. Die nicht berechnete Mehrmenge mindert den verbleibenden Vertragswert nicht, weil sie nie Teil des Vertragswerts war (`overrunWaivedNetTotal`). Das Aufheben der Ausbuchung macht die Mehrmenge wieder ungeklärt.
+- **Kaufmännischer Abschluss:** zusätzlich gesperrt bei ungeklärten oder zurückgestellten Mengen, offenen Überträgen und Mengenkonflikten. Die Sperre ist nicht bestätigbar.
+- **Rechte:** wie Abrechnungen (`billing.write` + `commercial.read`, aktives Modul). Monteure entscheiden nicht und sehen keine Werte.
+

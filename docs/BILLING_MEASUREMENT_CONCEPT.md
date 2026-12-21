@@ -738,4 +738,72 @@ Alle Entscheidungen D1–D18 sind getroffen (Abschnitt 0). Neue offene Punkte we
 
 ## 17. Umsetzung Phase 5.5.1
 
-(wird nach der Umsetzung ergänzt)
+Stand: umgesetzt, PHP-Tests stehen auf OMV aus. Umfang: Mengenmodell und kaufmännische Mengenentscheidungen. Noch keine Abrechnung aus Aufmaßen (5.5.2), kein „Jetzt abrechenbar“.
+
+### 17.1 Datenmodell (Migration 0073)
+
+- `order_quantity_decisions` (Schwestertabelle, D12): Entscheidungen werden nur hinzugefügt. Jede Zeile gehört zu genau einer Position (`target_source_type/id/node_id`), einer Art (`overrun`, `shortfall`, `alternative`) und einer Menge (D2).
+- Eine Änderung ist eine neue Entscheidung mit `supersedes_id`; jede Entscheidung hat höchstens eine Nachfolgerin (UNIQUE).
+- `after_measurement_id` ordnet die Entscheidung hinter das zuletzt abgeschlossene Aufmaß ein. `basis_quantity` hält die damals ausgeführte Menge fest.
+- Für Überträge in Nachträge: `change_order_id` (Nachtragsangebot) sowie `addendum_id` und `addendum_node_id` (Position im angenommenen Nachtrag).
+- `write_off_billing_id` verweist auf die Ausbuchung bei „Nicht berechnen“. `measurement_id` wird bei Wiederaufnahmen gesetzt.
+- Trigger: keine Änderung und kein Löschen (außer bei der Systembereinigung). Kein Anlegen bei kaufmännisch abgeschlossenen Aufträgen. Bezugsprüfungen für Vorgänger, Aufmaß, Nachtrag, Nachtragsstand und Ausbuchung.
+- CHECKs: erlaubte Entscheidungen je Art; Menge gesetzt genau dann, wenn die Entscheidung eine Menge hat; Einheitspreis nur bei „anderer Preis“; Begründungspflicht außer bei Vertragspreis, „Noch auszuführen“ und Beauftragung.
+- `billing_lines.quantity_decision_id`: kennzeichnet Belegzeilen zu einer Mengenentscheidung, ohne Fremdschlüssel.
+- Bestehende Daten werden nicht verändert. Technisch bestätigte Mehrmengen (`overrun_confirmed`) gelten weiterhin als ungeklärt.
+
+### 17.2 Berechnung
+
+- `QuantityLedger` ist eine reine Berechnung ohne Speicherung. Es spielt je Position die abgeschlossenen Aufmaße (in Abschlussreihenfolge) und die Entscheidungen als Ereignisfolge ab und wendet dabei folgende Regeln an:
+  - Kürzung bei sinkender Mehrmenge: „In Klärung“ zuerst, dann die jüngste Entscheidung.
+  - Eine Gegenkorrektur (positive Menge in einem Korrekturaufmaß) stellt Kürzungen wieder her, jüngste zuerst.
+  - Neue Leistung aus regulären Aufmaßen ist ungeklärt.
+  - Wirksame Überträge (verknüpfte Position eines angenommenen Nachtrags) verschieben die Menge zur Nachtragsposition.
+  - Entfall wirkt höchstens bis zum offenen Rest.
+  - Konflikte: Kürzung einer Ausbuchung, Kürzung eines Übertrags, abgelehnter Nachtrag, Wiederaufnahme.
+- `OrderProgress::calculate(..., $ledger)` (kaufmännische Sicht) liefert:
+  - Mehrmengen: anerkannt (Vertrags-EP mit anteiligem Nachlass, abweichender EP ohne), ungeklärt, in Klärung, Übertrag ausstehend, nicht berechnet;
+  - Auftragswert: entfallen, bereinigter Auftragswert, bereinigter Fortschritt;
+  - Prognose = bereinigter Auftragswert + anerkannte Mehrmengen + ausgeführte Bedarfspositionen + bestätigte Alternativen (D4, D7);
+  - „Möglich“ = ungeklärt + in Klärung + Übertrag ausstehend;
+  - Kennzeichen und Zähler je Position.
+- Ohne Ledger (Monteure, Aufmaß-PDFs, Aufmaßdetail) bleibt die bisherige technische Sicht unverändert, einschließlich der technischen Prognose.
+- Stichtag und „bis Aufmaß“ berücksichtigen nur Entscheidungen, die hinter einem enthaltenen Aufmaß eingeordnet sind.
+
+### 17.3 Dienste und Schnittstellen
+
+- `QuantityDecisionService` mit den Routen unter `/api/billings/order/{id}` (Rechte wie Abrechnungen: `billing.read` bzw. `billing.write` jeweils mit `commercial.read`; Schreiben nur bei aktivem Modul):
+  - `GET …/quantities`: Mengenstand je Position, Prüfwert, Nachträge, Nachtragspositionen;
+  - `POST …/quantity-decisions`: eine Entscheidung, mit `dryRun` als Probelauf mit Vorher/Nachher;
+  - `POST …/quantity-decisions/recognize`: Sammelanerkennung zum Vertragspreis.
+- Prüfungen: Menge höchstens gleich der ungeklärten Menge (beim Ändern zuzüglich der bisherigen Menge); höchstens drei Nachkommastellen.
+- Veraltete Dialoge werden über den Prüfwert je Position erkannt (409). Bereits abgelöste Entscheidungen werden abgewiesen (409).
+- „Nicht berechnen“ bucht über `BillingService::writeOffOverrun` eine Ausbuchung mit Positionszeile (Wirkung „nicht berechnet“, `quantity_decision_id`) in derselben Transaktion.
+  - Ändern ist nur über „Ausbuchung aufheben“ möglich. Das Aufheben legt automatisch „Entscheidung aufgehoben“ an; die Menge ist danach wieder ungeklärt.
+  - Nicht berechnete Mehrmengen mindern den verbleibenden Vertragswert nicht (`overrunWaivedNetTotal`).
+- Übertrag in einen Nachtrag: Statusfolge „vorgesehen“ → Entwurf/abgegeben → „angenommen – Position verknüpfen“ → „wirksam“, im Ablehnungsfall Konflikt mit neuer Entscheidung.
+  - Ein neuer Nachtrag wird über die bestehende Nachtragsanlage als leerer Entwurf angelegt und im Angebotseditor bearbeitet.
+  - Keine Vorbelegung, der Angebotseditor bleibt unverändert (D16).
+- Wiederaufnahme (4.5): `MeasurementService::complete` meldet `resumptions` und verlangt `confirmResumption` (nur mit `billing.write`). Danach entsteht eine neue Entscheidung mit dem verbleibenden Entfall bzw. „Noch auszuführen“.
+- Kaufmännischer Abschluss (9.1): gesperrt bei ungeklärter Mehrmenge, Mehrmenge in Klärung, offenem Übertrag, Mindermenge in Klärung und Mengenkonflikten. Diese Sperre ist nicht bestätigbar.
+
+### 17.4 Oberfläche
+
+- Leistungsverzeichnis:
+  - kompakte Chips in der Spalte „Mehrmenge“;
+  - in der Detailzeile die Entscheidungen (mit „Ändern“), Aktionen, Konflikte und der Verlauf (Art, Entscheidung, Menge, EP alt/neu, damals ausgeführte Menge, Nachtrag, Ausbuchung, Benutzer, Zeit, Begründung, Vereinbarung);
+  - Filtergruppe „Mengenentscheidungen“;
+  - Sammelaktion „Ausgewählte Mehrmengen anerkennen …“ mit Übersicht.
+- Dialoge (`order-quantities.js`) mit vorbelegter ungeklärter Menge, Teilmengen, Live-Betrag und Vorher/Nachher aus dem Probelauf.
+- Übersicht:
+  - Kennzahl „Prognose“ mit anerkannten Mehrmengen, Entfall und „möglich“;
+  - Handlungsbedarf für ungeklärte Mehrmengen, Mengen in Klärung, Konflikte, ausstehende Überträge und Alternativen ohne Beauftragung;
+  - Analysebereich mit anerkannten, möglichen, nicht berechneten und entfallenen Werten sowie dem bereinigten Auftragswert.
+- Aufmaß: Bestätigungsdialog für die Wiederaufnahme.
+
+### 17.5 Abweichungen und offene Punkte
+
+- D13: „Jetzt abrechenbar“ erscheint erst mit 5.5.2. Bis dahin gibt es fünf Kennzahlen.
+- D16: Die Vorbelegung einer Nachtragsposition ist nicht umgesetzt; manuelle Anlage und Verknüpfung genügen (siehe 17.3).
+- Bestandsaufträge mit technisch bestätigten Mehrmengen sind bis zur Entscheidung „ungeklärt“. Der kaufmännische Abschluss solcher offenen Aufträge ist dadurch gesperrt, bis entschieden wurde; die Sammelanerkennung hilft dabei.
+- Der verbleibende Vertragswert der Abrechnung wird wie bisher nicht negativ dargestellt. Die zweistufigen Restwerte aus 4.3 folgen mit 5.5.2.
