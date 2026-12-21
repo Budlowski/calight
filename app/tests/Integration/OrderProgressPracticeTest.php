@@ -119,7 +119,8 @@ final class OrderProgressPracticeTest extends TestCase
             $this->assertSame('60.000', $positions['1.04']['openQuantity']);
             $this->assertSame('not_started', $positions['2.04']['status']);
             $this->assertSame(['30.000', '42.000'], array_column($positions['1.03']['contributions'], 'quantity'), 'Beiträge je Teilaufmaß nachvollziehbar.');
-            $this->assertSame(['from' => '2026-12-07', 'to' => '2026-12-17'], $progress['period']);
+            // Nur belegte Leistungszeiträume (AM1); AM2 hat keinen, sein Aufmaßdatum wird nicht als Leistungszeitraum gedeutet (Phase 5.3.1).
+            $this->assertSame(['from' => '2026-12-07', 'to' => '2026-12-09'], $progress['period']);
 
             // Phase 5.4.2: wertgewichteter Fortschritt je Titel.
             $titles = [];

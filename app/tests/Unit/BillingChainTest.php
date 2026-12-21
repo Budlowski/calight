@@ -27,6 +27,40 @@ final class BillingChainTest extends TestCase
         return ['billing_id' => $billing, 'line_kind' => $kind, 'line_total' => $total, 'effect' => $effect];
     }
 
+    /** Phase 5.3.1: Leistungszuordnung je Beleg – ohne, teilweise, vollständig; Abschläge, Korrekturen und Stornierte nicht betroffen. */
+    public function testAssignmentStates(): void
+    {
+        $invoice = self::billing('r', 'invoice', '360.00');
+        $this->assertSame(['none', '360.00'], array_values(array_intersect_key(BillingCalculator::assignment($invoice, '360.00', '0.00', false), array_flip(['key', 'unassignedNetTotal']))));
+        $this->assertSame(['partial', '240.00'], array_values(array_intersect_key(BillingCalculator::assignment($invoice, '360.00', '120.00', false), array_flip(['key', 'unassignedNetTotal']))));
+        $this->assertSame(['full', '0.00'], array_values(array_intersect_key(BillingCalculator::assignment($invoice, '360.00', '360.00', false), array_flip(['key', 'unassignedNetTotal']))));
+        $this->assertSame('full', BillingCalculator::assignment($invoice, '360.00', '400.00', false)['key'], 'Mehr zugeordnet als berechnet (z. B. Nachlass).');
+        $this->assertSame('not_applicable', BillingCalculator::assignment($invoice, '360.00', '0.00', true)['key'], 'Storniert.');
+        $this->assertSame('not_applicable', BillingCalculator::assignment($invoice, '0.00', '0.00', false)['key'], 'Mit Leistungspositionen vorbereitet.');
+        $this->assertSame('not_applicable', BillingCalculator::assignment(self::billing('p', 'progress', '500.00'), '500.00', '0.00', false)['key']);
+        $this->assertSame('not_applicable', BillingCalculator::assignment(self::billing('k', 'credit', '60.00', 'r'), '0.00', '0.00', false)['key']);
+        // Auftragssumme nutzt dieselbe Regel: vollständig nachträglich zugeordnet → nichts ohne Zuordnung.
+        $summary = BillingCalculator::orderSummary(['original' => null, 'addenda' => []], [$invoice], [self::line('r', 'unassigned_amount', '360.00')], self::STATE, ['r' => '360.00']);
+        $this->assertSame(['0.00', 0], [$summary['unassignedNetTotal'], $summary['counts']['unassigned']]);
+    }
+
+    /** Phase 5.3.1: Unterschreitung des vorbereiteten Betrags wirkt nur nach ausdrücklicher Einordnung; nie doppelt. */
+    public function testDifferenceKinds(): void
+    {
+        $run = static function (?string $kind): array {
+            $billing = ['prepared_net_total' => '1000.00', 'difference_kind' => $kind] + self::billing('r', 'invoice', '900.00');
+            return BillingCalculator::orderSummary(['original' => '1000.00', 'addenda' => []], [$billing], [self::line('r', 'manual', '1000.00')], self::STATE);
+        };
+        $pick = static fn (array $s): array => [$s['invoicedNetTotal'], $s['reductionNetTotal'], $s['settledDifferenceNetTotal'], $s['openDifferenceNetTotal'], $s['unclassifiedDifferenceNetTotal'], $s['remainingContractNetTotal']];
+        $this->assertSame(['900.00', '100.00', '0.00', '0.00', '0.00', '0.00'], $pick($run('discount')));
+        $this->assertSame(['900.00', '100.00', '0.00', '0.00', '0.00', '0.00'], $pick($run('goodwill')));
+        $this->assertSame(['900.00', '0.00', '0.00', '100.00', '0.00', '100.00'], $pick($run('partial')));
+        $this->assertSame(['900.00', '0.00', '100.00', '0.00', '0.00', '0.00'], $pick($run('other')));
+        $legacy = $run(null);
+        $this->assertSame(['900.00', '0.00', '0.00', '0.00', '100.00', '100.00'], $pick($legacy), 'Bestand: ungeklärt, nicht pauschal Nachlass.');
+        $this->assertSame(1, $legacy['counts']['unclassified']);
+    }
+
     public function testRemainingAndStateAcrossChain(): void
     {
         $chain = new BillingChain([

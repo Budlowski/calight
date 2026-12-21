@@ -339,7 +339,7 @@ final class BillingTest extends TestCase
             } catch (BillingConfirmationException $exception) {
                 $this->assertSame(['prepared'], array_column($exception->warnings, 'key'));
             }
-            $booked = $billing->book($prepared['id'], ['version' => $prepared['version'], 'externalNumber' => 'X-1', 'externalDate' => '2026-11-30', 'externalNetTotal' => '340', 'differenceReason' => 'Nachlass'], null, $office);
+            $booked = $billing->book($prepared['id'], ['version' => $prepared['version'], 'externalNumber' => 'X-1', 'externalDate' => '2026-11-30', 'externalNetTotal' => '340', 'differenceKind' => 'discount', 'differenceReason' => 'Nachlass'], null, $office);
             $this->assertSame(['booked', '-20.00'], [$booked['status'], $billing->orderOverview($order, $office)['summary']['preparedDeviationNetTotal']], 'Nachlass gesondert ausgewiesen.');
 
             // Bewertete Rapporte nur mit Bewertungsrecht; Monteure sehen den Reiter ohnehin nicht.
@@ -386,9 +386,9 @@ final class BillingTest extends TestCase
             $progress = $billing->prepare($progress['id'], ['version' => $progress['version']], $office);
             $billing->book($progress['id'], ['version' => $progress['version'], 'externalNumber' => 'AR-1', 'externalDate' => '2026-11-20', 'externalNetTotal' => '500'], null, $office);
             $rest = $this->prepared($billing, $order, $office, '750.00');
-            $billing->book($rest['id'], ['version' => $rest['version'], 'externalNumber' => 'R-2', 'externalDate' => '2026-12-05', 'externalNetTotal' => '730', 'differenceReason' => 'Nachlass 20 €'], null, $office);
+            $billing->book($rest['id'], ['version' => $rest['version'], 'externalNumber' => 'R-2', 'externalDate' => '2026-12-05', 'externalNetTotal' => '730', 'differenceKind' => 'discount', 'differenceReason' => 'Nachlass 20 €'], null, $office);
             $summary = $billing->orderOverview($order, $office)['summary'];
-            // Phase 5.3: Ein unter dem vorbereiteten Betrag berechneter Nachlass ist gewährt und nie offen.
+            // Phase 5.3.1: Die ausdrücklich als Preisnachlass eingeordnete Unterschreitung ist gewährt und nie offen.
             $this->assertSame(['1230.00', '500.00', '0.00', '-20.00', '0.00', '20.00'], [$summary['invoicedNetTotal'], $summary['progressNetTotal'], $summary['remainingContractNetTotal'],
                 $summary['preparedDeviationNetTotal'], $summary['preparedNetTotal'], $summary['reductionNetTotal']], 'Restwert = Auftragswert − berechnet − Nachlass; Nachlass gesondert.');
             $over = $billing->createDraft(['orderId' => $order], $office);

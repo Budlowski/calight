@@ -323,6 +323,203 @@ final class BillingCorrectionTest extends TestCase
 
     // -------------------------------------------------------------------------
 
+    /**
+     * Phase 5.3.1, Praxisfall ABR/RE 360 €: nachträglich vollständig zugeordnet → keine Warnung mehr –
+     * einheitlich in Liste, Filter, Detail und Auftrag; teilweise mit offenem Betrag; Geldkorrektur ohne
+     * Freigabe erzeugt keine fehlende Zuordnung; Leistungsnachweise je Rapport genau einmal.
+     */
+    public function testAssignmentStateIsEvaluatedCentrally(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            $invoice = $this->record($env, 'invoice', '360.00');
+            $report = $this->evaluatedReport($env);
+            $item = $this->item($env, $report);
+            $filtered = fn (): array => array_column($env['billing']->page(['issue' => 'unassigned'], $env['office'])['items'], 'id');
+            $detail = $env['billing']->detail($invoice['id'], $env['office']);
+            $this->assertSame(['none', '360.00', true], [$detail['assignment']['key'], $detail['assignment']['unassignedNetTotal'], $detail['allocation']['available']]);
+            $this->assertSame([$invoice['id']], $filtered());
+
+            $env['billing']->allocate($invoice['id'], ['items' => [['itemId' => $item['id'], 'quantity' => '2']], 'reason' => 'Teil 1'], $env['office']);
+            $detail = $env['billing']->detail($invoice['id'], $env['office']);
+            $this->assertSame(['partial', '240.00', '120.00', true], [$detail['assignment']['key'], $detail['assignment']['unassignedNetTotal'], $detail['assignment']['assignedNetTotal'], $detail['unassigned']]);
+            $this->assertSame([$invoice['id']], $filtered(), 'Teilweise zugeordnet bleibt im Filter.');
+
+            $env['billing']->allocate($invoice['id'], ['items' => [['itemId' => $item['id'], 'quantity' => '4']], 'reason' => 'Teil 2'], $env['office']);
+            $detail = $env['billing']->detail($invoice['id'], $env['office']);
+            $this->assertSame(['full', false, '0.00'], [$detail['assignment']['key'], $detail['unassigned'], $this->summary($env)['unassignedNetTotal']]);
+            $this->assertSame([], $filtered(), 'Vollständig zugeordnet: kein Hinweis in der Liste.');
+            $listed = $env['billing']->page([], $env['office'])['items'];
+            $this->assertSame('full', $listed[array_search($invoice['id'], array_column($listed, 'id'), true)]['assignment']['key']);
+            $this->assertSame(['360.00', '360.00', '0.00'], array_values($detail['assignmentSummary']));
+            $this->assertSame([1, 2], [count($detail['evidence']), count($detail['evidence'][0]['entries'])], 'Rapport genau einmal mit beiden Zuordnungen.');
+            $this->assertSame('360.00', $detail['evidence'][0]['total']);
+            $this->assertSame([false, true], [$detail['allocation']['available'], $detail['allocation']['hint'] !== ''], 'Nichts mehr zuordenbar: Hinweis statt Fehler.');
+            $this->assertTrue(!in_array('unassigned', array_column($this->summary($env)['state']['flags'], 'key'), true));
+
+            // Geldkorrektur ohne Mengenfreigabe: Zuordnung bleibt vollständig.
+            $this->correct($env, $invoice['id'], ['mode' => 'correct', 'reasonCode' => 'goodwill', 'releaseMode' => 'none', 'externalNetTotal' => '60.00']);
+            $this->assertSame('full', $env['billing']->detail($invoice['id'], $env['office'])['assignment']['key']);
+            $this->assertSame([], $filtered());
+
+            // Aufheben einer Zuordnung: wieder teilweise.
+            $allocationId = $env['billing']->detail($invoice['id'], $env['office'])['evidence'][0]['entries'][1]['allocationId'];
+            $after = $env['billing']->reverseAllocation($invoice['id'], $allocationId, ['reason' => 'Falsch zugeordnet'], $env['office']);
+            $this->assertSame(['partial', '240.00'], [$after['assignment']['key'], $after['assignment']['unassignedNetTotal']]);
+            $this->assertTrue($after['evidence'][0]['entries'][1]['reversed']);
+
+            // Abschläge benötigen keine Leistungszuordnung.
+            $this->contract($env, '10000.00');
+            $progress = $this->record($env, 'progress', '500.00');
+            $this->assertSame('not_applicable', $env['billing']->detail($progress['id'], $env['office'])['assignment']['key']);
+        });
+    }
+
+    /** Ersatzrechnung übernimmt die Zuordnung; ein Mehrbetrag erscheint als teilweise zugeordnet mit offenem Betrag. */
+    public function testReplacementTakesOverAssignment(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            $invoice = $this->record($env, 'invoice', '360.00');
+            $report = $this->evaluatedReport($env);
+            $item = $this->item($env, $report);
+            $env['billing']->allocate($invoice['id'], ['items' => [['itemId' => $item['id'], 'quantity' => '6']], 'reason' => ''], $env['office']);
+            $result = $this->correct($env, $invoice['id'], ['mode' => 'cancel_replace', 'reasonCode' => 'wrong_recipient', 'externalNetTotal' => '360.00',
+                'replacement' => ['externalNumber' => 'ER-1', 'externalDate' => '2026-11-12', 'externalNetTotal' => '390.00']]);
+            $replacement = $env['billing']->detail($result['createdIds'][1], $env['office']);
+            $this->assertSame(['partial', '30.00'], [$replacement['assignment']['key'], $replacement['assignment']['unassignedNetTotal']]);
+            $this->assertSame('not_applicable', $env['billing']->detail($invoice['id'], $env['office'])['assignment']['key'], 'Stornierter Beleg ohne Zuordnungshinweis.');
+            $this->assertSame('0.000', $this->item($env, $report)['availableQuantity'], 'Keine zwischenzeitliche Verfügbarkeit, keine Doppelzuordnung.');
+        });
+    }
+
+    /**
+     * Phase 5.3.1: Rechnungsdifferenzen werden ausdrücklich eingeordnet. Nachlass → nicht offen;
+     * Teilabrechnung → Rest bleibt offen, keine Mengenfreigabe; Rundung nur innerhalb der Toleranz;
+     * Bestandsdifferenzen ohne Einordnung sind ungeklärt (nie pauschal Nachlass) und nachträglich einordenbar.
+     */
+    public function testDifferenceKindsDecideTheEffect(): void
+    {
+        // Eine vorbereitete Abrechnung (Rapport 6 h × 60 € = 360 €); Fehlversuche ändern nichts.
+        $prepare = function (array $env): array {
+            $report = $this->evaluatedReport($env);
+            $draft = $env['billing']->fromWorkReports(['orderId' => $env['order'], 'reportIds' => [$report['id']]], $env['office']);
+            $prepared = $env['billing']->prepare($draft['id'], ['version' => $draft['version'], 'confirm' => true], $env['office']);
+            $book = fn (array $extra): array => $env['billing']->book($prepared['id'], ['version' => $prepared['version'], 'externalNumber' => 'RE-D' . $this->counter,
+                'externalDate' => '2026-11-02', 'externalNetTotal' => '300.00', 'confirm' => true] + $extra, null, $env['office']);
+            return [$book, $report];
+        };
+        $this->withEnvironment(function (array $env) use ($prepare): void {
+            $this->contract($env, '1000.00');
+            [$book, $report] = $prepare($env);
+            $this->assertThrows(OrderValidationException::class, fn () => $book([]), 'Unterschreitung ohne Einordnung.');
+            $this->assertThrows(OrderValidationException::class, fn () => $book(['differenceKind' => 'rounding']), 'Rundung nur innerhalb der Toleranz.');
+            $this->assertThrows(OrderValidationException::class, fn () => $book(['differenceKind' => 'other']), 'Sonstiges nur mit Begründung.');
+            $this->assertThrows(OrderValidationException::class, fn () => $book(['differenceKind' => 'nachlass']), 'Unbekannte Einordnung.');
+            $booked = $book(['differenceKind' => 'partial']);
+            $summary = $this->summary($env);
+            $this->assertSame(['300.00', '0.00', '60.00', '700.00'], [$summary['invoicedNetTotal'], $summary['reductionNetTotal'], $summary['openDifferenceNetTotal'], $summary['remainingContractNetTotal']]);
+            $this->assertSame(['partial', false], [$booked['differenceKind'], $booked['unclassifiedDifference']]);
+            $this->assertSame('0.000', $this->item($env, $report)['availableQuantity'], 'Keine automatische Mengenfreigabe.');
+        });
+        $this->withEnvironment(function (array $env) use ($prepare): void {
+            $this->contract($env, '1000.00');
+            [$book] = $prepare($env);
+            $booked = $book(['differenceKind' => 'discount']);
+            $summary = $this->summary($env);
+            $this->assertSame(['300.00', '60.00', '640.00'], [$summary['invoicedNetTotal'], $summary['reductionNetTotal'], $summary['remainingContractNetTotal']], 'Nachlass nicht offen.');
+
+            // Bestand: Unterschreitung ohne Einordnung bleibt offen und ist ungeklärt.
+            $env['pdo']->prepare('UPDATE billings SET difference_kind = NULL WHERE id = :id')->execute(['id' => $booked['id']]);
+            $summary = $this->summary($env);
+            $this->assertSame(['0.00', '60.00', '700.00'], [$summary['reductionNetTotal'], $summary['unclassifiedDifferenceNetTotal'], $summary['remainingContractNetTotal']]);
+            $this->assertTrue(in_array('unclassified', array_column($summary['state']['flags'], 'key'), true));
+            $this->assertSame([$booked['id']], array_column($env['billing']->page(['issue' => 'unclassified'], $env['office'])['items'], 'id'));
+            $detail = $env['billing']->detail($booked['id'], $env['office']);
+            $this->assertTrue($detail['unclassifiedDifference'] && $detail['permissions']['classifyDifference']);
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->classifyDifference($booked['id'], ['version' => $detail['version'], 'differenceKind' => 'goodwill', 'reason' => ''], $env['office']));
+            $this->assertThrows(BillingConflictException::class, fn () => $env['billing']->classifyDifference($booked['id'], ['version' => $detail['version'] - 1, 'differenceKind' => 'goodwill', 'reason' => 'Kulanz vereinbart'], $env['office']));
+            $classified = $env['billing']->classifyDifference($booked['id'], ['version' => $detail['version'], 'differenceKind' => 'goodwill', 'reason' => 'Kulanz vereinbart'], $env['office']);
+            $this->assertSame(['goodwill', 'Kulanz'], [$classified['differenceKind'], $classified['differenceKindLabel']]);
+            $this->assertSame('Differenz eingeordnet', $classified['events'][0]['label']);
+            $this->assertSame(['Einordnung der Differenz' => 'Nicht eingeordnet', 'Begründung der Differenz' => 'Preisnachlass'], $classified['events'][0]['before']);
+            $this->assertSame(['60.00', '0.00', '640.00'], [$this->summary($env)['reductionNetTotal'], $this->summary($env)['unclassifiedDifferenceNetTotal'], $this->summary($env)['remainingContractNetTotal']]);
+            $this->assertSame([], $env['billing']->page(['issue' => 'unclassified'], $env['office'])['items']);
+        });
+    }
+
+    /**
+     * Phase 5.3.1, Korrekturkette: 6 h × 60 € → Korrektur 120 € mit Freigabe 2 h → 2 h erneut abgerechnet →
+     * Storno der Korrektur abgewiesen (sonst 8 h belastet). Ebenso bei Reservierung und Ausbuchung.
+     */
+    public function testCancellingReleasingCorrectionNeverOverbills(): void
+    {
+        foreach (['rebilled', 'reserved', 'waived'] as $variant) {
+            $this->withEnvironment(function (array $env) use ($variant): void {
+                [$invoice, $report] = $this->reportInvoice($env);
+                $item = $this->item($env, $report);
+                $credit = $this->correct($env, $invoice['id'], ['mode' => 'correct', 'reasonCode' => 'quantity_error', 'releaseMode' => 'partial',
+                    'releases' => [['itemId' => $item['id'], 'quantity' => '2']], 'externalNetTotal' => '120.00']);
+                $this->assertSame(['240.00', '2.000'], [$this->summary($env)['invoicedNetTotal'], $this->item($env, $report)['availableQuantity']]);
+                if ($variant === 'waived') {
+                    $env['billing']->writeOff(['orderId' => $env['order'], 'items' => [['itemId' => $item['id'], 'quantity' => '2']], 'reasonText' => 'Nicht berechnen'], $env['office']);
+                } else {
+                    $draft = $env['billing']->fromWorkReports(['orderId' => $env['order'], 'reportIds' => [$report['id']]], $env['office']);
+                    $prepared = $env['billing']->prepare($draft['id'], ['version' => $draft['version'], 'confirm' => true], $env['office']);
+                    if ($variant === 'rebilled') {
+                        $env['billing']->book($prepared['id'], ['version' => $prepared['version'], 'externalNumber' => 'RE-N' . (++$this->counter), 'externalDate' => '2026-11-20',
+                            'externalNetTotal' => '120.00', 'confirm' => true], null, $env['office']);
+                        $this->assertSame(['360.00', '0.000'], [$this->summary($env)['invoicedNetTotal'], $this->item($env, $report)['availableQuantity']]);
+                    }
+                }
+                $cancel = ['mode' => 'cancel', 'reasonCode' => 'other', 'reasonText' => 'Korrektur falsch', 'releaseMode' => 'none', 'externalNetTotal' => '120.00'];
+                $this->assertThrows(OrderValidationException::class, fn () => $this->correct($env, $credit['createdIds'][0], $cancel + ['dryRun' => true]), $variant . ': Vorschau weist ab.');
+                $this->assertThrows(OrderValidationException::class, fn () => $this->correct($env, $credit['createdIds'][0], $cancel), $variant . ': Storno weist ab.');
+                $this->assertSame(0, (int) $env['pdo']->query("SELECT COUNT(*) FROM billing_releases WHERE direction = 'rebill'")->fetchColumn());
+            });
+        }
+        // Mehrstufige Kette, veraltete Vorschau.
+        $this->withEnvironment(function (array $env): void {
+            [$invoice] = $this->reportInvoice($env);
+            $first = $this->correct($env, $invoice['id'], ['mode' => 'correct', 'reasonCode' => 'goodwill', 'releaseMode' => 'none', 'externalNetTotal' => '60.00', 'expectedRemaining' => '360.00']);
+            $this->assertThrows(BillingConflictException::class, fn () => $this->correct($env, $invoice['id'], ['mode' => 'correct', 'reasonCode' => 'goodwill', 'releaseMode' => 'none',
+                'externalNetTotal' => '10.00', 'expectedRemaining' => '360.00']), 'Veralteter Stand.');
+            $this->correct($env, $first['createdIds'][0], ['mode' => 'cancel', 'reasonCode' => 'other', 'reasonText' => 'Irrtum', 'releaseMode' => 'none', 'externalNetTotal' => '60.00']);
+            $this->correct($env, $invoice['id'], ['mode' => 'correct', 'reasonCode' => 'goodwill', 'releaseMode' => 'none', 'externalNetTotal' => '360.00', 'expectedRemaining' => '360.00']);
+            $this->assertSame(['0.00', '360.00'], [$this->summary($env)['invoicedNetTotal'], $this->summary($env)['reductionNetTotal']]);
+        });
+    }
+
+    /** Aufheben einer nachträglichen Zuordnung umgeht bei abgeschlossenem Auftrag nicht die Freigabesperre (Dienst und Datenbank). */
+    public function testReversingAllocationIsBlockedWhenBillingIsClosed(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            $invoice = $this->record($env, 'invoice', '360.00');
+            $report = $this->evaluatedReport($env);
+            $item = $this->item($env, $report);
+            $allocated = $env['billing']->allocate($invoice['id'], ['items' => [['itemId' => $item['id'], 'quantity' => '6']], 'reason' => ''], $env['office']);
+            $env['orders']->changeStatus($env['order'], 'in_progress', 'completed', true, $env['office']);
+            $env['orders']->closeBilling($env['order'], 'complete', 'Abgerechnet', true, $env['office']);
+            $detail = $env['billing']->detail($invoice['id'], $env['office']);
+            $this->assertSame([false, false], [$detail['permissions']['reverseAllocation'], $detail['evidence'][0]['entries'][0]['canReverse']]);
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->reverseAllocation($invoice['id'], $allocated['allocations'][0]['id'], ['reason' => 'Falsch'], $env['office']));
+            $this->assertThrows(PDOException::class, fn () => $env['pdo']->prepare("INSERT INTO billing_allocations (id, billing_id, order_id, work_report_id, work_report_billing_item_id, direction, reverses_allocation_id,
+                quantity, unit_price, amount, reason, user_id, created_at) SELECT :id, billing_id, order_id, work_report_id, work_report_billing_item_id, 'reverse', id, quantity, unit_price, amount, 'x', user_id, created_at
+                FROM billing_allocations WHERE id = :a")->execute(['id' => Uuid::v4(), 'a' => $allocated['allocations'][0]['id']]));
+            $this->assertSame('0.000', $this->item($env, $report)['availableQuantity']);
+        });
+    }
+
+    /** Ausbuchung: Begründung Pflicht, keine wirkungslose Ausbuchung (0 € ohne Leistung). */
+    public function testWriteOffValidation(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            $write = fn (array $input) => $env['billing']->writeOff($input + ['orderId' => $env['order']], $env['office']);
+            $this->assertThrows(OrderValidationException::class, fn () => $write(['amount' => '10.00', 'reasonText' => '']));
+            $this->assertThrows(OrderValidationException::class, fn () => $write(['reasonText' => 'Verzicht']));
+            $this->assertThrows(OrderValidationException::class, fn () => $write(['amount' => '0.00', 'reasonText' => 'Verzicht']));
+            $this->assertSame(0, (int) $env['pdo']->query("SELECT COUNT(*) FROM billings WHERE kind = 'write_off'")->fetchColumn());
+        });
+    }
+
     /** @param array<string,mixed> $fields @return array<string,mixed> */
     private function defaults(array $fields): array
     {
