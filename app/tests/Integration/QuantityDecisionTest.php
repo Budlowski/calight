@@ -154,7 +154,7 @@ final class QuantityDecisionTest extends TestCase
             $entry = $this->entry($env, '2.01');
             $this->assertSame('30.000', $entry['recognizedContractQuantity']);
             $this->assertSame('20.000', $entry['unclarifiedQuantity'], 'Neue Leistung nach der Korrektur ist ungeklärt.');
-            $this->assertSame('65.80', $this->totals($env)['unclarifiedOverrunValue']);
+            $this->assertSame('368.56', $this->totals($env)['unclarifiedOverrunValue'], '20 m × 3,29 (2.01) + 18 Stk. × 16,82 (1.03, unentschieden)');
         });
     }
 
