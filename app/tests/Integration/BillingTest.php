@@ -388,8 +388,9 @@ final class BillingTest extends TestCase
             $rest = $this->prepared($billing, $order, $office, '750.00');
             $billing->book($rest['id'], ['version' => $rest['version'], 'externalNumber' => 'R-2', 'externalDate' => '2026-12-05', 'externalNetTotal' => '730', 'differenceReason' => 'Nachlass 20 €'], null, $office);
             $summary = $billing->orderOverview($order, $office)['summary'];
-            $this->assertSame(['1230.00', '500.00', '20.00', '-20.00', '0.00'], [$summary['invoicedNetTotal'], $summary['progressNetTotal'], $summary['remainingContractNetTotal'],
-                $summary['preparedDeviationNetTotal'], $summary['preparedNetTotal']], 'Restwert = Auftragswert − berechnet; Nachlass gesondert.');
+            // Phase 5.3: Ein unter dem vorbereiteten Betrag berechneter Nachlass ist gewährt und nie offen.
+            $this->assertSame(['1230.00', '500.00', '0.00', '-20.00', '0.00', '20.00'], [$summary['invoicedNetTotal'], $summary['progressNetTotal'], $summary['remainingContractNetTotal'],
+                $summary['preparedDeviationNetTotal'], $summary['preparedNetTotal'], $summary['reductionNetTotal']], 'Restwert = Auftragswert − berechnet − Nachlass; Nachlass gesondert.');
             $over = $billing->createDraft(['orderId' => $order], $office);
             $over = $billing->updateDraft($over['id'], ['version' => $over['version'], 'title' => 'Mehrleistung', 'lines' => [['kind' => 'flat', 'description' => 'Mehrleistung', 'unitPrice' => '100']]], $office);
             $this->assertThrows(BillingConfirmationException::class, fn () => $billing->prepare($over['id'], ['version' => $over['version']], $office));

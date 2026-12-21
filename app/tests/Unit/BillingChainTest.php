@@ -1,0 +1,77 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Unit;
+
+use App\Domain\Billing\BillingCalculator;
+use App\Domain\Billing\BillingChain;
+use App\Domain\Billing\WorkReportBillingState;
+use App\Tests\TestCase;
+
+/** Phase 5.3: Korrekturketten, Vorzeichen, Nachlass, Verzicht und Freigaben in der zentralen Berechnung. */
+final class BillingChainTest extends TestCase
+{
+    private const STATE = ['reviewRequired' => false, 'reviewed' => false, 'closureKind' => null];
+
+    /** @return array<string,mixed> */
+    private static function billing(string $id, string $kind, string $net, ?string $related = null, ?string $reason = null): array
+    {
+        return ['id' => $id, 'kind' => $kind, 'status' => 'booked', 'external_net_total' => $net, 'related_billing_id' => $related, 'reason_code' => $reason,
+            'prepared_net_total' => null, 'final_mode' => null];
+    }
+
+    /** @return array<string,mixed> */
+    private static function line(string $billing, string $kind, string $total, string $effect = 'billed'): array
+    {
+        return ['billing_id' => $billing, 'line_kind' => $kind, 'line_total' => $total, 'effect' => $effect];
+    }
+
+    public function testRemainingAndStateAcrossChain(): void
+    {
+        $chain = new BillingChain([
+            self::billing('r', 'invoice', '360.00'),
+            self::billing('k1', 'credit', '100.00', 'r', 'goodwill'),
+            self::billing('k2', 'credit', '60.00', 'r', 'goodwill'),
+            self::billing('s1', 'cancellation', '100.00', 'k1'),
+        ]);
+        $this->assertSame('300', (string) $chain->remaining('r')->stripTrailingZeros());
+        $this->assertSame('0', (string) $chain->effective('k1')->stripTrailingZeros());
+        $this->assertSame('corrected', $chain->state('r')['key']);
+        $this->assertSame('cancelled', $chain->state('k1')['key']);
+        $this->assertSame('r', $chain->root(self::billing('s1', 'cancellation', '100.00', 'k1'))['id'] ?? null);
+    }
+
+    /** Beispiele A und C/D über die Kennzahlen (Freigaben je Korrekturbeleg). */
+    public function testSummaryWithReductionReleaseAndReplacement(): void
+    {
+        $contract = ['original' => null, 'addenda' => []];
+        $invoice = self::billing('r', 'invoice', '360.00');
+        $lines = [self::line('r', 'work_report_item', '360.00'), self::line('a', 'amount_correction', '60.00')];
+        $a = BillingCalculator::orderSummary($contract, [$invoice, self::billing('a', 'credit', '60.00', 'r', 'discount')], $lines, self::STATE);
+        $this->assertSame(['300.00', '360.00', '60.00'], [$a['invoicedNetTotal'], $a['billedPerformanceNetTotal'], $a['reductionNetTotal']]);
+
+        $billings = [$invoice, self::billing('s', 'cancellation', '360.00', 'r', 'reissue'), self::billing('e', 'replacement', '390.00', 'r')];
+        $releases = [['billing_id' => 's', 'source_billing_id' => 'r', 'direction' => 'release', 'quantity' => '6.000', 'amount' => '360.00']];
+        $d = BillingCalculator::orderSummary($contract, $billings, [self::line('r', 'work_report_item', '360.00'), self::line('e', 'unassigned_amount', '390.00')],
+            self::STATE, ['e' => '360.00'], $releases);
+        $this->assertSame(['390.00', '360.00', '0.00', '360.00', 1], [$d['invoicedNetTotal'], $d['billedPerformanceNetTotal'], $d['reductionNetTotal'], $d['releasedNetTotal'], $d['counts']['cancelled']]);
+    }
+
+    public function testWaiverAndProgress(): void
+    {
+        $contract = ['original' => '25000.00', 'addenda' => []];
+        $billings = [self::billing('p1', 'progress', '5000.00'), self::billing('p2', 'progress', '7500.00'), self::billing('s', 'cancellation', '5000.00', 'p1'),
+            ['id' => 'w', 'kind' => 'write_off', 'status' => 'booked', 'external_net_total' => null, 'related_billing_id' => null, 'reason_code' => 'waiver', 'prepared_net_total' => null, 'final_mode' => null]];
+        $summary = BillingCalculator::orderSummary($contract, $billings, [self::line('w', 'amount_correction', '500.00', 'not_charged')], self::STATE);
+        $this->assertSame(['7500.00', '7500.00', '500.00', '17000.00'], [$summary['progressNetTotal'], $summary['invoicedNetTotal'], $summary['waivedNetTotal'], $summary['remainingContractNetTotal']]);
+    }
+
+    public function testWaivedQuantityIsNotAvailable(): void
+    {
+        $item = ['id' => 'i', 'description' => 'Monteur', 'unit' => 'h', 'unit_price' => '60.00', 'quantity' => '6.000', 'line_total' => '360.00', 'billing_mode' => null, 'billable_quantity' => null];
+        $state = WorkReportBillingState::item($item, 'effort', ['waivedQuantity' => '6', 'waivedAmount' => '360']);
+        $this->assertSame(['0.000', '6.000'], [$state['availableQuantity'], $state['waivedQuantity']]);
+        $this->assertSame('waived', WorkReportBillingState::report('processed', [$state])['status']);
+    }
+}
