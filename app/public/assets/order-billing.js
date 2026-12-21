@@ -35,6 +35,7 @@
         <div class="section-heading">
           <div><h2><span class="section-icon" data-icon="badge-euro" aria-hidden="true"></span>Abrechnungen und Rechnungen (${data.billings.length})</h2><span class="muted">${esc(s.state.label)}</span></div>
           <div class="form-actions">
+            ${p.writeOff ? '<button class="button button-light" type="button" data-write-off data-icon="x">Nicht berechnen</button>' : ""}
             ${p.record ? '<button class="button button-light" type="button" data-record data-icon="file-up">Bestehende Rechnung erfassen</button>' : ""}
             ${p.create ? '<button class="button" type="button" data-new data-icon="plus">Abrechnung vorbereiten</button>' : ""}
           </div>
@@ -86,9 +87,10 @@
    */
   function metrics(s) {
     const tile = (label, value, note = "", total = false) => `<div${total ? ' class="total"' : ""}><span>${esc(label)}</span><strong>${value}</strong>${note ? `<small class="muted">${note}</small>` : ""}</div>`;
-    const invoicedNote = `${esc(format.count(s.counts.booked, "erfasste Rechnung", "erfasste Rechnungen"))}${s.invoicedComplete ? "" : " · bekannte Teilsumme"}`
+    const invoicedNote = `${esc(format.count(s.counts.invoices ?? s.counts.booked, "erfasste Rechnung", "erfasste Rechnungen"))}${s.invoicedComplete ? "" : " · bekannte Teilsumme"}`
       + (s.progressNetTotal !== "0.00" ? ` · davon Abschläge ${esc(B.money(s.progressNetTotal))}` : "")
-      + (s.unassignedNetTotal !== "0.00" ? ` · ${esc(B.money(s.unassignedNetTotal))} ohne Leistungszuordnung` : "");
+      + (s.unassignedNetTotal !== "0.00" ? ` · ${esc(B.money(s.unassignedNetTotal))} ohne Leistungszuordnung` : "")
+      + (s.counts.corrections ? ` · ${esc(format.count(s.counts.corrections, "Korrektur bzw. Storno", "Korrekturen bzw. Stornos"))} (${esc(B.money(s.correctionsNetTotal))})` : "");
     const tiles = [];
     const reports = data.workReportBilling?.totals;
     const hasReports = Boolean(data.workReportBilling?.reports.length);
@@ -103,14 +105,16 @@
     tiles.push(tile("Bereits berechnet", esc(B.money(s.invoicedNetTotal)), invoicedNote));
     if (s.counts.prepared || s.currentContractNetTotal !== null) tiles.push(tile("Zur Abrechnung vorbereitet", esc(B.money(s.preparedNetTotal))));
     if (s.currentContractNetTotal !== null) {
-      const deviation = s.preparedDeviationNetTotal !== "0.00" ? ` · Abweichungen zu vorbereiteten Beträgen ${esc(B.money(s.preparedDeviationNetTotal))}` : "";
+      const deviation = (s.preparedDeviationNetTotal !== "0.00" ? ` · Abweichungen zu vorbereiteten Beträgen ${esc(B.money(s.preparedDeviationNetTotal))}` : "")
+        + (s.reductionNetTotal !== "0.00" ? ` · gewährte Nachlässe ${esc(B.money(s.reductionNetTotal))}` : "")
+        + (s.waivedNetTotal !== "0.00" ? ` · nicht berechnet ${esc(B.money(s.waivedNetTotal))}` : "");
       const remaining = s.remainingContractNetTotal === null ? '<span class="muted">Abrechnungsstand ungeprüft</span>' : esc(B.money(s.remainingContractNetTotal));
       const note = s.contractOverrunNetTotal && s.contractOverrunNetTotal !== "0.00"
-        ? `${esc(B.money(s.contractOverrunNetTotal))} über dem Auftragswert berechnet` : `Auftragswert abzüglich berechneter Beträge${deviation}`;
+        ? `${esc(B.money(s.contractOverrunNetTotal))} über dem Auftragswert berechnet` : `Auftragswert abzüglich berechneter Beträge, Nachlässe und Ausbuchungen${deviation}`;
       tiles.push(tile("Restlicher Auftragswert netto", remaining, note, true));
     } else if (hasReports) {
       tiles.push(tile("Noch abrechenbar", esc(B.money(reports.availableAmount)),
-        `Rapportleistungen: abgerechnet ${esc(B.money(reports.billedAmount))} · vorbereitet ${esc(B.money(reports.reservedAmount))}`, true));
+        `Rapportleistungen: abgerechnet ${esc(B.money(reports.billedAmount))} · vorbereitet ${esc(B.money(reports.reservedAmount))}${reports.waivedAmount && reports.waivedAmount !== "0.00" ? ` · nicht berechnet ${esc(B.money(reports.waivedAmount))}` : ""}`, true));
     }
     return tiles;
   }
@@ -176,7 +180,8 @@
         await B.allocationDialog({ orderId, reportId: button.dataset.allocateReport, onDone: () => { Calight.toast("Leistungen zugeordnet."); load().catch(fail); } });
       }
       if (button.matches("[data-new]")) B.newDraftDialog({ order: order(), context: data, kinds: data.kinds, onDone: (billing) => location.assign(B.href(billing)) });
-      if (button.matches("[data-record]")) B.recordDialog({ order: order(), context: data, kinds: data.kinds, onDone: () => { Calight.toast("Rechnung erfasst."); load().catch(fail); } });
+      if (button.matches("[data-write-off]")) CalightBillingCorrections.writeOffDialog(data, { onDone: () => { Calight.toast("Ausbuchung erfasst."); load().catch(fail); } });
+      if (button.matches("[data-record]")) B.recordDialog({ order: order(), context: data, kinds: data.recordKinds || data.kinds, onDone: () => { Calight.toast("Rechnung erfasst."); load().catch(fail); } });
       if (button.matches("[data-recipient]")) recipientDialog();
       if (button.matches("[data-review]")) {
         if (!await CalightModal.confirm({ title: "Abrechnungsstand prüfen", content: "Bestätigen, dass alle bisherigen Rechnungen zu diesem Auftrag erfasst sind? Danach werden Restwerte berechnet.", confirmLabel: "Als geprüft markieren" })) return;

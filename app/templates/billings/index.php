@@ -31,6 +31,14 @@
             <option value="nofile">Ohne Rechnungs-PDF</option>
             <option value="unassigned">Ohne Leistungszuordnung</option>
         </select>
+        <select data-correction-filter aria-label="Korrekturen">
+            <option value="">Alle Korrekturstände</option>
+            <option value="corrected">Korrigiert oder storniert</option>
+            <option value="cancelled">Storniert</option>
+            <option value="corrections">Korrekturen und Stornos</option>
+            <option value="replacement">Ersatzrechnungen und Gutschriften des Auftraggebers</option>
+            <option value="write_off">Ausbuchungen</option>
+        </select>
         <select data-sort aria-label="Sortierung"></select>
         <button class="button button-light" type="button" data-reset data-icon="refresh-cw">Zurücksetzen</button>
         <div class="view-switch" role="group" aria-label="Ansicht">

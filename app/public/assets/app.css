@@ -2863,3 +2863,8 @@ details.card[open].order-history-card > summary.section-heading { margin-bottom:
 .measurement-overrun-note { display: block; color: var(--muted); font-size: 11px; }
 .billing-row .purchase-status-stack { flex-wrap: wrap; min-width: 0; }
 .billing-row .order-list-amount .muted { font-weight: 400; }
+
+/* Rechnungskorrekturen, Stornos, Ausbuchungen (Phase 5.3) */
+.billing-release-input { width: 6.5rem; text-align: right; }
+.billing-impact ul { margin: 0; padding-left: 1.2rem; }
+.billing-impact h3 { margin: .5rem 0 0; font-size: 1rem; }

@@ -22,6 +22,11 @@
     billing.status === "booked" && billing.unassigned ? '<span class="status-badge status-billing-flag" title="Betrag ohne Leistungszuordnung">Ohne Leistungszuordnung</span>' : "",
     billing.status === "booked" && !billing.hasFile ? '<span class="status-badge status-billing-muted">Ohne PDF</span>' : "",
     billing.recordedAfterClosure ? '<span class="status-badge status-billing-muted" title="Nach dem kaufmännischen Abschluss nacherfasst">Nach Abschluss erfasst</span>' : "",
+    // Korrekturkennzeichen: storniert, korrigiert, Bezug auf den Ursprungsbeleg, Aussteller Auftraggeber.
+    billing.cancellationCount ? '<span class="status-badge status-billing-flag" title="Beleg wurde storniert">Storniert</span>' : "",
+    !billing.cancellationCount && billing.correctionCount ? '<span class="status-badge status-billing-flag" title="Zu diesem Beleg gibt es Rechnungskorrekturen">Korrigiert</span>' : "",
+    billing.relatedLabel ? `<span class="status-badge status-billing-muted" title="Bezieht sich auf">zu ${esc(billing.relatedLabel)}</span>` : "",
+    billing.issuer === "customer" ? '<span class="status-badge status-billing-muted" title="Beleg des Auftraggebers (Gutschriftsverfahren)">Aussteller Auftraggeber</span>' : "",
   ].join("");
   /** Maßgeblicher Betrag: erfasster Rechnungsbetrag, sonst vorbereiteter bzw. Entwurfsbetrag. */
   const amount = (billing) => billing.externalNetTotal ?? billing.preparedNetTotal ?? billing.draftNetTotal;

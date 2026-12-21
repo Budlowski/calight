@@ -29,6 +29,13 @@
         </div>
         <div data-content></div>
     </section>
+    <section class="card form-stack" data-relations-section hidden>
+        <div class="step-section-heading">
+            <span class="section-icon" data-icon="link" aria-hidden="true"></span>
+            <div><h2>Bezüge und Korrekturen</h2><small>Ursprung, Korrekturen, Storno, Ersatzrechnung und Leistungswirkung</small></div>
+        </div>
+        <div data-relations></div>
+    </section>
     <section class="card form-stack" data-sources-section hidden>
         <div class="step-section-heading">
             <span class="section-icon" data-icon="clipboard-check" aria-hidden="true"></span>
@@ -51,4 +58,5 @@
     </details>
 </div>
 <script src="/assets/billing-ui.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/billing-ui.js')) ?>" defer></script>
+<script src="/assets/billing-corrections.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/billing-corrections.js')) ?>" defer></script>
 <script src="/assets/billing-detail.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/billing-detail.js')) ?>" defer></script>

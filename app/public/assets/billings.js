@@ -61,6 +61,7 @@
       status: root.querySelector("[data-status-filter]"),
       kind: root.querySelector("[data-kind-filter]"),
       issue: root.querySelector("[data-issue-filter]"),
+      correction: root.querySelector("[data-correction-filter]"),
     },
     sortSelect: root.querySelector("[data-sort]"),
     // Ergebnisanzeige wie in den Rapporten: Bereich und Gesamtzahl unter der Liste.
@@ -94,12 +95,12 @@
     }
   });
   root.querySelector("[data-new]")?.addEventListener("click", () => B.newDraftDialog({ kinds: reference.kinds, onDone: (billing) => location.assign(B.href(billing)) }));
-  root.querySelector("[data-record]")?.addEventListener("click", () => B.recordDialog({ kinds: reference.kinds, onDone: (billing) => location.assign(B.href(billing)) }));
+  root.querySelector("[data-record]")?.addEventListener("click", () => B.recordDialog({ kinds: reference.recordKinds || reference.kinds, onDone: (billing) => location.assign(B.href(billing)) }));
 
   (async () => {
     reference = await api("/api/billings/reference-data");
     root.querySelector("[data-kind-filter]").innerHTML = '<option value="">Alle Belegarten</option>'
-      + Object.entries(reference.kinds).map(([key, label]) => `<option value="${esc(key)}">${esc(label)}</option>`).join("");
+      + Object.entries(reference.allKinds || reference.kinds).map(([key, label]) => `<option value="${esc(key)}">${esc(label)}</option>`).join("");
     list.start();
   })().catch((exception) => notify(message, exception.message));
 })();

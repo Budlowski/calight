@@ -30,6 +30,25 @@
   const fail = (exception) => notify(message, exception.message);
   const form = () => root.querySelector("[data-draft]");
 
+  // --- Korrekturen (Kontextaktionen am erfassten Beleg) ------------------------
+  function correctionActions() {
+    const c = billing.correction?.permissions ?? {};
+    const isCorrection = ["credit", "cancellation"].includes(billing.kind);
+    return [
+      c.correct ? '<button class="button button-light" type="button" data-correction="correct" data-icon="square-pen">Korrigieren</button>' : "",
+      c.cancel ? `<button class="button button-light" type="button" data-correction="cancel" data-icon="x">${isCorrection ? "Korrektur stornieren" : "Stornieren"}</button>` : "",
+      c.replace ? '<button class="button button-light" type="button" data-correction="cancel_replace" data-icon="refresh-cw">Stornieren und ersetzen</button>' : "",
+      c.recordReplacement ? '<button class="button button-light" type="button" data-replacement data-icon="file-plus">Ersatzrechnung erfassen</button>' : "",
+      c.reverseWriteOff ? '<button class="button button-light" type="button" data-reverse-write-off data-icon="undo-2">Ausbuchung aufheben</button>' : "",
+    ];
+  }
+
+  function renderRelations() {
+    const html = CalightBillingCorrections.relationsHtml(billing);
+    root.querySelector("[data-relations-section]").hidden = !html;
+    root.querySelector("[data-relations]").innerHTML = html;
+  }
+
   // --- Kopf ----------------------------------------------------------------
   function renderHeader() {
     const draft = billing.status === "draft";
@@ -46,6 +65,7 @@
       p.prepare ? '<button class="button" type="button" data-prepare data-icon="check">Vorbereiten</button>' : "",
       p.book ? '<button class="button" type="button" data-book data-icon="clipboard-check">Rechnung erfassen</button>' : "",
       p.discard ? '<button class="button button-light" type="button" data-discard data-icon="x">Verwerfen</button>' : "",
+      ...correctionActions(),
       p.correct ? '<button class="button button-light" type="button" data-correct data-icon="square-pen">Referenzdaten berichtigen</button>' : "",
       p.delete ? '<button class="button button-danger-light" type="button" data-delete data-icon="trash">Entwurf löschen</button>' : "",
     ].join("");
@@ -428,6 +448,7 @@
   function render() {
     renderHeader();
     renderContent();
+    renderRelations();
     renderSources();
     renderFiles();
     renderHistory();
@@ -446,6 +467,12 @@
         B.bookDialog(billing, { onDone: () => reload("Rechnung erfasst.").catch(fail) });
       } else if (target.matches("[data-discard]")) {
         B.discardDialog(billing, { onDone: () => reload("Abrechnung verworfen.").catch(fail) });
+      } else if (target.matches("[data-correction]")) {
+        CalightBillingCorrections.correctionDialog(billing, target.dataset.correction, { onDone: () => reload("Beleg erfasst.").catch(fail) });
+      } else if (target.matches("[data-replacement]")) {
+        CalightBillingCorrections.replacementDialog(billing, { onDone: (result) => location.assign(`/billings/${encodeURIComponent(result.id)}`) });
+      } else if (target.matches("[data-reverse-write-off]")) {
+        CalightBillingCorrections.reverseWriteOffDialog(billing, { onDone: () => reload("Ausbuchung aufgehoben.").catch(fail) });
       } else if (target.matches("[data-correct]")) {
         B.correctDialog(billing, { onDone: () => reload("Referenzdaten berichtigt.").catch(fail) });
       } else if (target.matches("[data-delete]")) {

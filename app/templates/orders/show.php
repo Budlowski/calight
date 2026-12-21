@@ -157,14 +157,14 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
             $kpis[]=['Aufgemessen',$money($totals['measuredValue']),$determinable?$percent($totals['measuredShare']).' des Vertragswerts':'aus abgeschlossenen Aufmaßen','services:lv'];
             $kpis[]=['Leistungsfortschritt',$determinable?$percent($totals['valueProgress']):'–',$determinable?'innerhalb des Vertrags, ohne Mehrmengen':'nicht bestimmbar','services:lv'];
         }
-        if($billingSummary!==null)$kpis[]=['Bereits abgerechnet',$money($billingSummary['invoicedNetTotal']),$billingSummary['invoicedComplete']?$countLabel((int)$billingSummary['counts']['booked'],'erfasste Rechnung','erfasste Rechnungen'):'bekannte Teilsumme','billing'];
+        if($billingSummary!==null)$kpis[]=['Bereits abgerechnet',$money($billingSummary['invoicedNetTotal']),$billingSummary['invoicedComplete']?$countLabel((int)($billingSummary['counts']['invoices']??$billingSummary['counts']['booked']),'erfasste Rechnung','erfasste Rechnungen'):'bekannte Teilsumme','billing'];
         if($determinable)$kpis[]=['Prognostizierter Auftragswert',$money($totals['forecastValue']),(float)$totals['overrunValue']>0?'inkl. Mehrmengen +'.$money($totals['overrunValue']):'entspricht dem Auftragswert','services:lv:overrun'];
     }elseif($commercial){
         if($reportBilling!==null&&$hasReportBilling){
             $kpis[]=['Bewertete Rapporte',$money($reportBilling['evaluatedAmount']),'davon abrechenbar '.$money($reportBilling['billableAmount']),'execution:work-reports'];
             $kpis[]=['Noch abrechenbar',$money($reportBilling['availableAmount']),'aus bewerteten Rapporten','billing'];
         }
-        if($billingSummary!==null)$kpis[]=['Bereits abgerechnet',$money($billingSummary['invoicedNetTotal']),$billingSummary['invoicedComplete']?$countLabel((int)$billingSummary['counts']['booked'],'erfasste Rechnung','erfasste Rechnungen'):'bekannte Teilsumme','billing'];
+        if($billingSummary!==null)$kpis[]=['Bereits abgerechnet',$money($billingSummary['invoicedNetTotal']),$billingSummary['invoicedComplete']?$countLabel((int)($billingSummary['counts']['invoices']??$billingSummary['counts']['booked']),'erfasste Rechnung','erfasste Rechnungen'):'bekannte Teilsumme','billing'];
     }
     if($showWork&&count($kpis)<5)$kpis[]=['Arbeitsstunden',$hours($orderHours['hours']),$planned!==null&&$planned['hours']!==null?'kalkuliert '.$hours($planned['hours']):$hours($orderHours['approvedHours']).' festgeschrieben','execution'];
     if(!$commercial&&$totals!==null)array_unshift($kpis,['Positionen begonnen',$totals['counts']['started'].' / '.$totals['counts']['positions'],($totals['counts']['complete']+$totals['counts']['overrun']).' vollständig','services:lv']);
@@ -562,5 +562,6 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
 <script src="/assets/order-employees.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/order-employees.js')) ?>" defer></script>
 <script src="/assets/order-contacts.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-contacts.js')) ?>" defer></script>
 <?php if($showBilling): ?><script src="/assets/billing-ui.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/billing-ui.js')) ?>" defer></script>
+<script src="/assets/billing-corrections.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/billing-corrections.js')) ?>" defer></script>
 <script src="/assets/order-billing.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-billing.js')) ?>" defer></script><?php endif; ?>
 <script src="/assets/order-detail.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-detail.js')) ?>" defer></script>
