@@ -1,16 +1,38 @@
 # Phase 5.5 – Abrechnung nach Aufmaß und kaufmännische Behandlung von Mengenabweichungen
 
-Stand: 21.12.2026 · Status: **Konzept zur Abstimmung**. Es gibt noch keine Implementierung und keine Migration.
+Stand: 21.12.2026 · Status: **freigegeben** (Entscheidungen D1–D18 vom 21.12.2026, Abschnitt 0). Umgesetzt ist Teilphase 5.5.1 (Abschnitt 17).
 
 Dieses Dokument ergänzt [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) und setzt dessen Abschnitte 8.5, 8.6, 22.5, 22.6 und 23.4 um.
 
 Kennzeichnung im Text:
 - **[Bestand]** ist geprüfter Code bzw. geprüfte Migration.
-- **[Vorschlag]** ist eine Empfehlung dieses Konzepts.
 - **[Abweichung]** ändert eine bisher dokumentierte Festlegung; die Begründung steht jeweils dabei.
-- **[Entscheidung Dn]** ist offen; die Liste steht in Abschnitt 16.
+- **[Dn]** verweist auf die verbindliche Entscheidung in Abschnitt 0.
 
 ---
+
+## 0. Verbindliche Entscheidungen (21.12.2026)
+
+| Nr. | Entscheidung |
+|---|---|
+| D1 | Kombiniertes Zuordnungsmodell: Vertragsposition und Preisgrundlage bestimmen die Kapazität. Die Herkunft aus den einzelnen Aufmaßbeiträgen wird zusätzlich nachvollziehbar gespeichert. |
+| D2 | Jede Mehrmengenentscheidung gilt nur für die entschiedene Menge. Später neu ausgeführte Mehrmengen brauchen eine neue Entscheidung (Regeln 4.2). |
+| D3 | „Ungeklärt“ (noch keine Entscheidung) und „In Klärung“ (bewusst zurückgestellt) werden unterschieden. Die rechnerische Wirkung ist gleich, die Bedeutung für den Anwender nicht. |
+| D4 | Die Prognose enthält nur anerkannte Mehrmengen. Ungeklärte Mehrmengen, Mehrmengen in Klärung und vorgesehene Nachtragsüberträge erscheinen separat als „möglicher zusätzlicher Auftragswert“. |
+| D5 | „Mit Mindermenge abgeschlossen“ und „Rest entfällt“ sind fachlich verschiedene Entscheidungen. Hinzu kommen „Position entfällt vollständig“ (nur ohne Ausführung) und „In Klärung“. |
+| D6 | „Nach Vertrag abrechnen“ gibt es nur für Positionen ohne Aufmaß. Die tatsächlich erbrachte Menge wird ausdrücklich bestätigt; Teilmengen sind möglich. Ein späteres erstes Aufmaß berücksichtigt bereits nach Vertrag abgerechnete Mengen (4.7). |
+| D7 | Alternativpositionen brauchen eine einmalige ausdrückliche Bestätigung der Beauftragung. |
+| D8 | Maßgeblich für den Stichtag ist das Aufmaßdatum. Der Leistungszeitraum bleibt davon unabhängig. |
+| D9 | Die Betragsausbuchung steht unter „Weitere Aktionen“; mengenbezogene Entscheidungen haben Vorrang. |
+| D10 | **Kumulative Rundung** je Vertragsposition und Preisgrundlage sowie je Quelle für Nachlass und Aufschlag. Erforderliche Rundungsausgleiche werden ausgewiesen. Abweichungen zur Buchhaltung werden über die Differenzarten aus 5.3.1 behandelt (4.6). **[Abweichung von der früheren Empfehlung]** |
+| D11 | Bei extern erstellten kumulierten Rechnungen werden kumulierter Leistungsstand, berücksichtigte frühere Rechnungen und aktueller Rechnungsbetrag strukturiert gespeichert. Nur der aktuelle Betrag wirkt als Erlös (4.8). |
+| D12 | Nachträgliche Zuordnung über eine Schwestertabelle (`billing_position_allocations`). |
+| D13 | Kennzahlenzeile mit sechs Werten: Auftragswert netto · Aufgemessen · Leistungsfortschritt · Jetzt abrechenbar · Bereits abgerechnet · Prognostizierter Auftragswert. „Jetzt abrechenbar“ führt zur Leistungsauswahl. Kompakte Optik und responsive Darstellung (umgesetzt mit 5.5.5). |
+| D14 | Differenzen bei nachträglichen Zuordnungen werden über die Differenzarten aus 5.3.1 eingeordnet. Es gibt keine automatische Deutung als Nachlass. |
+| D15 | Vor der Vorbereitung einer weiteren Abrechnung werden betroffene Rechnungen ohne vollständige Zuordnung mit ihren Beträgen, möglichen Überschneidungen und einer direkten Zuordnungsmöglichkeit gezeigt. Ungeklärte Überschneidungen brauchen eine Bestätigung mit Eintrag im Verlauf; eine eindeutig festgestellte Doppelabrechnung wird gesperrt (8.6). |
+| D16 | Mehrmengen über Nachtrag werden ausdrücklich auf eine Nachtragsposition übertragen, mit nachvollziehbarer Verknüpfung (4.4). |
+| D17 | Ein abweichender Einheitspreis für Mehrmengen ist auch ohne Nachtrag zulässig, mit Pflichtbegründung und optionaler Referenz auf die Vereinbarung. Vertragspreis und Kalkulation bleiben unverändert. |
+| D18 | Reihenfolge: 5.5.1 Mengenmodell und Mengenentscheidungen · 5.5.2 Abrechnung aus Aufmaßen (Teilmengen, kumulierte Abrechnung, Reservierungen, gemischte Quellen) · 5.5.3 Korrekturaufmaße und Positionsfreigaben · 5.5.4 Nachträgliche Leistungszuordnung · 5.5.5 Abrechnungsstand, Kennzahlen, Handlungsbedarf · 5.5.6 Durchgängige Integrationstests und Praxisabnahme. Schutzmechanismen kommen mit der jeweils betroffenen Funktion: 5.5.2 darf keine ungeschützten Abrechnungen ermöglichen, auch nicht vor 5.5.3. |
 
 ## 1. Bestandsanalyse
 
@@ -36,17 +58,17 @@ Kennzeichnung im Text:
    - Sobald Mehrmengen abgerechnet werden, wird er negativ bzw. falsch. Praxisfall: 4.936,08 − 4.949,14 = −13,06 €, obwohl 454,20 € Vertragsleistung noch offen sind.
    - Ab 5.5 muss er **positionsbasiert** sein (Abschnitt 4.3). Die Erlösformel bleibt nur als Rückfall für Beträge ohne Leistungszuordnung bestehen. **[Abweichung von 24.3]**
 2. **Die Ausbuchung „Betrag gegen den Vertrag“ vermischt Sachverhalte.** Ein reiner Betrag kann heute „entfallen“, „ausgeführt, aber nicht berechnet“ oder „Nachlass“ bedeuten. Im Bestand sind diese Fälle nicht unterscheidbar.
-   - Vorschlag: Ab 5.5 bucht man positionsbezogen aus. Der reine Betrag bleibt für Bestandsfälle und Regie lesbar und nutzbar, wird in der Oberfläche aber nachrangig angeboten. **[Entscheidung D9]**
+   - Entschieden (D9): Ab 5.5 bucht man positionsbezogen aus. Der reine Betrag bleibt für Bestandsfälle und Regie lesbar und nutzbar, wird in der Oberfläche aber nachrangig angeboten. **[D9]**
 3. **Die Aufmaß-Nettosumme ist kein Abrechnungsbetrag.** `measurements.net_total` rundet den anteiligen Nachlass je Aufmaß (Risiko 16.4). Die Abrechnung verwendet daher **nie** `net_total`, sondern ausschließlich Mengen × EP und die kumulative Nachlassregel (Abschnitt 4.6).
 4. **E3 „Erbracht = Maximum aus aufgemessener und vereinbarter Menge“** (8.5) widerspricht den Mindermengenentscheidungen. Liegt ein Aufmaß von 20 m vor, wären nach dieser Regel trotzdem 80 m „erbracht“.
-   - Vorschlag: „Nach Vertrag abrechnen“ ist eine ausdrückliche Mengenerklärung **nur für Positionen ohne jedes Aufmaß** (typisch Pauschalen). Sobald ein Aufmaß existiert, gilt das Aufmaß. **[Abweichung von 8.5, Entscheidung D6]**
+   - Entschieden (D6): „Nach Vertrag abrechnen“ ist eine ausdrückliche Mengenerklärung **nur für Positionen ohne jedes Aufmaß** (typisch Pauschalen). Sobald ein Aufmaß existiert, gilt das Aufmaß. **[Abweichung von 8.5, D6]**
 5. **22.5 sieht „Nachtrag erforderlich“ als Endzustand vor.** Damit ist offen, wie die bereits aufgemessene Menge in den Nachtrag gelangt, ohne erneut aufgemessen zu werden.
-   - Vorschlag: eine ausdrückliche **Übertragung** der Mehrmenge auf eine Nachtragsposition (Abschnitt 4.4). **[Präzisierung]**
-6. **22.6 Nr. 3 („`billing_allocations` mit eigener Positionsreferenz“) ist so nicht umsetzbar.** Die Rapportspalten sind `NOT NULL` und an etwa zehn Trigger gebunden; ein Neuaufbau der Tabelle wäre riskanter als eine Schwestertabelle. **[Abweichung, Entscheidung D12]**
+   - Entschieden (D16): eine ausdrückliche **Übertragung** der Mehrmenge auf eine Nachtragsposition (Abschnitt 4.4). **[Präzisierung]**
+6. **22.6 Nr. 3 („`billing_allocations` mit eigener Positionsreferenz“) ist so nicht umsetzbar.** Die Rapportspalten sind `NOT NULL` und an etwa zehn Trigger gebunden; ein Neuaufbau der Tabelle wäre riskanter als eine Schwestertabelle. **[Abweichung, D12]**
 7. **Die Prognose zählt heute jede Mehrmenge mit.** Das ist bei ungeklärten oder nicht berechneten Mehrmengen falsch.
-   - Vorschlag: Die Prognose zählt nur anerkannte Mehrmengen. Ungeklärte Mehrmengen erscheinen getrennt als „möglich“. **[Abweichung von 22.2, Entscheidung D4]**
+   - Entschieden (D4): Die Prognose zählt nur anerkannte Mehrmengen. Ungeklärte Mehrmengen erscheinen getrennt als „möglich“. **[Abweichung von 22.2, D4]**
 8. **Es gibt zwei Wege zu „ausgeführt, nicht berechnet“.** Gemeint sind die Mehrmengenentscheidung „nicht berechnen“ und die Ausbuchung.
-   - Vorschlag: Es gibt nur einen Speicherort. Die Entscheidung „nicht berechnen“ erzeugt atomar eine positionsbezogene Ausbuchung, und die Kennzahl „nicht berechnet“ stammt nur aus `write_off`-Zeilen. So entsteht keine doppelte Wahrheit.
+   - Umgesetzt (5.5.1): Es gibt nur einen Speicherort. Die Entscheidung „nicht berechnen“ erzeugt atomar eine positionsbezogene Ausbuchung, und die Kennzahl „nicht berechnet“ stammt nur aus `write_off`-Zeilen. So entsteht keine doppelte Wahrheit.
 
 ### 1.3 Unnötige Komplexität, die vermieden werden sollte
 
@@ -80,7 +102,7 @@ Ungeklärte Mehrmengen, Mehrmengen „über Nachtrag“ und entfallene Mengen ha
 
 Der **Verbrauch** belastet immer genau einen Topf und, für die Nachvollziehbarkeit, einen oder mehrere **Aufmaßbeiträge**. Die verbindliche Prüfung erfolgt je Position und Topf; die Aufmaßbeiträge sind eine zweite, schwächere Prüfebene (Abschnitt 5.4).
 
-**Empfehlung zum Zuordnungsmodell (Anforderung 7):**
+**Zuordnungsmodell (Anforderung 7, entschieden D1):**
 
 | Modell | Vorteile | Nachteile |
 |---|---|---|
@@ -130,117 +152,195 @@ Grundsatz: **Gespeichert werden nur Ereignisse** (Aufmaßzeilen, Entscheidungen,
 | Nr. | Invariante | Durchsetzung |
 |---|---|---|
 | I1 | A ≥ 0 je Position | [Bestand] `assertNotBelowZero` |
-| I2 | Jede ausgeführte Einheit gehört zu höchstens einem Topf; eine Mehrmenge wird nie zugleich anerkannt, übertragen oder nicht berechnet. | Σ Mehrmengenentscheidungen ≤ M zum Entscheidungszeitpunkt (Dienst); die Deckelung erfolgt in der Berechnung, falls M später sinkt. |
-| I3 | R + B + N ≤ Kapazität je Topf beim **Erhöhen** des Verbrauchs (Vorbereiten, Nacherfassen mit Positionen, Zuordnen, Ausbuchen, Wiederbelasten) | Dienst unter `BEGIN IMMEDIATE` plus Trigger (Muster 0069/0071) |
-| I4 | Sinkt die Kapazität nachträglich (Korrekturaufmaß, geänderte Entscheidung), wird nichts automatisch geändert. Die Differenz erscheint als **Überabrechnung**. | Berechnung plus Handlungsbedarf |
-| I5 | Σ Aufmaßanteile einer Zeile = Zeilenmenge; Σ Anteile je Aufmaßbeitrag ≤ Nettomenge des Beitrags (mit seinen Korrekturen) | Dienst plus Trigger |
+| I2 | Jede ausgeführte Mehreinheit gehört zu höchstens einer Entscheidung. Die Summe aller wirksamen Mehrmengenentscheidungen übersteigt nie die tatsächlich vorhandene Mehrmenge. | Dienst beim Entscheiden (unter `BEGIN IMMEDIATE`); Kürzungsregel 4.2 bei sinkender Mehrmenge |
+| I3 | R + B + N ≤ Kapazität je Topf, wenn der Verbrauch **erhöht** wird (Vorbereiten, Nacherfassen mit Positionen, Zuordnen, Ausbuchen, Wiederbelasten) | Dienst unter `BEGIN IMMEDIATE` plus Trigger (Muster 0069/0071), ab 5.5.2 |
+| I4 | Sinkt die Kapazität nachträglich (Korrekturaufmaß, geänderte Entscheidung), wird nichts automatisch geändert. Die Differenz erscheint als **Überabrechnung** bzw. als Konflikt. | Berechnung plus Handlungsbedarf |
+| I5 | Σ Aufmaßanteile einer Zeile = Zeilenmenge; Σ Anteile je Aufmaßbeitrag ≤ Nettomenge des Beitrags | Dienst plus Trigger (5.5.2) |
 | I6 | Erlös entsteht nur aus Belegen (σ-Regel). Entscheidungen, Zuordnungen und Anteile erzeugen nie Erlös. | [Bestand] `BillingCalculator` |
-| I7 | Historische Belege, Aufmaße und Entscheidungen sind unveränderlich. Änderungen sind neue Ereignisse (Ablösung, Korrektur, Freigabe). | Trigger |
-| I8 | Eine Mehrmengenentscheidung gilt nur für die Menge, die sie nennt; spätere Mehrmengen sind wieder ungeklärt. | Mengenbezug der Entscheidung |
+| I7 | Historische Belege, Aufmaße und Entscheidungen sind unveränderlich. Änderungen sind neue Ereignisse (Ablösung, Korrektur, Freigabe). | Trigger (`order_quantity_decisions` ab 0073) |
+| I8 | Eine Mehrmengenentscheidung gilt nur für ihre Menge. Neu ausgeführte Mehrmengen sind wieder ungeklärt (4.2). | Ereignisfolge je Position |
 | I9 | Eine Freigabe macht höchstens so viel verfügbar, wie die Kapazität hergibt. Entfallene oder herauskorrigierte Mengen werden durch eine Rechnungskorrektur nie verfügbar. | Folgt aus „verfügbar = Kapazität − …“ |
 | I10 | Monetäre Abschläge verbrauchen keine Mengen. | [Bestand] `progress_amount` |
+| I11 | Je Position und Preisgrundlage gilt: Σ wirksame Zeilenbeträge = rund(Σ wirksame Menge × Preis). Dasselbe gilt je Quelle für den Nachlass bzw. Aufschlag (4.6). | Betragsermittlung gegen die Summe der bereits wirksamen Beträge (ab 5.5.2) |
+| I12 | Keine negative Restmenge und keine doppelte Zählung: Entfallene Mengen werden höchstens bis „vereinbart − ausgeführt“ wirksam, Überträge zählen genau einmal (Ursprung oder Nachtrag). | Berechnung (Deckelung) plus Bestätigung beim Aufmaßabschluss (4.5) |
 
-### 4.2 Reihenfolge innerhalb einer Position
+### 4.2 Mehrmengen über die Zeit: neue Leistung, Korrektur und Gegenkorrektur
 
-- Verbrauch ohne ausdrückliche Topfwahl belastet zuerst den Topf **Vertrag**, dann die anerkannten Mehrmengen nach Entscheidungsdatum.
-- Mehrmengen zum **abweichenden** Preis werden nie stillschweigend gefüllt. Sie erscheinen als eigene Auswahlzeile.
+Grundlage ist die **Ereignisfolge je Position**: abgeschlossene Aufmaße in Abschlussreihenfolge und Entscheidungen in Anlagereihenfolge, bei gleichem Zeitpunkt das Aufmaß zuerst. Daraus folgen drei Regeln:
+
+| Ereignis | Erkennung | Wirkung auf Entscheidungen |
+|---|---|---|
+| **Neue Leistung** | positive Menge in einem regulären Aufmaß | Keine. Eine dadurch entstehende zusätzliche Mehrmenge ist **ungeklärt**, auch wenn früher eine Anerkennung gekürzt wurde. |
+| **Korrektur** | negative Menge (in einem Korrekturaufmaß) | Sinkt die Mehrmenge unter die Summe der wirksamen Entscheidungen, wird die Differenz **gekürzt** und die Kürzung mit dem auslösenden Aufmaß gespeichert (berechnet, nicht als Datensatz). |
+| **Ausdrückliche Gegenkorrektur** | positive Menge in einem **Korrekturaufmaß** | Hebt zuvor gekürzte Mengen wieder auf, jüngste Kürzung zuerst, höchstens bis zur ursprünglichen Entscheidungsmenge und zur vorhandenen Mehrmenge. Ein darüber hinausgehender Rest ist ungeklärt. |
+
+**Welche Entscheidung zuerst gekürzt wird:**
+1. zuerst Mengen „In Klärung“ (keine kaufmännische Wirkung);
+2. danach die übrigen Entscheidungen in umgekehrter Anlagereihenfolge, die jüngste zuerst.
+
+Begründung: Ältere Entscheidungen sind meist schon mit dem Kunden abgestimmt und eher abgerechnet; eine Kürzung trifft so zuerst die zuletzt getroffene Festlegung. Eine Kürzung von „Nicht berechnen“ (Ausbuchung) oder eines wirksamen Nachtragsübertrags ist ein **Konflikt** und erscheint im Handlungsbedarf. Die Belege bleiben unverändert (I4).
+
+**Beispiel 3.1** (300 m vereinbart):
+1. 350 m aufgemessen, 50 m anerkannt.
+2. Korrektur −20 m: wirksam anerkannt 30 m (Kürzung 20 m).
+3. Später +20 m in einem regulären Aufmaß: Mehrmenge 50 m, anerkannt 30 m, **ungeklärt 20 m**.
+
+Wären die +20 m eine Gegenkorrektur (Korrekturaufmaß), wären wieder 50 m anerkannt.
 
 ### 4.3 Kennzahlen auf Auftragsebene (neu bzw. geändert)
 
-| Kennzahl | Formel |
-|---|---|
-| Ursprünglicher Auftragswert / Nachträge / Aktueller Auftragswert | unverändert [Bestand] |
-| Entfallene Leistungen | Σ entfallene Mengen × EP (mit anteiligem Nachlass der Quelle) |
-| **Bereinigter Auftragswert** | aktueller Auftragswert − entfallene Leistungen (Anzeigewert; der Vertrag selbst bleibt unverändert) |
-| Aufgemessen | unverändert [Bestand] |
-| Anerkannte Mehrmengen | Σ Töpfe „Mehrmenge, anerkannt“ zum jeweiligen Preis |
-| Ungeklärte Mehrmengen | Σ ungeklärt × EP |
-| **Jetzt abrechenbar** | Σ verfügbar × Preis über alle Töpfe (+ verfügbare Rapportleistungen, getrennt ausgewiesen) |
-| Reserviert / Abgerechnet / Nachlässe / Ausbuchungen | wie bisher; abgerechnet zusätzlich aufgeteilt in „Vertrag“ und „Mehrmengen“ |
-| **Restlicher Auftragswert** **[Abweichung von 24.3]** | bereinigter Auftragswert − Wert des abgerechneten und nicht berechneten Vertragstopfs − Nachlässe − nicht zugeordnete Rechnungsbeträge, mindestens 0. Der Wert ist nur „exakt“, wenn alle Rechnungen zugeordnet sind; sonst wird er als „bekannte Teilsumme“ gekennzeichnet (8.3). |
-| **Prognostizierter Auftragswert** **[Abweichung von 22.2]** | bereinigter Auftragswert + anerkannte Mehrmengen + ausgeführte Bedarfs-/Alternativpositionen; dazu „zuzüglich möglicher ungeklärter Mehrmengen X €“ [D4] |
-| Leistungsfortschritt | unverändert (innerhalb / Vertragswert), zusätzlich „bereinigt“ = innerhalb / bereinigter Auftragswert (22.5) |
+| Kennzahl | Formel | Phase |
+|---|---|---|
+| Ursprünglicher Auftragswert / Nachträge / Aktueller Auftragswert | unverändert [Bestand] | – |
+| Aufgemessen | unverändert, physische Ausführung zu Vertragspreisen [Bestand] | – |
+| Entfallene Leistungen | Σ wirksam entfallene Mengen × EP, anteiliger Nachlass der Quelle | 5.5.1 |
+| **Bereinigter Auftragswert** | aktueller Auftragswert − entfallene Leistungen (Anzeigewert; der Vertrag bleibt unverändert) | 5.5.1 |
+| Anerkannte Mehrmengen | Σ zum Vertrags-EP (mit anteiligem Nachlass) + Σ zu abweichendem EP (ohne Nachlass) | 5.5.1 |
+| Möglicher zusätzlicher Auftragswert | ungeklärt + in Klärung + vorgesehene, noch nicht wirksame Nachtragsüberträge, je zum Vertrags-EP | 5.5.1 |
+| Nicht berechnete Mehrmengen | Σ Entscheidungen „nicht berechnen“ (Wert der Ausbuchung) | 5.5.1 |
+| **Prognostizierter Auftragswert** **[Abweichung von 22.2]** | bereinigter Auftragswert + anerkannte Mehrmengen + ausgeführte Bedarfspositionen + ausgeführte, als beauftragt bestätigte Alternativpositionen | 5.5.1 |
+| Leistungsfortschritt | unverändert (innerhalb / Vertragswert); zusätzlich „bereinigt“ = innerhalb / bereinigter Auftragswert | 5.5.1 |
+| **Jetzt abrechenbar** | Σ verfügbar × Preis über alle Töpfe (+ verfügbare Rapportleistungen, getrennt ausgewiesen) | 5.5.2/5.5.5 |
 
-### 4.4 Mehrmenge über Nachtrag
+**Restwerte (3.4/3.5) – zwei Ebenen, ohne Doppelzählung:**
 
-1. Die Entscheidung „über Nachtrag“ nennt eine Menge, zum Beispiel 18 Stk. Damit wird diese Menge auf der Ursprungsposition als „Übertrag ausstehend“ geführt; sie ist dort nicht abrechenbar und nicht mehr ungeklärt.
-2. Aus dem Dialog heraus kann ein **Nachtragsentwurf mit vorbelegter Position** angelegt werden (Text, Einheit, Menge, Vorschlagspreis = EP). Der Angebotseditor wird nicht verändert; Calight übergibt nur Startdaten über den bestehenden Anlageweg.
-   - Ob der bestehende Nachtragsweg eine Vorbelegung ohne Änderung des Editors zulässt, ist vor 5.5.1 zu prüfen. Alternative: Der Nachtrag wird manuell erstellt und die Position anschließend verknüpft.
-3. Nach Annahme des Nachtrags verknüpft der Anwender die Entscheidung mit der Nachtragsposition (Schlüssel `addendum:…`). Ab dann gilt:
-   - Die Nachtragsposition hat **ausgeführt = übertragene Menge + eigene Aufmaße**.
-   - Die Ursprungsposition hat **Mehrmenge = A − V − übertragen**.
-4. Die Restmengenübernahme im Aufmaß berücksichtigt den Übertrag. Die Nachtragsposition gilt also als ausgeführt, und eine doppelte Erfassung wird mit einem Hinweis verhindert.
-5. Die Prognose zählt die Menge genau einmal, nämlich über den Nachtragswert.
+| Größe | Formel | Praxis M (Abschlag 2.000 €) |
+|---|---|---:|
+| Noch auszuführender Vertragsumfang | bereinigter Auftragswert − innerhalb ausgeführt | 454,20 |
+| Ausgeführt, noch nicht mengenbezogen abgerechnet | Σ (Kapazität Vertragstopf − verbraucht) × EP | 4.481,88 |
+| Noch nicht verrechnete Abschläge | wirksame Abschläge − verrechnet [Bestand] | 2.000,00 |
+| Nach Abschlagsverrechnung aktuell abrechenbar | max(ausgeführt, nicht abgerechnet − offene Abschläge, 0) + Abschlagsüberhang getrennt [Bestand 8.4a] | 2.481,88 |
+| **Restlicher Vertragsumfang (Leistung)** | bereinigter Auftragswert − Vertragswert der abgerechneten und ausgebuchten **Vertragsmengen** − nicht zugeordnete Rechnungsbeträge (Rückfall) | 4.936,08 |
+| **Verbleibender finanzieller Vertragswert** | (bereinigter Auftragswert + abgerechnete anerkannte Mehrmengen) − Erlös − Nachlässe − Betragsausbuchungen | 2.936,08 |
 
-### 4.5 Mindermenge und Entfall
+Regeln gegen Doppelzählung (3.5):
+- Sind Positionen zugeordnet, ist ihr Vertragswert verbraucht. Ein Nachlass auf diese Rechnung mindert **nur** den finanziellen Wert, nie zusätzlich den Leistungsrest.
+  - Beispiel: Vertrag 2.000 €, Leistungen von 1.000 € zugeordnet, Rechnung 900 €, Nachlass 100 €. Restlicher Vertragsumfang = 2.000 − 1.000 = **1.000 €**; finanziell 2.000 − 900 − 100 = **1.000 €**.
+- Angebotsnachlässe stecken bereits im Auftragswert; Positionswerte enthalten den anteiligen Nachlass der Quelle (I11) und werden nicht erneut abgezogen.
+- Korrekturbelege wirken nur über ihren Erlös. Freigaben geben den Vertragswert der freigegebenen Menge zurück. Ersatzrechnungen übernehmen den Verbrauch (5.3.1), es entsteht keine zweite Belastung.
+- Mengenbezogene Ausbuchungen verbrauchen Vertragswert, aber keinen Erlös. Ausbuchungen von Mehrmengen mindern den Vertragsrest nicht (umgesetzt in 5.5.1, `billing_lines.quantity_decision_id`).
+- Eine bewusst offene Teilabrechnungsdifferenz (5.3.1 „Teilabrechnung“) bleibt finanziell offen.
+- **Keine Begrenzung auf 0 €, die Fehler verdeckt:** Ein negativer Wert erscheint als „über Vertrag berechnet“ bzw. „Überabrechnung“ mit Betrag und Handlungsbedarf, nie als 0 € ohne Hinweis.
 
-- Mögliche Entscheidungen je Position: *noch auszuführen* (Standard, kein Eintrag nötig) · *mit Mindermenge abgeschlossen* · *Rest entfällt* · *in Klärung*.
-- „Position entfällt vollständig“ ist „Rest entfällt“ bei A = 0 und braucht keine eigene Art. [D5]
-- Wirkung von *mit Mindermenge abgeschlossen* und *Rest entfällt*:
-  - Die betroffene Menge (V − A zum Entscheidungszeitpunkt) zählt nicht mehr als offen.
-  - Sie senkt den **bereinigten**, nicht den ursprünglichen Auftragswert.
-  - Die Position gilt beim Abschluss als erledigt.
-- **Wiederaufnahme:** Eine neue Entscheidung „noch auszuführen“ löst die vorherige ab. Wird eine Position nach Entfall trotzdem aufgemessen, verlangt der Aufmaßabschluss eine Bestätigung („Position war als entfallen entschieden“). Die Entscheidung bleibt bestehen; in diesem Fall erscheint ein Handlungsbedarf.
-- **Abgrenzung:**
-  - *entfallen* = nicht ausgeführt;
-  - *nicht berechnet* = ausgeführt, ohne Erlös (Ausbuchung);
-  - *Nachlass* = ausgeführt und berechnet, Erlös gemindert (Korrektur oder Differenzart).
+Die bestehende erlösbasierte Formel (24.3) bleibt bis 5.5.5 unverändert in Gebrauch. Nur Ausbuchungen von Mehrmengen sind ab 5.5.1 ausgenommen.
 
-### 4.6 Rundung
+### 4.4 Mehrmenge über Nachtrag (D16)
 
-- **Zeilenbetrag = Menge × EP, HalfUp auf Cent**, genau wie im Aufmaß und wie es jede Buchhaltungssoftware je Zeile rechnet.
-- Bei EP mit zwei Nachkommastellen und Mengen mit höchstens zwei Nachkommastellen bleibt ein Restfehler möglich. Er entsteht, wenn Teilmengen Bruchteile von Cent erzeugen (Beispiel: 0,125 m × 3,29 €).
-- Vorschlag: **Kumulative Zeilenrundung je Position und Topf.** Betrag dieser Zeile = rund(bisher + jetzt × EP) − rund(bisher × EP). Der angezeigte EP bleibt unverändert; ist der Betrag dadurch um 1 Cent vom Produkt verschieden, wird das ausgewiesen.
-- Alternative: Zeilenrundung ohne Ausgleich; Centdifferenzen werden über die Differenzart „Rundungsdifferenz“ (≤ 0,05 €) erledigt. [D10]
-- **Nachlass/Aufschlag der Quelle** wird kumulativ berechnet (8.5, bereits festgelegt): Nachlass dieser Abrechnung = anteiliger Nachlass auf (bisher + jetzt) abgerechnete Normalpositionen der Quelle − bisher gewährter Nachlass. Er erscheint als eigene Zeile je Quelle (`amount_correction` mit Bezug auf die Quelle, siehe 5.2).
-- Die Summe aller Teilabrechnungen ist damit bei gleichem Umfang centgleich mit einer Gesamtabrechnung. Abweichungen zu `measurements.net_total` werden erklärt, nicht ausgeglichen (16.4).
+**Prüfung Vorbelegung:** `OrderService::createChangeOrder` legt über `OfferService::createChangeOrder` einen leeren Nachtragsentwurf an. Eine vorbelegte Position müsste ein vollständiges, validiertes Angebotsdokument mit Kalkulationsdaten erzeugen. Das gehört in die Angebotsdatenhaltung und würde deren Regeln berühren.
+- Entscheidung für 5.5.1: **manuelle Nachtragserstellung** über den bestehenden Weg („Nachtrag anlegen“, Titel vorbelegt) mit anschließender **Verknüpfung**.
+- Der Angebotseditor bleibt unverändert.
 
-### 4.7 Bedarfs-, Alternativ- und Pauschalpositionen
+Zustände eines Übertrags (abgeleitet, nicht gespeichert):
 
-- **Bedarf:** abrechenbar nach Aufmaß zum EP, ohne Mehrmengenentscheidung, ohne Nachlass (wie im Angebot).
-- **Alternative:** abrechenbar nur, wenn ausgeführt. Ob eine aufgemessene Alternative ohne Bestätigung abrechenbar ist, ist offen. [D7]
-- **Pauschale (psch):** normale Menge; „nach Vertrag“ (E3) nur ohne Aufmaß.
-- **Negative Positionen** (z. B. Gutschriftpositionen im Angebot): abrechenbar mit Vorzeichen; eine Abrechnung darf in Summe nicht negativ werden (Bestandsregel).
+| Zustand | Bedingung | Wirkung |
+|---|---|---|
+| Übertrag vorgesehen | Entscheidung „über Nachtrag“ ohne Verknüpfung | nicht abrechenbar, nicht ungeklärt, „möglich“ in der Prognose |
+| Nachtrag im Entwurf / abgegeben | verknüpft mit einem Nachtrag, der noch nicht angenommen ist | wie oben |
+| Nachtrag angenommen, Position fehlt | Nachtrag angenommen, Zielposition noch nicht verknüpft | wie oben, Handlungsbedarf „Position verknüpfen“ |
+| **Übertrag wirksam** | verknüpft mit einer Position eines angenommenen Nachtrags | Menge zählt als ausgeführte Menge der Nachtragsposition, nicht mehr als Mehrmenge der Ursprungsposition |
+| Nachtrag abgelehnt | verknüpfter Nachtrag abgelehnt | Übertrag unwirksam; die Menge ist wieder **ungeklärt**, Handlungsbedarf „neu entscheiden“ |
+| Übertrag aufgehoben | Ablösung durch „Aufheben“ oder eine andere Entscheidung | Menge frei für neue Entscheidung |
 
-### 4.8 Abschlags-, Teil-, kumulierte und Schlussrechnung
+Regeln:
+- **Teilübertrag** ist möglich, weil die Entscheidung mengenbezogen ist.
+- Der **abweichende Preis** der Nachtragsposition gilt für die übertragene Menge. Aufgemessen bleibt physisch bewertet, das heißt zum Nachtrags-EP, soweit übertragen.
+- **Keine Neuerfassung:** Die Nachtragsposition gilt in Höhe des wirksamen Übertrags als ausgeführt. Restmengen im Aufmaß berücksichtigen das; die physische Ausführung bleibt im ursprünglichen Aufmaß nachvollziehbar (Positionsdetails zeigen „davon x übertragen auf …“).
+- **Keine Doppelzählung:**
+  - Auftragswert enthält den Nachtrag einmal.
+  - Ursprungsposition: Mehrmenge − Übertrag.
+  - Nachtragsposition: eigene Aufmaße + Übertrag.
+  - Prognose: der Nachtrag über den Auftragswert, nicht zusätzlich als Mehrmenge.
+- **Korrekturaufmaß nach Übertrag:** Kürzungsregel 4.2. Eine Kürzung eines wirksamen Übertrags ist ein Konflikt (Handlungsbedarf), sie ändert den Nachtrag nicht.
+
+### 4.5 Mindermenge, Entfall und Wiederaufnahme (D5)
+
+Entscheidungen je Position:
+- *Noch auszuführen*: Standard ohne Eintrag; ausdrücklich gewählt hebt er eine frühere Entscheidung auf.
+- *Mit Mindermenge abgeschlossen*
+- *Rest entfällt*
+- *Position entfällt vollständig*: nur bei A = 0.
+- *In Klärung*
+
+Die Menge ist ein Snapshot von V − A zum Entscheidungszeitpunkt.
+
+Wirkung:
+- *mit Mindermenge abgeschlossen* und *entfällt* senken den offenen Rest und den **bereinigten** Auftragswert. Der Vertrag bleibt unverändert.
+- *In Klärung* hat keine rechnerische Wirkung, erscheint aber getrennt.
+- Laufende Ausführung erzeugt keine Warnung. Erst bei operativ abgeschlossenem Auftrag erscheint der Hinweis „Restleistungen ohne Entscheidung“.
+
+**Wiederaufnahme (3.2):** Ein Aufmaß, das eine entfallene Position bzw. einen entfallenen Rest wieder ausführt, wird beim Abschluss angehalten mit dem Hinweis „Position x war als entfallen entschieden“. Nach ausdrücklicher Bestätigung legt der Abschluss in derselben Transaktion eine **neue Entscheidung** an:
+- Sie löst die alte ab und behält dieselbe Art, mit der neuen Restmenge max(V − A, 0).
+- Ist kein Rest mehr vorhanden, gilt „noch auszuführen“.
+- Begründung: „Wiederaufnahme bestätigt mit Aufmaß …“, mit Bezug auf das Aufmaß.
+
+Beispiel: 80 m vereinbart, 20 m ausgeführt, 60 m entfallen; später +30 m → nach Bestätigung entfallen 30 m, offen 0 m, ausgeführt 50 m. Historische Entscheidungen bleiben erhalten. Rechnerisch wird ohnehin auf max(V − A, 0) gedeckelt, sodass keine negativen Reste entstehen (I12).
+
+### 4.6 Rundung (D10)
+
+- **Kumulativ je Position und Preisgrundlage:** Betrag einer neuen Verbrauchszeile = rund(Σ wirksame Menge nachher × Preis) − Σ bereits wirksame Zeilenbeträge dieses Topfs.
+  - Beispiel: 0,50 m × 3,29 € = **1,65 €**; weitere 0,50 m = rund(1,00 × 3,29) − 1,65 = **1,64 €** (Rundungsausgleich −0,01 €, ausgewiesen). Gesamt 3,29 €.
+- Weil gegen die **Summe der wirksamen Beträge** (nicht gegen rund(bisher × Preis)) gerechnet wird, gleichen sich verworfene Vorbereitungen, Stornos, Korrekturen mit Freigabe und jede Abrechnungsreihenfolge selbst aus.
+  - Eine verworfene Reservierung ist nicht mehr wirksam.
+  - Eine Freigabe erhält den Betrag Σ wirksam vorher − rund(Menge nachher × Preis).
+  - Eine Ersatzrechnung übernimmt die Beträge.
+- **Nachlass/Aufschlag je Quelle** ebenso: Anteil dieser Abrechnung = rund(Faktor × Σ wirksame Normalpositionswerte der Quelle nachher) − Σ bereits wirksame Nachlasszeilen der Quelle.
+- Ausgleich sichtbar: Weicht ein Zeilenbetrag von Menge × EP ab, zeigt die Zeile „inkl. Rundungsausgleich ±0,01 €“.
+- Abweichungen der externen Buchhaltung: Differenzarten aus 5.3.1 (Rundungsdifferenz bis 0,05 €).
+- Dezimalarithmetik: `BigDecimal`, HalfUp, keine Fließkommazahlen.
+
+### 4.7 Bedarfs-, Alternativ- und Pauschalpositionen; nach Vertrag (D6, D7)
+
+- **Bedarf:** abrechenbar nach Aufmaß zum EP, ohne Mehrmengenentscheidung, ohne Nachlass.
+- **Alternative:** abrechenbar und prognosewirksam erst nach der einmaligen Bestätigung „Beauftragung bestätigt“ (Entscheidung `alternative/commissioned`, 5.5.1).
+- **Pauschale / nach Vertrag:** nur für Positionen ohne Aufmaß. Die erbrachte Menge (auch Teilmenge) wird ausdrücklich bestätigt; die Bestätigung ist die Abrechnungszeile mit `pricing_basis = contract` (5.5.2).
+  - **Späteres erstes Aufmaß:** Ausgeführt ist dann das Aufmaß. Bereits nach Vertrag verbrauchte Mengen bleiben Verbrauch.
+  - Beispiel: 100 m nach Vertrag abgerechnet, später 110 m aufgemessen → 100 m abgerechnet, verfügbar 0, **10 m Mehrmenge ungeklärt**.
+  - Umgekehrt: 100 m nach Vertrag abgerechnet, später 90 m aufgemessen → Kapazität 90, verbraucht 100 → **Überabrechnung 10 m** (Handlungsbedarf, Korrektur mit Freigabe nach 5.5.3).
+  - Ab dem ersten Aufmaß ist „nach Vertrag“ für die Position nicht mehr wählbar.
+- **Negative Positionen:** mit Vorzeichen; eine Abrechnung darf in Summe nicht negativ werden.
+
+### 4.8 Abschlags-, Teil-, kumulierte und Schlussrechnung (D11)
 
 | Art | Verbraucht Mengen | Bemerkung |
 |---|---|---|
-| Abschlag (`progress`) | nein | Betrag; wird erst durch `progress_deduction` verrechnet [Bestand] |
-| Teilrechnung (`partial`/`invoice`) | ja, Zuwachs | Standard in 5.5 |
-| Kumulierte Rechnung | ja, **nur Zuwachs** | Darstellung „Gesamtstand − bisher berechnet“; Verbrauch = Gesamtstand − bereits verbraucht |
-| Schlussrechnung (`final`) | ja, Rest | **5.6**; das Datenmodell aus 5.5 reicht aus (Töpfe, Verbrauch, offene Abschläge) |
+| Abschlag (`progress`) | nein | Betrag; Verrechnung erst durch `progress_deduction` [Bestand] |
+| Teilrechnung (`partial`/`invoice`) | ja, Zuwachs | Standard in 5.5.2 |
+| Kumulierte Rechnung | ja, **nur Zuwachs** | Darstellung „Gesamtstand − bisher berechnet“ |
+| Schlussrechnung (`final`) | ja, Rest | Phase 5.6 auf Basis der Töpfe und offenen Abschläge |
 
-**Extern erstellte kumulierte Rechnung:**
-- Erfasst wird der **tatsächlich geforderte** Betrag (Gesamtstand − frühere Rechnungen). Dieser bestimmt den Erlös.
-- Zugeordnet werden nur Mengen, die noch nicht verbraucht sind. Im Zuordnungsdialog gibt es dafür die Schaltfläche „Gesamtstand übernehmen“: Sie schlägt Gesamtstand − bereits verbraucht vor.
-- Optional kann der ausgewiesene Gesamtbetrag als Information gespeichert werden. [D11]
-- Abziehen erfolgt nur dort; Calight bucht nie zweimal.
+**Extern kumulierte Rechnung:** Neue Felder an `billings` (5.5.2):
+- `cumulative_net_total`: ausgewiesener Gesamtleistungsstand;
+- `cumulative_previous_net_total`: berücksichtigte frühere Rechnungsbeträge.
 
----
+`external_net_total` bleibt der **aktuelle Rechnungsbetrag** und wirkt allein als Erlös. Prüfregel: Gesamtstand − frühere = aktueller Betrag; eine Abweichung wird über die Differenzarten eingeordnet. Die Zuordnung übernimmt nur noch nicht verbrauchte Mengen („Gesamtstand übernehmen“ = Gesamtstand − bereits verbraucht).
 
 ## 5. Datenmodell (eine additive Migration je Teilphase)
 
-### 5.1 Neue Tabelle `order_quantity_decisions` (5.5.1)
+### 5.1 Neue Tabelle `order_quantity_decisions` (5.5.1, Migration `0073`)
 
 | Spalte | Inhalt |
 |---|---|
 | `id`, `order_id` | |
 | `target_source_type`, `target_source_id`, `target_node_id` | Positionsschlüssel |
-| `kind` | `overrun` · `shortfall` |
-| `decision` | overrun: `contract_price` · `deviating_price` · `addendum` · `not_charged` · `pending`; shortfall: `execute` · `reduced_complete` · `omitted` · `pending` |
-| `quantity` | Pflicht und > 0 bei Mehrmenge; bei Mindermenge die betroffene Restmenge (Snapshot) |
-| `unit_price` | nur bei `deviating_price` (Snapshot, ≥ 0) |
-| `addendum_source_id`, `addendum_node_id` | bei `addendum` nach Verknüpfung (zunächst leer) |
-| `write_off_billing_id` | bei `not_charged`: die atomar erzeugte Ausbuchung |
-| `agreement_reference` | optional: Vereinbarung mit dem Kunden (Text, z. B. „Mail 12.12.“) |
-| `reason` | Pflicht außer bei `contract_price` und `execute` |
-| `supersedes_id` | abgelöste Entscheidung (UNIQUE) |
+| `position_number`, `short_text`, `unit`, `contract_unit_price` | Snapshot zur Nachvollziehbarkeit im Verlauf |
+| `kind` | `overrun` · `shortfall` · `alternative` |
+| `decision` | overrun: `contract_price` · `deviating_price` · `addendum` · `not_charged` · `pending` · `withdrawn`; shortfall: `execute` · `reduced_complete` · `omitted` · `position_omitted` · `pending`; alternative: `commissioned` · `withdrawn` |
+| `quantity` | Pflicht > 0 außer bei `withdrawn`, `execute`, `commissioned` |
+| `unit_price` | nur und Pflicht bei `deviating_price` (≥ 0) |
+| `change_order_id` | bei `addendum`: verknüpfter Nachtrag (Wurzel der Revisionskette) |
+| `addendum_id`, `addendum_node_id` | bei `addendum`: Zielposition im angenommenen Nachtrag (`order_addenda`) |
+| `write_off_billing_id` | bei `not_charged`: die in derselben Transaktion gebuchte Ausbuchung (Pflicht) |
+| `measurement_id` | Anlass, z. B. Wiederaufnahme beim Aufmaßabschluss |
+| `agreement_reference` | optional: Vereinbarung mit dem Kunden |
+| `reason` | Pflicht außer bei `contract_price`, `execute`, `commissioned` |
+| `supersedes_id` | abgelöste Entscheidung (UNIQUE: genau eine Nachfolgerin) |
 | `user_id`, `created_at` | |
 
-- Die Tabelle ist nur erweiterbar. Trigger sperren `UPDATE` und `DELETE` (Ausnahme: `system_purge_guard`) und bei abgeschlossener Abrechnung auch `INSERT`.
-- Eine Ablösung ist nur zulässig, soweit die abgelöste Menge noch nicht verbraucht ist (siehe 9.3).
+- Trigger: kein `UPDATE`; kein `DELETE` außer bei der Systembereinigung.
+- `INSERT` ist gesperrt bei kaufmännisch abgeschlossenem Auftrag (`calight_order_billing_closed`).
+- Eine Ablösung muss dieselbe Position und Art betreffen und darf noch nicht abgelöst sein (`calight_quantity_decision_invalid`).
 - „Aktiv“ heißt: nicht abgelöst.
+- **`billing_lines.quantity_decision_id`** (nullable) kennzeichnet bereits in 5.5.1 Ausbuchungszeilen einer Mehrmenge. In 5.5.2 belastet eine Abrechnungszeile damit den Topf dieser Entscheidung.
 
 ### 5.2 Erweiterung `billing_lines` (5.5.2)
 
@@ -380,8 +480,7 @@ Die Vorschau zeigt die Wirkung auf „jetzt abrechenbar“ und die Prognose. Ein
 
 ### 7.5 Auftrag
 
-- Die Übersicht bleibt bei höchstens fünf Kennzahlen. Für Angebotsaufträge sind das: Auftragswert · Leistungsfortschritt · **Jetzt abrechenbar** · Bereits abgerechnet · Prognose.
-  - „Aufgemessen“ wandert in den Bereich „Leistungsstand“. [D13]
+- Kennzahlenzeile für Angebotsaufträge (D13, ab 5.5.5): Auftragswert netto · Aufgemessen · Leistungsfortschritt · **Jetzt abrechenbar** · Bereits abgerechnet · Prognostizierter Auftragswert. Kompakte Kacheln; unterhalb 1280 px drei Spalten, mobil zwei Spalten. „Jetzt abrechenbar“ öffnet den Dialog „Leistungen abrechnen“. Bis dahin bleibt die bisherige Zeile; es wird kein vorläufiger Wert gezeigt.
 - Handlungsbedarf, neu:
   - „X € ausgeführte Leistungen abrechenbar“ (führt in den Dialog);
   - „Mehrmengen ungeklärt (n Positionen)“;
@@ -441,28 +540,36 @@ Ein Beleg kann folgende Zeilen enthalten:
 
 Rapporte mit Einordnung „vertraglich enthalten“ (`billing_mode = included`) bleiben unsichtbar [Bestand]. Zusätzlich erscheint ein **Hinweis** bei Rapportleistungen in einem Angebotsauftrag mit `effort`, die zeitlich mit Aufmaßen derselben Position zusammenfallen. Eine automatische Erkennung von Doppelleistungen ist nicht verlässlich und wird nicht versucht.
 
-### 8.6 Bestandsaufträge mit nicht zugeordneten Rechnungen
+### 8.6 Rechnungen ohne vollständige Leistungszuordnung (D15)
 
-Hat ein Auftrag Rechnungsbeträge ohne Leistungszuordnung, sind die verfügbaren Positionsmengen womöglich zu hoch. Vorschlag: Der Dialog „Leistungen abrechnen“ zeigt dann einen deutlichen Hinweis mit der Aktion „Rechnungen zuordnen“, und das Vorbereiten verlangt eine Bestätigung. Das entspricht der bestehenden Sperre „Abrechnungsstand prüfen“ bei Rapporten. [D15]
+Vor dem Vorbereiten einer weiteren Abrechnung mit Positionen zeigt der Dialog:
+- jede betroffene Rechnung mit Nummer, Datum und noch nicht zugeordnetem Betrag;
+- mögliche Überschneidungen: Positionen, deren verfügbare Menge im Wert des nicht zugeordneten Betrags liegt;
+- die Aktion „Jetzt zuordnen“ (5.5.4; bis dahin der Hinweis auf die Rapportzuordnung bzw. die Rechnung).
 
----
+| Lage | Verhalten |
+|---|---|
+| nur ungeklärte Überschneidung | Vorbereiten nach Bestätigung; Eintrag im Abrechnungsverlauf mit den betroffenen Rechnungen |
+| eindeutig festgestellte Doppelabrechnung (Zuordnung belegt dieselbe Menge, Kapazität überschritten) | **gesperrt** (I3) |
 
 ## 9. Abschlussregeln und weitere Grenzen
 
-### 9.1 Operativer und kaufmännischer Abschluss
+### 9.1 Operativer und kaufmännischer Abschluss (3.3)
 
-| Situation | Operativer Abschluss | Kaufmännischer Abschluss |
-|---|---|---|
-| Vorbereitete Abrechnung (Reservierung) | Hinweis | **verhindert** [Bestand E6] |
-| Abrechenbare, nicht abgerechnete Leistungen | – | Bestätigung + Begründung [Bestand E6] |
-| Ungeklärte Mehrmengen | Hinweis | Bestätigung + Begründung |
-| Übertragene Mehrmenge ohne angenommenen Nachtrag | Hinweis | Bestätigung + Begründung |
-| Offene Restleistungen ohne Mindermengenentscheidung | Bestätigung („noch auszuführen: X“) | Bestätigung + Begründung |
-| Überabrechnung | Hinweis | Bestätigung + Begründung |
-| Nicht berechnete / entfallene Leistungen | – | Hinweis |
-| Nicht zugeordnete Rechnungsbeträge | – | Hinweis |
+| Situation | Operativer Abschluss | Kaufmännischer Abschluss | ab |
+|---|---|---|---|
+| Vorbereitete Abrechnung (Reservierung) | Hinweis | **gesperrt** [Bestand E6] | Bestand |
+| Tatsächliche Überabrechnung | Hinweis | **gesperrt**, bis fachlich bereinigt | 5.5.3 |
+| Ungeklärte Mehrmengen und Mehrmengen in Klärung | Hinweis | **gesperrt**: ausdrückliche Mengenentscheidung erforderlich | 5.5.1 |
+| Vorgesehener oder unwirksamer Nachtragsübertrag | Hinweis | **gesperrt**: Übertrag wirksam machen oder neu entscheiden | 5.5.1 |
+| Konflikt aus Aufmaßkorrektur (gekürzte Ausbuchung oder Übertrag) | Hinweis | **gesperrt**, bis die Entscheidung angepasst ist | 5.5.1 |
+| Abrechenbare, nicht abgerechnete Leistungen | – | bewusste, dokumentierte Entscheidung (Bestätigung + Begründung) [Bestand E6] | Bestand / 5.5.5 |
+| Offene Restleistungen ohne Mindermengenentscheidung | Bestätigung („noch auszuführen“) | Bestätigung + Begründung | 5.5.5 |
+| Historische Rechnung ohne vollständige Leistungszuordnung | – | Bestätigung + Begründung | 5.5.5 |
+| Fehlendes Rechnungs-PDF | – | Hinweis | 5.5.5 |
+| Nicht berechnete / entfallene Leistungen | – | Hinweis | 5.5.5 |
 
-Es gibt keinen automatischen Statuswechsel. Die Wiedereröffnung bleibt unverändert (Admin, Begründung).
+Eine allgemeine Bestätigung lässt ungeklärte Mengen oder Überabrechnungen nie verschwinden. Sie sind keine „offenen Vorgänge“, die man bestätigen kann, sondern Sperren mit Lösungsweg (Direktlink ins Leistungsverzeichnis). Es gibt keinen automatischen Statuswechsel; operativer und kaufmännischer Abschluss bleiben getrennt.
 
 ### 9.2 Deaktiviertes Abrechnungsmodul
 
@@ -495,7 +602,7 @@ Ein neues Recht ist nicht nötig. Alle neuen Routen erhalten Einträge in `Autho
 ## 11. Auswirkungen auf Bestandsdaten
 
 - Bestehende `overrun_confirmed`-Mehrmengen gelten **ungeklärt**. Es werden keine Entscheidungen automatisch angelegt.
-  - Folge: Im Praxisfall sinkt „jetzt abrechenbar“ auf 4.481,88 €, bis entschieden wird. Die Prognose zeigt 4.936,08 € + „möglich 467,26 €“ (bei D4 = Empfehlung).
+  - Folge: Im Praxisfall sinkt „jetzt abrechenbar“ auf 4.481,88 €, bis entschieden wird. Die Prognose zeigt 4.936,08 € + „möglich 467,26 €“ (D4).
 - Bestehende Rechnungen ohne Positionszuordnung bleiben unverändert (8.6).
 - Bestehende Ausbuchungen „Betrag gegen den Vertrag“ wirken weiter wie bisher (Restwert).
 - Archivierte Aufmaß- und Belegdokumente bleiben unverändert. `OrderProgress` behält alle bisherigen Felder.
@@ -503,86 +610,81 @@ Ein neues Recht ist nicht nötig. Alle neuen Routen erhalten Einträge in `Autho
 
 ---
 
-## 12. Praxisfall AU202612001
+## 12. Praxisfall AU202612001 (korrigiert am 21.12.2026)
 
-Ausgangslage [Bestand, geprüft gegen die Zahlen aus 22/23]:
+Tatsächliche Mengen. Die frühere Annahme, beide Mehrmengen stammten aus AM2, war falsch.
 
-| Position | V | A | EP | innerhalb | Mehr | offen |
-|---|---:|---:|---:|---:|---:|---:|
-| 1.03 Unterputzdosen | 54 Stk | 72 Stk | 16,82 | 908,28 | 18 Stk = 302,76 | – |
-| 2.01 NYM-J 3×1,5 | 300 m | 350 m | 3,29 | 987,00 | 50 m = 164,50 | – |
-| 1.04 Schutzrohr | 80 m | 20 m | 5,93 | 118,60 | – | 60 m = 355,80 |
-| 2.04 NYM-J 5×2,5 | V | V − 20 m | 4,92 | (V − 20) × 4,92 | – | 20 m = 98,40 |
-| **Summe Auftrag** | | | | **4.481,88** | **467,26** | **454,20** |
+| Pos. | V | AM1 | AM2 | A | EP | innerhalb | Mehr | offen |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1.01 | 1 | 1 | 0 | 1 | 375,00 | 375,00 | – | – |
+| 1.02 | 100 | 50 | 50 | 100 | 9,65 | 965,00 | – | – |
+| 1.03 Unterputzdosen | 54 | 30 | 42 | 72 | 16,82 | 908,28 | 18 Stk = 302,76 (aus AM2) | – |
+| 1.04 Schutzrohr | 80 | 20 | 0 | 20 | 5,93 | 118,60 | – | 60 m = 355,80 |
+| 2.01 NYM-J 3×1,5 | 300 | 350 | 0 | 350 | 3,29 | 987,00 | 50 m = 164,50 (aus AM1) | – |
+| 2.02 | 60 | 0 | 60 | 60 | 3,88 | 232,80 | – | – |
+| 2.03 | 140 | 0 | 140 | 140 | 3,88 | 543,20 | – | – |
+| 2.04 NYM-J 5×2,5 | 20 | 0 | 0 | 0 | 4,92 | – | – | 20 m = 98,40 |
+| 2.05 | 1 | 1 | 0 | 1 | 352,00 | 352,00 | – | – |
+| **Summe** | | | | | | **4.481,88** | **467,26** | **454,20** |
 
-- Vertragswert 4.936,08 € = 4.481,88 + 454,20.
-- Aufgemessen 4.949,14 € = 4.481,88 + 467,26 = AM1 2.984,20 + AM2 1.964,94.
-- Es gibt keinen Angebotsnachlass, daher keine Rundungsabweichung.
-- Fortschritt: 4.481,88 / 4.936,08 = 90,80 %.
+| Aufmaß | Gesamt | innerhalb | Mehrmenge |
+|---|---:|---:|---:|
+| AM202612001 | 2.984,20 | 2.819,70 | 2.01: 50 m = 164,50 |
+| AM202612002 | 1.964,94 | 1.662,18 | 1.03: 18 Stk = 302,76 |
+| kumuliert | 4.949,14 | 4.481,88 | 467,26 |
 
-**Annahme**: Beide Mehrmengen entstehen erst mit AM2 (der kumulierte Stand in 23.4 weist 467,26 € erst bei AM2 aus). Daraus folgt:
-- AM1 = 2.984,20 € vollständig innerhalb des Vertrags;
-- AM2 = 1.497,68 € innerhalb + 467,26 € Mehrmenge.
+- Vertragswert 4.936,08 €; Fortschritt 4.481,88 / 4.936,08 = 90,80 %.
+- Kein Angebotsnachlass, daher keine Rundungsabweichung.
+- **Herkunft der Mehrmenge:** Sie entsteht in dem Beitrag, der die vereinbarte Menge überschreitet. Bei 1.03 liefert AM2 zuerst 24 Stk innerhalb und dann 18 Stk Mehrmenge.
+- Damit trägt **jedes Aufmaß seine eigene Mehrmenge**, und sein Abrechnungsstand zeigt sie (6.2).
 
-Ist die Aufteilung in den echten Daten anders, ändern sich nur die Aufmaßstände in H, nicht die Summen.
+| Szenario | Anerkannt | Ungeklärt / möglich | Bereinigter Auftragswert | Prognose | Jetzt abrechenbar² |
+|---|---:|---:|---:|---:|---:|
+| **A** beide ungeklärt | 0,00 | 467,26 | 4.936,08 | 4.936,08 + möglich 467,26 | 4.481,88 |
+| **B** beide zum Vertragspreis | 467,26 | 0,00 | 4.936,08 | 5.403,34 | 4.949,14 |
+| **C** nur 1.03 anerkannt | 302,76 | 164,50 | 4.936,08 | 5.238,84 + möglich 164,50 | 4.784,64 |
+| **D** 1.03 Vertragspreis, 2.01 zu 3,00 €/m | 452,76 | 0,00 | 4.936,08 | 5.388,84 | 4.934,64 |
+| **E** 1.03 über angenommenen Nachtrag N1 (18 Stk à 16,82) | 0,00 (Übertrag) | 164,50 | 5.238,84¹ | 5.238,84 + möglich 164,50 | 4.784,64 |
+| **F** Rest wird ausgeführt (+60 m 1.04, +20 m 2.04), mit B | 467,26 | 0,00 | 4.936,08 | 5.403,34 | 5.403,34; Fortschritt 100 % |
+| **G** Rest entfällt (1.04: 60 m, 2.04: 20 m), mit B | 467,26 | 0,00 | **4.481,88** | **4.949,14** | 4.949,14; bereinigter Fortschritt 100 %, Vertrag 4.936,08 unverändert |
 
-| | Jetzt abrechenbar | Reserviert | Erlös | Restlicher Auftragswert¹ | Prognose | Hinweise |
-|---|---:|---:|---:|---:|---:|---|
-| **Start (Bestand nach Einführung)** | 4.481,88 | 0 | 0 | 4.936,08 | 4.936,08 + möglich 467,26 | 2 ungeklärte Mehrmengen |
-| **A** beide ungeklärt, alles Mögliche abgerechnet | 4.481,88 → nach Rechnung 0 | 0 | 4.481,88 | 454,20 | 4.936,08 + möglich 467,26 | AM2 „teilweise abgerechnet · Klärung“ |
-| **B** beide zum Vertragspreis | 4.949,14 | 0 | nach Abrechnung 4.949,14 | 454,20 | 5.403,34 | 467,26 € als anerkannte Mehrmenge ausgewiesen, keine Warnung „über Auftragswert“ |
-| **C** nur 1.03 anerkannt | 4.784,64 | 0 | 4.784,64 | 454,20 | 5.238,84 + möglich 164,50 | 2.01: 50 m Klärung |
-| **D** 2.01 zu 3,00 €/m (Bsp.), 1.03 Vertragspreis | 4.934,64 (= 4.481,88 + 302,76 + 150,00) | 0 | 4.934,64 | 454,20 | 5.388,84 | Topf 2.01 „50 m à 3,00 €“, Begründung Pflicht |
-| **E** 1.03 über Nachtrag N1 (18 Stk à 16,82; angenommen) | wie C: 4.784,64, davon 302,76 auf N1 | 0 | 4.784,64 | 454,20 | 5.403,34² | Auftragswert 5.238,84; Fortschritt 4.784,64 / 5.238,84 = 91,33 %; 1.03 ohne Mehrmenge |
-| **F** Rest wird ausgeführt (AM3: 60 m + 20 m) | +454,20 | 0 | +454,20 | 0 | unverändert | Fortschritt 100 % |
-| **G** Rest entfällt (1.04 und 2.04 „Rest entfällt“) | unverändert | 0 | unverändert | 0 | 4.949,14 (mit B) | bereinigter Auftragswert 4.481,88; ursprünglicher 4.936,08 bleibt; bereinigter Fortschritt 100 %; Abschluss ohne Restbestätigung |
+¹ Aktueller Auftragswert mit N1. Innerhalb des erweiterten Vertrags 4.784,64 €, Fortschritt 4.784,64 / 5.238,84 = **91,33 %**. 1.03 ohne Mehrmenge; N1 ausgeführt 18 Stk durch Übertrag, physisch weiterhin in AM2. Aufgemessen bleibt 4.949,14 €.
+² Ab 5.5.2.
 
-¹ Positionsbasiert nach 4.3. ² 5.238,84 Vertrag inkl. N1 + 164,50 (bei B für 2.01) = 5.403,34; ohne Entscheidung zu 2.01: 5.238,84 + möglich 164,50. Die Mehrmenge zählt nicht doppelt.
+**H – erst AM1, dann AM2:**
 
-**H – erst AM1, dann AM2 (mit B):**
+| Schritt | A (ungeklärt) | B (anerkannt) |
+|---|---|---|
+| Abrechnung aus AM1 | 2.819,70 € (2.01: 300 m); AM1 „teilweise abgerechnet · Mehrmenge ungeklärt“ | 2.984,20 €; AM1 „abgerechnet“ |
+| Abrechnung aus AM2 | 1.662,18 € (1.03: 24 Stk); AM2 „teilweise abgerechnet · Mehrmenge ungeklärt“ | 1.964,94 €; AM2 „abgerechnet“ |
+| Summe | 4.481,88 € | 4.949,14 € |
 
-| Schritt | Abrechnung | Verbrauch | AM1 | AM2 |
-|---|---|---|---|---|
-| 1 | ABR-1 aus AM1 vorbereitet | R 2.984,20 | Nicht abgerechnet · vorbereitet 2.984,20 | Nicht abgerechnet |
-| 2 | Rechnung RE-1 2.984,20 erfasst | B 2.984,20 | Abgerechnet | Nicht abgerechnet |
-| 3 | ABR-2 aus AM2 → RE-2 1.964,94 | B 4.949,14 | Abgerechnet | Abgerechnet |
+**I – beide gemeinsam:** 4.481,88 € (A) bzw. 4.949,14 € (B), centgleich mit H.
 
-Mit A: RE-2 = 1.497,68 €; AM2 „Teilweise abgerechnet · ungeklärte Mehrmenge“.
+**J – Teilmengen (B):**
+- 2.01: 200 m = 658,00 € (Vertragstopf), danach 100 m = 329,00 € und die anerkannte Mehrmenge 50 m = 164,50 €.
+- 1.02: 30 m aus AM1 = 289,50 €, danach 70 m = 675,50 €. Summe 965,00 € = Gesamtabrechnung (I11).
 
-**I – beide gemeinsam:** Eine Rechnung über 4.949,14 € (B) bzw. 4.481,88 € (A). Das ist centgleich mit H.
-
-**J – Teilmengen:** Abgerechnet werden 2.01 mit 200 m = 658,00 € und 1.03 mit 30 Stk = 504,60 €. Danach gilt:
-- verfügbar bei 2.01: 100 m Vertrag (329,00) + 50 m Mehrmenge (164,50, bei B);
-- verfügbar bei 1.03: 24 Stk Vertrag (403,68) + 18 Stk (302,76).
-
-Die Anteile sind automatisch die ältesten Beiträge. Ob AM1 dadurch „teilweise“ wird, hängt von der Lage der Mengen ab.
-
-**K – Verwerfen:** ABR mit 4.949,14 € vorbereitet → verworfen. Die Reservierung ist 0, die Nummer bleibt [Bestand], und „jetzt abrechenbar“ ist wieder 4.949,14 €.
+**K – Verwerfen:** Die Reservierung wird frei, die Nummer bleibt [Bestand]. Ein später vorbereiteter Teil berechnet seinen Betrag gegen die dann wirksamen Beträge (4.6).
 
 **L – Korrekturaufmaß −10 m auf 2.01 nach Abrechnung von 350 m (B):**
-- A = 340, Mehrmenge = 40; die Entscheidung über 50 wirkt mit 40.
-- Abgerechnet sind 350 → **Überabrechnung 10 m = 32,90 €**. Der Abschluss erfolgt mit Bestätigung.
-- Korrektur: Gutschrift 32,90 €, Mengenfehler, Freigabe 10 m. Danach ist B = 340, verfügbar = 0, Erlös = 4.916,24 €, und die Prognose sinkt auf 5.370,44 €.
-- Eine fälschliche Freigabe von 20 m ergäbe verfügbar = 340 − 330 = 10 m. Das ist korrekt, denn die 10 m sind tatsächlich ausgeführt und nicht mehr berechnet.
+- A = 340, Mehrmenge 40. Die Anerkennung über 50 wird nach 4.2 auf 40 gekürzt.
+- Abgerechnet sind 350, also **Überabrechnung 10 m = 32,90 €**.
+- Lösung: Korrektur mit Freigabe 10 m (5.5.3). Danach Erlös 4.916,24 €, Prognose 5.370,44 €.
+- Werden später +10 m **neu** ausgeführt, sind sie ungeklärt; als **Gegenkorrektur** gilt wieder die Anerkennung über 50.
 
-**M – Abschlag 2.000 € vorab:**
-- Erlös 2.000; verbrauchte Mengen 0; jetzt abrechenbar (Mengen) 4.481,88 (A).
-- Finanziell noch abrechenbar 2.481,88 (8.4a).
-- Restlicher Auftragswert positionsbasiert 4.936,08, abzüglich offener Abschläge 2.000 = 2.936,08.
-- Die Verrechnung erfolgt in Teil- oder Schlussrechnung per `progress_deduction` (Schlussrechnung 5.6).
+**M – Abschlag 2.000 €:**
+- ausgeführt, nicht mengenbezogen abgerechnet: 4.481,88 €;
+- nach Abschlagsverrechnung abrechenbar: 2.481,88 €;
+- verbleibender finanzieller Vertragswert: 2.936,08 €;
+- verbrauchte Mengen: 0.
 
-**N – Storno und Ersatz:**
-- RE-1 (2.984,20, AM1) wird mit falscher Anschrift storniert und durch RE-1E über 2.984,20 € ersetzt.
-- Zeilen und Anteile gehen atomar über; AM1 bleibt „Abgerechnet“ ohne Zwischenstand.
-- Der Erlös ist unverändert: 2.984,20 − 2.984,20 + 2.984,20.
+**N – Storno und Ersatz:** Die Rechnung aus AM1 (2.984,20 €) wird storniert und ersetzt. Zeilen und Anteile gehen atomar über; AM1 bleibt „abgerechnet“, der Erlös bleibt unverändert.
 
-**O – Externe Rechnung nachträglich zuordnen:**
-- RE-X über 4.900,00 € wird ohne Positionen erfasst und ist damit „ohne Zuordnung“.
-- Zuordnung AM1 + AM2 im Fall A: 4.481,88 → „teilweise zugeordnet, 418,12 offen“.
-- Nach Entscheidung B werden die Mehrmengen zugeordnet. Zugeordnet sind dann 4.949,14 €, also 49,14 € **über** dem Rechnungsbetrag → Differenz einordnen (z. B. Nachlass) [D14].
+**O – Externe Rechnung 4.900,00 € nachträglich zuordnen:**
+- Im Fall A sind 4.481,88 € zuordenbar → „teilweise zugeordnet, 418,12 € offen“.
+- Nach B werden die Mehrmengen zugeordnet; zugeordnet sind dann 4.949,14 €. Die Differenz von 49,14 € wird nach D14 eingeordnet, nie automatisch als Nachlass.
 - Der Erlös bleibt 4.900,00 €.
-
----
 
 ## 13. Teststrategie
 
@@ -619,46 +721,21 @@ Mögliche Vereinfachungen, falls gewünscht:
 
 ---
 
-## 15. Implementierungsphasen (Empfehlung)
+## 15. Implementierungsphasen (verbindlich, D18)
 
-Die vorgeschlagene Reihenfolge wird leicht umgestellt. Gründe:
-- Ohne Verbrauchsmodell lässt sich keine Entscheidung sinnvoll prüfen (9.3).
-- „Teil- und kumulierte Abrechnung“ ist kein eigener Mechanismus, sondern ein Testfall des Verbrauchsmodells.
-- Die „Kombination der Quellen“ bietet der Editor bereits.
-
-| Phase | Inhalt | Migration | Prüfbar durch |
-|---|---|---|---|
-| **5.5.1** Mengenmodell und Entscheidungen | `order_quantity_decisions`, `PositionBillingState` (Kapazität ohne Verbrauch), `OrderProgress`-Erweiterung, Dialog im LV, Prognose, bereinigter Wert, Handlungsbedarf „ungeklärt“; „nicht berechnen“ als Positionsausbuchung | ja | Praxisfall A–G (Werte, noch ohne Rechnung) |
-| **5.5.2** Abrechnung aus Aufmaßen | Positionszeilen, Töpfe, Anteile, Dialog „Leistungen abrechnen“ mit allen Einstiegen, Reservierung, Trigger, kumulativer Nachlass, Rundung, E3, gemischte Quellen | ja | Fälle A–G (Anf. 7), H–K |
-| **5.5.3** Korrekturen | Korrekturaufmaß gegen Verbrauch, Positionsfreigaben, Storno/Ersatz mit Anteilen, Überabrechnung | ja (Spalte an `billing_releases`) | L, N |
-| **5.5.4** Nachträgliche Zuordnung | `billing_position_allocations`, Zuordnungsdialog, Differenz bei Mehrzuordnung | ja | O |
-| **5.5.5** Status und Auswertung | Abrechnungsstand je Aufmaß in allen Listen, Leistungsnachweise je Aufmaß, Kennzahlen, positionsbasierter Restwert, Abschlussprüfungen | nein | M, Abschlussmatrix 9.1 |
-
-Danach folgt 5.6 (Schlussrechnung), das auf den Töpfen und den offenen Abschlägen aufsetzt.
-
----
-
-## 16. Offene Entscheidungen
-
-Die Liste D1–D18 wird mit dem Anwender abgestimmt; Die Entscheidungen werden nach der Abstimmung hier eingetragen.
-
-| Nr. | Frage | Empfehlung |
+| Phase | Inhalt | Migration |
 |---|---|---|
-| D1 | Zuordnungsmodell kombiniert (Position + Anteile je Aufmaß)? | ja |
-| D2 | Mehrmengenentscheidung mengenbezogen; spätere Mehrmengen automatisch wieder ungeklärt? | ja |
-| D3 | „In Klärung“ (bewusst zurückgestellt) und „keine Entscheidung“ getrennt anzeigen oder zusammenlegen? | getrennt anzeigen, gleiche Wirkung |
-| D4 | Prognose nur mit anerkannten Mehrmengen, ungeklärte als „möglich“? | ja |
-| D5 | „Mit Mindermenge abgeschlossen“ und „Rest entfällt“ als zwei Arten (gleiche Rechnung, andere Bedeutung)? | ja, zwei Arten |
-| D6 | E3 „nach Vertrag“ nur für Positionen ohne Aufmaß (statt Maximum-Regel)? | ja |
-| D7 | Alternativpositionen nach Aufmaß ohne weitere Bestätigung abrechenbar? | nein, einmalige Entscheidung „beauftragt“ |
-| D8 | Stichtag = Aufmaßdatum (nicht Leistungszeitraum)? | ja |
-| D9 | Reine Betragsausbuchung gegen den Vertrag künftig nur noch nachrangig („Weitere Aktionen“)? | ja |
-| D10 | Rundung: kumulativ je Position oder einfache Zeilenrundung? | einfache Zeilenrundung (passt zur Buchhaltung), Nachlass kumulativ |
-| D11 | Bei extern kumulierten Rechnungen den ausgewiesenen Gesamtbetrag zusätzlich speichern? | nein (nur Notiz) |
-| D12 | Schwestertabelle statt Neuaufbau von `billing_allocations`? | Schwestertabelle |
-| D13 | Kennzahl „Jetzt abrechenbar“ ersetzt „Aufgemessen“ in der Kopfzeile? | ja |
-| D14 | Zugeordneter Wert über Rechnungsbetrag → Differenzarten aus 5.3.1 verwenden? | ja |
-| D15 | Bei unzugeordneten Rechnungsbeträgen Positionsabrechnung nur mit Bestätigung? | ja (Bestätigung statt Sperre) |
-| D16 | Mehrmenge „über Nachtrag“ als Übertrag mit späterer Verknüpfung der Nachtragsposition (4.4)? | ja |
-| D17 | Abweichender Preis für Mehrmengen ohne Nachtrag zulässig (nur Begründung, optional Vereinbarung)? | ja |
-| D18 | Reihenfolge 5.5.1–5.5.5 wie in Abschnitt 15? | ja |
+| **5.5.1** Mengenmodell und Mengenentscheidungen | `order_quantity_decisions`, `Domain\Order\QuantityLedger`, Erweiterung `OrderProgress`, Entscheidungsdialoge im LV, Sammelanerkennung, Nachtragsübertrag mit Verknüpfung, „nicht berechnen“ über die bestehende Ausbuchung, Wiederaufnahme beim Aufmaßabschluss, Prognose und bereinigter Auftragswert, Handlungsbedarf, Abschlusssperre für ungeklärte Mengen | 0073 |
+| **5.5.2** Abrechnung aus Aufmaßen | Positionszeilen, Töpfe, Anteile, Dialog „Leistungen abrechnen“, Reservierung und Trigger, kumulative Rundung, nach Vertrag, gemischte Quellen, kumulierte Rechnungen (D11), Prüfung D15; **mit vollständigem Doppelabrechnungsschutz** einschließlich der Überabrechnungsanzeige nach Korrekturaufmaßen (auch vor 5.5.3) | ja |
+| **5.5.3** Korrekturaufmaße und Positionsfreigaben | Abschlussprüfung gegen Verbrauch, Positionsfreigaben, Storno/Ersatz mit Anteilen, Abschlusssperre bei Überabrechnung | ja |
+| **5.5.4** Nachträgliche Leistungszuordnung | `billing_position_allocations`, Dialog, Differenzen (D14) | ja |
+| **5.5.5** Abrechnungsstand, Kennzahlen, Handlungsbedarf | Stand je Aufmaß, Kennzahlenzeile mit sechs Werten (D13), Restwerte 4.3, Abschlussregeln 9.1 | nein |
+| **5.5.6** Integrationstests und Praxisabnahme | Szenarien A–O durchgängig | – |
+
+## 16. Entscheidungsstand
+
+Alle Entscheidungen D1–D18 sind getroffen (Abschnitt 0). Neue offene Punkte werden hier gesammelt.
+
+## 17. Umsetzung Phase 5.5.1
+
+(wird nach der Umsetzung ergänzt)
