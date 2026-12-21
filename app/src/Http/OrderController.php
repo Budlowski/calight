@@ -61,7 +61,7 @@ final readonly class OrderController
   $purchaseCosts=$purchasePage!==null&&Session::can('costs.read')?$this->purchaseOrders?->costsByOrder($id,$actor):null;
   $measurementOverview=$this->measurements!==null&&Session::can('measurements.read')?$this->measurements->forOrder($id,$actor):null;
   // Phase 5.4.1: Leistungsverzeichnis und Leistungsstand aus der zentralen Berechnung (OrderProgress).
-  $orderProgress=$measurementOverview!==null&&$measurementOverview['measurable']?$this->measurements?->orderProgress($id,$actor):null;
+  $orderProgress=$measurementOverview!==null&&$measurementOverview['measurable']?$this->measurements?->orderProgress($id,$actor,["commercial"=>true]):null;
   // Abrechnungskennzahlen für die Übersicht aus demselben Dienst wie der Reiter „Abrechnung“.
   $billingOverview=null;
   if($this->billing!==null&&Session::can('billing.read')&&Session::can('commercial.read')){try{$billingOverview=$this->billing->orderOverview($id,$actor);}catch(OrderValidationException|AccessDeniedException){$billingOverview=null;}}
@@ -75,6 +75,8 @@ final readonly class OrderController
    'orderProjects'=>$orderProjects,
    'commercial'=>Session::can('commercial.read'),
    'modulesActive'=>['work_tracking'=>$workTracking,'procurement'=>$procurement],
+   // Mengenentscheidungen (Phase 5.5.1): nur mit Abrechnungsrecht und aktivem Modul; Sperre bei Abschluss prüft der Dienst.
+   'canDecideQuantities'=>Session::can('billing.write')&&Session::can('commercial.read')&&($this->modules===null||$this->modules->isEnabled('billing'))&&($orderProgress['totals']['commercial']??false)===true,
    'dailyReports'=>$reportPage['items'],'dailyReportTotal'=>(int)$reportPage['total'],
    'materialRequests'=>$this->materialRequests?->openForOrder($id,$actor)??[],
    'workReports'=>$this->workReports!==null&&Session::can('workreports.read')?$this->workReports->forOrder($id,$actor):null,

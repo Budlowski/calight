@@ -442,15 +442,15 @@
     }
   }
 
-  async function complete(confirmOverrun = false) {
+  async function complete(confirmOverrun = false, confirmResumption = false) {
     const response = await fetch(`/api/measurements/${encodeURIComponent(measurement.id)}/complete`, {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-Token": root.dataset.csrf },
-      body: JSON.stringify({ version: measurement.version, confirmOverrun }),
+      body: JSON.stringify({ version: measurement.version, confirmOverrun, confirmResumption }),
     });
     const result = await response.json().catch(() => ({}));
-    if (response.status === 409 && result.data?.overruns) return result.data;
+    if (response.status === 409 && (result.data?.overruns || result.data?.resumptions)) return result.data;
     if (!response.ok) throw new Error((result.details || [result.error || "Abschluss fehlgeschlagen."]).join(" "));
     return result.data;
   }
@@ -491,6 +491,31 @@
     });
   }
 
+  /**
+   * Wiederaufnahme (Mengenentscheidungen): Das Aufmaß führt Leistung aus, die kaufmännisch als
+   * entfallen entschieden wurde. Bestätigung legt eine neue Entscheidung an; ohne Abrechnungsrecht
+   * bleibt nur der Hinweis an das Büro.
+   */
+  async function confirmResumption(resumptions, canDecide) {
+    const form = document.createElement("form");
+    form.className = "form-stack";
+    form.innerHTML = `
+      <div class="notice notice-warning"><strong>${resumptions.length === 1 ? "1 Position wurde" : `${resumptions.length} Positionen wurden`} als entfallen entschieden und wird mit diesem Aufmaß doch ausgeführt.</strong></div>
+      <ul class="measurement-overrun-list">${resumptions.map((item) => `<li><strong>${esc(item.number)} ${esc(item.shortText)}</strong><br>
+        bisher „${esc(item.label)}“ (${esc(unitText(toUnits(item.omittedQuantity, 3), item.unit))}) · danach noch offen ${esc(unitText(toUnits(item.remainingQuantity, 3), item.unit))}</li>`).join("")}</ul>
+      ${canDecide
+        ? '<p>Mit der Bestätigung wird die Entfallsentscheidung auf den noch offenen Rest verringert bzw. aufgehoben (neuer Eintrag im Verlauf).</p><label class="check-inline"><input type="checkbox" name="confirmResumption" required> Ich bestätige die Wiederaufnahme der Leistung.</label>'
+        : "<p>Die Wiederaufnahme bestätigt ein Benutzer mit Abrechnungsrechten. Bitte das Büro informieren; das Aufmaß bleibt bis dahin ein Entwurf.</p>"}`;
+    return CalightModal.open({
+      title: "Wiederaufnahme entfallener Leistung",
+      content: form,
+      actions: canDecide
+        ? [{ label: "Abbrechen", value: false }, { label: "Bestätigen und abschließen", value: true, primary: true, validate: true }]
+        : [{ label: "Schließen", value: false, primary: true }],
+      initialFocus: canDecide ? '[name="confirmResumption"]' : "[data-modal-primary]",
+    });
+  }
+
   root.querySelector("[data-actions]").addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button) return;
@@ -503,7 +528,11 @@
         let overruns = measurement.overruns;
         for (let attempt = 0; attempt < 2; attempt++) {
           if (!(await confirmCompletion(overruns))) return;
-          const result = await complete(overruns.length > 0);
+          let result = await complete(overruns.length > 0);
+          if (!result.completed && result.resumptions?.length) {
+            if (!(await confirmResumption(result.resumptions, result.canDecide === true))) return;
+            result = await complete(overruns.length > 0, true);
+          }
           if (result.completed) {
             measurement = result.measurement;
             render();
@@ -512,7 +541,7 @@
           }
           // Zwischenzeitlich abgeschlossene Aufmaße haben neue Überschreitungen ergeben.
           await load();
-          overruns = result.overruns;
+          overruns = result.overruns || [];
           notify(message, "Ein anderes Aufmaß wurde zwischenzeitlich abgeschlossen. Bitte die aktualisierten Überschreitungen prüfen.", "warning");
         }
       });

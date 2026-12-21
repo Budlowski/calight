@@ -124,7 +124,16 @@ $attention=[];
 $add=static function(string $level,string $icon,string $title,string $detail,string $target,string $action)use(&$attention):void{$attention[]=compact('level','icon','title','detail','target','action');};
 if($order['status']==='open'&&$canWriteOrders&&count(array_filter($workReports??[],static fn(array $r):bool=>$r['status']!=='draft'))>0)
     $add('warning','user-check','Auftrag noch nicht freigegeben','Es liegen eingereichte Rapporte vor; Monteure sehen den Auftrag erst ab „In Bearbeitung“.','#next-status','Status prüfen');
-if($totals!==null&&$totals['counts']['overrun']>0)
+// Kaufmännische Mengensicht (Phase 5.5.1): Handlungsbedarf aus Mengenentscheidungen statt bloßer Überschreitung.
+$qc=($totals['commercial']??false)===true;
+$qcc=$qc?$totals['commercialCounts']:[];
+if($qc){
+    if($qcc['overrun_unclarified']>0)$add('warning','triangle-alert','Ungeklärte Mehrmengen',$countLabel((int)$qcc['overrun_unclarified'],'Position','Positionen').' · möglich '.$money($totals['unclarifiedOverrunValue']).' netto','services:lv:overrun_unclarified','Entscheiden');
+    if($qcc['overrun_deferred']+$qcc['shortfall_pending']>0)$add('warning','message-circle-question','Mengen in Klärung',$countLabel((int)($qcc['overrun_deferred']+$qcc['shortfall_pending']),'Position','Positionen').((float)$totals['deferredOverrunValue']>0?' · '.$money($totals['deferredOverrunValue']).' netto zurückgestellt':''),'services:lv:in_clarification','Klären');
+    if($qcc['conflict']>0)$add('warning','git-compare','Mengenkonflikte',$countLabel((int)$qcc['conflict'],'Position','Positionen').': Entscheidung nach Aufmaßkorrektur oder Nachtragsablehnung anpassen','services:lv:conflict','Prüfen');
+    if($qcc['transfer_pending']>0)$add('info','file-plus','Ausstehende Überträge in Nachträge',$countLabel((int)$qcc['transfer_pending'],'Position','Positionen').' · '.$money($totals['pendingTransferValue']).' netto','services:lv:transfer_pending','Öffnen');
+    if($qcc['alternative_unconfirmed']>0)$add('info','list-checks','Alternativpositionen ausgeführt',$countLabel((int)$qcc['alternative_unconfirmed'],'Position','Positionen').' ohne bestätigte Beauftragung','services:lv:alternative_unconfirmed','Bestätigen');
+}elseif($totals!==null&&$totals['counts']['overrun']>0)
     $add('warning','triangle-alert','Mengenüberschreitungen',$countLabel((int)$totals['counts']['overrun'],'Position','Positionen').($commercial?' · '.$money($totals['overrunValue']).' netto':''),'services:lv:overrun','Prüfen');
 if($submittedReports>0)$add('warning','clipboard-check','Rapporte zur Bewertung',$countLabel($submittedReports,'Rapport eingereicht','Rapporte eingereicht'),'execution:work-reports','Bewerten');
 if($draftMeasurements>0)$add('info','ruler','Aufmaßentwürfe',$countLabel($draftMeasurements,'Entwurf noch nicht abgeschlossen','Entwürfe noch nicht abgeschlossen'),'services:measurements','Öffnen');
@@ -155,10 +164,16 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
         $kpis[]=['Auftragswert netto',$order['currentContractNetTotal']===null?'–':$money($order['currentContractNetTotal']),$addendaText,'services:addenda'];
         if($totals!==null){
             $kpis[]=['Aufgemessen',$money($totals['measuredValue']),$determinable?$percent($totals['measuredShare']).' des Vertragswerts':'aus abgeschlossenen Aufmaßen','services:lv'];
-            $kpis[]=['Leistungsfortschritt',$determinable?$percent($totals['valueProgress']):'–',$determinable?'innerhalb des Vertrags, ohne Mehrmengen':'nicht bestimmbar','services:lv'];
+            $kpis[]=['Leistungsfortschritt',$determinable?$percent($totals['valueProgress']):'–',$determinable?($qc&&(float)$totals['omittedValue']>0&&$totals['adjustedValueProgress']!==null?'bereinigt um Entfall '.$percent($totals['adjustedValueProgress']):'innerhalb des Vertrags, ohne Mehrmengen'):'nicht bestimmbar','services:lv'];
         }
         if($billingSummary!==null)$kpis[]=['Bereits abgerechnet',$money($billingSummary['invoicedNetTotal']),$billingSummary['invoicedComplete']?$countLabel((int)($billingSummary['counts']['invoices']??$billingSummary['counts']['booked']),'erfasste Rechnung','erfasste Rechnungen'):'bekannte Teilsumme','billing'];
-        if($determinable)$kpis[]=['Prognostizierter Auftragswert',$money($totals['forecastValue']),(float)$totals['overrunValue']>0?'inkl. Mehrmengen +'.$money($totals['overrunValue']):'entspricht dem Auftragswert','services:lv:overrun'];
+        if($determinable&&$qc){
+            $hint=[];
+            if((float)$totals['recognizedOverrunValue']>0)$hint[]='inkl. anerkannter Mehrmengen +'.$money($totals['recognizedOverrunValue']);
+            if((float)$totals['omittedValue']>0)$hint[]='Entfall −'.$money($totals['omittedValue']);
+            if((float)$totals['possibleAdditionalValue']>0)$hint[]='möglich +'.$money($totals['possibleAdditionalValue']);
+            $kpis[]=['Prognose',$money($totals['forecastValue']),$hint!==[]?implode(' · ',$hint):'entspricht dem Auftragswert','services:lv:overrun'];
+        }elseif($determinable)$kpis[]=['Prognostizierter Auftragswert',$money($totals['forecastValue']),(float)$totals['overrunValue']>0?'inkl. Mehrmengen +'.$money($totals['overrunValue']):'entspricht dem Auftragswert','services:lv:overrun'];
     }elseif($commercial){
         if($reportBilling!==null&&$hasReportBilling){
             $kpis[]=['Bewertete Rapporte',$money($reportBilling['evaluatedAmount']),'davon abrechenbar '.$money($reportBilling['billableAmount']),'execution:work-reports'];
@@ -172,7 +187,7 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
     <?php if($kpis!==[]): ?>
     <section class="order-ledger kpis-<?= count($kpis) ?>" aria-label="Kennzahlen">
         <?php foreach($kpis as [$label,$value,$hint,$target]): ?>
-        <button class="order-kpi" type="button" data-order-tab-link="<?= $escape($target) ?>"><span class="order-kpi-label"><?= $escape($label) ?></span><strong class="order-kpi-value"><?= $escape($value) ?></strong><span class="order-kpi-hint"><?= $escape($hint) ?></span></button>
+        <button class="order-kpi" type="button" data-order-tab-link="<?= $escape($target) ?>"><span class="order-kpi-label"><?= $escape($label) ?></span><strong class="order-kpi-value"><?= $escape($value) ?></strong><span class="order-kpi-hint" title="<?= $escape($hint) ?>"><?= $escape($hint) ?></span></button>
         <?php endforeach; ?>
     </section>
     <?php endif; ?>
@@ -204,6 +219,13 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
                 <div class="offer-analysis-metric"><span>Innerhalb des Vertrags ausgeführt</span><strong><?= $escape($money($totals['withinValue'])) ?></strong></div>
                 <div class="offer-analysis-metric"><span>Offener Vertragsumfang</span><strong><?= $escape($money($totals['openValue'])) ?></strong></div>
                 <div class="offer-analysis-metric<?= (float)$totals['overrunValue']>0?' is-warning':'' ?>"><span>Mehrmengen</span><strong><?= (float)$totals['overrunValue']>0?'+':'' ?><?= $escape($money($totals['overrunValue'])) ?></strong></div>
+                <?php if($qc): ?>
+                <div class="offer-analysis-metric"><span>Davon anerkannt</span><strong><?= $escape($money($totals['recognizedOverrunValue'])) ?></strong></div>
+                <?php if((float)$totals['possibleAdditionalValue']>0): ?><div class="offer-analysis-metric is-warning"><span>Ungeklärt / in Klärung (möglich)</span><strong>+<?= $escape($money($totals['possibleAdditionalValue'])) ?></strong></div><?php endif; ?>
+                <?php if((float)$totals['notChargedOverrunValue']>0): ?><div class="offer-analysis-metric"><span>Mehrmengen nicht berechnet</span><strong><?= $escape($money($totals['notChargedOverrunValue'])) ?></strong></div><?php endif; ?>
+                <?php if((float)$totals['omittedValue']>0): ?><div class="offer-analysis-metric"><span>Entfallen / Mindermengen</span><strong>−<?= $escape($money($totals['omittedValue'])) ?></strong></div><div class="offer-analysis-metric"><span>Bereinigter Auftragswert</span><strong><?= $escape($money($totals['adjustedContractValue'])) ?></strong></div><?php endif; ?>
+                <div class="offer-analysis-metric"><span>Prognose (nur anerkannte Mehrmengen)</span><strong><?= $escape($money($totals['forecastValue'])) ?></strong></div>
+                <?php endif; ?>
                 <?php if((float)$totals['optionalValue']!==0.0): ?><div class="offer-analysis-metric"><span>Bedarfs-/Alternativpositionen</span><strong><?= $escape($money($totals['optionalValue'])) ?></strong></div><?php endif; ?>
                 <div class="offer-analysis-metric is-total"><span>Aufgemessen gesamt</span><strong><?= $escape($money($totals['measuredValue'])) ?></strong></div>
                 <?php endif; ?>
@@ -338,8 +360,51 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
     // Leistungsverzeichnis des Auftrags: abgeleitet aus Auftragsgrundlage und angenommenen Nachträgen
     // (keine zweite bearbeitbare Kopie), Werte aus der zentralen Leistungsstandsberechnung.
     $lvColumns=$commercial?12:8;
-    $renderLv=static function(array $nodes,array $parents)use(&$renderLv,$escape,$number,$money,$percent,$bar,$commercial,$lvColumns):string{
-        $html='';
+    $canDecideQuantities=$canDecideQuantities??false;
+    $renderLv=static function(array $nodes,array $parents)use(&$renderLv,$escape,$number,$money,$percent,$bar,$commercial,$lvColumns,$qc,$canDecideQuantities,$billingClosed):string{
+            $html='';
+        // Mengenentscheidungen je Position: Stand, Aktionen und Verlauf (Detailzeile).
+        $renderQuantity=static function(array $node,array $q)use($escape,$number,$money,$canDecideQuantities,$billingClosed):string{
+            $rows='';
+            foreach($q['decisions'] as $d){
+                $rows.='<li><strong>'.$escape($number($d['effectiveQuantity']).' '.$node['unit']).'</strong> · '.$escape($d['label'])
+                    .($d['unitPrice']!==null?' zu '.$escape($money($d['unitPrice'])).' / '.$escape($node['unit']):'')
+                    .($d['transferLabel']!==null?' · '.$escape($d['transferLabel']).($d['changeOrderNumber']?' ('.$escape((string)$d['changeOrderNumber']).')':''):'')
+                    .($d['writeOffNumber']?' · Ausbuchung '.$escape((string)$d['writeOffNumber']):'')
+                    .((float)$d['cutQuantity']>0?' <span class="quantity-chip is-conflict">gekürzt um '.$escape($number($d['cutQuantity'])).'</span>':'')
+                    .($canDecideQuantities&&!$billingClosed&&$d['decision']!=='not_charged'?' <button class="text-link" type="button" data-quantity-change="'.$escape($d['id']).'" data-quantity-key="'.$escape($node['key']).'">Ändern</button>':'')
+                    .'</li>';
+            }
+            $history='';
+            foreach(array_reverse($q['history']) as $h){
+                $history.='<li'.($h['superseded']?' class="is-superseded"':'').'><time datetime="'.$escape($h['createdAt']).'">'.$escape((new DateTimeImmutable($h['createdAt']))->format('d.m.Y H:i')).'</time> · '
+                    .$escape(($h['kind']==='overrun'?'Mehrmenge':($h['kind']==='shortfall'?'Mindermenge':'Alternative')).': '.$h['label'])
+                    .($h['quantity']!==null?' · '.$escape($number($h['quantity']).' '.$node['unit']):'')
+                    .($h['unitPrice']!==null?' · EP '.$escape($money($h['unitPrice'])).' (Vertrag '.$escape($money($h['contractUnitPrice'])).')':'')
+                    .($h['changeOrderNumber']?' · Nachtrag '.$escape((string)$h['changeOrderNumber']):'')
+                    .($h['writeOffNumber']?' · '.$escape((string)$h['writeOffNumber']):'')
+                    .' · ausgeführt damals '.$escape($number($h['basisQuantity']))
+                    .($h['userName']!==''?' · '.$escape($h['userName']):'')
+                    .($h['reason']!==''?'<br><small class="muted">'.$escape($h['reason']).($h['agreementReference']!==''?' · Vereinbarung: '.$escape($h['agreementReference']):'').'</small>':'')
+                    .($h['superseded']?' <small class="muted">(abgelöst)</small>':'').'</li>';
+            }
+            $conflicts='';
+            foreach($q['conflicts'] as $conflict)$conflicts.='<li>'.$escape(\App\Domain\Order\QuantityLedger::CONFLICT_LABELS[$conflict]??$conflict).'</li>';
+            $actions='';
+            if($canDecideQuantities&&!$billingClosed){
+                $key=$escape($node['key']);
+                if(!$node['optional']&&(float)$q['unclarifiedQuantity']>0)$actions.='<button class="button button-small" type="button" data-quantity-decide="overrun" data-quantity-key="'.$key.'" data-icon="scale">Mehrmenge entscheiden</button>';
+                if(!$node['optional']&&((float)$node['openQuantity']>0||($q['shortfall']??null)!==null))$actions.='<button class="button button-light button-small" type="button" data-quantity-decide="shortfall" data-quantity-key="'.$key.'" data-icon="minus-circle">Mindermenge/Entfall</button>';
+                if(($node['effectiveType']??'')==='alternative')$actions.='<button class="button button-light button-small" type="button" data-quantity-decide="alternative" data-quantity-key="'.$key.'" data-icon="list-checks">'.(($q['alternativeCommissioned']??false)?'Beauftragung aufheben':'Beauftragung bestätigen').'</button>';
+            }
+            if($rows===''&&$history===''&&$actions===''&&$conflicts==='')return'';
+            return '<div class="quantity-detail">'
+                .($conflicts!==''?'<ul class="quantity-conflicts notice notice-warning">'.$conflicts.'</ul>':'')
+                .($rows!==''?'<h4>Entscheidungen zur Mehrmenge</h4><ul class="quantity-decisions">'.$rows.'</ul>':'')
+                .($actions!==''?'<div class="quantity-actions">'.$actions.'</div>':'')
+                .($history!==''?'<details class="quantity-history"><summary>Verlauf der Mengenentscheidungen</summary><ul>'.$history.'</ul></details>':'')
+                .'</div>';
+        };
         foreach($nodes as $node){
             if($node['kind']==='title'){
                 $id='t'.substr(hash('sha1',implode('/',$parents).'/'.$node['number'].$node['name']),0,10);
@@ -355,9 +420,32 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
             if(!$node['optional']&&(float)$node['openQuantity']>0)$flags[]='open';
             if(($node['sourceType']??'')==='addendum')$flags[]='addendum';
             if($node['optional'])$flags[]='optional';
+            $q=$qc?($node['commercial']??null):null;
+            $chips='';
+            if($q!==null){
+                // Kaufmännischer Mengenstand als kompakte Chips; Einzelheiten in der Detailzeile.
+                foreach($q['flags'] as $flag)$flags[]=$flag;
+                if(array_intersect(['overrun_deferred','shortfall_pending'],$q['flags'])!==[])$flags[]='in_clarification';
+                if(array_intersect(['shortfall','overrun_not_charged'],$q['flags'])!==[]||(float)($q['omittedQuantity']??0)>0)$flags[]='reduced';
+                $chip=static fn(string $cls,string $text):string=>'<span class="quantity-chip is-'.$cls.'">'.$escape($text).'</span>';
+                if((float)$q['unclarifiedQuantity']>0)$chips.=$chip('unclarified',$number($q['unclarifiedQuantity']).' ungeklärt');
+                if((float)$q['deferredQuantity']>0)$chips.=$chip('pending',$number($q['deferredQuantity']).' in Klärung');
+                $recognized=(float)$q['recognizedContractQuantity'];
+                foreach($q['recognizedDeviating'] as $part)$recognized+=(float)$part['quantity'];
+                if($recognized>0)$chips.=$chip('recognized',$number((string)$recognized).' anerkannt');
+                if((float)$q['notChargedQuantity']>0)$chips.=$chip('waived',$number($q['notChargedQuantity']).' nicht berechnet');
+                if((float)$q['transferPendingQuantity']>0)$chips.=$chip('transfer',$number($q['transferPendingQuantity']).' Übertrag offen');
+                if((float)$q['transferredOutQuantity']>0)$chips.=$chip('transfer',$number($q['transferredOutQuantity']).' im Nachtrag');
+                if((float)$q['transferredInQuantity']>0)$chips.=$chip('transfer',$number($q['transferredInQuantity']).' übertragen');
+                if(($q['shortfall']??null)!==null)$chips.=$chip($q['shortfall']['decision']==='pending'?'pending':'omitted',$q['shortfall']['label']);
+                if($q['conflicts']!==[])$chips.=$chip('conflict','Konflikt');
+                if(in_array('alternative_unconfirmed',$q['flags'],true))$chips.=$chip('pending','Beauftragung offen');
+                if(($q['alternativeCommissioned']??false)===true)$chips.=$chip('recognized','beauftragt');
+            }
             $detailId='lv-'.substr(hash('sha1',$node['key']),0,12);
             $type=$node['optional']?' <span class="status-badge measurement-type-badge">'.($node['effectiveType']==='bedarf'?'Bedarf':'Alternative').'</span>':'';
             $overrun=(float)$node['overrunQuantity']>0&&!$node['optional']?'<span class="measurement-overrun">+'.$escape($number($node['overrunQuantity'])).' '.$escape($node['unit']).'</span>':'<span class="muted">–</span>';
+            if($chips!=='')$overrun.='<span class="quantity-chips">'.$chips.'</span>';
             $progressCell=$node['quantityProgress']!==null&&!$node['optional']?'<span class="order-lv-meter"><span class="offer-analysis-bar"><i class="'.($status==='overrun'?'overrun':'done').' '.$bar(min((float)$node['quantityProgress'],100.0),100).'"></i></span><small>'.$escape($percent($node['quantityProgress'])).'</small></span>':'<span class="muted">–</span>';
             $html.='<tr class="order-lv-row status-lv-'.$escape($status).'" data-lv-row data-lv-flags="'.$escape(implode(' ',$flags)).'" data-lv-parents="'.$escape(implode(' ',$parents)).'" data-lv-text="'.$escape(mb_strtolower($node['number'].' '.$node['shortText'])).'">'
                 .'<td class="m-number"><button class="order-lv-detail-toggle" type="button" aria-expanded="false" aria-controls="'.$escape($detailId).'" aria-label="Beiträge der Aufmaße zu Position '.$escape($node['number']).' anzeigen"><span class="order-lv-chevron" aria-hidden="true"></span>'.$escape($node['number']).'</button></td>'
@@ -377,7 +465,8 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
                     .($entry['overrunConfirmed']?' <small class="muted">(Mehrmenge bestätigt)</small>':'').'</li>';
             }
             $html.='<tr class="order-lv-detail" id="'.$escape($detailId).'" data-lv-detail hidden><td></td><td colspan="'.($lvColumns-1).'">'
-                .($contributions!==''?'<ul class="order-lv-contributions">'.$contributions.'</ul>':'<span class="muted">Noch in keinem abgeschlossenen Aufmaß enthalten.</span>').'</td></tr>';
+                .($contributions!==''?'<ul class="order-lv-contributions">'.$contributions.'</ul>':'<span class="muted">Noch in keinem abgeschlossenen Aufmaß enthalten.</span>')
+                .($q!==null?$renderQuantity($node,$q):'').'</td></tr>';
         }
         return $html;
     };
@@ -397,7 +486,18 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
                     <option value="open">Mit offenem Rest</option>
                     <option value="addendum">Nachtragspositionen</option>
                     <?php if($c['optional']>0): ?><option value="optional">Bedarf/Alternative (<?= $escape((string)$c['optional']) ?>)</option><?php endif; ?>
+                    <?php if($qc): ?><optgroup label="Mengenentscheidungen">
+                    <option value="overrun_unclarified">Ungeklärte Mehrmengen (<?= $escape((string)$qcc['overrun_unclarified']) ?>)</option>
+                    <option value="in_clarification">In Klärung (<?= $escape((string)($qcc['overrun_deferred']+$qcc['shortfall_pending'])) ?>)</option>
+                    <option value="overrun_recognized">Anerkannte Mehrmengen (<?= $escape((string)$qcc['overrun_recognized']) ?>)</option>
+                    <option value="reduced">Mindermengen/Entfall (<?= $escape((string)$qcc['shortfall']) ?>)</option>
+                    <option value="overrun_not_charged">Nicht zu berechnen (<?= $escape((string)$qcc['overrun_not_charged']) ?>)</option>
+                    <option value="transfer_pending">Ausstehende Überträge (<?= $escape((string)$qcc['transfer_pending']) ?>)</option>
+                    <option value="conflict">Mengenkonflikte (<?= $escape((string)$qcc['conflict']) ?>)</option>
+                    <?php if($qcc['alternative_unconfirmed']>0): ?><option value="alternative_unconfirmed">Alternativen ohne Beauftragung (<?= $escape((string)$qcc['alternative_unconfirmed']) ?>)</option><?php endif; ?>
+                    </optgroup><?php endif; ?>
                 </select></label>
+                <?php if($qc&&$canDecideQuantities&&!$billingClosed&&$qcc['overrun_unclarified']>0): ?><button class="button button-small" type="button" data-quantity-bulk data-icon="check-check">Ausgewählte Mehrmengen anerkennen …</button><?php endif; ?>
                 <button class="button button-light button-small" type="button" data-lv-collapse-all data-icon="chevrons-up">Titel einklappen</button>
                 <button class="button button-light button-small" type="button" data-lv-expand-all data-icon="chevrons-down">Alle ausklappen</button>
                 <span class="order-lv-filter-note" data-lv-filter-note role="status" hidden>Filter aktiv · Summen gelten für den gesamten Auftrag <button class="button button-light button-small" type="button" data-lv-reset data-icon="x">Zurücksetzen</button></span>
@@ -564,4 +664,5 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
 <?php if($showBilling): ?><script src="/assets/billing-ui.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/billing-ui.js')) ?>" defer></script>
 <script src="/assets/billing-corrections.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/billing-corrections.js')) ?>" defer></script>
 <script src="/assets/order-billing.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-billing.js')) ?>" defer></script><?php endif; ?>
+<?php if($qc): ?><script src="/assets/order-quantities.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-quantities.js')) ?>" defer></script><?php endif; ?>
 <script src="/assets/order-detail.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-detail.js')) ?>" defer></script>
