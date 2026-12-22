@@ -27,7 +27,7 @@ Kennzeichnung im Text:
 | D10 | **Kumulative Rundung** je Vertragsposition und Preisgrundlage sowie je Quelle für Nachlass und Aufschlag. Erforderliche Rundungsausgleiche werden ausgewiesen. Abweichungen zur Buchhaltung werden über die Differenzarten aus 5.3.1 behandelt (4.6). **[Abweichung von der früheren Empfehlung]** |
 | D11 | Bei extern erstellten kumulierten Rechnungen werden kumulierter Leistungsstand, berücksichtigte frühere Rechnungen und aktueller Rechnungsbetrag strukturiert gespeichert. Nur der aktuelle Betrag wirkt als Erlös (4.8). |
 | D12 | Nachträgliche Zuordnung über eine Schwestertabelle (`billing_position_allocations`). |
-| D13 | Kennzahlenzeile mit sechs Werten: Auftragswert netto · Aufgemessen · Leistungsfortschritt · Jetzt abrechenbar · Bereits abgerechnet · Prognostizierter Auftragswert. „Jetzt abrechenbar“ führt zur Leistungsauswahl. Kompakte Optik und responsive Darstellung (vorgesehen mit 5.5.5; noch nicht umgesetzt – der Reiter „Abrechnung“ zeigt seit 5.5.2.2 die Zeile Aus Aufmaßen · Aus Rapporten · Vorbereitet · Abgerechnet · Jetzt abrechenbar, Prognose und Restwert in den Berechnungsdetails; Entscheidung in 5.5.5). |
+| D13 | **Entschieden in 5.5.5 (25.5):** Es bleibt bei den fünf Kacheln des Reiters „Abrechnung“ (Aus Aufmaßen · Aus Rapporten · Vorbereitet · Abgerechnet · Jetzt abrechenbar). Keine sechste Kachel; Auftragswert, Leistungsfortschritt, Restwert und Prognose mit Herleitung stehen in den Berechnungsdetails. Die ursprünglich geplante Sechserzeile entfällt. |
 | D14 | Differenzen bei nachträglichen Zuordnungen werden über die Differenzarten aus 5.3.1 eingeordnet. Es gibt keine automatische Deutung als Nachlass. |
 | D15 | Vor der Vorbereitung einer weiteren Abrechnung werden betroffene Rechnungen ohne vollständige Zuordnung mit ihren Beträgen, möglichen Überschneidungen und einer direkten Zuordnungsmöglichkeit gezeigt. Ungeklärte Überschneidungen brauchen eine Bestätigung mit Eintrag im Verlauf; eine eindeutig festgestellte Doppelabrechnung wird gesperrt (8.6). |
 | D16 | Mehrmengen über Nachtrag werden ausdrücklich auf eine Nachtragsposition übertragen, mit nachvollziehbarer Verknüpfung (4.4). |
@@ -480,7 +480,7 @@ Die Vorschau zeigt die Wirkung auf „jetzt abrechenbar“ und die Prognose. Ein
 
 ### 7.5 Auftrag
 
-- Kennzahlenzeile für Angebotsaufträge (D13, ab 5.5.5): Auftragswert netto · Aufgemessen · Leistungsfortschritt · **Jetzt abrechenbar** · Bereits abgerechnet · Prognostizierter Auftragswert. Kompakte Kacheln; unterhalb 1280 px drei Spalten, mobil zwei Spalten. „Jetzt abrechenbar“ öffnet den Dialog „Leistungen abrechnen“. Bis dahin bleibt die bisherige Zeile; es wird kein vorläufiger Wert gezeigt.
+- Kennzahlen für Angebotsaufträge: fünf Kacheln im Reiter „Abrechnung“, weitere Werte in den Berechnungsdetails (D13, entschieden in 5.5.5, siehe 25.5).
 - Handlungsbedarf, neu:
   - „X € ausgeführte Leistungen abrechenbar“ (führt in den Dialog);
   - „Mehrmengen ungeklärt (n Positionen)“;
@@ -563,11 +563,14 @@ Vor dem Vorbereiten einer weiteren Abrechnung mit Positionen zeigt der Dialog:
 | Ungeklärte Mehrmengen und Mehrmengen in Klärung | Hinweis | **gesperrt**: ausdrückliche Mengenentscheidung erforderlich | 5.5.1 |
 | Vorgesehener oder unwirksamer Nachtragsübertrag | Hinweis | **gesperrt**: Übertrag wirksam machen oder neu entscheiden | 5.5.1 |
 | Konflikt aus Aufmaßkorrektur (gekürzte Ausbuchung oder Übertrag) | Hinweis | **gesperrt**, bis die Entscheidung angepasst ist | 5.5.1 |
-| Abrechenbare, nicht abgerechnete Leistungen | – | bewusste, dokumentierte Entscheidung (Bestätigung + Begründung) [Bestand E6] | Bestand / 5.5.5 |
+| Abrechnungsentwurf | – | **gesperrt**: fertigstellen oder löschen (geändert in 5.5.5, vorher bestätigbar) | 5.5.5 |
+| Abrechenbare, nicht abgerechnete Aufmaß- und Rapportleistungen | – | **gesperrt**: abrechnen oder „Nicht berechnen“ (geändert in 5.5.5); bei deaktiviertem Modul Hinweis | 5.5.5 |
 | Offene Restleistungen ohne Mindermengenentscheidung | Bestätigung („noch auszuführen“) | Bestätigung + Begründung | 5.5.5 |
-| Historische Rechnung ohne vollständige Leistungszuordnung | – | Bestätigung + Begründung | 5.5.5 |
+| Rechnung mit offener Leistungszuordnung | – | **gesperrt**: zuordnen oder „Zuordnung vollständig“ bestätigen (geändert in 5.5.5); „keine Zuordnung erforderlich“ ist erledigt | 5.5.5 |
+| Nicht eingeordnete Rechnungsdifferenz | – | **gesperrt**: einordnen | 5.5.5 |
 | Fehlendes Rechnungs-PDF | – | Hinweis | 5.5.5 |
-| Nicht berechnete / entfallene Leistungen | – | Hinweis | 5.5.5 |
+| Abschläge ohne Schlussrechnung | – | Hinweis | 5.5.5 |
+| Nicht berechnete / entfallene Leistungen, akzeptierte Abweichungen, entschiedene Mengen | – | erledigt, keine Meldung | 5.5.5 |
 
 Eine allgemeine Bestätigung lässt ungeklärte Mengen oder Überabrechnungen nie verschwinden. Sie sind keine „offenen Vorgänge“, die man bestätigen kann, sondern Sperren mit Lösungsweg (Direktlink ins Leistungsverzeichnis). Es gibt keinen automatischen Statuswechsel; operativer und kaufmännischer Abschluss bleiben getrennt.
 
@@ -729,8 +732,8 @@ Mögliche Vereinfachungen, falls gewünscht:
 | **5.5.2** Abrechnung aus Aufmaßen | Positionszeilen, Töpfe, Anteile, Dialog „Leistungen abrechnen“, Reservierung und Trigger, kumulative Rundung, nach Vertrag, gemischte Quellen, kumulierte Rechnungen (D11), Prüfung D15; **mit vollständigem Doppelabrechnungsschutz** einschließlich der Überabrechnungsanzeige nach Korrekturaufmaßen (auch vor 5.5.3) | ja |
 | **5.5.3** Korrekturaufmaße und Positionsfreigaben | Abschlussprüfung gegen Verbrauch, Positionsfreigaben, Storno/Ersatz mit Anteilen, Abschlusssperre bei Überabrechnung | ja |
 | **5.5.4** Nachträgliche Leistungszuordnung | `billing_position_allocations`, Dialog, Differenzen (D14) | ja |
-| **5.5.5** Abrechnungsstand, Kennzahlen, Handlungsbedarf | Stand je Aufmaß, Kennzahlenzeile mit sechs Werten (D13), Restwerte 4.3, Abschlussregeln 9.1 | nein |
-| **5.5.6** Integrationstests und Praxisabnahme | Szenarien A–O durchgängig | – |
+| **5.5.5** Auftragsabschluss, Handlungsbedarf | Abschlussprüfung 9.1/25, D13 entschieden, „Nicht berechnen“ für Aufmaßleistungen | ja (0077) |
+| **5.5.6** Integrationstests und Praxisabnahme | Szenarien A–O, durchgängige Abläufe (25.8) | – |
 
 ## 16. Entscheidungsstand
 
@@ -1166,3 +1169,94 @@ Vor dem Speichern zeigt eine Vorschau (`dryRun`) Wirkung, Freigabewert, Prognose
 ### 24.4 Widersprüche zur Dokumentation
 - D13 war als „umgesetzt mit 5.5.5“ beschrieben, 5.5.5 ist jedoch nicht umgesetzt (korrigiert).
 - Die Abschlussregeln „ab 5.5.5“ in 9.1 sind im Code nicht enthalten: `OrderWorkRules::closureItems` prüft nur operative Vorgänge und Abrechnungsentwürfe.
+
+## 25. Umsetzung Phase 5.5.5 und 5.5.6 – Auftragsabschluss und Qualitätssicherung
+
+### 25.1 Aufgabenteilung mit der Buchhaltungssoftware (Lexware Office)
+- **Calight:** Kalkulation, Angebote, Aufträge, Leistungserfassung (Aufmaße, Rapporte), Abrechnungsvorbereitung, Leistungszuordnung, Rechnungsanlagen (ab 5.7), Nachkalkulation.
+- **Lexware Office (oder andere Software):** Rechnungsnummern, Rechnungen, Umsatzsteuer, E-Rechnung, Versand, Zahlungen, Buchhaltung, Mahnwesen.
+- Standardablauf:
+  1. Leistungen erfassen.
+  2. „Leistungen abrechnen“ (Entwurf).
+  3. Vorbereiten (reserviert).
+  4. Rechnung in Lexware schreiben; die ABR-Nummer dient als gemeinsame Referenz.
+  5. Rechnungsnummer, Datum und Nettobetrag in Calight erfassen (PDF optional).
+  6. Korrekturen und Gutschriften ebenso.
+  7. Kaufmännischer Abschluss in Calight.
+- Calight erzeugt keine eigenen Rechnungen und bindet keine Lexware-API an (spätere optionale Schnittstelle: Roadmap 9.1).
+
+### 25.2 Abschlussprüfung (`OrderClosureCheck`)
+Eine Stelle für den operativen Abschluss, den kaufmännischen Abschluss, den Abschlussdialog und den Handlungsbedarf (`GET /api/orders/{id}/closure-check`). Es gibt drei Stufen:
+
+- **Noch zu erledigen (Sperren, nicht bestätigbar):**
+  - vorbereitete Abrechnungen und Abrechnungsentwürfe;
+  - Mengen ohne Entscheidung;
+  - ungeprüfter Übernahmestand;
+  - Überabrechnung;
+  - noch abrechenbare Aufmaß- und Rapportleistungen (nur bei aktivem Abrechnungsmodul);
+  - Rechnungen mit offener Leistungszuordnung;
+  - nicht eingeordnete Rechnungsdifferenzen.
+- **Offene Vorgänge (Bestätigung + Begründung):** operative Vorgänge (Rapporte, Tagesberichte, Aufmaßentwürfe, Material, Bestellungen) sowie Restmengen ohne Mindermengenentscheidung.
+- **Hinweise:** fehlendes Rechnungs-PDF, noch nicht verrechnete Abschläge und bei deaktiviertem Modul noch abrechenbare Leistungen.
+
+Erledigt und nicht mehr gemeldet werden: „keine Leistungszuordnung erforderlich“, akzeptierte Abweichungen, entschiedene Mengen und nicht berechnete Leistungen.
+
+Der operative Abschluss kennt nur bestätigbare Vorgänge; kaufmännisch Offenes verhindert ihn nie. Es gibt keine pauschale Umgehung.
+
+### 25.3 Verzicht auf Leistungen („Nicht berechnen“)
+- Leistungen, die bewusst nicht berechnet werden, werden ausgebucht; eine 0-€-Rechnung entfällt.
+- Der Dialog ist die vorhandene Leistungsauswahl im Modus „Nicht berechnen“ mit Pflichtbegründung und optionalem Zusatzbetrag (`POST /api/billings/write-off` mit `positions`, `reportIds`, `reportItems`).
+- Gemessene Vertragspositionen werden als Verbrauch „verzichtet“ gebunden: Sie sind danach nicht mehr verfügbar, der Verzicht mindert die Prognose.
+- Anerkannte Mehrmengen bleiben bei der Mengenentscheidung „Nicht berechnen“.
+- Das Aufheben gibt die Mengen wieder frei. Die Datenbankgrenze dafür liefert Migration 0077, eine additive Neuerstellung des Triggers aus 0076.
+- Bekannte Vereinfachung: Der Abrechnungsstand je Aufmaß zählt verzichtete Mengen als verbraucht („Abgerechnet“).
+
+### 25.4 Abschlussdialog, Handlungsbedarf, Wiedereröffnung
+- **Abschlussdialog:** Ist nichts offen, genügt eine kurze Bestätigung. Sonst zeigt er eine gruppierte Liste („Noch zu erledigen“, „Offene Vorgänge“, „Hinweise“) mit Direktlinks und ohne technische Codes. Bei Sperren bietet der Dialog nur „Schließen“ an.
+- **Handlungsbedarf:** übernimmt dieselbe Prüfung:
+  - „Leistungszuordnung abschließen“;
+  - „Rechnungsdifferenz einordnen“;
+  - „Restleistungen klären“;
+  - „Kaufmännischen Abschluss prüfen“, nur wenn nichts mehr sperrt.
+
+  Erledigtes verschwindet; bei einem abgeschlossenen Auftrag bleibt die Liste leer.
+- **Wiedereröffnung (geprüft, unverändert):**
+  - Der operative Abschluss bleibt bestehen.
+  - Reine Betragskorrekturen öffnen nicht wieder.
+  - Mengenfreigaben an abgeschlossenen Aufträgen sind nur Administratoren erlaubt und heben den kaufmännischen Abschluss mit Verlauf auf.
+  - Die manuelle Wiedereröffnung verlangt `billing.close` und eine Begründung.
+
+### 25.5 D13
+Die fünf Kacheln bleiben, eine sechste Kachel gibt es nicht. Die Berechnungsdetails enthalten bereits Auftragswert, Leistungsfortschritt, Restwert und Herleitung der Prognose (24.2); es fehlt keine Information.
+
+### 25.6 Geänderte Entscheidungen
+- Abrechnungsentwürfe, noch abrechenbare Leistungen und offene Leistungszuordnungen sind jetzt Sperren statt bestätigbarer Vorgänge (9.1). Der Grund: Ein abgeschlossener Auftrag soll keine offenen Abrechnungsreste mehr enthalten; der Ausweg ist jeweils eine vorhandene Funktion.
+- `BillingTest` erwartet entsprechend, dass der Entwurf vor dem Abschluss gelöscht wird.
+
+### 25.7 Performance
+- Die Abfragen der globalen Listen bleiben unverändert.
+- Der Abrechnungsstand-Filter der Aufmaßliste berechnet den Stand einmal je Auftrag mit abgeschlossenen Aufmaßen. Der Aufwand ist linear in der Zahl der Aufträge, nicht in der Zahl der Aufmaße.
+- Die Abschlussprüfung läuft nur auf der Auftragsseite (ein Auftrag).
+- Es gibt keine Caches. Eine Messung mit Produktivumfang steht auf OMV aus.
+
+### 25.8 Tests
+- `BillingClosureTest` deckt ab:
+  - Praxisfall durchgängig: 5.753,34 € in zwei Abrechnungen (mit Rapport) und beide Abschlüsse; Kulanz 100 € danach → 5.653,34 € ohne Wiedereröffnung und ohne Freigabe;
+  - Differenz −14,94 € → 5.738,40 €, Abschluss möglich;
+  - externe Rechnung ohne, mit teilweiser und mit vollständiger Zuordnung, „keine Zuordnung erforderlich“;
+  - Mengensperren;
+  - „Nicht berechnen“ mit Aufheben;
+  - deaktiviertes Modul und Monteur.
+- Die Szenarien A–O sind in `BillingPositionCorrectionTest`, `BillingAllocationTest` und `MeasurementBillingTest` abgedeckt.
+
+### 25.9 Entscheidung für Phase 5.7: Rechnungsanlage als PDF
+- **Inhalt:**
+  - festes Layout wie das Angebots-PDF;
+  - ABR-Referenz sowie Kunden- und Auftragsdaten;
+  - Leistungszeitraum und -ort;
+  - vollständige Titel- und Positionsstruktur mit Mengen, Einheiten und Preisen;
+  - Zuschläge, Nachlässe und Nettosummen;
+  - Liste der Nachweise; Aufmaße und Rapporte optional als Anlage;
+  - kopierbarer Rechnungstext und eine sinnvolle Zusammenfassung.
+- **Archivierung:** archivierte Dokumente bleiben unverändert.
+- **Ausgeschlossen:** eigene Rechnungsnummer, Umsatzsteuer, Zahlungsaufforderung, eigene E-Rechnung, Lexware-Anbindung.
