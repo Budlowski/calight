@@ -1,0 +1,119 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Ausschließlich lesende Laufzeitprüfung der Abrechnungsberechnungen (Phase 5.5.6, BILLING_MEASUREMENT_CONCEPT 25.7).
+ *
+ * Öffnet die Datenbank schreibgeschützt (SQLite OPEN_READONLY) und verweigert zusätzlich jede schreibende
+ * Anweisung über einen Autorisierer. Misst je Auftrag mit abgeschlossenen Aufmaßen:
+ *  - Abrechnungsstand (PositionBillingService::summary), wie ihn die globale Aufmaßliste und ihr Filter je Auftrag einmal berechnen,
+ *  - kaufmännische Abschlussprüfung (OrderClosureCheck::commercial), wie sie die Auftragsseite berechnet.
+ * Gezählt werden vorbereitete SQL-Anweisungen (SELECT) und die Laufzeit. Keine Ausgabe von Namen oder Beträgen.
+ *
+ * Aufruf auf OMV:
+ *   docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/billing-performance-check.php
+ */
+
+use App\Application\BillingService;
+use App\Application\MeasurementService;
+use App\Application\ModuleService;
+use App\Application\OrderClosureCheck;
+use App\Application\PositionBillingService;
+use App\Infrastructure\Persistence\AttachmentStore;
+use App\Infrastructure\Persistence\BillingRepository;
+use App\Infrastructure\Persistence\MeasurementRepository;
+use App\Infrastructure\Persistence\NumberRangeRepository;
+use App\Infrastructure\Persistence\OrderRepository;
+use App\Infrastructure\Persistence\PositionBillingRepository;
+use App\Infrastructure\Persistence\QuantityDecisionRepository;
+
+$root = dirname(__DIR__);
+require $root . '/vendor/autoload.php';
+/** @var \App\Application\Config $config */
+$config = require $root . '/config/app.php';
+$path = $argv[1] ?? $config->databasePath;
+if (!is_file($path)) {
+    fwrite(STDERR, "Datenbank nicht gefunden.\n");
+    exit(1);
+}
+
+$pdo = Pdo\Sqlite::connect('sqlite:' . $path, options: [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    PDO::ATTR_EMULATE_PREPARES => false,
+    PDO::SQLITE_ATTR_OPEN_FLAGS => PDO::SQLITE_OPEN_READONLY,
+]);
+$pdo->exec('PRAGMA busy_timeout = 5000');
+$pdo->createFunction('calight_fold', static fn (mixed $value): ?string => $value === null ? null : mb_strtolower((string) $value, 'UTF-8'), 1, Pdo\Sqlite::DETERMINISTIC);
+
+// Zählen und Schreibschutz: SQLITE_SELECT = 21, SQLITE_READ = 20, SQLITE_FUNCTION = 31, SQLITE_PRAGMA = 19 (nur lesend erlaubt).
+$selects = 0;
+$counted = method_exists($pdo, 'setAuthorizer'); // ab PHP 8.5; sonst nur Laufzeit (Schreibschutz bleibt über OPEN_READONLY)
+$counted && $pdo->setAuthorizer(static function (int $action, ?string $first, ?string $second, ?string $database, ?string $trigger) use (&$selects): int {
+    if ($action === 21) {
+        $selects++;
+        return Pdo\Sqlite::OK;
+    }
+    if (in_array($action, [20, 31], true) || ($action === 19 && $second === null)) {
+        return Pdo\Sqlite::OK;
+    }
+    return Pdo\Sqlite::DENY;
+});
+
+$numbers = new NumberRangeRepository($pdo);
+$measurements = new MeasurementService($pdo, new MeasurementRepository($pdo), new OrderRepository($pdo), $numbers, new App\Domain\Order\OrderBasisPositions(), new QuantityDecisionRepository($pdo));
+$positions = new PositionBillingService($measurements, new PositionBillingRepository($pdo));
+$billing = new BillingService($pdo, new BillingRepository($pdo), $numbers, new AttachmentStore($config->documentsPath), new ModuleService($pdo), $positions);
+$closure = new OrderClosureCheck($pdo, $measurements);
+$closure->useBilling($billing);
+$actor = ['id' => 'performance-check', 'role' => 'admin'];
+
+$count = static fn (string $sql): int => (int) $pdo->query($sql)->fetchColumn();
+$volumes = [
+    'Aufträge' => $count('SELECT COUNT(*) FROM orders'),
+    'Angebotsaufträge' => $count("SELECT COUNT(*) FROM orders WHERE order_type = 'offer'"),
+    'Aufmaße (abgeschlossen)' => $count("SELECT COUNT(*) FROM measurements WHERE status = 'completed'"),
+    'Aufmaßzeilen' => $count('SELECT COUNT(*) FROM measurement_items'),
+    'Abrechnungen' => $count('SELECT COUNT(*) FROM billings'),
+    'Abrechnungszeilen' => $count('SELECT COUNT(*) FROM billing_lines'),
+    'Aufmaßanteile' => $count('SELECT COUNT(*) FROM billing_measurement_shares'),
+    'Rapporte' => $count('SELECT COUNT(*) FROM work_reports'),
+];
+echo "Datenumfang\n";
+foreach ($volumes as $label => $value) {
+    printf("  %-26s %8d\n", $label, $value);
+}
+
+$orders = array_map('strval', $pdo->query("SELECT DISTINCT m.order_id FROM measurements m JOIN orders o ON o.id = m.order_id WHERE m.status = 'completed' AND o.order_type = 'offer'")->fetchAll(PDO::FETCH_COLUMN));
+$measure = static function (callable $run) use (&$selects): array {
+    $before = $selects;
+    $start = hrtime(true);
+    try {
+        $run();
+        $error = null;
+    } catch (Throwable $exception) {
+        $error = $exception::class;
+    }
+    return [(hrtime(true) - $start) / 1e6, $selects - $before, $error];
+};
+$report = static function (string $label, array $rows): void {
+    if ($rows === []) {
+        printf("%s: keine Aufträge\n", $label);
+        return;
+    }
+    $times = array_column($rows, 0);
+    $queries = array_column($rows, 1);
+    $errors = count(array_filter(array_column($rows, 2)));
+    printf("%s (%d Aufträge)\n  Laufzeit gesamt %.0f ms, je Auftrag Ø %.1f ms, max %.1f ms\n  SQL-Anweisungen gesamt %d, je Auftrag Ø %.1f, max %d%s\n",
+        $label, count($rows), array_sum($times), array_sum($times) / count($rows), max($times), array_sum($queries), array_sum($queries) / count($rows), max($queries),
+        $errors > 0 ? "\n  Fehler: " . $errors : '');
+};
+
+$summaries = array_map(static fn (string $id): array => $measure(static fn () => $positions->summary($id, $actor)), $orders);
+$closures = array_map(static fn (string $id): array => $measure(static fn () => $closure->commercial($id, $actor)), $orders);
+echo $counted ? "\n" : "\n(SQL-Anweisungen werden erst ab PHP 8.5 gezählt; angezeigt wird 0.)\n";
+$report('Abrechnungsstand (globale Aufmaßliste / Filter: einmal je Auftrag)', $summaries);
+$report('Kaufmännische Abschlussprüfung (Auftragsseite: ein Auftrag)', $closures);
+printf("\nFilter „Abrechnungsstand“ der Aufmaßliste ≈ Summe der Abrechnungsstände: %.0f ms\n", array_sum(array_column($summaries, 0)));
