@@ -3379,3 +3379,5 @@ td:has(> .quantity-chips) { white-space: nowrap; }
     :is(.section-heading, .step-section-heading, .settings-section-heading) > .section-icon { flex: 0 0 auto; }
     :is(.settings-section-heading, .contact-section-actions) :is(.button, a.button).has-ui-icon { width: var(--button-height); min-width: var(--button-height); padding: 0; gap: 0; justify-content: center; font-size: 0; }
 }
+/* Aufklappbare Abschnittsköpfe: Überschrift, Beschreibung, Aktionen und Chevron vertikal mittig (statt Grundlinie, die bei Buttons die Überschrift nach unten zieht). */
+details.card > summary.section-heading { align-items: center; min-height: var(--button-height); }
