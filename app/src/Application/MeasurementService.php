@@ -346,6 +346,17 @@ final readonly class MeasurementService
             if ($corrected === null || $corrected['status'] !== 'completed') {
                 throw new OrderValidationException(['Korrigiert werden können nur abgeschlossene Aufmaße.']);
             }
+            // Korrekturketten (Phase 5.5.2.3): jede Korrektur hängt am Ursprungsaufmaß, auch wenn eine Korrektur
+            // korrigiert wird. Abrechnung, Kapazitätstrigger und Leistungsnachweise rechnen stets beim Ursprung
+            // (eine Stufe); so bleibt der Überabrechnungsschutz auch bei mehrfachen Korrekturen vollständig.
+            $guard = 0;
+            while ($corrected['correction_of_id'] !== null && $guard++ < 50) {
+                $parent = $this->measurements->find((string) $corrected['correction_of_id']);
+                if ($parent === null) {
+                    break;
+                }
+                $corrected = $parent;
+            }
             $orderId = (string) $corrected['order_id'];
         }
         $order = $this->accessibleOrder($orderId, $actor);

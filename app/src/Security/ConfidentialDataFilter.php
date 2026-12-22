@@ -27,6 +27,8 @@ final class ConfidentialDataFilter
         'pendingTransferValue', 'possibleAdditionalValue', 'notChargedOverrunValue', 'omittedValue', 'adjustedContractValue', 'adjustedValueProgress',
         'technicalForecastValue', 'recognizedValue', 'unclarifiedValue', 'deferredValue', 'transferPendingValue', 'notChargedValue', 'recognizedDeviating',
         'contractUnitPrice', 'overrunWaivedNetTotal',
+        // Auftragsprognose inkl. Rapporten (Phase 5.5.2.3).
+        'forecastAmount', 'orderForecastValue',
     ];
 
     /** @param array<string,mixed> $data @return array<string,mixed> */

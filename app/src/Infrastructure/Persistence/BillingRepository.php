@@ -305,6 +305,20 @@ final readonly class BillingRepository
         }
     }
 
+    /**
+     * Zeilen ergänzen, ohne vorhandene neu zu schreiben (Phase 5.5.2.3): bestehende Zeilen behalten ihre
+     * Aufmaßanteile (billing_measurement_shares hängen per ON DELETE CASCADE an der Zeile).
+     *
+     * @param list<array<string,mixed>> $lines
+     */
+    public function appendLines(array $lines): void
+    {
+        foreach ($lines as $line) {
+            $columns = array_keys($line);
+            $this->pdo->prepare('INSERT INTO billing_lines (' . implode(', ', $columns) . ') VALUES (:' . implode(', :', $columns) . ')')->execute($line);
+        }
+    }
+
     public function deleteDraft(string $id, int $version): bool
     {
         $this->pdo->prepare('DELETE FROM billing_lines WHERE billing_id = :id')->execute(['id' => $id]);

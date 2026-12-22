@@ -178,6 +178,11 @@ final readonly class BillingService
             $measurementEvidence = self::measurementEvidence($lines, $shares, $origins);
             if ($row['status'] === 'draft') {
                 $positionConflicts = $this->positions->conflicts($context, $this->positions->workingLines($lines, $shares));
+                foreach ($lines as $line) {
+                    if (($line['pricing_basis'] ?? null) === 'measured' && ($shares[(string) $line['id']] ?? []) === []) {
+                        $positionConflicts[] = ['key' => null, 'available' => null, 'message' => 'Position „' . $line['description'] . '“ hat keine Aufmaßzuordnung; bitte entfernen und neu übernehmen.'];
+                    }
+                }
             }
         }
         $isOfferOrder = $order !== null && ($order['order_type'] ?? '') === 'offer';
@@ -467,6 +472,15 @@ final readonly class BillingService
             }
             if (!$total->isPositive()) {
                 throw new OrderValidationException(['Die Nettosumme muss größer als 0 € sein.']);
+            }
+            // Schutz (Phase 5.5.2.3): Aufmaßzeilen ohne Aufmaßanteile würden beim Vorbereiten nichts reservieren.
+            if ($this->positions !== null) {
+                $shares = $this->positionRepository->sharesForBilling($id);
+                foreach ($lines as $line) {
+                    if (($line['pricing_basis'] ?? null) === 'measured' && ($shares[(string) $line['id']] ?? []) === []) {
+                        throw new OrderValidationException(['Position „' . $line['description'] . '“ hat keine Aufmaßzuordnung mehr. Bitte die Position im Entwurf entfernen und über „Leistungen übernehmen“ erneut übernehmen.']);
+                    }
+                }
             }
             if (trim((string) $row['title']) === '') {
                 throw new OrderValidationException(['Bitte eine Bezeichnung angeben.']);
@@ -796,7 +810,9 @@ final readonly class BillingService
             if (!$this->billings->update($id, isset($input['version']) ? $this->version($input) : (int) $existing['version'], ['period_from' => $periodFrom, 'period_to' => $periodTo, 'updated_at' => $now])) {
                 throw new BillingConflictException();
             }
-            $this->billings->replaceLines($id, [...$current, ...$lines]);
+            // Nur ergänzen: ein Neuschreiben aller Zeilen löschte per Kaskade die Aufmaßanteile vorhandener
+            // Positionszeilen (fehlende Aufmaßnachweise und Reservierungen in gemischten Entwürfen).
+            $this->billings->appendLines($lines);
             $this->billings->addEvent($id, 'updated', (string) $actor['id'], $now, 'Rapporte übernommen: ' . implode(', ', array_column($reports, 'report_number')));
         });
         return $this->detail($id, $actor);
@@ -1205,6 +1221,7 @@ final readonly class BillingService
             'waivedAmount' => BigDecimal::zero(), 'availableAmount' => BigDecimal::zero()];
         $entries = [];
         $pending = 0;
+        $forecast = BigDecimal::zero();
         foreach ($reports as $report) {
             $state = $states[(string) $report['id']];
             $superseded = $report['superseded_by_id'] !== null;
@@ -1214,6 +1231,12 @@ final readonly class BillingService
                     $sums[$key] = $value->plus($state['summary'][$key]);
                 }
             }
+            // Prognose (Phase 5.5.2.3): erwarteter Erlös aus Rapporten unabhängig vom Abrechnungsfortschritt –
+            // abrechenbarer Anteil der gültigen Fassung, bei ersetzten Fassungen nur bereits Reserviertes/Abgerechnetes,
+            // abzüglich Ausbuchungen. Nicht abrechenbare Arten (enthalten, Gewährleistung, Kulanz …) zählen nie.
+            $forecast = $forecast->plus($superseded
+                ? BigDecimal::of($state['summary']['reservedAmount'])->plus($state['summary']['billedAmount'])
+                : BigDecimal::of($state['summary']['billableAmount']))->minus($state['summary']['waivedAmount']);
             if (!$superseded && $report['status'] === 'submitted') {
                 $pending++;
             }
@@ -1226,7 +1249,8 @@ final readonly class BillingService
         $reviewPending = (int) $order['billing_review_required'] === 1 && $order['billing_reviewed_at'] === null;
         return [
             'reports' => $entries,
-            'totals' => array_map(static fn (BigDecimal $value): string => Decimal::money($value), $sums) + ['pendingCount' => $pending],
+            'totals' => array_map(static fn (BigDecimal $value): string => Decimal::money($value), $sums)
+                + ['pendingCount' => $pending, 'forecastAmount' => Decimal::money(BigDecimal::max($forecast, BigDecimal::zero()))],
             'openDrafts' => $this->draftChoices((string) $order['id']),
             'reviewPending' => $reviewPending,
             'modes' => WorkReportBillingState::MODES,
