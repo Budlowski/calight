@@ -264,27 +264,22 @@ Typisch für Altbestand oder wenn direkt in der Buchhaltungssoftware fakturiert 
 
 ### 5.3 Abschlagsrechnung
 
-Eine Abschlagsrechnung ist ein reiner Betrag (optional „x % des Auftragswerts“ als Berechnungshilfe) ohne Mengenbezug. Sie zählt als gestellter Betrag, aber nicht als abgerechnete Leistung.
+Eine Abschlagsrechnung ist ein reiner Nettobetrag (mit Bezeichnung, Leistungszeitraum und Bemerkung) ohne Mengenbezug. Sie zählt als gestellter Betrag, aber nicht als abgerechnete Leistung. Prozentsätze, Zahlungspläne, Meilensteine und Leistungsfortschritt sind bewusst nicht vorgesehen (Phase 5.6, Abschnitt 30).
 
 ### 5.4 Teilrechnung
 
-Eine Teilrechnung rechnet konkrete Mengen oder Rapportleistungen ab. Sie zählt als Betrag und als Leistung. Offene Abschläge können anteilig verrechnet werden (8.4a); der Vorschlag zeigt mengenmäßig offene Leistung und finanziell noch abrechenbaren Betrag getrennt.
+Eine Teilrechnung rechnet konkrete Mengen oder Rapportleistungen endgültig ab. Sie zählt als Betrag und als Leistung. Abschläge werden ausschließlich in der Schlussrechnung verrechnet (Entscheidung Phase 5.6, Abschnitt 30); die Schlussrechnung zieht Teilrechnungen nicht erneut ab, weil deren Leistungen bereits verbraucht sind.
 
 ### 5.5 Schlussrechnung
 
-1. Sie enthält die noch offenen Leistungen.
+1. Sie enthält die noch verfügbaren Leistungen (Vorschlag, im Editor änderbar).
 2. Die bisherigen **Abschläge** werden als Verrechnungszeilen ausgewiesen.
-3. Zwei Erfassungsarten, analog zur Lieferantenseite:
-   - *Gesamtrechnung*: Der Beleg weist den Gesamtwert aus und zieht die Abschläge ab.
-   - *Restrechnung*: Der Beleg enthält nur den Rest.
-4. Beide Varianten liefern denselben effektiven Erlös, weil `BillingCalculator` die Abschläge nur einmal zählt (8.4a).
+3. Neue Schlussrechnungen werden als *Restrechnung* (`final_mode = 'remaining'`) geführt: Der Rechnungsbetrag ist der Rest nach Verrechnung. Der Modus *Gesamtrechnung* (`total`) bleibt in der Berechnung für Altbestände unterstützt.
+4. Beide Varianten liefern denselben effektiven Erlös, weil `BillingCalculator` die Abschläge nur einmal zählt (8.4a). Regeln im Einzelnen: Abschnitt 30.
 
-### 5.6 Sammelrechnung (mehrere Aufträge eines Kunden)
+### 5.6 Sammelrechnung (entfallen)
 
-Im Datenmodell ist sie vorgesehen: Jede Zeile trägt ihren Auftrag, der Kopf trägt Kunde und Empfänger.
-- In der Oberfläche zunächst nur als Nacherfassung oder Zusammenstellung aus der Liste „Abrechnungen“ (Filter Kunde).
-- Alle Aufträge müssen zum selben Kunden gehören.
-- Abschläge und Schlussrechnungen bleiben auftragsbezogen (eine Schlussrechnung je Auftrag). [Entscheidung E9]
+Auftragsübergreifende Sammelrechnungen sind mit Phase 5.6 als Anforderung entfallen (Entscheidung vom 22.12.2026). Jede Abrechnung bezieht sich auf genau einen Auftrag; innerhalb eines Auftrags werden Aufmaß-, Vertrags- und Rapportleistungen weiterhin gemeinsam abgerechnet. Abschläge und Schlussrechnungen sind auftragsbezogen (höchstens eine wirksame Schlussrechnung je Auftrag, E9). Die vorhandenen Spalten (`billing_lines.order_id`) bleiben unverändert.
 
 ### 5.7 Korrektur, Gutschrift, Storno, Ersatz
 
@@ -579,8 +574,8 @@ Mengenmäßig offene Leistung (Leistungsebene) und finanziell noch abrechenbarer
 
 Eine Teil- oder Schlussrechnung schlägt die offenen Leistungen (15.000 €) **und** die Verrechnung des offenen Abschlags (−10.000 €) vor; der Beleg beträgt 5.000 €. Danach sind 15.000 € Leistung abgerechnet, der Abschlag ist verrechnet, offen sind 0 €. Calight schlägt nie erneut 15.000 € vor, solange der Abschlag unverrechnet ist; der Vorschlag zeigt immer beide Ebenen.
 
-- Verrechnung (`progress_deduction`) ist in Teil- und Schlussrechnungen zulässig, je Abschlag höchstens dessen noch nicht verrechneter Betrag und insgesamt höchstens die Leistungszeilen des Belegs (keine negativen Rechnungen). Die Schlussrechnung verrechnet alle offenen Abschläge des Auftrags.
-- **Abschläge übersteigen den Leistungsstand** (z. B. Abschläge 18.000 €, erbracht 15.000 €): finanziell noch abrechenbar 0 €, „Abschlagsüberhang 3.000 €“ wird angezeigt. Eine weitere Abschlagsrechnung verlangt eine Bestätigung. Eine Schlussrechnung mit Überhang ergäbe eine Rückzahlung; sie wird als Schlussrechnung (Leistungen) plus Gutschrift über den Überhang abgebildet, nicht als negativer Beleg.
+- Verrechnung (`progress_deduction`) ist seit Phase 5.6 nur in Schlussrechnungen zulässig, je Abschlag höchstens dessen noch verrechenbarer Betrag und insgesamt höchstens die Leistungszeilen des Belegs (keine negativen Rechnungen, 0,00 € zulässig). Die Schlussrechnung schlägt alle offenen Abschläge des Auftrags vor; Teilverrechnung und Ausschluss sind möglich.
+- **Abschläge übersteigen den Leistungsstand** (z. B. Abschläge 18.000 €, erbracht 15.000 €): Die Schlussrechnung zeigt die Überdeckung von 3.000 € deutlich an und lässt sich erst nach Kürzung der Verrechnung vorbereiten (keine stille Kappung). Der nicht verrechnete Abschlagsrest bleibt sichtbar offen; die Klärung (z. B. Rechnungskorrektur des Abschlags) erfolgt bewusst außerhalb der Schlussrechnung. Calight erzeugt keine Gutschrift und bucht nichts automatisch aus (Phase 5.6, Abschnitt 30.6).
 - Wird ein Abschlag storniert, sinken die offenen Abschläge; bereits verrechnete Teile müssen vorher durch Korrektur des verrechnenden Belegs gelöst werden (Grenze 8.4).
 
 Weiteres Beispiel (Erlösminderung ist nicht „wieder offen“):
@@ -949,7 +944,7 @@ PHP-Tests werden vom Projektinhaber auf OMV ausgeführt. Je Teilphase sind neue 
 | 5.3 | Korrekturen, Gutschriften, Stornos, Ersatzrechnung, Auftraggebergutschrift, Ausbuchung; Freigabelogik | ggf. nein | Freigabelogik ist im Datenmodell von 5.2 schon enthalten |
 | 5.4 | Abrechnung aus Rapporten: Verfügbarkeit, Teilmengen, Sperre von `reopen`, Korrekturhinweis, Abrechnungsstand in Rapportlisten | nein | |
 | 5.5 | Abrechnung aus Aufmaßen: Positionsmengen, kumulativer Nachlass, Unterschreitungsprüfung, Pauschalpositionen [E3], Abrechnungsspalte im Aufmaß | nein | |
-| 5.6 | Schlussrechnung mit Abschlagsverrechnung (beide Modi), Teilrechnungen über mehrere Aufträge (Sammelrechnung) | nein | |
+| 5.6 | Schlussrechnung mit Abschlagsverrechnung (Restrechnung; Gesamtrechnung nur Altbestand). Sammelrechnung entfallen (22.12.2026) | ja (0078, nur Integritätsregeln) | Abschnitt 30 |
 | 5.7 | Abrechnungsaufstellung/Leistungsnachweis als PDF, Anlagen, Dokumentprojektion | nein | [E17] |
 | 5.8 | Übersicht (KPI, Handlungsbedarf), Auftragslistenfilter, CSV-Export, Prüfung „Altbestand“ [E11] | nein | |
 | 5.9 | Gesamtreview, Datenbereinigung, Doku, Abnahme | – | |
@@ -957,7 +952,7 @@ PHP-Tests werden vom Projektinhaber auf OMV ausgeführt. Je Teilphase sind neue 
 **Abweichungen vom vorgegebenen Zuschnitt und Gründe:**
 
 - **5.1 ohne jede Abrechnungsfunktion.** Die Statustrennung betrifft alle Module und muss für sich abgenommen werden.
-- **Abschlagsrechnungen gehören in 5.2**, nicht erst in 5.6. Ein reiner Betragsbeleg ist trivial und für Bestandsaufträge sofort nützlich. 5.6 behandelt nur die Verrechnung in der Schlussrechnung und Sammelrechnungen.
+- **Abschlagsrechnungen gehören in 5.2**, nicht erst in 5.6. Ein reiner Betragsbeleg ist trivial und für Bestandsaufträge sofort nützlich. 5.6 behandelt nur die Verrechnung in der Schlussrechnung (Sammelrechnungen sind mit 5.6 entfallen).
 - **Datenmodell für Korrekturen schon in 5.2.** Die Verwendung folgt in 5.3, damit später keine Migration der Zeilen nötig ist.
 - **5.4/5.5** können getauscht werden, je nachdem, ob in der Praxis mehr Regie- oder mehr Angebotsaufträge abgerechnet werden.
 
@@ -975,7 +970,7 @@ PHP-Tests werden vom Projektinhaber auf OMV ausgeführt. Je Teilphase sind neue 
 | E6 | Kaufmännischer Abschluss trotz offener Leistungen nach ausdrücklicher Bestätigung **und Begründung**; keine automatische Ausbuchung; bestehende Reservierungen (vorbereitete Abrechnungen) müssen vorher geklärt werden (Beleg erfassen oder verwerfen) | 5.1 (offene Vorgänge), Reservierungen ab 5.2 |
 | E7 | Bruttobeträge optional erfassbar; keine eigene Steuerberechnung | 5.2 |
 | E8 | Rapportstatus „Bearbeitet“ heißt „Bewertet“; zunächst nur Beschriftung | 5.1 |
-| E9 | Sammelrechnungen im Datenmodell ab 5.2, Oberfläche ab 5.6 | 5.2/5.6 |
+| E9 | Sammelrechnungen im Datenmodell ab 5.2. **Geändert 22.12.2026:** Sammelrechnungen entfallen; höchstens eine wirksame Schlussrechnung je Auftrag | 5.2/5.6 |
 | E10 | Modul `billing` standardmäßig aktiv | 5.2 |
 | E11 | Bestandsprüfung ab 5.2; ungeprüfte Abrechnungsstände ausdrücklich gekennzeichnet | 5.2 |
 | E12 | Optionaler Rechnungsempfänger am Auftrag; Standard: Auftragskunde mit Rechnungsanschrift | 5.2 |
@@ -1052,7 +1047,7 @@ Zwischenschritt nach dem ersten Praxistest von 5.2 (Migration `0068_billing_numb
 | Empfänger-Snapshot | Ergänzt um Kontakt-ID, Adresstyp, Adressbezeichnung und Auswahlstatus; Lieferadresse nur bewusst, entfernte Anschrift blockiert das Vorbereiten. Bestehende Snapshots bleiben unverändert. |
 | PDFs und frühere Fassungen | Abruf nur mit `billing.read` + `commercial.read` (Dienst und Route), ersetzte PDFs bleiben für diese Berechtigten abrufbar; keine Lücke gefunden. |
 | Abweichungen, Nachlässe, Restwert | Restwert = Auftragswert − berechnete Beträge. Ein Nachlass erhöht den Restwert rechnerisch; er wird nicht als offene Leistung gedeutet, sondern als `preparedDeviationNetTotal` gesondert ausgewiesen. Klassifizierte Nachlässe/Ausbuchungen folgen mit 5.3. |
-| Sammelrechnungen | Datenmodell trägt sie (`billings.order_id` leer, `billing_lines.order_id`). Offen: `forOrder`/`linesForOrder` und `BillingCalculator::effect` arbeiten auf Belegebene; für Sammelrechnungen muss die Wirkung je Auftrag aus den Zeilen (Zeilensummen, anteilige Differenzen) berechnet werden. |
+| Sammelrechnungen | Datenmodell trägt sie (`billings.order_id` leer, `billing_lines.order_id`). Mit Phase 5.6 als Anforderung entfallen (5.6, Abschnitt 30); keine Umsetzung vorgesehen. |
 | Parallele Bearbeitung | Versionsprüfung bei allen Änderungen; Konflikt jetzt als HTTP 409 (`BillingConflictException`), Editor behält Eingaben. Keine Bearbeitungssperre (bewusst, kurze Entwürfe). |
 | Weiterer Fehler | **Behoben:** Listensortierung „Nummer“ erzeugte im Paginator einen ungültigen Zeilenwert-Ausdruck. |
 
@@ -1591,3 +1586,112 @@ Korrekturen und Stornos (Abschnitt 25) gelten jetzt auch für Rechnungen mit Pos
 ## 29. Phase 5.5.4 – Nachträgliche Leistungszuordnung und Konsolidierung
 
 Erfasste Rechnungen ohne Leistungszuordnung können jetzt mit Aufmaß-, Vertrags- und Rapportleistungen belegt werden: über die gemeinsame Leistungsauswahl, mit sofortigem Mengenverbrauch und Aufhebung per Gegenbuchung (Migration 0076, `billing_position_allocations`). Die Zuordnung wird bewusst als vollständig bestätigt („Leistungszuordnung vollständig“); eine Abweichung zum Rechnungsbetrag wird wie eine Rechnungsdifferenz eingeordnet, ein bestätigter Mehrbetrag gilt als zusätzlicher Erlös. Stornieren und Ersetzen überträgt auch Aufmaßleistungen auf die Ersatzrechnung. Freigaben können gezielt einem Aufmaß zugeordnet werden. Ausbuchungen mindern die Prognose ohne Doppelabzug. Details: `BILLING_MEASUREMENT_CONCEPT.md` Abschnitt 23.
+
+## 30. Phase 5.6 – Abschlags- und Schlussrechnungen
+
+Calight bleibt schlank: keine Buchhaltung, keine Zahlungs- oder Offene-Posten-Verwaltung, kein Mahnwesen. Zahlungen werden nie unterstellt; die Buchhaltungssoftware bleibt führend (1.3).
+
+### 30.1 Belegarten und Wirkung
+
+| Art | Mengenwirkung | Betragswirkung | Leistungs-KPI | Prognose |
+|---|---|---|---|---|
+| Rechnung / Teilrechnung | rechnet konkrete Leistungen endgültig ab (Verbrauch) | Erlös | abgerechnete Leistung | unverändert |
+| Abschlagsrechnung | keine | Erlös ohne Leistungsbezug | keine | unverändert |
+| Schlussrechnung | rechnet die übrigen Leistungen endgültig ab | Erlös = Leistungen − verrechnete Abschläge | abgerechnete Leistung (volle Leistungszeilen) | unverändert |
+
+- Bestehende Daten bleiben kompatibel: Art `final` und `progress_deduction` sind seit 0067 im Datenmodell vorhanden; vor 5.6 gab es keine Schlussrechnungen.
+- Teil- und Schlussrechnung unterscheiden sich nur in der Abschlagsverrechnung und darin, dass es höchstens eine wirksame (vorbereitete oder erfasste, nicht stornierte) Schlussrechnung je Auftrag gibt (E9). Später hinzukommende Leistungen werden als Rechnung abgerechnet; soll die Schlussrechnung ersetzt werden, wird sie zuerst storniert.
+- Abschläge: Bestand reicht aus (Entwurf → Vorbereiten → Rechnung erfassen; Nacherfassung externer Abschläge einschließlich kumulierter Fremdrechnungen nach D11, erfasst wird der neu berechnete Betrag). Kein Prozentsatz, kein Zahlungsplan, keine Positionen.
+
+### 30.2 Schlussrechnung vorschlagen
+
+Abrechnungsreiter → Weitere Aktionen → „Schlussrechnung“ (bzw. „Schlussrechnungsentwurf öffnen“). Es gibt keinen Assistenten; der Entwurf öffnet sich im bestehenden Editor.
+
+- Vorgeschlagen werden alle noch verfügbaren Leistungen: Aufmaßbeiträge mit Preisgrundlage (Vertrags- und Nachtragsmengen, anerkannte Mehrmengen zum Vertragspreis, abweichende Preise, wieder freigegebene Leistungen) und bewertete Rapportleistungen – über die bestehende Leistungsauswahl (`fromSelection`, gleiche Prüfungen und Nachlassberechnung).
+- **Nicht** vorgeschlagen werden Vertragsmengen ohne Aufmaß („Nach Vertrag“, D6): Sie bleiben eine bewusste Auswahl mit Bestätigung über „Leistungen übernehmen“. Damit gelangen nicht ausgeführte Positionen nie versehentlich in die Schlussrechnung.
+- Vorhandener Schlussrechnungsentwurf: Er wird geöffnet statt eines zweiten (wiederholte Anfragen, parallele Fenster). Entwürfe reservieren nichts (E4).
+- Funktioniert mit entfallenen Positionen, Teilmengen, Summen unter oder über dem Vertrag, mit oder ohne Teil- und Abschlagsrechnungen, für reine Regie- und für gemischte Aufträge; 100 % Ausführung ist keine Voraussetzung.
+
+### 30.3 Mindermengen und offene Restmengen
+
+- Der Editor zeigt kompakt: „Bei 3 Positionen bestehen noch nicht ausgeführte Vertragsmengen im Wert von 850,00 € netto.“ Grundlage ist dieselbe Ermittlung wie in der Abschlussprüfung (offene Restmenge ohne Mindermengenentscheidung oder zurückgestellt).
+- Aktionen: „Positionen anzeigen“, „Einzeln entscheiden“ (Leistungsverzeichnis, Filter „offen“) und „Alle als entfallen bestätigen“ (bestehende Mindermengenentscheidung: „Rest entfällt“ bei teilweise, „Position entfällt“ bei nicht ausgeführten Positionen; Begründung Pflicht; Prüfwert je Position; `POST /api/billings/order/{id}/quantity-decisions/omit-remaining`).
+- **Sicherer Zeitpunkt:** Eine Mindermengenentscheidung entsteht nur durch die ausdrückliche Bestätigung im Dialog und ist sofort wirksam – unabhängig vom Entwurf. Vorschau, Entwurf, Verwerfen, Löschen und Wiedereröffnen legen nichts fest. Rückgängig bleibt sie über „Wird noch ausgeführt“.
+- Keine automatische Entfallwertung, keine Nullpositionen. Eine Schlussrechnung darf mit offenen Restmengen vorbereitet werden; die Restmengen bleiben sichtbar, und der kaufmännische Abschluss fragt sie wie bisher als bestätigbaren Vorgang ab.
+
+Drei Fälle bleiben getrennt:
+
+| Fall | Werkzeug | Prognose | Nachkalkulation |
+|---|---|---|---|
+| Leistung entfällt | Mindermengenentscheidung | sinkt | keine Leistung, kein Erlös |
+| ausgeführt, nicht berechnet | Ausbuchung (25) | sinkt (endgültiger Verzicht) | Leistung ohne Erlös |
+| Nachlass / Rechnungsdifferenz | Differenzeinordnung bzw. Korrektur (24, 25) | sinkt nur bei endgültigem Nachlass | Erlösminderung |
+
+Die Abschlagsverrechnung ist keiner dieser Fälle: weder Nachlass noch Verzicht noch Differenz.
+
+### 30.4 Abschlagsverrechnung
+
+- Gefunden werden automatisch alle erfassten Abschlagsrechnungen des Auftrags. Je Abschlag: Nummer, Datum, ursprünglicher Betrag, bereits verrechnet bzw. vorbereitet, noch verrechenbar, Verrechnung dieser Rechnung (Eingabe).
+- Wirksamer Abschlag = erfasster Betrag abzüglich wirksamer Korrekturen und Stornos (`BillingChain`). Verrechenbar = wirksam − in erfassten, nicht stornierten Rechnungen verrechnet − in vorbereiteten Rechnungen verrechnet.
+- Vorschlag: der verrechenbare Betrag je Abschlag. Teilbeträge, Ausschluss (Haken entfernen bzw. 0,00) und Teilverrechnung sind möglich.
+- Gespeichert wird je Abschlag eine Zeile `progress_deduction` mit negativem Betrag und Bezug (`related_line_id`) auf die Abschlagszeile; die Bezeichnung nennt Belegnummer und Datum.
+- Altbestand ohne Abschlagszeile (nur theoretisch, Nacherfassung legt seit 5.2 immer eine an) wird angezeigt, ist aber nicht verrechenbar.
+
+### 30.5 Zusammenfassung im Editor
+
+Nur relevante Zeilen: Gesamtleistung und „bereits endgültig abgerechnete Leistungen“ nur, wenn es solche gibt; „verrechnete Abschläge“ nur bei Verrechnung.
+
+| Beispiel 1 | | Beispiel 2 (Teilrechnung 4.000) | | Beispiel 3 (Mindermengen) | |
+|---|---:|---|---:|---|---:|
+| Aktuelle Leistungen | 22.350,00 | Gesamtleistung | 22.350,00 | Vertrag | 20.000,00 |
+| Abschlag 1 | −5.000,00 | bereits abgerechnet | −4.000,00 | entfallen (Mindermengen) | −2.000,00 |
+| Abschlag 2 | −8.000,00 | aktuelle Leistungen | 18.350,00 | aktuelle Leistungen | 18.000,00 |
+| | | Abschläge | −8.000,00 | Abschläge | −10.000,00 |
+| **Restbetrag** | **9.350,00** | **Restbetrag** | **10.350,00** | **Restbetrag** | **8.000,00** |
+
+Teilrechnungen werden nie ein zweites Mal von der aktuellen Auswahl abgezogen: Ihre Leistungen sind verbraucht und erscheinen nicht mehr im Vorschlag. Zusätzlich angezeigt: nicht verrechnete Abschläge, die offen bleiben, erfasste Rechnungen ohne Leistungszuordnung (D15) und weitere vorbereitete Abrechnungen.
+
+### 30.6 Sonderfälle
+
+| Fall | Verhalten |
+|---|---|
+| Abschlag vollständig bzw. teilweise verrechnet | Verrechenbar 0 bzw. Rest; Rest bleibt Hinweis „Abschläge … noch nicht verrechnet“ |
+| Abschlag korrigiert | Verrechenbar nur noch der wirksame Betrag. Eine Korrektur bzw. Berichtigung unter den verrechneten oder vorbereiteten Betrag wird abgewiesen (zuerst Schlussrechnung korrigieren/stornieren bzw. Vorbereitung verwerfen) |
+| Abschlag storniert / storniert und neu erfasst | Storniert: nicht verrechenbar. „Stornieren und ersetzen“ gibt es für Abschläge weiterhin nicht; der neu erfasste Abschlag ist ein eigener verrechenbarer Beleg |
+| Kumulierte externe Abschläge (D11) | Erfasst wird je Fremdrechnung der neu berechnete Betrag; jeder ist für sich verrechenbar |
+| Schlussrechnung 0,00 € | Zulässig, wenn Abschläge die Leistungen genau decken |
+| Überdeckung | Deutlich angezeigt; Vorbereiten erst nach Kürzung. Keine stille Kappung, keine automatische Gutschrift oder Ausbuchung; Rest bleibt offen |
+| Keine weiteren offenen Leistungen | Schlussrechnung besteht ggf. nur aus Abschlagsverrechnungen; ohne jede Zeile kann sie nicht vorbereitet werden |
+| Vorbereitet ≠ erfasst | Unverändert wie jede Rechnung: Differenz begründen und einordnen (E5, 5.3.1); die Verrechnung bleibt wie vorbereitet |
+| Korrektur / Storno der Schlussrechnung | Korrektur lässt die Verrechnung bestehen; Storno gibt die Abschläge wieder zur Verrechnung frei (Leistungsfreigabe wie bei jeder Rechnung wählbar). Danach ist eine neue Schlussrechnung möglich. Eine Schlussrechnung über 0,00 € kann mangels Betrag nicht storniert werden |
+| Später hinzukommende Leistungen | Als Rechnung abrechnen (E9) |
+
+### 30.7 Reservierung und Schutz
+
+- Entwurf: reserviert nichts; beim Speichern wird nur geprüft (gleiche Regeln wie unten).
+- Vorbereiten: prüft in derselben Transaktion (`BEGIN IMMEDIATE`) Leistungen und Verrechnungen und schützt die verrechneten Beträge gegen weitere Verrechnung und gegen Korrekturen des Abschlags. Erfassen: erneute Prüfung; erst dann ist die Verrechnung wirksam. Verwerfen gibt frei; Korrekturen und Stornos sind über die bestehende Belegkette nachvollziehbar.
+- Verhindert werden: doppelte Verrechnung (auch je Rechnung doppelt), Verrechnung über den wirksamen Betrag, auftragsübergreifende Verrechnung, Verrechnung stornierter Beträge, parallele Fenster (Versionsprüfung, 409) und wiederholte Anfragen (vorhandener Entwurf wird geöffnet).
+- Zweite Schutzschicht in der Datenbank (Migration `0078_billing_progress_deductions`, nur Trigger): Verrechnungszeilen sind negativ und verweisen auf die Abschlagszeile einer erfassten Abschlagsrechnung desselben Auftrags; beim Vorbereiten und Erfassen übersteigt die Summe aller vorbereiteten und erfassten, nicht stornierten Verrechnungen nie den wirksamen Abschlag (Korrekturen einstufig; mehrstufige Ketten prüft der Dienst).
+
+### 30.8 Kennzahlen
+
+- Abschläge erhöhen weder Leistungsfortschritt noch Prognose noch „Jetzt abrechenbar“. „Abgerechnet“ (Erlös) enthält sie; der Hinweis der Kachel nennt noch nicht verrechnete Abschläge. Die fünf Kacheln bleiben (D13); weitere Angaben stehen in den Berechnungsdetails.
+- Beispiel: Leistung 10.000 €, Abschlag 4.000 €, Schlussrechnung 6.000 € → abgerechnet 10.000 €, abgerechnete Leistung 10.000 €, Prognose 10.000 €, offene Abschläge 0 €.
+- Abzüge stornierter Schlussrechnungen zählen nicht mehr als verrechnet (`BillingCalculator`).
+
+### 30.9 Abschluss
+
+Keine automatische Abschlussaktion; Schlussrechnung und kaufmännischer Abschluss bleiben getrennt. Bestehende Regeln decken die Fälle ab: Schlussrechnungsentwurf und vorbereitete Schlussrechnung sperren (wie jeder Entwurf bzw. jede vorbereitete Abrechnung); offene Restmengen ohne Entscheidung sind bestätigbar; nicht oder teilweise verrechnete Abschläge – auch nach einer Überdeckung – sind ein Hinweis; freigegebene, noch nicht abgerechnete Leistungen sperren als „noch abrechenbar“. Keine zusätzliche Sperre; Wiedereröffnung und Verlauf unverändert.
+
+### 30.10 Nachvollziehbarkeit (Vorbereitung 5.7)
+
+Nach dem Vorbereiten ist der Stand unveränderlich (Trigger aus 0067): Positionen, Mengen, Preise, Nachlass, Verrechnungszeilen mit Bezug und Bezeichnung des Abschlags sowie der Betrag. Bereits abgerechnete Teilrechnungen und die Gesamtleistung ergeben sich aus den erfassten Belegen. Historische Abrechnungen werden nicht verändert. Kein PDF, keine interne Rechnungserstellung, keine E-Rechnung, keine Lexware-Schnittstelle in 5.6.
+
+### 30.11 Technische Entscheidungen
+
+- Kein neues Datenmodell: `billings.kind = 'final'` mit `final_mode = 'remaining'`, Zeilen `progress_deduction` mit `related_line_id` (0067). Migration 0078 ergänzt nur Trigger; Bestand bleibt unverändert, keine erfundenen Altzuordnungen, keine neuen Tabellen (SystemPurgePlanner unverändert).
+- Dienst: `BillingService::finalDraft` (über `createDraft` mit `kind = final`), `progressOffsetRows`, `assertDeductions`, `assertSingleFinal`; Korrekturgrenze in `correct` und `correctReference`. `QuantityDecisionService::omitRemaining`, `PositionBillingService::remainders`.
+- Berechnung ausschließlich in `BillingCalculator` (BigDecimal, Cent); Oberfläche rechnet nur eine exakte Vorschau in Cent.
+- Teilrechnungen verrechnen keine Abschläge (bewusste Vereinfachung gegenüber 8.4a in 5.0).
+- Externe Schlussrechnungen werden wie bisher als Rechnung nacherfasst; eine Nacherfassung als Schlussrechnung ist nicht vorgesehen.
+- Rechte unverändert (`billing.write` + `commercial.read`); Monteure sehen keine Beträge.

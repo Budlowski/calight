@@ -306,7 +306,7 @@ Beispiel: 80 m vereinbart, 20 m ausgeführt, 60 m entfallen; später +30 m → n
 | Abschlag (`progress`) | nein | Betrag; Verrechnung erst durch `progress_deduction` [Bestand] |
 | Teilrechnung (`partial`/`invoice`) | ja, Zuwachs | Standard in 5.5.2 |
 | Kumulierte Rechnung | ja, **nur Zuwachs** | Darstellung „Gesamtstand − bisher berechnet“ |
-| Schlussrechnung (`final`) | ja, Rest | Phase 5.6 auf Basis der Töpfe und offenen Abschläge |
+| Schlussrechnung (`final`) | ja, Rest | Umgesetzt in Phase 5.6 (`BILLING_CONCEPT.md` Abschnitt 30): Vorschlag aller verfügbaren Aufmaßbeiträge und Rapportleistungen, ohne „Nach Vertrag“; Abschlagsverrechnung |
 
 **Extern kumulierte Rechnung:** Neue Felder an `billings` (5.5.2):
 - `cumulative_net_total`: ausgewiesener Gesamtleistungsstand;
