@@ -3381,3 +3381,8 @@ td:has(> .quantity-chips) { white-space: nowrap; }
 }
 /* Aufklappbare Abschnittsköpfe: Überschrift, Beschreibung, Aktionen und Chevron vertikal mittig (statt Grundlinie, die bei Buttons die Überschrift nach unten zieht). */
 details.card > summary.section-heading { align-items: center; min-height: var(--button-height); }
+/* Auftragsliste: Status einzeilig, Abrechnungsabschluss als kleines Symbol neben dem Badge. */
+.order-status-group { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; vertical-align: middle; }
+.order-billing-mark { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 999px; background: var(--status-success-bg); color: var(--status-success-fg); }
+.order-billing-mark .ui-icon { width: 13px; height: 13px; flex-basis: 13px; }
+.overview-table td.cell-status:has(.order-status-group) { white-space: nowrap; }

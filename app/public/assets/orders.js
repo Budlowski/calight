@@ -9,8 +9,10 @@
 
   const href = (order) => `/orders/${encodeURIComponent(order.id)}`;
   // Operativer Status; der kaufmännische Abschluss kommt nur mit Preisrecht (billingClosure sonst null).
-  const badge = (order) => `<span class="status-badge status-${esc(order.status)}">${esc(labels[order.status] || order.status)}</span>${order.billingClosure
-    ? ` <span class="status-badge status-billing-closed">${esc(order.billingClosure.label)}</span>` : ""}`;
+  // Ein Statusbadge je Auftrag; der Abrechnungsabschluss steht als kleines Symbol daneben (Text im Tooltip),
+  // damit Zeilen gleich hoch bleiben.
+  const badge = (order) => `<span class="order-status-group"><span class="status-badge status-${esc(order.status)}">${esc(labels[order.status] || order.status)}</span>${order.billingClosure
+    ? `<span class="order-billing-mark" role="img" title="${esc(order.billingClosure.label)}" aria-label="${esc(order.billingClosure.label)}"><span class="ui-icon icon-badge-euro" aria-hidden="true"></span></span>` : ""}</span>`;
   const billingSelect = root.querySelector("[data-billing]");
   // Frühere Links „status=invoiced“ (bis Phase 5.1): auf den Filter „Kaufmännisch abgeschlossen“ umstellen,
   // bevor die Liste ihren Zustand aus der Adresse liest. Ohne Preisrecht entfällt der Filter.
