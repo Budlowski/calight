@@ -1055,3 +1055,95 @@ Vor dem Speichern zeigt eine Vorschau (`dryRun`) Wirkung, Freigabewert, Prognose
   - erneute Belastung mit Kapazitätsschutz;
   - Freigabewert getrennt vom Korrekturbetrag;
   - die Entwurfserstellung aus Freigaben als Baustein für eine spätere Übernahme in Ersatzrechnungen.
+
+## 23. Umsetzung Phase 5.5.4 – Nachträgliche Leistungszuordnung und Konsolidierung
+
+### 23.1 Nachträgliche Leistungszuordnung
+- **Gegenstand:** Aufmaßleistungen, Vertragsleistungen ohne Aufmaß („nach Vertrag“), Rapportleistungen und gemischte Auswahlen. Sie werden einer **erfassten Rechnung mit Betrag ohne Leistungszuordnung** zugeordnet: nacherfasste Rechnungen, Altbestand, Ersatzrechnungen.
+- **Ausgeschlossen sind:**
+  - In Calight vorbereitete Rechnungen: Sie tragen ihre Leistungen selbst.
+  - Abschläge: kumulative Logik nach D11, kein automatischer Verbrauch.
+  - Korrekturen und stornierte Rechnungen.
+- **Auswahl:** die gemeinsame Leistungsauswahl im Modus „Leistungen zuordnen“. Es gibt keine eigene Auswahllogik; der Server prüft alles erneut.
+  - Ganze Nachweise, mehrere oder einzelne Positionen, Teilmengen.
+  - Nur Leistungen desselben Auftrags.
+  - Nur tatsächlich verfügbare Mengen (abgerechnet, reserviert und im Entwurf enthalten werden berücksichtigt).
+- **Rechnungsbetrag und Belegdaten bleiben unverändert.** Es entsteht kein neuer Beleg.
+- **Keine automatische Zuordnung** über passende Beträge oder ähnliche Bezeichnungen.
+
+### 23.2 Datenmodell (Migration 0076, additiv)
+- **`billing_position_allocations`:** eine Zeile je Aufmaßbeitrag (`measurement_id`) bzw. je Vertragsmenge (`pricing_basis = contract`).
+  - Preisgrundlage (Vertragspreis oder Mengenentscheidung), Menge, Einzelpreis, Betrag.
+  - Anteiliger Nachlass der Quelle (`discount_amount`, D10).
+  - Begründung, Benutzer, Zeitpunkt.
+- **Aufheben** ist eine Gegenbuchung (`direction = reverse`, `reverses_allocation_id` eindeutig, Begründung Pflicht). Zeilen werden nie geändert oder gelöscht; der Purge-Schutz gilt.
+- **Rapportleistungen** nutzen weiter `billing_allocations` (Phase 5.4).
+- **`billings.assignment_completed_at` / `assignment_completed_by_user_id`:** bewusster Abschluss der Zuordnung.
+- **Trigger:**
+  - Zulässige Zielrechnung.
+  - Abgeschlossenes Aufmaß und gleicher Auftrag.
+  - Kapazität je Aufmaßbeitrag und je Mengenentscheidung.
+  - Keine Aufhebung an abgeschlossenen Aufträgen und keine Aufhebung freigegebener Mengen.
+  - Die Trigger aus 0074/0075 (Positionskapazität, Freigabegrenzen, erneute Belastung) wurden mit denselben Namen und Fehlercodes neu angelegt und zählen Zuordnungen mit.
+- **Keine parallele Logik:** Zuordnungen fließen in `PositionBillingRepository::lines()/shares()` als gebuchter Verbrauch bzw. als Freigabe ein. Dadurch sehen Verfügbarkeit, Reservierungen, Korrekturen, Freigaben, Storno, „Freigegebene Leistungen abrechnen“ und Berichtigungen die zugeordneten Mengen ohne Sonderfälle.
+
+### 23.3 Offene und vollständige Zuordnung
+- **Status:**
+  - „Ohne Leistungszuordnung“
+  - „Teilweise zugeordnet“
+  - „Vollständig zugeordnet“ bzw. „Vollständig zugeordnet · Abweichung“
+  - „Keine Leistungszuordnung erforderlich“: Abschluss ohne zugeordnete Leistung.
+- **Betragsgleichheit allein entscheidet nicht.**
+  - Eine Zuordnung unter dem Rechnungsbetrag bleibt „teilweise“, bis „Leistungszuordnung vollständig“ bestätigt wird.
+  - Übersteigt die zugeordnete Leistung den Rechnungsbetrag, gilt die Abweichung erst nach Einordnung als endgültig.
+- **Einordnung** wie Rechnungsdifferenzen (D14): Rundung, Preisnachlass, Kulanz, Rest offen, Sonstiges mit Begründung.
+- **Bestätigter Mehrbetrag** (Rechnung > Leistung) gilt als zusätzlicher Erlös (`additionalRevenueNetTotal`).
+- **„Zuordnung wieder öffnen“** hebt die Bestätigung und die Einordnung auf.
+- **Verlauf:** Beides steht im Verlauf (`reference_corrected`, Schlüssel „Leistungszuordnung“).
+- **Beispiel:** Rechnung 2.300,00 €, zugeordnet AM2 1.964,94 € + Rapport 350,00 € = 2.314,94 €, als Preisnachlass bestätigt −14,94 €.
+  - Prognose 5.753,34 € → 5.738,40 €.
+  - Noch abrechenbar 3.438,40 €.
+  - Ohne Bestätigung bleibt die Prognose bei 5.753,34 €.
+
+### 23.4 Konsolidierung
+- **13.1 Konflikte im Entwurf:** gruppiert nach Art, mit aufklappbaren Einzelheiten und passender Aktion.
+  - Mengenüberschreitung: „Auf verfügbare Mengen kürzen“.
+  - Fehlende oder anderweitig gebundene Aufmaßzuordnung: „Neu übernehmen“ (entfernen, speichern, Auswahl öffnen).
+  - Nicht mehr verfügbar: „Betroffene Positionen entfernen“.
+  - Sonstiges: „Details prüfen“.
+  - Der Server liefert dazu `type`.
+- **13.2 Stornieren und Ersetzen:** gilt jetzt auch für Aufmaßleistungen. Die Freigaben des Stornos werden im selben Schritt als Positionszuordnungen der Ersatzrechnung gebucht; Rapportzuordnungen wie bisher. Zu keinem Zeitpunkt sind Leistungen doppelt gebunden oder zwischenzeitlich frei.
+- **13.3 Gezielte Aufmaßfreigabe:** Freigabeeinträge können optional `measurementId` angeben (z. B. 20 m aus AM1). Standard bleibt „jüngstes Aufmaß zuerst“.
+- **13.4 Ausbuchungen** mindern die Prognose ohne Doppelabzug.
+  - Ausgebuchte Rapportleistungen sind in der Rapportprognose bereits abgezogen.
+  - Nicht berechnete Mehrmengen waren nie Teil der Leistungsprognose.
+  - Aufgehobene Ausbuchungen zählen nicht.
+  - Vorübergehende Sperren (zurückgestellt, ungeklärt) mindern nichts.
+- **13.5 Erhöhende Korrekturen:** Eine Nachberechnung wird als eigene Rechnung (Nachtrag bzw. zusätzliche Rechnung) erfasst und bei Bedarf mit Leistungen belegt. Eine „Korrektur nach oben“ am Ursprungsbeleg gibt es nicht.
+
+### 23.5 Oberfläche
+- **Leistungsauswahl als große Dialogvariante** (`size: "select"`): höchstens 1360 px bzw. 95 vw × 90 vh, Höhe nach Inhalt.
+  - Nur die Tabelle scrollt; Kopf und Tabellenkopf stehen fest.
+  - Suche links; „Vollständig abgerechnete anzeigen“ und „Auswahloptionen“ rechts.
+  - Keine Auslassungspunkte.
+  - Abschluss mit Anzahl, Beträgen und Schaltflächen.
+  - Beim Ergänzen eines Entwurfs: „Bisheriger Entwurf / Ausgewählt / Neuer Gesamtbetrag“.
+  - Bei der Zuordnung: Rechnung netto, bereits zugeordnet, ausgewählt, danach offen bzw. Abweichung.
+  - Hinweise mit Bestätigung erscheinen im Abschluss; der zweite Klick bestätigt.
+- **„Im Entwurf enthalten“** kennzeichnet den Inhalt des geöffneten Entwurfs, getrennt von reserviert und abgerechnet. Angeboten wird nur die Restmenge. Entwurfsinhalt zählt nicht als „vollständig abgerechnet“.
+- **Leistungsnachweise** einer Abrechnung kompakt:
+  - je Nachweis eine Zeile mit Nummer, Zeitraum, Positionsanzahl, Betrag, Art (regulär / nachträglich / gemischt) und PDF;
+  - Positionen aufklappbar; Aufheben je Zeile;
+  - Aktionen „Leistungen zuordnen“ / „Weitere Leistungen zuordnen“, „Leistungszuordnung vollständig“ und „Zuordnung wieder öffnen“ im Abschnittskopf.
+- **Korrekturdialog:** Vorgänge in einer Zeile, Erläuterung nur zum gewählten; optionale Aufmaßwahl je Freigabe.
+- **„Rechnung erfassen“:** Nummer und Bezeichnung über die volle Breite, darunter Betrag und Zeitraum.
+- **Kopf erfasster Abrechnungen:** der vorbereitete Betrag steht beim Rechnungsbetrag.
+- **Einheitliche Dateiauswahl** (`ui.js`): „[Datei auswählen] Keine Datei ausgewählt“ bzw. „[Datei ändern] name.pdf [Entfernen]“.
+  - Systemweit für sichtbare Dateifelder.
+  - Als Schaltfläche gestaltete Uploads, ausgeblendete Felder und der Angebotsbereich bleiben unverändert.
+
+### 23.6 Doppelte Titel im Abrechnungseditor (Abschnitt 22 der Phasenbeschreibung)
+- **Ursache:** Der Editor gruppierte Positionszeilen in gespeicherter Reihenfolge. Später ergänzte Leistungen wurden angehängt und öffneten ihren Titel ein zweites Mal.
+- **Kein Datenverlust:** Gleiche Positionen mit gleicher Preisgrundlage führt der Server bereits zusammen (`take()` je Preisgrundlage), Aufmaßanteile bleiben erhalten.
+- **Behebung:** `origin.lvOrder` (Reihenfolge im Leistungsverzeichnis, je Auftragsgrundlage). Der Editor sortiert stabil danach, sodass jeder Titel je Grundlage genau einmal erscheint. Beim nächsten Speichern folgt die Zeilenreihenfolge dem Leistungsverzeichnis.
+- **Grenzen:** Bestehende doppelte Zeilen derselben Preisgrundlage (Altbestand vor 5.5.2.2) werden nicht automatisch zusammengeführt, damit keine Aufmaßanteile verloren gehen.
