@@ -396,7 +396,7 @@
       ${orderField(order)}
       <div class="billing-dialog-context" data-context hidden></div>
       <div class="dialog-form-grid">
-        ${field("Belegart", `<select name="kind">${kindOptions(kinds)}</select>`, { required: true })}
+        ${field("Belegart", `<select name="kind">${kindOptions(Object.fromEntries(Object.entries(kinds).filter(([key]) => key !== "final")))}</select>`, { required: true })}
         <label data-amount hidden><span class="field-label">Abschlagsbetrag netto</span><input name="amount" inputmode="decimal" placeholder="0,00"></label>
         ${field("Bezeichnung", '<input name="title" maxlength="200" autocomplete="off" placeholder="Leer = Auftragsbezeichnung">', { span: true })}
       </div>

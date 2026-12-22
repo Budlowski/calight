@@ -79,7 +79,8 @@
     if (fromMeasurements !== null) tiles.push(["Aus Aufmaßen", money(fromMeasurements), "verfügbar, netto"]);
     if (fromReports !== null) tiles.push(["Aus Rapporten", money(fromReports), "verfügbar, netto"]);
     tiles.push(["Vorbereitet", money(s.preparedNetTotal), format.count(s.counts.prepared, "Abrechnung", "Abrechnungen")]);
-    tiles.push(["Abgerechnet", money(s.invoicedNetTotal), `${format.count(s.counts.invoices ?? s.counts.booked, "Rechnung", "Rechnungen")}${s.invoicedComplete ? "" : " · bekannte Teilsumme"}`]);
+    // Phase 5.6: Abschläge sind Erlös ohne Leistungsbezug – noch nicht verrechnete Abschläge im Hinweis, kein eigener Wert.
+    tiles.push(["Abgerechnet", money(s.invoicedNetTotal), `${format.count(s.counts.invoices ?? s.counts.booked, "Rechnung", "Rechnungen")}${s.invoicedComplete ? "" : " · bekannte Teilsumme"}${nonZero(s.openProgressNetTotal) ? ` · davon Abschläge offen ${B.money(s.openProgressNetTotal)}` : ""}`]);
     if (services) {
       const total = (cents(fromMeasurements) + cents(fromReports)) / 100;
       tiles.push(["Jetzt abrechenbar", money(total.toFixed(2)), "netto"]);
@@ -142,7 +143,7 @@
       const open = [
         nonZero(t.unclarifiedOverrunValue) ? `<li>${money(t.unclarifiedOverrunValue)} Mehrmengen ungeklärt · <button class="text-link" type="button" data-order-tab-link="services:lv">Mengen klären</button></li>` : "",
         nonZero(pb.overbilledValue) ? `<li class="is-warning">Überabrechnung ${money(pb.overbilledValue)} (${esc(format.count(pb.overbilledCount, "Position", "Positionen"))})</li>` : "",
-        nonZero(s.progressNetTotal) ? `<li>Abschläge ${money(s.progressNetTotal)} – Verrechnung mit der Schlussrechnung</li>` : "",
+        nonZero(s.openProgressNetTotal) ? `<li>Abschläge ${money(s.progressNetTotal)}, davon noch nicht verrechnet ${money(s.openProgressNetTotal)} – Verrechnung mit der Schlussrechnung</li>` : "",
         nonZero(s.unassignedNetTotal) ? `<li>${money(s.unassignedNetTotal)} erfasste Rechnungsbeträge ohne Leistungszuordnung</li>` : "",
         nonZero(pb.byContractAvailableValue) ? `<li>${money(pb.byContractAvailableValue)} Vertragsleistungen ohne Aufmaß (über „Weitere Aktionen → Nach Vertrag abrechnen“)</li>` : "",
       ].filter(Boolean);
@@ -174,7 +175,7 @@
       facts.push(fact("Bewertete Leistungen", money(reports.evaluatedAmount), `abrechenbar ${money(reports.billableAmount)}${reports.pendingCount ? ` · ${esc(format.count(reports.pendingCount, "Rapport", "Rapporte"))} noch nicht bewertet` : ""}`));
       if (nonZero(reports.waivedAmount)) facts.push(fact("Nicht berechnet", money(reports.waivedAmount)));
     }
-    if (nonZero(s.progressNetTotal)) facts.push(fact("Davon Abschläge", money(s.progressNetTotal), `offen ${money(s.openProgressNetTotal)}`));
+    if (nonZero(s.progressNetTotal)) facts.push(fact("Davon Abschläge", money(s.progressNetTotal), `noch nicht verrechnet ${money(s.openProgressNetTotal)}`));
     if (nonZero(s.unassignedNetTotal)) facts.push(fact("Ohne Leistungszuordnung", money(s.unassignedNetTotal)));
     if (s.counts.corrections) facts.push(fact("Korrekturen bzw. Stornos", money(s.correctionsNetTotal), esc(format.count(s.counts.corrections, "Beleg", "Belege"))));
     if (s.currentContractNetTotal !== null) {
@@ -195,6 +196,8 @@
     const entries = [
       p.create ? '<button type="button" data-manual data-icon="square-pen">Freie Abrechnung</button>' : "",
       p.create && "progress" in kinds ? '<button type="button" data-progress data-icon="badge-euro">Abschlagsabrechnung</button>' : "",
+      // Phase 5.6: Schlussrechnung mit allen noch verfügbaren Leistungen und Abschlagsverrechnung (vorhandener Entwurf wird geöffnet).
+      p.create && "final" in kinds ? `<button type="button" data-final data-icon="file-text">${data.billings.some((billing) => billing.kind === "final" && billing.status === "draft") ? "Schlussrechnungsentwurf öffnen" : "Schlussrechnung"}</button>` : "",
       p.create && contract ? '<button type="button" data-contract data-icon="file-text">Nach Vertrag abrechnen</button>' : "",
       p.record && invoices && reportsOpen ? '<button type="button" data-allocate data-icon="link">Rapportleistungen einer Rechnung zuordnen</button>' : "",
       p.writeOff ? '<button type="button" data-write-off data-icon="x">Nicht berechnen (Ausbuchung)</button>' : "",
@@ -274,6 +277,11 @@
     try {
       if (button.matches("[data-manual]")) CalightServices.manualDraft(order());
       if (button.matches("[data-progress]")) CalightServices.manualDraft(order(), "progress");
+      if (button.matches("[data-final]")) {
+        button.disabled = true;
+        const draft = await api("/api/billings", { method: "POST", body: { orderId, kind: "final" } });
+        window.location.assign(`/billings/${encodeURIComponent(draft.id)}`);
+      }
       if (button.matches("[data-contract]")) CalightServices.open({ orderId, mode: "contract" });
       if (button.matches("[data-allocate]")) await B.allocationDialog({ orderId, onDone: () => { Calight.toast("Leistungen zugeordnet."); load().catch(fail); } });
       if (button.matches("[data-write-off]")) CalightBillingCorrections.writeOffDialog(data, { onDone: () => { Calight.toast("Ausbuchung erfasst."); load().catch(fail); } });

@@ -3480,6 +3480,24 @@ td.cell-action, th.cell-action { width: 1%; white-space: nowrap; text-align: rig
   .services-totals dt { text-align: right; }
 }
 .billing-kpi-details > .billing-forecast { width: min(560px, calc(100% - 2 * var(--space-5))); margin: 0 var(--space-5) var(--space-5); padding: 0; }
+/* Schlussrechnung (Phase 5.6): Restmengen, Abschlagsverrechnung und Zusammenfassung unter den Positionen. */
+.billing-final { display: grid; gap: var(--space-3); margin-top: var(--space-4); }
+.billing-final-heading { margin: 0; font-size: var(--font-base, 1rem); }
+.billing-final-remainders { display: grid; gap: var(--space-2); }
+.billing-final-remainders p { margin: 0; }
+.billing-final-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.billing-final-table td small { display: block; }
+.billing-deductions input[name=deduction] { width: 9rem; max-width: 100%; text-align: right; }
+.billing-deduction-check { display: inline-flex; align-items: center; gap: var(--space-2); }
+@media (max-width: 640px) {
+    .billing-deductions .billing-col-optional { display: none; }
+    .billing-deductions input[name=deduction] { width: 6.5rem; }
+    .billing-deductions th, .billing-deductions td { padding: 6px 4px; }
+    .billing-deductions th:last-child, .billing-deductions td:first-child { white-space: normal; }
+}
+.billing-final-summary { margin-top: 0; }
+.billing-final-summary tr.is-subtotal th, .billing-final-summary tr.is-subtotal td { border-top: 1px solid var(--border); }
+.billing-final-summary tfoot tr.is-warning th, .billing-final-summary tfoot tr.is-warning td { color: var(--danger, #b42318); }
 @media (max-width: 800px) {
   .order-detail-heading > .work-report-header-actions { flex: 0 0 auto; }
   .step-section-heading:has(.billing-reports-hint) { flex-wrap: wrap; }

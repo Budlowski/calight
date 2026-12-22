@@ -183,7 +183,7 @@
     if (line.system) return systemLineRow(line);
     const progress = line.kind === "progress_amount";
     // Rapportleistungen entstehen nur über „Leistungen übernehmen“, nie durch Umstellen der Art.
-    const entries = Object.entries(kinds).filter(([key]) => key !== "work_report_item" && key !== "position");
+    const entries = Object.entries(kinds).filter(([key]) => !["work_report_item", "position", "progress_deduction"].includes(key));
     const kind = entries.length > 1
       ? `<select name="kind" class="billing-kind-select" aria-label="Art">${entries.map(([key, label]) => `<option value="${esc(key)}"${key === line.kind ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>`
       : `<input type="hidden" name="kind" value="${esc(entries[0]?.[0] ?? line.kind)}">`;
@@ -312,7 +312,8 @@
       .sort(([a, ai], [b, bi]) => lvOrder(a) - lvOrder(b) || ai - bi).map(([line]) => line);
     const reports = lines.filter((line) => line.kind === "work_report_item");
     const system = lines.filter((line) => line.system);
-    const manual = lines.filter((line) => !positions.includes(line) && !reports.includes(line) && !system.includes(line));
+    // Verrechnete Abschläge stehen im eigenen Abschnitt „Abschlagsverrechnung“ (Phase 5.6).
+    const manual = lines.filter((line) => !positions.includes(line) && !reports.includes(line) && !system.includes(line) && line.kind !== "progress_deduction");
     let last = [];
     for (const line of positions) {
       const path = titlePath(line.origin);
@@ -389,6 +390,7 @@
     editor.querySelector("[data-draft-total]").textContent = lineCount ? B.money(exact.fromUnits(total, 2)) : "Keine Positionen";
     const count = editor.querySelector("[data-line-count]");
     if (count) count.textContent = lineCount ? `(${lineCount})` : "";
+    updateFinal(editor, total);
     return { total: exact.fromUnits(total, 2), count: lineCount };
   }
 
@@ -462,10 +464,144 @@
       <details class="billing-period-details"><summary>Details</summary><ul>${rows}</ul><small class="muted">${basis}</small></details></span>`;
   }
 
+  // --- Schlussrechnung (Phase 5.6): Abschlagsverrechnung, Zusammenfassung, offene Restmengen -----------
+  const units = (value) => exact.toUnits(value ?? "0", 2);
+  const euroUnits = (value) => B.money(exact.fromUnits(value, 2));
+
+  /** Offene Vertragsmengen ohne Entscheidung: kompakte Zusammenfassung, Einzelansicht, Sammelbestätigung. */
+  function remainderNotice() {
+    const remainders = billing.final?.remainders;
+    if (!remainders?.count) return "";
+    const rows = remainders.positions.map((position) => `<tr><td>${esc(position.number)}</td><td>${esc(position.shortText)}${position.pending ? ' <span class="status-badge status-billing-muted">zurückgestellt</span>' : ""}</td>
+      <td class="m-num">${esc(format.quantity(position.openQuantity, position.unit))}</td><td class="m-num">${esc(B.money(position.value))}</td></tr>`).join("");
+    return `<div class="notice billing-final-remainders" data-final-remainders>
+      <p>Bei ${esc(format.count(remainders.count, "Position", "Positionen"))} bestehen noch nicht ausgeführte Vertragsmengen im Wert von ${esc(B.money(remainders.value))} netto. Sie sind in dieser Schlussrechnung nicht enthalten.</p>
+      <details class="billing-final-list"><summary>Positionen anzeigen</summary>
+        <div class="measurement-table-wrap"><table class="measurement-totals billing-final-table"><thead><tr><th>Pos.</th><th>Kurztext</th><th class="m-num">Nicht ausgeführt</th><th class="m-num">Wert netto</th></tr></thead>
+          <tbody>${rows}</tbody></table></div></details>
+      <div class="billing-final-actions">
+        ${billing.permissions.omitRemaining ? '<button class="button button-light button-small" type="button" data-omit-remaining data-icon="x">Alle als entfallen bestätigen</button>' : ""}
+        <a class="button button-light button-small" href="${Calight.paths.order(billing.order.id)}#services:lv:open" target="_blank" rel="noopener" data-icon="eye">Einzeln entscheiden</a>
+      </div>
+      <small class="muted">Nur als entfallen bestätigte Mengen mindern die Prognose. Nichts entfällt automatisch; die Schlussrechnung kann auch mit offenen Restmengen vorbereitet werden.</small>
+    </div>`;
+  }
+
+  /** Abschläge des Auftrags: ursprünglich, bereits verrechnet, verrechenbar und aktuelle Verrechnung (änderbar im Entwurf). */
+  function deductionTable(editable) {
+    const offsets = billing.final?.offsets ?? [];
+    const current = new Map(billing.lines.filter((line) => line.kind === "progress_deduction").map((line) => [line.relatedLineId, String(line.lineTotal).replace("-", "")]));
+    const shown = editable ? offsets : offsets.filter((offset) => current.has(offset.lineId));
+    if (!shown.length) return "";
+    const rows = shown.map((offset) => {
+      const value = current.get(offset.lineId);
+      // Unveränderlicher Stand: „bereits verrechnet“ ohne den Betrag dieser Rechnung.
+      const used = units(offset.deducted) + units(offset.reserved) - (!editable && value ? units(value) : 0n);
+      const notes = [
+        offset.state === "cancelled" ? "storniert" : offset.state === "corrected" || offset.state === "fully_corrected" ? `korrigiert, wirksam ${B.money(offset.effective)}` : "",
+        editable && units(offset.reserved) > 0n ? `${B.money(offset.reserved)} in vorbereiteter Abrechnung` : "",
+        offset.lineId ? "" : "ohne Abschlagszeile erfasst – nicht verrechenbar",
+      ].filter(Boolean);
+      const enabled = editable && offset.lineId && (offset.deductible || value);
+      const label = `<a href="/billings/${encodeURIComponent(offset.billingId)}" target="_blank" rel="noopener">${esc(offset.number || offset.billingNumber || "Abschlag")}</a>`;
+      return `<tr data-deduction="${esc(offset.lineId ?? "")}" data-open="${esc(offset.open)}">
+        <td>${editable ? `<label class="billing-deduction-check"><input type="checkbox" data-deduction-include${value ? " checked" : ""}${enabled ? "" : " disabled"} aria-label="${esc(offset.label)} verrechnen"> ${label}</label>` : label}
+          <small class="muted">${esc([offset.date ? `vom ${format.date(offset.date)}` : "", ...notes].filter(Boolean).join(" · "))}</small></td>
+        <td class="m-num billing-col-optional">${esc(B.money(offset.original))}</td>
+        <td class="m-num billing-col-optional"${offset.documents.length ? ` title="${esc(offset.documents.join(", "))}"` : ""}>${used > 0n ? esc(euroUnits(used)) : "–"}</td>
+        <td class="m-num">${esc(B.money(offset.open))}</td>
+        <td class="m-num">${editable
+          ? `<input name="deduction" inputmode="decimal" value="${esc(value ? moneyText(value) : "")}"${value ? "" : " disabled"} aria-label="Verrechnung ${esc(offset.label)}" placeholder="0,00">`
+          : esc(value ? B.money(`-${value}`) : "–")}</td></tr>`;
+    }).join("");
+    return `<h3 class="billing-final-heading">Abschlagsverrechnung</h3>
+      <div class="measurement-table-wrap"><table class="measurement-totals billing-final-table billing-deductions">
+        <thead><tr><th>Abschlagsrechnung</th><th class="m-num billing-col-optional">Ursprünglich</th><th class="m-num billing-col-optional">Bereits verrechnet</th><th class="m-num">Verrechenbar</th><th class="m-num">Diese Rechnung</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+      ${editable ? '<small class="muted">Vorgeschlagen sind die verrechenbaren Beträge. Teilbeträge und Ausschluss sind möglich. Calight unterstellt keine Zahlung; verrechnet wird erst mit dem Vorbereiten verbindlich geschützt und mit der erfassten Rechnung wirksam.</small>' : ""}`;
+  }
+
+  /** Zusammenfassung: Gesamtleistung, bereits abgerechnet, aktuelle Leistungen, Abschläge, Restbetrag (nur relevante Zeilen). */
+  function finalSummaryHtml(services, deductions) {
+    const summary = billing.final.summary;
+    const previous = units(summary.previousPerformance);
+    const remaining = services - deductions;
+    const row = (label, value, cls = "") => `<tr${cls ? ` class="${cls}"` : ""}><th scope="row">${esc(label)}</th><td class="m-num">${esc(value)}</td></tr>`;
+    const rows = [
+      previous !== 0n ? row("Gesamtleistung", euroUnits(previous + services)) : "",
+      previous !== 0n ? row("Bereits endgültig abgerechnete Leistungen", `− ${euroUnits(previous)}`) : "",
+      row("Aktuell abzurechnende Leistungen", euroUnits(services), previous !== 0n ? "is-subtotal" : ""),
+      deductions !== 0n ? row("Verrechnete Abschläge", `− ${euroUnits(deductions)}`) : "",
+    ].join("");
+    const openAfter = (billing.final.offsets ?? []).reduce((sum, offset) => sum + units(offset.open), 0n) - (billing.status === "draft" ? deductions : 0n);
+    const notes = [
+      remaining < 0n ? `<p class="notice notice-warning"><strong>Überdeckung ${esc(euroUnits(-remaining))}:</strong> Die verrechneten Abschläge übersteigen die abzurechnenden Leistungen. Bitte die Verrechnung kürzen. Der nicht verrechnete Abschlagsrest bleibt offen sichtbar und wird außerhalb von Calight geklärt (z. B. Rechnungskorrektur des Abschlags); Calight erzeugt keine Gutschrift.</p>` : "",
+      billing.status === "draft" && openAfter > 0n ? `<small class="muted">Nicht verrechnete Abschläge (${esc(euroUnits(openAfter))}) bleiben offen und werden beim kaufmännischen Abschluss als Hinweis angezeigt.</small>` : "",
+      billing.status === "draft" && units(summary.unassigned) > 0n ? `<small class="muted">Erfasste Rechnungen ohne Leistungszuordnung (${esc(B.money(summary.unassigned))}): bitte prüfen, ob sie hier enthaltene Leistungen bereits abrechnen.</small>` : "",
+      billing.status === "draft" && units(summary.preparedOthers) > 0n ? `<small class="muted">Weitere vorbereitete Abrechnungen: ${esc(B.money(summary.preparedOthers))}.</small>` : "",
+    ].join("");
+    return `<table class="billing-forecast billing-final-summary"><caption>Zusammenfassung</caption><tbody>${rows}</tbody>
+      <tfoot><tr${remaining < 0n ? ' class="is-warning"' : ""}><th scope="row">Verbleibender Rechnungsbetrag</th><td class="m-num">${esc(euroUnits(remaining))}</td></tr></tfoot></table>${notes}`;
+  }
+
+  /** Abschnitt unter den Positionen einer Schlussrechnung (Entwurf: änderbar; danach unveränderlicher Stand). */
+  function finalSection(editable) {
+    const summary = billing.final.summary;
+    return `<section class="billing-final" data-final>
+      ${editable ? remainderNotice() : ""}
+      ${deductionTable(editable)}
+      <div data-final-summary>${finalSummaryHtml(units(summary.currentServices), units(summary.deductions))}</div>
+    </section>`;
+  }
+
+  /** Live-Vorschau im Entwurf (exakt in Cent); maßgeblich bleibt die Serverprüfung. */
+  function updateFinal(editor, services) {
+    const box = editor.querySelector("[data-final-summary]");
+    if (!box || !billing.final) return;
+    let deductions = 0n;
+    editor.querySelectorAll("[data-deduction]").forEach((row) => {
+      const input = row.querySelector("[name=deduction]");
+      const value = input && !input.disabled ? B.amountInput(input.value) : "";
+      if (validDecimal(value)) deductions += exact.toUnits(value, 2);
+    });
+    box.innerHTML = finalSummaryHtml(services, deductions);
+  }
+
+  /** Verrechnungszeilen für das Speichern (nur ausgewählte Abschläge mit Betrag). */
+  const deductionLines = (editor) => [...editor.querySelectorAll("[data-deduction]")]
+    .filter((row) => row.querySelector("[data-deduction-include]")?.checked)
+    .map((row) => ({ kind: "progress_deduction", relatedLineId: row.dataset.deduction, lineTotal: B.amountInput(row.querySelector("[name=deduction]").value) }))
+    .filter((line) => line.relatedLineId && line.lineTotal !== "");
+
+  /** Sammelbestätigung „entfallen“ über die bestehende Mindermengenentscheidung (Begründung Pflicht, sofort wirksam). */
+  function omitRemainingDialog() {
+    const remainders = billing.final.remainders;
+    const form = document.createElement("form");
+    form.className = "form-stack";
+    form.noValidate = true;
+    form.innerHTML = `<p>${esc(format.count(remainders.count, "Position", "Positionen"))} mit nicht ausgeführten Vertragsmengen im Wert von ${esc(B.money(remainders.value))} netto als entfallen bestätigen?</p>
+      <p class="muted">Teilweise ausgeführte Positionen erhalten „Rest entfällt“, nicht ausgeführte „Position entfällt“. Die Prognose sinkt entsprechend. Die Entscheidung gilt sofort und unabhängig von diesem Entwurf; sie kann je Position über „Wird noch ausgeführt“ wieder aufgehoben werden.</p>
+      ${B.field("Begründung", '<textarea name="reasonText" rows="2" maxlength="500" required placeholder="z. B. Restmengen laut Abnahme nicht erforderlich"></textarea>', { required: true })}
+      <p class="field-error" data-dialog-error hidden></p>`;
+    Calight.createDialog({
+      title: "Restmengen als entfallen bestätigen",
+      form,
+      size: "md",
+      submitLabel: "Als entfallen bestätigen",
+      discardMessage: "Die Bestätigung abbrechen?",
+      initialFocus: "[name=reasonText]",
+      submit: async () => {
+        await api(`/api/billings/order/${encodeURIComponent(billing.order.id)}/quantity-decisions/omit-remaining`, { method: "POST",
+          body: { items: remainders.positions.map((position) => ({ key: position.key, token: position.token })), reasonText: form.elements.reasonText.value.trim() } });
+        await reload("Restmengen als entfallen bestätigt.");
+      },
+    });
+  }
+
   function renderEditor(container) {
     const kinds = billing.lineKinds;
     const firstKind = Object.keys(kinds).find((key) => key !== "position" && key !== "work_report_item") ?? Object.keys(kinds)[0];
-    const lines = billing.lines.length ? billing.lines : [{ kind: firstKind }];
+    const lines = billing.lines.some((line) => line.kind !== "progress_deduction") ? billing.lines : [...billing.lines, { kind: firstKind }];
     renderHeadEditor();
     const p = billing.permissions;
     root.querySelector("[data-content-actions]").innerHTML = `<div class="billing-line-tools">
@@ -480,7 +616,8 @@
         <colgroup><col class="billing-col-pos"><col><col class="billing-col-qty"><col class="billing-col-unit"><col class="billing-col-money"><col class="billing-col-money"><col class="billing-col-remove"></colgroup>
         <thead><tr><th class="m-num">Pos.</th><th>Leistung</th><th class="m-num">Menge</th><th>Einh.</th><th class="m-num">Einzelpreis</th><th class="m-num">Gesamt netto</th><th><span class="visually-hidden">Aktionen</span></th></tr></thead>
         <tbody>${groupedRows(lines, kinds)}</tbody>
-        <tfoot><tr class="billing-total-row"><th colspan="5">Summe netto <span class="muted" data-line-count></span></th><th class="m-num" data-draft-total></th><th></th></tr></tfoot></table></div>
+        <tfoot><tr class="billing-total-row"><th colspan="5">${billing.final ? "Leistungen netto" : "Summe netto"} <span class="muted" data-line-count></span></th><th class="m-num" data-draft-total></th><th></th></tr></tfoot></table></div>
+      ${billing.final ? finalSection(true) : ""}
       <details class="billing-notes"${billing.notes ? " open" : ""}><summary>Interne Bemerkung${billing.notes ? "" : " (optional)"}</summary>
         <textarea name="notes" rows="2" maxlength="2000" aria-label="Interne Bemerkung">${esc(billing.notes)}</textarea></details>
       <p class="field-error" data-draft-error hidden></p>
@@ -510,6 +647,11 @@
     root.addEventListener("change", (event) => {
       if (!inEditor(event.target) || event.target.matches("[data-line-search]")) return;
       setDirty(true);
+      if (event.target.matches("[data-deduction-include]")) {
+        const input = event.target.closest("[data-deduction]").querySelector("[name=deduction]");
+        input.disabled = !event.target.checked;
+        input.value = event.target.checked ? moneyText(event.target.closest("[data-deduction]").dataset.open) : "";
+      }
       if (event.target.name === "kind" && event.target.closest("[data-manual-line]")) {
         const row = event.target.closest("[data-line]");
         row.outerHTML = lineRow({ ...readLine(row), kind: event.target.value }, kinds());
@@ -582,6 +724,10 @@
         setDirty(true);
         previewTotals(editor);
         save().catch(showDraftError);
+        return;
+      }
+      if (target.closest("[data-omit-remaining]")) {
+        (dirty ? save({ quiet: true }) : Promise.resolve()).then(omitRemainingDialog).catch(showDraftError);
         return;
       }
       if (target.closest("[data-add-reports]")) addReports(editor).catch(showDraftError);
@@ -689,7 +835,7 @@
       version: billing.version, kind: billing.kind, title: editor.elements.title.value.trim(),
       periodFrom: editor.elements.periodFrom.value, periodTo: editor.elements.periodTo.value,
       recipientCustomerId: editor.elements.recipientCustomerId.value, recipientAddressKey: editor.elements.recipientAddressKey.value,
-      notes: editor.elements.notes.value.trim(), lines: [...editor.querySelectorAll("[data-line]")].map(readLine).filter((line) => !blank(line)),
+      notes: editor.elements.notes.value.trim(), lines: [...[...editor.querySelectorAll("[data-line]")].map(readLine).filter((line) => !blank(line)), ...deductionLines(editor)],
     };
     billing = await api(`/api/billings/${encodeURIComponent(id)}`, { method: "PUT", body });
     setDirty(false);
@@ -706,11 +852,12 @@
     content.innerHTML = `${B.facts([
         ["Rechnungsempfänger", B.recipientHtml(billing.recipient)],
         ["Leistungszeitraum", esc(B.period(billing.periodFrom, billing.periodTo) || "nicht angegeben")],
-        ["Positionen", esc(String(billing.lines.filter((line) => !line.system).length))],
-        ["Summe netto", `<strong>${B.amountHtml(billing)}</strong>`],
+        ["Positionen", esc(String(billing.lines.filter((line) => !line.system && line.kind !== "progress_deduction").length))],
+        ...(billing.final && billing.final.summary.deductions !== "0.00" ? [["Verrechnete Abschläge", esc(`− ${B.money(billing.final.summary.deductions)}`)]] : []),
+        [billing.final ? "Verbleibender Rechnungsbetrag" : "Summe netto", `<strong>${B.amountHtml(billing)}</strong>`],
       ])}
       ${warnings.length ? `<div class="notice notice-warning"><p>${warnings.map(esc).join("<br>")}</p></div>` : ""}
-      <p>Die Abrechnung erhält eine interne Nummer. Positionen, Beträge und Empfängerdaten werden festgeschrieben. Die enthaltenen Leistungen werden reserviert.</p>
+      <p>Die Abrechnung erhält eine interne Nummer. Positionen, Beträge und Empfängerdaten werden festgeschrieben. Die enthaltenen Leistungen werden reserviert${billing.final ? ", die verrechneten Abschläge gegen eine weitere Verrechnung geschützt" : ""}.</p>
       <details class="billing-more"><summary>Weitere Informationen</summary>
         <p class="muted">Der Betrag gilt als „zur Abrechnung vorbereitet“, bis die Rechnung erfasst oder die Abrechnung begründet verworfen wird. Anschließend die Rechnung in der Buchhaltungssoftware erstellen und hier mit „Rechnung erfassen“ zuordnen. Der Auftrag kann erst danach kaufmännisch abgeschlossen werden.</p></details>`;
     return content;
@@ -751,7 +898,7 @@
     hint.textContent = billing.status === "draft"
       ? (billing.order?.billingClosed ? "Nicht bearbeitbar: Auftrag kaufmännisch abgeschlossen." : "Nicht bearbeitbar.")
       : "Unveränderlicher Stand";
-    container.innerHTML = `${linesTable(billing.lines)}${billing.notes ? `<p class="muted">Interne Bemerkung: ${esc(billing.notes)}</p>` : ""}`;
+    container.innerHTML = `${linesTable(billing.lines)}${billing.final ? finalSection(false) : ""}${billing.notes ? `<p class="muted">Interne Bemerkung: ${esc(billing.notes)}</p>` : ""}`;
   }
 
   /**
