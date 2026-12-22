@@ -44,7 +44,7 @@
 
   const renderTable = (orders, header) => `
     <thead><tr>
-      ${header("number", "Auftragsnummer", "cell-number")}${header("title", "Bezeichnung", "cell-title")}${header("customer", "Kunde", "cell-text")}
+      ${header("number", "Auftragsnummer", "cell-number")}${header("title", "Bezeichnung", "cell-title")}${header("customer", "Kunde", "cell-text cell-customer")}
       <th class="cell-text">Objekt</th><th class="cell-text">Auftragsart</th>${header("status", "Status", "cell-status")}${header("date", "Auftragsdatum", "cell-date")}
       ${commercial ? header("total", "Auftragssumme", "cell-money") : ""}
     </tr></thead>
@@ -52,7 +52,7 @@
       <tr tabindex="0" data-href="${href(order)}">
         <td class="cell-number">${esc(order.orderNumber)}</td>
         <td class="cell-title" title="${esc(order.title)}">${esc(order.title)}</td>
-        <td class="cell-text" title="${esc(order.customerName)}">${esc(order.customerName)}</td>
+        <td class="cell-text cell-customer" title="${esc(order.customerName)}">${esc(order.customerName)}</td>
         <td class="cell-text" title="${esc(order.projectName || "")}">${esc(order.projectName || "Ohne Objekt")}</td>
         <td class="cell-text">${esc(source(order))}</td>
         <td class="cell-status">${badge(order)}</td>

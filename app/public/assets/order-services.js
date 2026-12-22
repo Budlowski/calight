@@ -433,6 +433,14 @@
   // =====================================================================================================
   async function open(options) {
     if (!options.orderId) return chooseOrder();
+    // Phase 5.5.2.3: Einstiege aus Aufmaß, Rapport und Leistungsverzeichnis führen in den Abrechnungsreiter des
+    // Auftrags (gleiche Auswahl, Nachweis vorausgewählt und aufgeklappt). Der Dialog bleibt nur für das Ergänzen
+    // eines geöffneten Entwurfs und „Nach Vertrag“.
+    if (!options.billingId && options.mode !== "contract") {
+      const preset = options.measurement ? `m:${options.measurement}` : options.report ? `r:${options.report}` : options.position ? `p:${options.position}` : "";
+      location.assign(`/orders/${encodeURIComponent(options.orderId)}${preset ? `?bill=${encodeURIComponent(preset)}` : ""}#billing`);
+      return null;
+    }
     let data;
     try {
       data = await load(options);

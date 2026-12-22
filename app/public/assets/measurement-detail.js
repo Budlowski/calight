@@ -350,15 +350,24 @@
     const rootId = measurement.correctionRootId || measurement.correctionOfId || measurement.id;
     const state = data.measurements.find((entry) => entry.id === rootId);
     if (!state) return;
-    meta.querySelector("[data-measurement-billing]")?.remove();
+    root.querySelector("[data-measurement-billing]")?.remove();
     const own = rootId === measurement.id;
+    // Eigene Box „Abrechnung“ (Phase 5.5.2.3): Stand, Kennzahlen und Einstieg in den Abrechnungsreiter des Auftrags.
     const action = own && data.permissions.create && state.hasAvailable
-      ? `<button class="button button-light button-small" type="button" data-services-open data-services-order="${esc(measurement.orderId)}" data-services-measurement="${esc(rootId)}" data-icon="badge-euro">Abrechnung vorbereiten</button>` : "";
-    meta.insertAdjacentHTML("beforeend", `<div class="measurement-billing-summary" data-measurement-billing>
-      <span class="status-badge status-measurement-billing-${esc(state.billingState)}">${esc(state.billingStateLabel)}</span>
-      <span class="muted">${own ? `abgerechnet ${esc(format.money(state.billedValue))} · verfügbar ${esc(format.money(state.availableValue))}` : `Abrechnung beim Ursprung ${esc(state.number)}`}</span>
-      ${state.hints.map((hint) => `<span class="measurement-billing-hint">${esc(hint.label)}</span>`).join("")}${action}</div>`);
-    meta.hidden = false;
+      ? `<div class="section-actions"><button class="button" type="button" data-services-open data-services-order="${esc(measurement.orderId)}" data-services-measurement="${esc(rootId)}" data-icon="badge-euro">Abrechnen</button></div>` : "";
+    const S = globalThis.CalightServicesModel?.billingStage;
+    const stage = S ? S({ billable: state.billableValue ?? state.netTotal, billed: state.billedValue, reserved: state.reservedValue, available: state.availableValue })
+      : { key: "none", label: state.billingStateLabel, detail: "" };
+    const kpi = (label, value, total = false) => `<div class="order-kpi${total ? " is-total" : ""}"><span class="order-kpi-label">${esc(label)}</span><strong class="order-kpi-value">${esc(format.money(value))}</strong></div>`;
+    const body = own
+      ? `<div class="order-ledger kpis-4 billing-kpis">${kpi("Gesamt netto", state.billableValue ?? state.netTotal)}${kpi("Abgerechnet", state.billedValue)}${kpi("Vorbereitet", state.reservedValue)}${kpi("Verfügbar", state.availableValue, true)}</div>`
+      : `<p class="muted">Korrekturen werden beim Ursprungsaufmaß ${esc(state.number)} abgerechnet.</p>`;
+    meta.closest("section, .card")?.insertAdjacentHTML("afterend", `<section class="card measurement-billing-card" data-measurement-billing>
+      <div class="section-heading"><h2><span class="section-icon" data-icon="badge-euro" aria-hidden="true"></span>Abrechnung</h2>
+        <span class="status-badge status-stage-${esc(stage.key)}"${stage.detail ? ` title="${esc(stage.detail)}"` : ""}>${esc(stage.label)}</span>${action}</div>
+      ${body}
+      ${state.hints.length ? `<p class="measurement-billing-hints">${state.hints.map((hint) => `<span class="measurement-billing-hint is-${esc(hint.key)}">${esc(hint.label)}</span>`).join("")}</p>` : ""}
+    </section>`);
   }
 
   function render() {

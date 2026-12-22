@@ -3215,11 +3215,13 @@ textarea[data-autogrow] { min-height: var(--control-height); resize: none; overf
 /* Standardgröße – gilt auch für Links mit Buttonoptik und für „button-small“ außerhalb von Zeilen. */
 .button, .button-small, a.button {
     box-sizing: border-box; height: var(--button-height); min-height: var(--button-height); gap: var(--button-gap);
-    padding: 0 var(--button-padding-x); border: 1px solid transparent; border-radius: 4px;
+    padding: 0 var(--button-padding-x); border-width: 1px; border-style: solid; border-radius: 4px;
     font-size: var(--button-font); font-weight: 600; line-height: 1; white-space: nowrap; vertical-align: middle;
 }
-.button-light { border-color: #aeb7c0; }
-.button-danger-light { border-color: #d9aaa5; }
+/* Rahmenfarben ohne Spezifitätskonflikt (auch für <a class="button button-light">): Primär transparent, Varianten eigene Farbe. */
+.button:not(.button-light):not(.button-danger-light) { border-color: transparent; }
+.button.button-light, a.button.button-light { border-color: #aeb7c0; }
+.button.button-danger-light, a.button.button-danger-light { border-color: #d9aaa5; }
 .button .ui-icon, .button-small .ui-icon { width: var(--button-icon); height: var(--button-icon); flex-basis: var(--button-icon); }
 .button.has-ui-icon { gap: var(--button-gap); }
 /* Kompaktgröße: Zeilen- und Listenaktionen. */
@@ -3329,3 +3331,17 @@ details.card > summary.section-heading:has(.section-actions)::after { margin-lef
     .services-sub .services-text, .services-table .services-proof { min-width: 150px; }
     .services-sub td:nth-child(2) { white-space: normal; }
 }
+/* Aufmaß: eigene Box „Abrechnung“ mit Kennzahlen (Phase 5.5.2.3). */
+.measurement-billing-card .section-heading { align-items: center; }
+.measurement-billing-card .section-heading > .status-badge { align-self: center; }
+.measurement-billing-card .order-ledger { margin: 0; }
+.measurement-billing-hints { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0 0; }
+.button.button-danger-light:hover { border-color: #c97e76; }
+/* Status in Listen nie abschneiden: mehrere Badges (z. B. Abgeschlossen + Kaufmännisch abgeschlossen) umbrechen. */
+.overview-table td.cell-status { white-space: normal; text-overflow: clip; }
+.overview-table td.cell-status .status-badge { margin: 1px 0; }
+
+/* Mengenstand-Chips in der Leistungsübersicht: neben der Menge, einzeilig, ohne Zeilenhöhe zu erhöhen. */
+td .quantity-chips { display: inline-flex; flex-wrap: nowrap; gap: 3px; margin: 0 0 0 4px; vertical-align: middle; }
+td .quantity-chip { padding: 0 5px; font-size: 10.5px; line-height: 15px; }
+td:has(> .quantity-chips) { white-space: nowrap; }

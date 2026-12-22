@@ -58,7 +58,13 @@
       </section>
       ${data.review.reviewedAt ? `<p class="muted">Abrechnungsstand geprüft am ${esc(format.dateTime(data.review.reviewedAt))}${data.review.reviewedByName ? ` von ${esc(data.review.reviewedByName)}` : ""}.</p>` : ""}`;
     if (services && globalThis.CalightServices) {
-      CalightServices.mount(panel.querySelector("[data-services-host]"), { orderId, data: services, inline: true, menuHost: panel.querySelector("[data-services-menu]"), onConflict: () => load().catch(fail) });
+      // Vorauswahl aus einem Einstieg (Aufmaß, Rapport, LV-Position): einmalig übernehmen, dann aus der Adresse entfernen.
+      const preset = new URLSearchParams(location.search).get("bill") || "";
+      const [presetKind, presetId] = [preset.slice(0, 2), preset.slice(2)];
+      if (preset) history.replaceState(null, "", `${location.pathname}${location.hash}`);
+      CalightServices.mount(panel.querySelector("[data-services-host]"), { orderId, data: services, inline: true,
+        measurement: presetKind === "m:" ? presetId : "", report: presetKind === "r:" ? presetId : "", position: presetKind === "p:" ? presetId : "", menuHost: panel.querySelector("[data-services-menu]"), onConflict: () => load().catch(fail) });
+      if (preset) requestAnimationFrame(() => panel.querySelector(".billing-services")?.scrollIntoView({ block: "start", behavior: "smooth" }));
     }
   }
 
