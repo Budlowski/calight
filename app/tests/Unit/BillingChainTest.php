@@ -44,6 +44,29 @@ final class BillingChainTest extends TestCase
         $this->assertSame(['0.00', 0], [$summary['unassignedNetTotal'], $summary['counts']['unassigned']]);
     }
 
+    /** Phase 5.5.4: bewusster Abschluss der Leistungszuordnung, Abweichung nach D14, Mehrerlös und „nicht erforderlich“. */
+    public function testCompletedAssignment(): void
+    {
+        $open = self::billing('r', 'invoice', '2300.00');
+        $completed = ['assignment_completed_at' => '2026-12-22T10:00:00Z'] + $open;
+        $this->assertSame(['partial', false], array_values(array_intersect_key(BillingCalculator::assignment($open, '2300.00', '454.20', false), array_flip(['key', 'completed']))));
+        $this->assertSame(['full', '1845.80', true], array_values(array_intersect_key(BillingCalculator::assignment($completed, '2300.00', '454.20', false), array_flip(['key', 'differenceNetTotal', 'completed']))));
+        $this->assertSame('not_required', BillingCalculator::assignment($completed, '2300.00', '0.00', false)['key']);
+        $this->assertSame(['full', '-14.94'], array_values(array_intersect_key(BillingCalculator::assignment($open, '2300.00', '2314.94', false), array_flip(['key', 'differenceNetTotal']))));
+        $line = [self::line('r', 'unassigned_amount', '2300.00')];
+        // Unbestätigte Überdeckung: nicht eingeordnet, keine Minderung.
+        $summary = BillingCalculator::orderSummary(['original' => null, 'addenda' => []], [$open], $line, self::STATE, ['r' => '2314.94']);
+        $this->assertSame(['0.00', '14.94'], [$summary['reductionNetTotal'], $summary['unclassifiedDifferenceNetTotal']]);
+        // Als Nachlass bestätigt: 14,94 € endgültiger Nachlass.
+        $summary = BillingCalculator::orderSummary(['original' => null, 'addenda' => []], [['difference_kind' => 'discount'] + $completed], $line, self::STATE, ['r' => '2314.94']);
+        $this->assertSame('14.94', $summary['reductionNetTotal']);
+        // Bestätigter Mehrbetrag: zusätzlicher Erlös; ohne Bestätigung bleibt er ohne Zuordnung offen.
+        $summary = BillingCalculator::orderSummary(['original' => null, 'addenda' => []], [$completed], $line, self::STATE, ['r' => '454.20']);
+        $this->assertSame(['1845.80', '0.00'], [$summary['additionalRevenueNetTotal'], $summary['unassignedNetTotal']]);
+        $summary = BillingCalculator::orderSummary(['original' => null, 'addenda' => []], [$open], $line, self::STATE, ['r' => '454.20']);
+        $this->assertSame(['0.00', '1845.80'], [$summary['additionalRevenueNetTotal'], $summary['unassignedNetTotal']]);
+    }
+
     /** Phase 5.3.1: Unterschreitung des vorbereiteten Betrags wirkt nur nach ausdrücklicher Einordnung; nie doppelt. */
     public function testDifferenceKinds(): void
     {

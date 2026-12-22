@@ -30,10 +30,9 @@ final class BillingPositionCorrectionTest extends TestCase
             $forecast = $this->forecast($env);
 
             $detail = $env['billing']->detail($invoice, $env['office'])['correction'];
-            $this->assertSame(false, $detail['permissions']['replace'], 'Keine Ersatzrechnung bei Aufmaßleistungen.');
+            // Phase 5.5.4 (13.2): Stornieren und Ersetzen ist auch mit Aufmaßleistungen möglich (Übertrag auf die Ersatzrechnung).
+            $this->assertSame(true, $detail['permissions']['replace']);
             $this->assertSame(2, count(array_filter($detail['items'], static fn (array $item): bool => $item['kind'] === 'position')));
-            $this->assertThrows(OrderValidationException::class, fn () => $this->correct($env, $invoice, ['mode' => 'cancel_replace', 'reasonCode' => 'reissue', 'externalNetTotal' => '454.20',
-                'replacement' => ['externalNumber' => 'RE-A2', 'externalDate' => '2026-12-22', 'externalNetTotal' => '454.20']]));
 
             $preview = $this->correct($env, $invoice, ['mode' => 'cancel', 'reasonCode' => 'reissue', 'releaseMode' => 'full', 'externalNetTotal' => '454.20', 'dryRun' => true]);
             $this->assertSame(true, $preview['dryRun']);
