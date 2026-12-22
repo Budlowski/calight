@@ -76,7 +76,9 @@
     return `<div class="measurement-table-wrap"><table class="measurement-totals billing-release-table"><thead><tr><th>Leistung</th><th>Herkunft</th><th class="m-num">Abgerechnet</th><th class="m-num">Freigeben</th></tr></thead>
       <tbody>${rows.map((item) => `<tr><td>${esc(item.description)}</td><td class="muted">${esc(item.source || (item.reportNumber ? `Rapport ${item.reportNumber}` : ""))}</td>
         <td class="m-num">${esc(B.quantityText(item.releasableQuantity))} ${esc(item.unit)}<small class="muted">${esc(money(item.releasableAmount))}</small></td>
-        <td class="m-num"><input class="billing-release-input" name="release" data-item="${esc(item.itemId)}" data-max="${esc(item.releasableQuantity)}" inputmode="decimal" placeholder="0" aria-label="Menge freigeben"> ${esc(item.unit)}</td></tr>`).join("")}</tbody></table></div>`;
+        <td class="m-num"><input class="billing-release-input" name="release" data-item="${esc(item.itemId)}" data-max="${esc(item.releasableQuantity)}" inputmode="decimal" placeholder="0" aria-label="Menge freigeben"> ${esc(item.unit)}
+          ${(item.shares ?? []).length > 1 ? `<select class="billing-release-share" name="releaseShare" data-item="${esc(item.itemId)}" aria-label="Aus welchem Aufmaß freigeben">
+            <option value="">Jüngstes Aufmaß zuerst</option>${item.shares.map((share) => `<option value="${esc(share.measurementId)}">aus ${esc(share.number)} (max. ${esc(B.quantityText(share.quantity))})</option>`).join("")}</select>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
   }
 
   /**
@@ -105,7 +107,8 @@
         info.state.correctedNetTotal !== "0.00" ? ["Bereits korrigiert", esc(money(info.state.correctedNetTotal))] : null,
         ["Noch korrigierbar", `<strong>${esc(money(remaining))}</strong>`],
       ])}
-      ${modes.length > 1 ? `<fieldset class="billing-choice billing-choice-row"><legend>Vorgang</legend>${modes.map((key) => `<label class="check-inline billing-choice-option"><input type="radio" name="mode" value="${key}"${key === initial ? " checked" : ""}><span><strong>${esc(MODES[key].label)}</strong><small class="muted">${esc(MODES[key].hint)}</small></span></label>`).join("")}</fieldset>`
+      ${modes.length > 1 ? `<fieldset class="billing-choice billing-choice-row billing-mode-choice"><legend>Vorgang</legend>${modes.map((key) => `<label class="check-inline billing-choice-option"><input type="radio" name="mode" value="${key}"${key === initial ? " checked" : ""}><span>${esc(MODES[key].label)}</span></label>`).join("")}
+          <small class="muted billing-mode-hint" data-mode-hint></small></fieldset>`
         : `<input type="hidden" name="mode" value="${initial}">`}
       <div class="dialog-form-grid">
         ${B.field("Grund", `<select name="reasonCode" required><option value="">Bitte wählen</option>${reasons.map(([key, reason]) => `<option value="${esc(key)}">${esc(reason.label)}</option>`).join("")}</select>`, { required: true })}
@@ -123,7 +126,7 @@
         ${consumption && info.permissions.reopensOnRelease ? '<p class="muted" data-reopen-note hidden>Werden Leistungen freigegeben, wird der kaufmännische Abschluss aufgehoben.</p>' : ""}
         <div data-release-items hidden>${itemsTable(info.items)}</div>
       </fieldset>
-      <p class="notice" data-transfer-note hidden>${consumption ? "Die bisherigen Leistungszuordnungen werden auf die Ersatzrechnung übertragen." : "Mit diesem Beleg sind keine Rapportleistungen abgerechnet; die Ersatzrechnung wird ohne Leistungszuordnung erfasst."}</p>
+      <p class="notice" data-transfer-note hidden>${consumption ? "Die bisherigen Leistungszuordnungen werden auf die Ersatzrechnung übertragen." : "Mit diesem Beleg sind keine Leistungen abgerechnet; die Ersatzrechnung wird ohne Leistungszuordnung erfasst."}</p>
       ${isCorrection && info.releases.length ? '<p class="notice">Die mit dieser Korrektur freigegebenen Leistungen gelten nach dem Storno wieder als abgerechnet. Sind sie inzwischen erneut abgerechnet, reserviert oder ausgebucht, ist das Storno nicht möglich.</p>' : ""}
       <fieldset class="form-stack" data-replacement hidden><legend>Ersatzrechnung</legend><div class="dialog-form-grid">
         ${B.field("Rechnungsnummer", '<input name="replacementNumber" maxlength="100" autocomplete="off">', { required: true })}
@@ -137,6 +140,8 @@
       const current = currentMode();
       const texts = MODES[current];
       const mark = ' <span aria-hidden="true">*</span>';
+      const hint = form.querySelector("[data-mode-hint]");
+      if (hint) hint.textContent = texts.hint;
       form.querySelector("[data-label-number]").innerHTML = esc(texts.number) + mark;
       form.querySelector("[data-label-date]").innerHTML = esc(texts.date) + mark;
       form.querySelector("[data-label-amount]").innerHTML = esc(isCorrection ? "Stornobetrag netto" : texts.amount) + mark;
@@ -187,7 +192,10 @@
         if (!el.reasonCode.value) throw new Error("Bitte einen Grund wählen.");
         if (!releaseMode) throw new Error("Bitte wählen, ob Leistungen abgerechnet bleiben oder freigegeben werden.");
         const releases = [...form.querySelectorAll("[name=release]")].filter((input) => input.value.trim())
-          .map((input) => ({ itemId: input.dataset.item, quantity: B.amountInput(input.value) }));
+          .map((input) => {
+            const share = form.querySelector(`[name=releaseShare][data-item="${CSS.escape(input.dataset.item)}"]`)?.value;
+            return { itemId: input.dataset.item, quantity: B.amountInput(input.value), ...(share ? { measurementId: share } : {}) };
+          });
         if (releaseMode === "partial" && !releases.length) throw new Error("Bitte die freizugebenden Mengen eintragen.");
         const fields = {
           mode: current, reasonCode: el.reasonCode.value, reasonText: el.reasonText.value.trim(), releaseMode,
@@ -211,7 +219,7 @@
     form.className = "form-stack";
     form.noValidate = true;
     form.innerHTML = `${B.facts([["Stornierte Rechnung", `${esc(billing.kindLabel)} ${esc(billing.externalNumber || billing.number)}`], ["Ursprünglicher Betrag", esc(money(billing.externalNetTotal))]])}
-      <p class="muted">Die Ersatzrechnung wird als eigener Beleg erfasst. Rapportleistungen ordnen Sie anschließend auf der Ersatzrechnung zu.</p>
+      <p class="muted">Die Ersatzrechnung wird als eigener Beleg erfasst. Leistungen ordnen Sie anschließend auf der Ersatzrechnung zu („Leistungen zuordnen“).</p>
       <div class="dialog-form-grid">
         ${B.field("Rechnungsnummer", '<input name="externalNumber" maxlength="100" autocomplete="off" required>', { required: true })}
         ${B.field("Rechnungsdatum", `<input name="externalDate" type="date" required value="${esc(B.today())}">`, { required: true })}

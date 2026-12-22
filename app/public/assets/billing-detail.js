@@ -118,11 +118,13 @@
       facts.push(["Rechnungsempfänger", `${B.recipientHtml(billing.recipient)}${billing.recipient?.historical ? "<small class=\"muted\">Stand bei Vorbereitung bzw. Erfassung</small>" : ""}`]);
       facts.push(["Leistungszeitraum", esc(B.period(billing.periodFrom, billing.periodTo) || "–")]);
       if (draft) facts.push(["Entwurf netto", B.amountHtml(billing)]);
-      else if (billing.preparedNetTotal !== null) facts.push(["Vorbereitet netto", esc(B.money(billing.preparedNetTotal))]);
+      // Kompakter Kopf (14.4): bei erfasster Rechnung steht der vorbereitete Betrag beim Rechnungsbetrag.
+      else if (billing.preparedNetTotal !== null && billing.status !== "booked") facts.push(["Vorbereitet netto", esc(B.money(billing.preparedNetTotal))]);
     }
     if (billing.status === "booked") {
       facts.push(["Rechnung", `${esc(billing.externalNumber)}<small>vom ${esc(format.date(billing.externalDate))}</small>`],
-        ["Rechnungsbetrag netto", `${esc(B.money(billing.externalNetTotal))}${billing.externalGrossTotal !== null ? `<small>brutto ${esc(B.money(billing.externalGrossTotal))}</small>` : ""}`]);
+        ["Rechnungsbetrag netto", `${esc(B.money(billing.externalNetTotal))}<small>${[billing.externalGrossTotal !== null ? `brutto ${esc(B.money(billing.externalGrossTotal))}` : "",
+          billing.preparedNetTotal !== null ? `vorbereitet ${esc(B.money(billing.preparedNetTotal))}` : ""].filter(Boolean).join(" · ")}</small>`]);
       if (billing.hasDifference) {
         const kind = billing.differenceKindLabel ? esc(billing.differenceKindLabel) : (billing.unclassifiedDifference ? '<span class="status-badge status-billing-flag">Nicht eingeordnet</span>' : "");
         const reason = billing.differenceReason && billing.differenceReason !== billing.differenceKindLabel ? esc(billing.differenceReason) : "";
@@ -206,6 +208,30 @@
       <td class="m-num"><span data-line-total></span></td>
       <td>${removeButton}</td>
     </tr>`;
+  /**
+   * Konflikte gruppiert (Phase 5.5.4, 13.1): je Art eine Zeile mit Anzahl und passender Aktion, Einzelheiten aufklappbar.
+   */
+  const CONFLICT_TYPES = {
+    shorten: ["Mengenüberschreitung", "Auf verfügbare Mengen kürzen", "data-trim-positions", "circle-alert"],
+    missing: ["ohne gültige Aufmaßzuordnung", "Neu übernehmen", "data-retake-positions", "refresh-cw"],
+    unavailable: ["nicht mehr verfügbar", "Betroffene Positionen entfernen", "data-remove-conflicts", "trash"],
+    review: ["mit sonstigen Abweichungen", "Details prüfen", "data-review-conflicts", "eye"],
+  };
+  const conflictNotice = (conflicts) => {
+    const groups = new Map();
+    for (const conflict of conflicts) {
+      const type = CONFLICT_TYPES[conflict.type] ? conflict.type : "review";
+      groups.set(type, [...(groups.get(type) ?? []), conflict]);
+    }
+    return `<div class="notice notice-warning billing-conflicts" data-position-conflicts><p><strong>Verfügbare Mengen haben sich geändert.</strong> Bitte vor dem Speichern bereinigen.</p>
+      ${[...groups].map(([type, list]) => {
+        const [label, action, attribute, icon] = CONFLICT_TYPES[type];
+        const count = new Set(list.map((conflict) => conflict.lineId || conflict.key || conflict.message)).size;
+        return `<details class="billing-conflict-group"><summary><span>${esc(format.count(count, "Position", "Positionen"))} ${esc(type === "shorten" ? "mit Mengenüberschreitung" : label)}</span>
+          <button class="button button-light button-small" type="button" ${attribute} data-icon="${icon}">${esc(action)}</button></summary>
+          <ul>${list.map((conflict) => `<li>${esc(conflict.message)}</li>`).join("")}</ul></details>`;
+      }).join("")}</div>`;
+  };
   const conflictFor = (line) => (billing.positionConflicts || []).find((conflict) => conflict.key === line.origin?.key);
   const titlePath = (origin) => [origin.sourceLabel || "Auftragsgrundlage", ...(origin.titles ?? [])];
   /** Übernommene Vertragsposition: Nummer, Text, Menge direkt; Einheit und EP geschützt; Herkunft per Aufklapppfeil. */
@@ -279,7 +305,11 @@
    */
   function groupedRows(lines, kinds) {
     const rows = [];
-    const positions = lines.filter((line) => line.kind === "position" && line.origin);
+    // Reihenfolge des Leistungsverzeichnisses (stabil): später ergänzte Leistungen erscheinen unter ihrem
+    // vorhandenen Titel statt den Titel ein zweites Mal zu öffnen (Phase 5.5.4, Abschnitt 22).
+    const lvOrder = (line) => (Number.isFinite(line.origin?.lvOrder) ? line.origin.lvOrder : Number.MAX_SAFE_INTEGER);
+    const positions = lines.map((line, index) => [line, index]).filter(([line]) => line.kind === "position" && line.origin)
+      .sort(([a, ai], [b, bi]) => lvOrder(a) - lvOrder(b) || ai - bi).map(([line]) => line);
     const reports = lines.filter((line) => line.kind === "work_report_item");
     const system = lines.filter((line) => line.system);
     const manual = lines.filter((line) => !positions.includes(line) && !reports.includes(line) && !system.includes(line));
@@ -456,8 +486,7 @@
       <p class="field-error" data-draft-error hidden></p>
     </form>`;
     if ((billing.positionConflicts || []).length) {
-      container.querySelector("[data-draft]").insertAdjacentHTML("afterbegin", `<div class="notice notice-warning" data-position-conflicts><p><strong>Verfügbare Mengen haben sich geändert.</strong> ${esc(billing.positionConflicts.map((conflict) => conflict.message).join(" "))}</p>
-        <button class="button button-light button-small" type="button" data-trim-positions data-icon="circle-alert">Auf verfügbare Mengen kürzen</button></div>`);
+      container.querySelector("[data-draft]").insertAdjacentHTML("afterbegin", conflictNotice(billing.positionConflicts));
     }
     const editor = form();
     CalightPartnerPicker.attach(editor.elements.recipientCustomerId, { purpose: "billings" });
@@ -517,8 +546,32 @@
         applyVisibility(editor);
         return;
       }
+      const conflictRows = (types) => {
+        const rows = [];
+        for (const conflict of (billing.positionConflicts || []).filter((entry) => types.includes(entry.type))) {
+          editor.querySelectorAll("[data-position-line]").forEach((row) => {
+            const lineId = row.querySelector("[name=lineId]").value;
+            const line = billing.lines.find((entry) => entry.id === lineId);
+            if ((conflict.lineId && conflict.lineId === lineId) || (!conflict.lineId && conflict.key && line?.origin?.key === conflict.key)) rows.push(row);
+          });
+        }
+        return [...new Set(rows)];
+      };
+      const removeRows = (rows) => rows.forEach((row) => { if (row.nextElementSibling?.matches(".billing-line-detail")) row.nextElementSibling.remove(); row.remove(); });
+      if (target.closest("[data-remove-conflicts], [data-retake-positions]")) {
+        const retake = !!target.closest("[data-retake-positions]");
+        removeRows(conflictRows(retake ? ["missing"] : ["unavailable"]));
+        setDirty(true);
+        previewTotals(editor);
+        save().then(() => { if (retake && globalThis.CalightServices) CalightServices.open({ orderId: billing.order.id, billingId: id, version: billing.version }); }).catch(showDraftError);
+        return;
+      }
+      if (target.closest("[data-review-conflicts]")) {
+        target.closest("details")?.setAttribute("open", "");
+        return;
+      }
       if (target.closest("[data-trim-positions]")) {
-        for (const conflict of billing.positionConflicts || []) {
+        for (const conflict of (billing.positionConflicts || []).filter((entry) => entry.type === "shorten" || !entry.type)) {
           editor.querySelectorAll("[data-position-line]").forEach((row) => {
             const line = billing.lines.find((entry) => entry.id === row.querySelector("[name=lineId]").value);
             if (line?.origin?.key !== conflict.key) return;
@@ -710,59 +763,74 @@
     const section = root.querySelector("[data-sources-section]");
     const p = billing.permissions;
     const measurements = billing.measurementEvidence ?? [];
-    section.hidden = !billing.evidence.length && !measurements.length && !p.allocate;
+    const completed = billing.assignmentCompleted;
+    section.hidden = !billing.evidence.length && !measurements.length && !p.allocate && !completed;
     if (section.hidden) return;
     const allocation = billing.allocation ?? { available: false, hint: "" };
-    root.querySelector("[data-sources-actions]").innerHTML = p.allocate
-      ? `<button class="button button-light button-small" type="button" data-allocate data-icon="link"${allocation.available ? "" : ` disabled aria-describedby="billing-allocate-hint"`}>Rapportleistungen zuordnen</button>
-        ${allocation.available ? "" : `<small class="muted billing-reports-hint" id="billing-allocate-hint">${esc(allocation.hint)}</small>`}` : "";
+    const assigned = billing.evidence.length > 0 || measurements.length > 0;
+    // Phase 5.5.4: Aufmaße, Rapporte und gemischte Auswahl über die gemeinsame Leistungsauswahl zuordnen.
+    root.querySelector("[data-sources-actions]").innerHTML = [
+      p.allocate ? `<button class="button button-light button-small" type="button" data-allocate data-icon="link"${allocation.available ? "" : ` disabled aria-describedby="billing-allocate-hint"`}>${assigned ? "Weitere Leistungen zuordnen" : "Leistungen zuordnen"}</button>` : "",
+      p.completeAssignment ? '<button class="button button-light button-small" type="button" data-complete-assignment data-icon="check">Leistungszuordnung vollständig</button>' : "",
+      p.reopenAssignment ? '<button class="button button-light button-small" type="button" data-reopen-assignment data-icon="undo-2">Zuordnung wieder öffnen</button>' : "",
+      p.allocate && !allocation.available ? `<small class="muted billing-reports-hint" id="billing-allocate-hint">${esc(allocation.hint)}</small>` : "",
+    ].join("");
     const summary = billing.assignmentSummary;
-    const summaryHtml = summary && billing.evidence.length ? `<dl class="billing-assignment-summary">
+    const status = billing.assignment?.label || "";
+    const summaryHtml = summary && (assigned || completed) ? `<dl class="billing-assignment-summary">
         <div><dt>Rechnungsbetrag</dt><dd>${esc(B.money(summary.invoiceNetTotal))}</dd></div>
         <div><dt>Zugeordnete Leistung</dt><dd>${esc(B.money(summary.assignedNetTotal))}</dd></div>
-        <div class="${summary.differenceNetTotal !== "0.00" ? "is-warning" : ""}"><dt>Differenz</dt><dd>${esc(B.money(summary.differenceNetTotal))}${billing.assignment?.label ? `<small>${esc(billing.assignment.label)}</small>` : ""}</dd></div>
+        <div class="${summary.differenceNetTotal !== "0.00" && !completed ? "is-warning" : ""}"><dt>Differenz</dt><dd>${esc(B.money(summary.differenceNetTotal))}${status ? `<small>${esc(status)}</small>` : ""}</dd></div>
+        ${completed ? `<div><dt>Bestätigt</dt><dd><small>${esc([completed.userName, format.dateTime(completed.at)].filter(Boolean).join(" · "))}${billing.differenceKindLabel ? ` · ${esc(billing.differenceKindLabel)}` : ""}</small></dd></div>` : ""}
       </dl>` : "";
-    const entryRow = (entry) => {
-      const sign = entry.reversed ? '<small class="billing-hint">Aufgehoben</small>' : "";
-      const who = entry.source === "allocation"
-        ? `<small class="muted">${esc(entry.userName || "")} · ${esc(format.dateTime(entry.at))}${entry.reason ? ` · ${esc(entry.reason)}` : ""}</small>
-          ${entry.reversal ? `<small class="muted">Aufgehoben: ${esc(entry.reversal.userName || "")} · ${esc(format.dateTime(entry.reversal.at))}${entry.reversal.reason ? ` · ${esc(entry.reversal.reason)}` : ""}</small>` : ""}` : "";
-      return `<tr class="${entry.reversed ? "billing-discarded" : ""}">
+    const actor = (entry) => (entry.source === "allocation" || entry.allocationId)
+      ? `<small class="muted">${esc([entry.userName, entry.at ? format.dateTime(entry.at) : "", entry.reason].filter(Boolean).join(" · "))}</small>
+        ${entry.reversal ? `<small class="muted">Aufgehoben: ${esc([entry.reversal.userName, format.dateTime(entry.reversal.at), entry.reversal.reason].filter(Boolean).join(" · "))}</small>` : ""}` : "";
+    const reverseButton = (entry) => (entry.canReverse && p.reverseAllocation ? `<button class="table-action" type="button" data-reverse="${esc(entry.allocationId)}" data-icon="x">Aufheben</button>` : "");
+    const entryRow = (entry) => `<tr class="${entry.reversed ? "billing-discarded" : ""}">
         <td class="billing-line-text">${esc(entry.description || "")}</td>
         <td class="m-num">${entry.quantity !== null ? `${esc(B.quantityText(entry.quantity))} ${esc(entry.unit || "")}` : ""}</td>
         <td class="m-num">${entry.unitPrice !== null && entry.unitPrice !== undefined ? esc(B.money(entry.unitPrice)) : ""}</td>
         <td class="m-num">${esc(B.money(entry.amount))}</td>
-        <td><span>${esc(entry.sourceLabel)}</span>${sign}${who}</td>
-        <td>${entry.canReverse && p.reverseAllocation ? `<button class="table-action" type="button" data-reverse="${esc(entry.allocationId)}" data-icon="x">Aufheben</button>` : ""}</td></tr>`;
+        <td><span>${esc(entry.sourceLabel)}</span>${entry.reversed ? '<small class="billing-hint">Aufgehoben</small>' : ""}${actor(entry)}</td>
+        <td>${reverseButton(entry)}</td></tr>`;
+    // Kompakt (14.5): je Nachweis eine Zeile, Positionen aufklappbar; regulär und nachträglich unterscheidbar.
+    const KIND = { line: "Regulär abgerechnet", allocation: "Nachträglich zugeordnet", mixed: "Regulär und nachträglich" };
+    const kindTag = (key) => `<span class="billing-evidence-kind is-${esc(key)}">${esc(KIND[key] || "")}</span>`;
+    const reportKind = (report) => {
+      const sources = new Set(report.entries.filter((entry) => !entry.reversed).map((entry) => (entry.source === "allocation" ? "allocation" : "line")));
+      return sources.size > 1 ? "mixed" : [...sources][0] || "allocation";
     };
-    const reports = billing.evidence.map((report) => `<section class="billing-evidence">
-        <header class="billing-evidence-head">
-          <a href="/work-reports/${encodeURIComponent(report.id)}"><strong>Rapport ${esc(report.number)}</strong></a>
-          <span class="muted">${esc(B.period(report.workDate, report.workDateTo || report.workDate))}${report.superseded ? " · durch Korrektur ersetzt" : ""}</span>
-          <span class="billing-evidence-total">${esc(B.money(report.total))}</span>
-          <a class="table-action" data-icon="file-down" href="${esc(report.pdfUrl)}" target="_blank" rel="noopener">PDF</a>
-        </header>
+    const head = (link, meta, total, kind, pdfs) => `<summary class="billing-evidence-head">${link}<span class="muted billing-evidence-meta">${esc(meta)}</span>
+        ${kindTag(kind)}<span class="billing-evidence-total">${total}</span><span class="billing-evidence-pdfs">${pdfs}</span></summary>`;
+    const reports = billing.evidence.map((report) => `<details class="billing-evidence">
+        ${head(`<a href="/work-reports/${encodeURIComponent(report.id)}"><strong>Rapport ${esc(report.number)}</strong></a>`,
+          [B.period(report.workDate, report.workDateTo || report.workDate), format.count(report.entries.filter((entry) => !entry.reversed).length, "Position", "Positionen"), report.superseded ? "durch Korrektur ersetzt" : ""].filter(Boolean).join(" · "),
+          esc(B.money(report.total)), reportKind(report), `<a class="table-action" data-icon="file-down" href="${esc(report.pdfUrl)}" target="_blank" rel="noopener">PDF</a>`)}
         <div class="measurement-table-wrap"><table class="measurement-totals billing-evidence-table">
           <colgroup><col><col class="billing-col-qty-unit"><col class="billing-col-money"><col class="billing-col-money"><col class="billing-col-source"><col class="billing-col-action"></colgroup>
           <thead><tr><th>Leistung</th><th class="m-num">Menge</th><th class="m-num">Einzelpreis</th><th class="m-num">Netto</th><th>Zuordnung</th><th><span class="visually-hidden">Aktionen</span></th></tr></thead>
           <tbody>${report.entries.map(entryRow).join("")}</tbody></table></div>
-      </section>`).join("");
-    const closedHint = billing.evidence.some((report) => report.entries.some((entry) => entry.source === "allocation" && !entry.reversed)) && p.allocate && !p.reverseAllocation
+      </details>`).join("");
+    const hasAllocations = billing.evidence.some((report) => report.entries.some((entry) => entry.source === "allocation" && !entry.reversed))
+      || measurements.some((entry) => (entry.positions ?? []).some((position) => position.source === "allocation" && !position.reversed));
+    const closedHint = hasAllocations && p.allocate && !p.reverseAllocation
       ? '<p class="muted">Zuordnungen können nicht aufgehoben werden, solange der Auftrag kaufmännisch abgeschlossen ist; dafür die Abrechnung des Auftrags wieder öffnen.</p>' : "";
     const measured = measurements.map((entry) => `<details class="billing-evidence billing-evidence-measurement">
-        <summary class="billing-evidence-head">
-          <a href="/measurements/${encodeURIComponent(entry.id)}"><strong>Aufmaß ${esc(entry.number)}</strong></a>
-          <span class="muted">${esc([entry.title, entry.date ? format.date(entry.date) : "", B.period(entry.serviceFrom, entry.serviceTo) ? `Leistung ${B.period(entry.serviceFrom, entry.serviceTo)}` : "", format.count(entry.positionCount, "Position", "Positionen")].filter(Boolean).join(" · "))}</span>
-          <span class="billing-evidence-total">${esc(B.money(entry.amount))}${entry.partial ? `<small class="muted">Teil von ${esc(B.money(entry.fullNetTotal))}</small>` : ""}</span>
-          <a class="table-action" data-icon="file-down" href="/api/measurements/${encodeURIComponent(entry.id)}/proof-pdf" target="_blank" rel="noopener">Aufmaßnachweis</a>
-          <a class="table-action" data-icon="file-down" href="/api/measurements/${encodeURIComponent(entry.id)}/pdf" target="_blank" rel="noopener">Bewertetes Aufmaß</a>
-        </summary>
+        ${head(entry.id ? `<a href="/measurements/${encodeURIComponent(entry.id)}"><strong>Aufmaß ${esc(entry.number)}</strong></a>` : `<strong>${esc(entry.number)}</strong>`,
+          [entry.date ? format.date(entry.date) : "", B.period(entry.serviceFrom, entry.serviceTo) ? `Leistung ${B.period(entry.serviceFrom, entry.serviceTo)}` : "", format.count(entry.positionCount, "Position", "Positionen")].filter(Boolean).join(" · "),
+          `${esc(B.money(entry.amount))}${entry.partial ? `<small class="muted">Teil von ${esc(B.money(entry.fullNetTotal))}</small>` : ""}`, entry.assignment || "line",
+          entry.id ? `<a class="table-action" data-icon="file-down" href="/api/measurements/${encodeURIComponent(entry.id)}/proof-pdf" target="_blank" rel="noopener" title="Aufmaßnachweis">Nachweis</a>
+            <a class="table-action" data-icon="file-down" href="/api/measurements/${encodeURIComponent(entry.id)}/pdf" target="_blank" rel="noopener" title="Bewertetes Aufmaß">Bewertet</a>` : "")}
         <div class="measurement-table-wrap"><table class="measurement-totals billing-evidence-table">
-          <thead><tr><th>Pos.</th><th>Leistung</th><th class="m-num">Menge</th><th class="m-num">Netto</th></tr></thead>
-          <tbody>${(entry.positions ?? []).map((position) => `<tr><td>${esc(position.number ?? "")}</td><td class="billing-line-text">${esc(position.shortText ?? position.description ?? "")}</td>
-            <td class="m-num">${esc(format.quantity(position.quantity, position.unit))}</td><td class="m-num">${esc(B.money(position.amount))}</td></tr>`).join("")}</tbody></table></div>
+          <colgroup><col class="billing-col-pos"><col><col class="billing-col-qty-unit"><col class="billing-col-money"><col class="billing-col-source"><col class="billing-col-action"></colgroup>
+          <thead><tr><th>Pos.</th><th>Leistung</th><th class="m-num">Menge</th><th class="m-num">Netto</th><th>Zuordnung</th><th><span class="visually-hidden">Aktionen</span></th></tr></thead>
+          <tbody>${(entry.positions ?? []).map((position) => `<tr class="${position.reversed ? "billing-discarded" : ""}"><td>${esc(position.number ?? "")}</td><td class="billing-line-text">${esc(position.shortText ?? position.description ?? "")}</td>
+            <td class="m-num">${esc(format.quantity(position.quantity, position.unit))}</td><td class="m-num">${esc(B.money(position.amount))}</td>
+            <td><span>${position.source === "allocation" ? "Nachträglich zugeordnet" : "Abrechnungsposition"}</span>${position.reversed ? '<small class="billing-hint">Aufgehoben</small>' : ""}${actor(position)}</td>
+            <td>${reverseButton(position)}</td></tr>`).join("")}</tbody></table></div>
       </details>`).join("");
-    root.querySelector("[data-sources]").innerHTML = measured + summaryHtml + (reports || measured ? reports : '<p class="empty-state">Noch keine Leistungsnachweise zugeordnet.</p>') + closedHint;
+    root.querySelector("[data-sources]").innerHTML = summaryHtml + (measured || reports ? `<div class="billing-evidence-list">${measured}${reports}</div>` : '<p class="empty-state">Noch keine Leistungsnachweise zugeordnet.</p>') + closedHint;
   }
 
   function renderFiles() {
@@ -861,6 +929,17 @@
     try {
       if (target.matches("[data-allocate]")) {
         await B.allocationDialog({ orderId: billing.order.id, billingId: id, onDone: () => reload("Leistungen zugeordnet.").catch(fail) });
+      } else if (target.matches("[data-complete-assignment]")) {
+        await completeAssignment();
+      } else if (target.matches("[data-reopen-assignment]")) {
+        const reasonForm = document.createElement("form");
+        reasonForm.className = "form-stack";
+        reasonForm.innerHTML = `<p>Die Bestätigung wird aufgehoben; danach können weitere Leistungen zugeordnet oder Zuordnungen aufgehoben werden. Die Einordnung der Abweichung wird entfernt.</p>${B.field("Begründung (optional)", '<textarea name="reason" rows="2" maxlength="500"></textarea>')}`;
+        const confirmed = await CalightModal.open({ title: "Leistungszuordnung wieder öffnen", content: reasonForm, initialFocus: "[name=reason]",
+          actions: [{ label: "Abbrechen", value: false }, { label: "Wieder öffnen", value: true, primary: true }] });
+        if (!confirmed) return;
+        await api(`/api/billings/${encodeURIComponent(id)}/assignment`, { method: "POST", body: { complete: false, reason: reasonForm.elements.reason.value.trim(), version: billing.version } });
+        await reload("Leistungszuordnung wieder geöffnet.");
       } else if (target.matches("[data-reverse]")) {
         const reasonForm = document.createElement("form");
         reasonForm.className = "form-stack";
@@ -875,6 +954,54 @@
       fail(exception);
     }
   });
+
+  /**
+   * „Leistungszuordnung vollständig“ (Phase 5.5.4): bewusster Abschluss statt Betragsgleichheit. Übersteigt die
+   * zugeordnete Leistung den Rechnungsbetrag, wird die Abweichung wie eine Rechnungsdifferenz eingeordnet.
+   */
+  async function completeAssignment() {
+    const summary = billing.assignmentSummary ?? { invoiceNetTotal: "0.00", assignedNetTotal: "0.00", differenceNetTotal: "0.00" };
+    const difference = Number(summary.differenceNetTotal);
+    const over = difference < 0;
+    const kinds = [
+      ...(Math.abs(difference) <= Number(billing.roundingTolerance ?? "0.05") + 1e-9 ? [["rounding", "Rundungsdifferenz", "Gilt nicht als offen."]] : []),
+      ["discount", "Preisnachlass", `Erlös ${format.money(Number(summary.invoiceNetTotal))}, Nachlass ${format.money(difference)}, kein offener Rest.`],
+      ["goodwill", "Kulanz", "Kulanznachlass, kein offener Rest."],
+      ["partial", "Restbetrag bleibt offen", `${format.money(-difference)} bleiben offen und können noch berechnet werden.`],
+      ["other", "Sonstiges", "Begründung erforderlich. Gilt nicht als offen."],
+    ];
+    const form = document.createElement("form");
+    form.className = "form-stack";
+    form.noValidate = true;
+    form.innerHTML = `<dl class="billing-assignment-summary">
+        <div><dt>Rechnungsbetrag</dt><dd>${esc(B.money(summary.invoiceNetTotal))}</dd></div>
+        <div><dt>Zugeordnete Leistung</dt><dd>${esc(B.money(summary.assignedNetTotal))}</dd></div>
+        <div class="${difference !== 0 ? "is-warning" : ""}"><dt>Differenz</dt><dd>${esc(B.money(summary.differenceNetTotal))}</dd></div></dl>
+      <p class="muted">${Number(summary.assignedNetTotal) === 0 ? "Es ist keine Leistung zugeordnet. Die Rechnung wird als „keine Leistungszuordnung erforderlich“ geführt."
+        : difference > 0 ? "Der Rechnungsbetrag übersteigt die zugeordnete Leistung. Der Mehrbetrag wird als zusätzlicher Erlös geführt."
+        : difference < 0 ? "Die zugeordnete Leistung übersteigt den Rechnungsbetrag. Bitte die Abweichung einordnen; die Prognose berücksichtigt sie danach dauerhaft."
+        : "Rechnungsbetrag und zugeordnete Leistung stimmen überein."}</p>
+      ${over ? `<fieldset class="billing-choice"><legend>Art der Abweichung</legend>${kinds.map(([key, label, effect], index) =>
+        `<label class="check-inline billing-choice-option"><input type="radio" name="differenceKind" value="${key}"${index === 0 ? " checked" : ""}><span><strong>${esc(label)}</strong><small class="muted">${esc(effect)}</small></span></label>`).join("")}</fieldset>` : ""}
+      ${B.field(over ? "Begründung der Abweichung" : "Hinweis (optional)", '<input name="differenceReason" maxlength="500" autocomplete="off">', { hint: over ? "Bei „Sonstiges“ Pflicht" : "" })}
+      <p class="field-error" data-dialog-error hidden></p>`;
+    const done = await CalightModal.open({ title: "Leistungszuordnung vollständig", content: form, actions: [{ label: "Abbrechen", value: false }, {
+      label: "Als vollständig bestätigen", value: true, primary: true,
+      onClick: async () => {
+        const error = form.querySelector("[data-dialog-error]");
+        try {
+          const kind = form.querySelector("[name=differenceKind]:checked")?.value;
+          await api(`/api/billings/${encodeURIComponent(id)}/assignment`, { method: "POST", body: { complete: true, ...(kind ? { differenceKind: kind } : {}),
+            differenceReason: form.elements.differenceReason.value.trim(), version: billing.version } });
+          return true;
+        } catch (exception) {
+          error.textContent = exception.message;
+          error.hidden = false;
+          return false;
+        }
+      } }] });
+    if (done) await reload("Leistungszuordnung als vollständig bestätigt.");
+  }
 
   root.querySelector("[data-files-actions]").addEventListener("change", async (event) => {
     const input = event.target.closest("[data-upload]");

@@ -335,6 +335,14 @@
     const reports = (context.workReportBilling?.reports ?? []).filter((report) => report.status === "processed"
       && report.items.some((item) => item.availableQuantity !== "0.000") && (!reportId || report.id === reportId));
     if (!invoices.length) throw new Error("Zu diesem Auftrag ist noch keine Rechnung erfasst. Bitte zuerst die Rechnung erfassen.");
+    // Phase 5.5.4: gemeinsame Leistungsauswahl (Aufmaße, Rapporte, gemischt) im Zuordnungsmodus.
+    if (globalThis.CalightServices) {
+      const open = context.billings.filter((billing) => billing.status === "booked" && billing.unassigned && billing.kind !== "progress");
+      const chosen = billingId ? context.billings.filter((billing) => billing.id === billingId) : open;
+      if (!chosen.length) throw new Error("Zu diesem Auftrag gibt es keine erfasste Rechnung mit offener Leistungszuordnung. Bitte zuerst die Rechnung erfassen oder deren Zuordnung wieder öffnen.");
+      await CalightServices.open({ orderId, report: reportId, allocate: { billingId, invoices: chosen, onDone } });
+      return true;
+    }
     if (!reports.length) throw new Error("Es gibt keine bewerteten Rapportleistungen, die noch zugeordnet werden können.");
     const form = document.createElement("form");
     form.className = "form-stack";
@@ -642,11 +650,12 @@
     const form = document.createElement("form");
     form.className = "form-stack";
     form.noValidate = true;
-    form.innerHTML = `${facts([
-        ["Abrechnung", `${esc(billing.number)} · ${esc(billing.title)}`],
-        ["Vorbereitet netto", esc(money(billing.preparedNetTotal))],
-        period(billing.periodFrom, billing.periodTo) ? ["Leistungszeitraum", esc(period(billing.periodFrom, billing.periodTo))] : null,
-      ])}
+    // Kopf (Phase 5.5.4, 14.2): Nummer und Bezeichnung über die volle Breite, darunter Betrag und Zeitraum.
+    form.innerHTML = `<div class="billing-book-head">
+        <p class="billing-book-title"><strong>${esc(billing.number)}</strong> ${esc(billing.title)}</p>
+        <p class="billing-book-facts"><span><span class="muted">Vorbereitet netto</span> <strong>${esc(money(billing.preparedNetTotal))}</strong></span>${period(billing.periodFrom, billing.periodTo)
+          ? `<span><span class="muted">Leistungszeitraum</span> ${esc(period(billing.periodFrom, billing.periodTo))}</span>` : ""}</p>
+      </div>
       <div class="dialog-form-grid">${externalMain({ externalNetTotal: String(billing.preparedNetTotal ?? "").replace(".", ",") })}</div>
       ${differenceMarkup}
       ${moreSection(externalMore())}

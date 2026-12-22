@@ -82,7 +82,7 @@
     // Breitere Variante für Verwaltungsformulare mit zweispaltigem Raster.
     const variant = size ?? (wide ? "lg" : "md");
     dialog.classList.toggle("is-wide", variant === "lg");
-    for (const name of ["sm", "lg", "xl", "fit"]) dialog.classList.toggle(`is-size-${name}`, variant === name);
+    for (const name of ["sm", "lg", "xl", "fit", "select"]) dialog.classList.toggle(`is-size-${name}`, variant === name);
     previousFocus = document.activeElement;
     outsideCloses = closeOnOutside;
     closeGuard = confirmClose;

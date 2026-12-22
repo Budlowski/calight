@@ -63,7 +63,12 @@
       kindTouched: false,
       busy: false,
       position: options.position || "",
+      query: "",
+      confirm: null,
     };
+    // Phase 5.5.4: dieselbe Auswahl ordnet Leistungen einer erfassten Rechnung nachträglich zu (kein neuer Beleg).
+    const allocate = options.allocate || null;
+    if (allocate && !allocate.billingId) allocate.billingId = allocate.invoices?.[0]?.id || "";
     ui.kind = model.suggestKind();
     host.classList.add("services-dialog");
 
@@ -77,22 +82,32 @@
     // --- Sichtbarkeit --------------------------------------------------------------------------------
     const measurementOpen = (measurement) => measurement.segments.some((segment) => model.segmentFree(segment) > 0n);
     const measurementClarify = (measurement) => M.cents(measurement.unclarifiedValue ?? "0") > 0n;
-    const measurementVisible = (measurement) => ui.showDone || measurementOpen(measurement) || measurementClarify(measurement);
+    // Suche über Nummer, Bezeichnung und Leistungstexte; Entwurfsinhalt zählt nicht als „vollständig abgerechnet“.
+    const matches = (...texts) => !ui.query || texts.join(" ").toLocaleLowerCase("de").includes(ui.query.toLocaleLowerCase("de"));
+    const measurementFound = (measurement) => matches(measurement.number, measurement.title || "", ...measurement.segments.map((segment) => model.positions.get(segment.key)?.description || ""));
+    const reportFound = (report) => matches(report.number, report.title || "", ...report.items.map((item) => item.description || ""));
+    const measurementVisible = (measurement) => measurementFound(measurement) && (ui.showDone || measurementOpen(measurement) || measurementClarify(measurement) || inOwnMeasurement(measurement));
     const reportOpen = (report) => report.items.some((item) => model.itemFree(item) > 0n);
-    const reportVisible = (report) => ui.showDone || reportOpen(report) || report.status !== "processed";
-    const hiddenCount = () => model.measurements.filter((entry) => !measurementVisible(entry)).length + model.reports.filter((entry) => !reportVisible(entry)).length;
+    const reportVisible = (report) => reportFound(report) && (ui.showDone || reportOpen(report) || report.status !== "processed" || inOwnReport(report));
+    const hiddenCount = () => model.measurements.filter((entry) => measurementFound(entry) && !measurementVisible(entry)).length
+      + model.reports.filter((entry) => reportFound(entry) && !reportVisible(entry)).length;
 
     // --- Hinweise je Nachweis ------------------------------------------------------------------------
     const draftLinks = (drafts) => drafts.map((draft) => `<a class="services-in-draft" href="/billings/${encodeURIComponent(draft.id)}" title="${esc(`${draft.title || "Entwurf"} · ${draft.kindLabel} · ${format.dateTime(draft.updatedAt || draft.createdAt)}`)}">In Entwurf enthalten</a>`).join(" ");
     const stageBadge = (stage) => `<span class="status-badge status-stage-${esc(stage.key)}"${stage.detail ? ` title="${esc(stage.detail)}"` : ""}>${esc(stage.label)}</span>`;
     const measurementState = (measurement) => `${stageBadge(M.billingStage({ billable: measurement.billableValue ?? measurement.netTotal, billed: measurement.billedValue, reserved: measurement.reservedValue, available: measurement.availableValue }))}${(measurement.hints ?? [])
-      .filter((hint) => hint.key === "clarification" || hint.key === "overbilled").map((hint) => `<small class="measurement-billing-hint is-${esc(hint.key)}">${esc(hint.label)}</small>`).join("")}${draftLinks(model.draftsWithMeasurement(measurement))}`;
-    const reportState = (report) => `${stageBadge(M.billingStage({ ready: report.status === "processed", billable: report.billableAmount ?? report.evaluatedAmount, billed: report.billedAmount, reserved: report.reservedAmount, available: report.availableAmount }))}${report.status === "processed" ? "" : '<small class="muted">Bewertung ausstehend</small>'}${draftLinks(model.draftsWithReport(report))}`;
+      .filter((hint) => hint.key === "clarification" || hint.key === "overbilled").map((hint) => `<small class="measurement-billing-hint is-${esc(hint.key)}">${esc(hint.label)}</small>`).join("")}${draftLinks(model.draftsWithMeasurement(measurement))}${ownMark(inOwnMeasurement(measurement))}`;
+    // Inhalt des geöffneten Entwurfs (Editor): eigene Kennzeichnung, nicht „abgerechnet“ oder „reserviert“ (21).
+    const ownDraft = () => (model.editor ? model.drafts.find((draft) => draft.id === options.billingId) : null);
+    const inOwnMeasurement = (measurement) => model.editor && measurement.segments.some((segment) => Number(segment.inDraft || 0) > 0);
+    const inOwnReport = (report) => model.editor && report.items.some((item) => item.id in (ownDraft()?.reportItems ?? {}));
+    const ownMark = (flag) => (flag ? '<small class="services-own-draft">Im Entwurf enthalten</small>' : "");
+    const reportState = (report) => `${stageBadge(M.billingStage({ ready: report.status === "processed", billable: report.billableAmount ?? report.evaluatedAmount, billed: report.billedAmount, reserved: report.reservedAmount, available: report.availableAmount }))}${report.status === "processed" ? "" : '<small class="muted">Bewertung ausstehend</small>'}${draftLinks(model.draftsWithReport(report))}${ownMark(inOwnReport(report))}`;
     const selectedNote = (selectedCents, tri) => (tri.state === "some" ? `<small class="services-selected">ausgewählt ${esc(euro(selectedCents))}</small>` : "");
 
     // --- Untertabellen (Positionen eines Nachweises) -------------------------------------------------
     const subtable = (head, rows) => `<table class="services-sub"><colgroup><col class="col-check"><col class="col-pos"><col><col class="col-qty"><col class="col-input"><col class="col-price"><col class="col-money"></colgroup>
-      <thead><tr><th></th><th>${head}</th><th>Leistung</th><th class="m-num">Verfügbar</th><th class="m-num">Abrechnen</th><th class="m-num">EP</th><th class="m-num">Netto</th></tr></thead><tbody>${rows}</tbody></table>`;
+      <thead><tr><th></th><th>${head}</th><th>Leistung</th><th class="m-num">Verfügbar</th><th class="m-num">${allocate ? "Zuordnen" : "Menge"}</th><th class="m-num">EP</th><th class="m-num">Netto</th></tr></thead><tbody>${rows}</tbody></table>`;
     const segmentRow = (segment) => {
       const pot = model.pots.get(segment.pot);
       const position = model.positions.get(pot?.key ?? segment.key) ?? model.positions.get(segment.key);
@@ -259,7 +274,7 @@
         helpers.push('<button type="button" data-services-helper="until">Bis einschließlich Aufmaß auswählen …</button>');
         helpers.push('<button type="button" data-services-helper="date">Bis Stichtag auswählen …</button>');
       }
-      if (!options.inline && isOffer && !model.editor) helpers.push('<button type="button" data-services-mode="contract">Nach Vertrag abrechnen …</button>');
+      if (!options.inline && isOffer && !model.editor && !allocate) helpers.push('<button type="button" data-services-mode="contract">Nach Vertrag abrechnen …</button>');
       const close = '<button type="button" class="icon-button" data-services-helper="" data-icon="x" aria-label="Auswahlhilfe schließen" title="Schließen"></button>';
       const helper = ui.helper === "until"
         ? `<span class="services-helper"><select class="input" data-services-until aria-label="Bis einschließlich Aufmaß">${model.measurements.map((measurement) => `<option value="${esc(measurement.id)}"${measurement.id === ui.until ? " selected" : ""}>${esc(measurement.number)} · ${esc(format.date(measurement.serviceTo || measurement.date))}</option>`).join("")}</select>
@@ -267,8 +282,10 @@
         : ui.helper === "date" ? `<span class="services-helper"><input class="input" type="date" data-services-date value="${esc(ui.date)}" aria-label="Leistungen bis">
             <button type="button" class="button button-light button-small" data-services-apply="date">Auswählen</button>${close}</span>` : "";
       if (options.menuHost) options.menuHost.innerHTML = helpers.length ? menu(helpers) : "";
-      if (!hidden && !ui.showDone && !ui.position && !helper && (!helpers.length || options.menuHost)) return "";
+      const search = options.inline ? "" : `<input type="search" class="input services-search" data-services-search value="${esc(ui.query)}" placeholder="Nachweis oder Leistung suchen" aria-label="Leistungsnachweise durchsuchen">`;
+      if (!search && !hidden && !ui.showDone && !ui.position && !helper && (!helpers.length || options.menuHost)) return "";
       return `<div class="services-tools">
+        ${search}
         ${ui.position ? `<span class="services-filter-hint">Position ${esc(model.positions.get(ui.position)?.number || "")} · <button type="button" class="text-link" data-services-unfilter>Alle Positionen</button></span>` : ""}
         ${helper}
         <span class="services-tools-actions">
@@ -280,9 +297,46 @@
 
     // --- Abschlussbereich ----------------------------------------------------------------------------
     const draftLabel = (draft) => [draft.title || "Entwurf", draft.kindLabel, format.count(draft.lineCount, "Position", "Positionen"), format.money(draft.netTotal), format.dateTime(draft.updatedAt || draft.createdAt)].join(" · ");
-    const primaryLabel = () => (model.editor ? "Leistungen übernehmen" : model.state.target ? "In Entwurf übernehmen" : "Entwurf anlegen");
-    const disabled = (result) => ui.busy || !data.permissions?.create || result.lines === 0 || (model.state.contract.size > 0 && !model.state.confirmContract);
+    const primaryLabel = () => (allocate ? (ui.confirm ? "Trotzdem zuordnen" : "Zuordnen") : model.editor ? "Leistungen übernehmen" : model.state.target ? "In Entwurf übernehmen" : "Entwurf anlegen");
+    const disabled = (result) => ui.busy || !data.permissions?.create || result.lines === 0 || (model.state.contract.size > 0 && !model.state.confirmContract)
+      || (allocate && !allocate.billingId);
+    const invoice = () => allocate?.invoices?.find((entry) => entry.id === allocate.billingId) ?? null;
+    /** Zuordnungsmodus: Rechnungsbetrag, bereits zugeordnet, ausgewählt und offener Rest – der Rechnungsbetrag bleibt unverändert. */
+    function allocationFooter(result) {
+      const current = invoice();
+      const choice = (allocate.invoices ?? []).length > 1
+        ? `<label class="services-field"><span>Rechnung</span><select class="input" data-services-invoice>${allocate.invoices.map((entry) => `<option value="${esc(entry.id)}"${entry.id === allocate.billingId ? " selected" : ""}>${esc([entry.externalNumber, format.date(entry.externalDate), euro(M.cents(entry.externalNetTotal ?? "0"))].filter(Boolean).join(" · "))}</option>`).join("")}</select></label>` : "";
+      const external = M.cents(current?.externalNetTotal ?? "0");
+      const assigned = M.cents(current?.assignment?.assignedNetTotal ?? "0");
+      const rest = external - assigned - result.total;
+      const counts = [result.measurements ? format.count(result.measurements, "Aufmaß", "Aufmaße") : "", result.reports ? format.count(result.reports, "Rapport", "Rapporte") : "",
+        result.contract ? format.count(result.contract, "Vertragsposition", "Vertragspositionen") : "", format.count(result.lines, "Position", "Positionen")].filter(Boolean).join(" · ");
+      const confirm = ui.confirm ? `<div class="services-footer-notes"><div class="services-note is-warning"><ul>${ui.confirm.map((text) => `<li>${esc(text)}</li>`).join("")}</ul></div></div>` : "";
+      return `<div class="services-footer">
+        <div class="services-footer-fields">${choice}<label class="services-field services-field-wide"><span>Hinweis (optional)</span><input class="input" data-services-reason maxlength="500" value="${esc(ui.reason || "")}" placeholder="z. B. Rechnung vor Einführung der Abrechnungsverwaltung erstellt"></label></div>
+        <div class="services-summary" aria-live="polite">
+          <span class="services-summary-counts">${result.lines ? esc(counts) : "Keine Leistungen ausgewählt"}</span>
+          <dl class="services-totals">
+            <div><dt>Rechnung netto</dt><dd>${esc(euro(external))}</dd></div>
+            <div><dt>Bereits zugeordnet</dt><dd>${esc(euro(assigned))}</dd></div>
+            <div><dt>Ausgewählt</dt><dd><strong>${esc(euro(result.total))}</strong></dd></div>
+            <div><dt>${rest < 0n ? "Abweichung" : "Danach offen"}</dt><dd>${esc(euro(rest))}</dd></div>
+          </dl>
+        </div>
+        ${confirm}
+        <div class="services-footer-notes"><p class="services-note">Es entsteht kein neuer Beleg; Rechnungsbetrag und Belegdaten bleiben unverändert. Die Mengen gelten sofort als abgerechnet.</p></div>
+      </div>`;
+    }
+    /** Ergänzen eines Entwurfs: bisheriger Betrag, Auswahl und neuer Gesamtbetrag (inkl. Nachlässe der Auswahl). */
+    const draftTotals = (result) => {
+      const draft = ownDraft();
+      if (!draft) return "";
+      const before = M.cents(draft.netTotal ?? "0");
+      return `<dl class="services-totals"><div><dt>Bisheriger Entwurf</dt><dd>${esc(euro(before))}</dd></div><div><dt>Ausgewählt</dt><dd>${esc(euro(result.total))}</dd></div>
+        <div><dt>Neuer Gesamtbetrag</dt><dd><strong>${esc(euro(before + result.total))}</strong></dd></div></dl>`;
+    };
     function footer(result) {
+      if (allocate) return allocationFooter(result);
       const target = !model.editor && model.drafts.length
         ? `<label class="services-field"><span>Übernehmen in</span><select class="input" data-services-target><option value="">Neuer Entwurf</option>${model.drafts.map((draft) => `<option value="${esc(draft.id)}"${draft.id === model.state.target ? " selected" : ""}>${esc(draftLabel(draft))}</option>`).join("")}</select></label>` : "";
       const kind = !model.editor && !model.state.target
@@ -302,7 +356,7 @@
         <div class="services-footer-fields">${kind}${target}</div>
         <div class="services-summary" aria-live="polite">
           <span class="services-summary-counts">${result.lines ? esc(counts) : "Keine Leistungen ausgewählt"}</span>
-          <span class="services-summary-total"><span>Gesamt netto</span><strong>${esc(euro(result.total))}</strong>${discount}</span>
+          ${model.editor && ownDraft() ? `${draftTotals(result)}${discount}` : `<span class="services-summary-total"><span>Gesamt netto</span><strong>${esc(euro(result.total))}</strong>${discount}</span>`}
           ${options.inline ? `<button type="button" class="button" data-services-submit data-icon="${model.state.target ? "plus" : "file-plus"}"${disabled(result) ? " disabled" : ""}>${esc(primaryLabel())}</button>` : ""}
         </div>
         ${notes ? `<div class="services-footer-notes">${notes}</div>` : ""}
@@ -369,6 +423,11 @@
     host.addEventListener("click", onClick);
     // „Auswahloptionen“ im Abschnittskopf (Phase 5.5.2.3): eigener Ort außerhalb der Komponente, gleiche Ereignisse.
     options.menuHost?.addEventListener("click", onClick);
+    host.addEventListener("input", (event) => {
+      if (!event.target.matches("[data-services-search]")) return;
+      ui.query = event.target.value.trim();
+      render();
+    });
     host.addEventListener("change", (event) => {
       const target = event.target;
       const set = target.dataset;
@@ -390,6 +449,8 @@
       else if (target.matches("[data-services-date]")) { ui.date = target.value; return; }
       else if (target.matches("[data-services-target]")) model.setTarget(target.value);
       else if (target.matches("[data-services-kind]")) { ui.kind = target.value; ui.kindTouched = true; }
+      else if (target.matches("[data-services-invoice]")) { allocate.billingId = target.value; ui.confirm = null; }
+      else if (target.matches("[data-services-reason]")) { ui.reason = target.value; return; }
       else return;
       if (!ui.kindTouched) ui.kind = model.suggestKind();
       render();
@@ -402,6 +463,7 @@
       ui.busy = true;
       render();
       const body = model.payload(ui.kind || "partial");
+      if (allocate) return submitAllocation(body);
       if (!body.items.length) delete body.items;
       if (!body.reportIds.length) { delete body.reportIds; delete body.reportItems; }
       if (model.editor && options.version) body.version = Number(options.version);
@@ -424,6 +486,24 @@
       }
     }
 
+    async function submitAllocation(body) {
+      const payload = { positions: body.items, reportIds: body.reportIds, reportItems: body.reportItems, confirmContract: body.confirmContract,
+        reason: (ui.reason || "").trim(), confirm: !!ui.confirm };
+      try {
+        const result = await api(`/api/billings/${encodeURIComponent(allocate.billingId)}/allocations`, { method: "POST", body: payload });
+        toast("Leistungen zugeordnet.", { type: "success" });
+        allocate.onDone?.(result);
+        return true;
+      } catch (error) {
+        ui.busy = false;
+        // Hinweise mit Bestätigung (z. B. Zuordnung über dem Rechnungsbetrag) erscheinen im Fuß; zweiter Klick bestätigt.
+        if (error.status === 409 && error.result?.requiresConfirmation) ui.confirm = error.result.details || [error.message];
+        else toast(error.message, { type: "error" });
+        render();
+        return false;
+      }
+    }
+
     render();
     return { render, submit, model, label: primaryLabel, disabled: () => disabled(model.summary()) };
   }
@@ -436,7 +516,7 @@
     // Phase 5.5.2.3: Einstiege aus Aufmaß, Rapport und Leistungsverzeichnis führen in den Abrechnungsreiter des
     // Auftrags (gleiche Auswahl, Nachweis vorausgewählt und aufgeklappt). Der Dialog bleibt nur für das Ergänzen
     // eines geöffneten Entwurfs und „Nach Vertrag“.
-    if (!options.billingId && options.mode !== "contract") {
+    if (!options.billingId && options.mode !== "contract" && !options.allocate) {
       const preset = options.measurement ? `m:${options.measurement}` : options.report ? `r:${options.report}` : options.position ? `p:${options.position}` : "";
       location.assign(`/orders/${encodeURIComponent(options.orderId)}${preset ? `?bill=${encodeURIComponent(preset)}` : ""}#billing`);
       return null;
@@ -458,14 +538,15 @@
     let controller = null;
     const reopen = () => { modal().close?.(null); open(options); };
     const promise = modal().open({
-      title: options.billingId ? "Leistungen übernehmen" : options.mode === "contract" ? "Nach Vertrag abrechnen" : "Leistungen abrechnen",
+      title: options.allocate ? "Leistungen zuordnen" : options.billingId ? "Leistungen übernehmen" : options.mode === "contract" ? "Nach Vertrag abrechnen" : "Leistungen abrechnen",
       context: [data.order.number, data.order.customerName].filter(Boolean).join(" · "),
       content: root,
-      size: "fit",
+      size: "select",
       actions: [
-        ...(!options.billingId && options.mode !== "contract" && globalThis.CalightBilling ? [{ label: "Abschlag oder freie Abrechnung …", value: "manual" }] : []),
+        ...(!options.billingId && !options.allocate && options.mode !== "contract" && globalThis.CalightBilling ? [{ label: "Abschlag oder freie Abrechnung …", value: "manual" }] : []),
         { label: "Abbrechen", value: null },
-        { label: "Entwurf anlegen", primary: true, value: true, onClick: () => controller.submit() },
+        // onClick liefert false, solange der Dialog offen bleiben soll (Fehler, Bestätigung, Zuordnung schließt selbst).
+        { label: options.allocate ? "Zuordnen" : "Entwurf anlegen", primary: true, value: true, onClick: () => controller.submit() },
       ],
     });
     controller = mount(root, { ...options, data, inline: false, onState: (_, state) => syncPrimary(state), onConflict: reopen });

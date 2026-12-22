@@ -53,6 +53,47 @@
         if (node instanceof Element) decorateIcons(node);
     }))).observe(document.body, {childList: true, subtree: true});
 
+    // Einheitliche Dateiauswahl (Phase 5.5.4): deutsch beschriftet statt der browserabhängigen Standardanzeige.
+    // „[Datei auswählen] Keine Datei ausgewählt“ bzw. „[Datei ändern] name.pdf [Entfernen]“. Das echte Eingabefeld
+    // bleibt erhalten (Formulare und Upload-Code lesen es unverändert); als Schaltfläche gestaltete Uploads
+    // (label.button) und ausgeblendete Felder bleiben unberührt, ebenso der Angebotsbereich.
+    const enhanceFile = input => {
+        if (input.dataset.filePicker !== undefined || input.hidden || input.closest('label.button, .file-button, [data-native-file]')
+            || location.pathname.startsWith('/offers')) return;
+        input.dataset.filePicker = '';
+        input.classList.add('file-picker-input');
+        const picker = document.createElement('span');
+        picker.className = 'file-picker';
+        picker.innerHTML = '<button type="button" class="button button-light button-small" data-file-choose data-icon="file-up"></button>'
+            + '<span class="file-picker-name" aria-live="polite"></span>'
+            + '<button type="button" class="text-link" data-file-clear hidden>Entfernen</button>';
+        input.after(picker);
+        const sync = () => {
+            const file = input.files && input.files[0];
+            picker.querySelector('[data-file-choose]').textContent = file ? 'Datei ändern' : 'Datei auswählen';
+            picker.querySelector('.file-picker-name').textContent = file ? file.name : 'Keine Datei ausgewählt';
+            picker.querySelector('.file-picker-name').classList.toggle('muted', !file);
+            picker.querySelector('[data-file-clear]').hidden = !file;
+        };
+        picker.querySelector('[data-file-choose]').addEventListener('click', event => { event.preventDefault(); input.click(); });
+        picker.querySelector('[data-file-clear]').addEventListener('click', event => {
+            event.preventDefault();
+            input.value = '';
+            input.dispatchEvent(new Event('change', {bubbles: true}));
+        });
+        input.addEventListener('change', sync);
+        input.form?.addEventListener('reset', () => setTimeout(sync));
+        sync();
+    };
+    const enhanceFiles = (root = document) => {
+        if (root instanceof HTMLInputElement && root.type === 'file') enhanceFile(root);
+        root.querySelectorAll?.('input[type=file]').forEach(enhanceFile);
+    };
+    enhanceFiles();
+    new MutationObserver(records => records.forEach(record => record.addedNodes.forEach(node => {
+        if (node instanceof Element) enhanceFiles(node);
+    }))).observe(document.body, {childList: true, subtree: true});
+
     // Hauptnavigation auf schmalen Bildschirmen: seitliches Panel mit Menübutton.
     // Auf dem Desktop ist der Button ausgeblendet und die Sidebar immer sichtbar.
     const navToggle = document.querySelector('[data-nav-toggle]');

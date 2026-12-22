@@ -3033,8 +3033,38 @@ textarea[data-autogrow] { min-height: var(--control-height); resize: none; overf
 .billing-origin-table td { padding: 2px 8px; }
 .billing-origin-table tfoot td { font-weight: 600; border-top: 1px solid var(--border); }
 .billing-total-row th { font-size: 1.05em; white-space: nowrap; }
-.billing-evidence-measurement > summary { cursor: pointer; list-style: none; }
-.billing-evidence-measurement > summary::-webkit-details-marker { display: none; }
+/* Kompakter Korrekturdialog (Phase 5.5.4, 14.1): Vorgänge in einer Zeile, Erläuterung nur zum gewählten. */
+.billing-mode-choice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.billing-mode-choice .billing-choice-option { align-items: center; }
+.billing-mode-hint { flex-basis: 100%; }
+.billing-release-share { display: block; width: auto; max-width: 100%; margin: 4px 0 0 auto; font-size: var(--font-small); }
+/* Kopf „Rechnung erfassen“ (Phase 5.5.4) */
+.billing-book-head { display: grid; gap: 2px; padding-bottom: var(--space-2); border-bottom: 1px solid var(--hairline); }
+.billing-book-head p { margin: 0; }
+.billing-book-title { overflow-wrap: anywhere; }
+.billing-book-facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); font-variant-numeric: tabular-nums; }
+/* Einheitliche Dateiauswahl (Phase 5.5.4) */
+.file-picker-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
+.file-picker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: 36px; min-width: 0; }
+.file-picker-name { min-width: 0; overflow-wrap: anywhere; font-size: var(--font-small); }
+/* Gruppierte Entwurfskonflikte (Phase 5.5.4) */
+.billing-conflicts { display: grid; gap: var(--space-2); }
+.billing-conflicts > p { margin: 0; }
+.billing-conflict-group > summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); cursor: pointer; }
+.billing-conflict-group ul { margin: var(--space-2) 0 0; padding-left: 1.2em; font-size: var(--font-small); }
+/* Leistungsnachweise kompakt (Phase 5.5.4): eine Zeile je Nachweis, Positionen aufklappbar. */
+details.billing-evidence > summary { cursor: pointer; list-style: none; }
+details.billing-evidence > summary::-webkit-details-marker { display: none; }
+details.billing-evidence > summary::before { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s; flex: 0 0 auto; }
+details.billing-evidence[open] > summary::before { transform: rotate(45deg); }
+details.billing-evidence:not([open]) > summary { border-bottom: 0; }
+.billing-evidence-list > .billing-evidence { margin-top: var(--space-2); }
+.billing-evidence-meta { font-size: var(--font-small); }
+.billing-evidence-kind { font-size: var(--font-small); color: var(--muted); padding: 1px 8px; border-radius: 999px; background: var(--status-neutral-bg); white-space: nowrap; }
+.billing-evidence-kind.is-allocation { color: var(--primary); background: #eef4fa; }
+.billing-evidence-kind.is-mixed { color: var(--status-warning-fg); background: var(--status-warning-bg, #fdf6e7); }
+.billing-evidence-pdfs { display: inline-flex; gap: var(--space-2); }
+.billing-evidence-table .billing-col-pos { width: 90px; }
 .billing-evidence-total small { display: block; font-weight: 400; }
 .billing-more > summary { cursor: pointer; color: var(--primary); }
 @media (max-width: 1280px) { .billing-head-grid { grid-template-columns: minmax(110px, auto) 1fr; } .billing-head-grid > .billing-period, .billing-head-grid > .billing-recipient-group { grid-column: 1 / -1; } }
@@ -3070,7 +3100,7 @@ textarea[data-autogrow] { min-height: var(--control-height); resize: none; overf
 .services-sub .col-pos { width: 124px; } .services-sub .col-qty { width: 110px; } .services-sub .col-input { width: 150px; }
 .services-sub .col-price { width: 96px; } .services-sub .col-money { width: 108px; }
 .services-group > td { background: var(--status-neutral-bg); }
-.services-proof .services-proof-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.services-proof .services-proof-name { overflow-wrap: anywhere; }
 .services-proof-title { margin-left: var(--space-2); color: var(--ink-soft); }
 .services-proof.is-selected > td { background: #f2f7fb; }
 .services-date { white-space: nowrap; }
@@ -3087,7 +3117,7 @@ textarea[data-autogrow] { min-height: var(--control-height); resize: none; overf
 /* Menge und Einheit nebeneinander, nie überlagert */
 .services-qty { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; width: 100%; }
 .services-qty .services-quantity { width: 84px; min-width: 0; text-align: right; flex: 0 0 auto; }
-.services-unit { flex: 0 0 34px; text-align: left; color: var(--muted); font-size: var(--font-small); overflow: hidden; text-overflow: ellipsis; }
+.services-unit { flex: 0 0 auto; min-width: 26px; text-align: left; color: var(--muted); font-size: var(--font-small); white-space: nowrap; }
 .services-empty { margin: 0; padding: var(--space-4); color: var(--muted); text-align: center; }
 .services-confirm { margin: 0; }
 .services-footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-5); align-items: end; padding-top: var(--space-3); border-top: 1px solid var(--border); background: var(--panel); }
@@ -3111,6 +3141,24 @@ textarea[data-autogrow] { min-height: var(--control-height); resize: none; overf
 .global-modal.is-size-fit .services-dialog { flex: 1 1 auto; min-height: 0; }
 .global-modal.is-size-fit .services-scroll { flex: 0 1 auto; min-height: 0; overflow: auto; }
 .global-modal.is-size-fit .services-table { width: max(100%, 980px); }
+/* Große Auswahlvariante (Phase 5.5.4): Leistungen übernehmen, nachträglich zuordnen, Freigaben. Höhe nach Inhalt,
+   höchstens 90vh; nur die Tabelle scrollt, Tabellenkopf bleibt stehen. */
+.global-modal.is-size-select { width: min(1360px, 95vw); max-height: 90vh; }
+.global-modal.is-size-select .global-modal-panel { max-height: calc(90vh - 2px); }
+.global-modal.is-size-select .global-modal-content { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.global-modal.is-size-select .services-dialog { flex: 1 1 auto; min-height: 0; }
+.global-modal.is-size-select .services-scroll { flex: 0 1 auto; min-height: 0; overflow: auto; overflow-x: hidden; }
+.global-modal.is-size-select .services-table > thead th { position: sticky; top: 0; z-index: 1; }
+.services-search { width: min(320px, 100%); }
+.services-own-draft { color: var(--status-info-fg, var(--primary)); font-weight: 600; }
+.services-totals { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; font-variant-numeric: tabular-nums; }
+.services-totals > div { display: grid; justify-items: end; line-height: 1.2; }
+.services-totals dt { font-size: var(--font-small); color: var(--muted); }
+.services-totals dd { margin: 0; white-space: nowrap; }
+.services-totals strong { font-size: 1.1em; }
+.services-field-wide { min-width: min(360px, 100%); }
+.services-field-wide input { width: 100%; }
+.services-note ul { margin: 0; padding-left: 1.1em; }
 .services-order-choice { display: grid; gap: var(--space-3); }
 .choice-list { display: grid; gap: 2px; max-height: 50vh; overflow: auto; margin: 0; padding: 0; list-style: none; }
 .choice-item { display: grid; grid-template-columns: 9rem 1fr; gap: 2px var(--space-3); width: 100%; text-align: left; padding: var(--space-2) var(--space-3); border: 1px solid transparent; border-radius: var(--radius); background: transparent; cursor: pointer; }
@@ -3119,6 +3167,11 @@ textarea[data-autogrow] { min-height: var(--control-height); resize: none; overf
 @media (max-width: 900px) {
   .services-table .col-opt, .services-table th.col-opt, .services-table td.col-opt { display: none; }
   .global-modal.is-size-fit .services-table { width: 100%; }
+  .services-search { width: 100%; }
+  .global-modal.is-size-select { max-height: calc(100dvh - 16px); }
+  .global-modal.is-size-select .global-modal-panel { max-height: calc(100dvh - 18px); }
+  .services-table .col-available { width: 104px; } .services-table .col-state { width: 132px; }
+  .services-totals { justify-content: space-between; width: 100%; }
   .services-table .col-state { width: 150px; }
   .services-footer { grid-template-columns: 1fr; }
   .services-summary { justify-content: space-between; }
