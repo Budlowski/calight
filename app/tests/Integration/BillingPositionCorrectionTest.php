@@ -136,7 +136,8 @@ final class BillingPositionCorrectionTest extends TestCase
             $this->assertThrows(OrderValidationException::class, fn () => $this->correct($env, $invoice, ['mode' => 'cancel', 'reasonCode' => 'reissue', 'releaseMode' => 'full', 'externalNetTotal' => '965.00']));
             $g = $this->correct($env, $invoice, ['mode' => 'cancel', 'reasonCode' => 'reissue', 'releaseMode' => 'full', 'externalNetTotal' => '529.00']);
             $this->assertSame('579.00', $g['impact']['releasedValue']);
-            $this->assertSame('0.000', $this->group($env, $invoice, $key)['releasableQuantity']);
+            // Vollständig freigegeben: die Position ist mit dem Beleg nicht mehr gebunden und wird nicht mehr angeboten.
+            $this->assertThrows(\RuntimeException::class, fn () => $this->group($env, $invoice, $key));
             $segments = array_filter($env['billing']->positionSelection($env['orderId'], null, $env['office'])['segments'], static fn (array $s): bool => $s['key'] === $key);
             $this->assertSame('100.000', number_format(array_sum(array_map(static fn (array $s): float => (float) $s['available'], $segments)), 3, '.', ''), 'Keine doppelte Freigabe.');
         });

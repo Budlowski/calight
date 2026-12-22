@@ -29,6 +29,9 @@ final class BillingAllocationTest extends TestCase
             $this->assertSame('none', $env['billing']->detail($invoice, $env['office'])['assignment']['key']);
             $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
             $am2 = $this->rootOf($view, '2026-12-17');
+            // Ohne Mengenentscheidung: AM2 ohne die ungeklärte Mehrmenge 1.03 (1.964,94 − 302,76 = 1.662,18 €).
+            $available = $this->measurementState($view, $am2)['availableValue'];
+            $this->assertSame('1662.18', $available);
 
             // T: Monteure dürfen nicht zuordnen.
             $this->assertThrows(AccessDeniedException::class, fn () => $env['billing']->allocate($invoice, ['positions' => $this->items($view, $am2), 'confirm' => true], $env['technician']));
@@ -40,7 +43,7 @@ final class BillingAllocationTest extends TestCase
             $progress = $env['billing']->record(['orderId' => $env['orderId'], 'kind' => 'progress', 'externalNumber' => 'AB-1', 'externalDate' => '2026-12-21',
                 'externalNetTotal' => '1000.00', 'confirm' => true], null, $env['office']);
             $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->allocate((string) $progress['id'], ['positions' => $this->items($view, $am2), 'confirm' => true], $env['office']));
-            $this->assertSame('1964.94', $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am2)['availableValue']);
+            $this->assertSame($available, $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am2)['availableValue']);
         });
     }
 
@@ -145,9 +148,10 @@ final class BillingAllocationTest extends TestCase
             $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->allocate($other, ['positions' => $items, 'confirm' => true], $env['office']));
             $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $items], $env['office']));
 
-            // L: reservierte Mengen (Entwurf) sind nicht zuordenbar.
+            // L: reservierte Mengen (vorbereitete Abrechnung) sind nicht zuordenbar; Entwürfe reservieren nichts.
             $am1 = $this->rootOf($view, '2026-12-10');
-            $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->items($view, $am1)], $env['office']);
+            $reserved = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->items($view, $am1)], $env['office']);
+            $env['billing']->prepare($reserved['id'], ['version' => $reserved['version'], 'confirm' => true], $env['office']);
             $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->allocate($other, ['positions' => $this->items($view, $am1), 'confirm' => true], $env['office']));
 
             // I: eine Zuordnung begründet aufheben – die Menge wird wieder abrechenbar; zweimal aufheben ist unmöglich.
@@ -193,16 +197,17 @@ final class BillingAllocationTest extends TestCase
             $rebill = $env['billing']->draftFromReleases($credit['createdIds'][0], $env['office']);
             $this->assertSame('193.00', $rebill['draftNetTotal']);
 
-            // P: Storno der Gutschrift ist nicht möglich, solange die Freigabe erneut reserviert ist.
+            // P: Storno der Gutschrift ist nicht möglich, solange die Freigabe erneut reserviert (vorbereitet) ist.
+            $prepared = $env['billing']->prepare($rebill['id'], ['version' => $rebill['version'], 'confirm' => true], $env['office']);
             $this->assertThrows(OrderValidationException::class, fn () => $this->correct($env, $credit['createdIds'][0], ['mode' => 'cancel', 'reasonCode' => 'other', 'reasonText' => 'Irrtum', 'externalNetTotal' => '193.00']));
-            $env['billing']->deleteDraft($rebill['id'], ['version' => $rebill['version']], $env['office']);
+            $env['billing']->discard($rebill['id'], ['version' => $prepared['version'], 'reason' => 'Test'], $env['office']);
             $this->correct($env, $credit['createdIds'][0], ['mode' => 'cancel', 'reasonCode' => 'other', 'reasonText' => 'Irrtum', 'externalNetTotal' => '193.00']);
             $this->assertSame('50.000', $this->group($env, $invoice, $env['keys']['1.02'])['releasableQuantity'], 'Storno der Korrektur bindet die Freigabe wieder.');
 
             // N: Vollstorno der gemischt zugeordneten Rechnung gibt Aufmaß- und Rapportleistungen frei.
             $storno = $this->correct($env, $invoice, ['mode' => 'cancel', 'reasonCode' => 'reissue', 'releaseMode' => 'full', 'externalNetTotal' => '2300.00']);
-            $this->assertSame('2314.94', $storno['impact']['releasedValue']);
-            $this->assertSame('1964.94', $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am2)['availableValue']);
+            $this->assertSame('2012.18', $storno['impact']['releasedValue'], 'AM2 ohne ungeklärte Mehrmenge 1.662,18 € + Rapport 350,00 €.');
+            $this->assertSame('1662.18', $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am2)['availableValue']);
             $this->assertSame('350.00', $env['billing']->orderWorkReports($env['orderId'], $env['office'])['totals']['availableAmount']);
         });
     }
@@ -215,13 +220,14 @@ final class BillingAllocationTest extends TestCase
             $invoice = $this->recordInvoice($env, 'RE-R', '2300.00');
             $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
             $am2 = $this->rootOf($view, '2026-12-17');
-            $env['billing']->allocate($invoice, ['positions' => $this->items($view, $am2), 'reportIds' => [$report['id']], 'confirm' => true], $env['office']);
+            $assigned = $env['billing']->allocate($invoice, ['positions' => $this->items($view, $am2), 'reportIds' => [$report['id']], 'confirm' => true], $env['office'])['assignmentSummary']['assignedNetTotal'];
+            $this->assertSame('2012.18', $assigned);
             $forecast = $this->forecast($env);
             $result = $this->correct($env, $invoice, ['mode' => 'cancel_replace', 'reasonCode' => 'reissue', 'externalNetTotal' => '2300.00',
                 'replacement' => ['externalNumber' => 'RE-R2', 'externalDate' => '2026-12-22', 'externalNetTotal' => '2314.94']]);
             $replacement = (string) end($result['createdIds']);
             $detail = $env['billing']->detail($replacement, $env['office']);
-            $this->assertSame('2314.94', $detail['assignmentSummary']['assignedNetTotal']);
+            $this->assertSame($assigned, $detail['assignmentSummary']['assignedNetTotal']);
             $this->assertSame('0.00', $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am2)['availableValue']);
             $this->assertSame('0.00', $env['billing']->orderWorkReports($env['orderId'], $env['office'])['totals']['availableAmount']);
             $this->assertSame($forecast, $this->forecast($env));
