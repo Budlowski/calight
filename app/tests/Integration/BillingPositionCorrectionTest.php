@@ -246,7 +246,13 @@ final class BillingPositionCorrectionTest extends TestCase
             $result = $this->correct($env, $draft['id'], ['mode' => 'cancel', 'reasonCode' => 'reissue', 'releaseMode' => 'full', 'externalNetTotal' => $draft['draftNetTotal']]);
             $this->assertSame($draft['draftNetTotal'], $result['impact']['releasedValue']);
             $again = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
-            $this->assertSame(true, array_filter($again['segments'], fn (array $s): bool => $s['key'] === $env['keys']['1.03'] && $s['pot'] !== null && str_contains((string) $s['pot'], '#d:') && (float) $s['available'] > 0) !== []);
+            // P: Zum Vertragspreis anerkannte Mehrmengen liegen in der Vertragspreisgrundlage (D10, PositionBillingState); der Storno gibt
+            // genau die abgerechnete Menge frei, die anerkannte Mehrmenge (18 Stk.) bleibt über withinQuantity getrennt nachvollziehbar.
+            $segments = array_values(array_filter($again['segments'], fn (array $s): bool => $s['key'] === $env['keys']['1.03'] && $s['pot'] === $env['keys']['1.03'] . '#contract'));
+            $sum = static fn (callable $field): string => number_format(array_sum(array_map($field, $segments)), 3, '.', '');
+            $this->assertSame(number_format(array_sum(array_map(static fn (array $item): float => (float) $item['quantity'], $overrun)), 3, '.', ''),
+                $sum(static fn (array $s): float => (float) $s['available']), 'Vollständige Freigabe der abgerechneten Menge.');
+            $this->assertSame('18.000', $sum(static fn (array $s): float => (float) $s['quantity'] - (float) $s['withinQuantity']), 'Vertragsmenge und anerkannte Mehrmenge getrennt.');
 
             $legacy = $env['billing']->record(['orderId' => $env['orderId'], 'kind' => 'invoice', 'externalNumber' => 'ALT-1', 'externalDate' => '2026-01-15', 'externalNetTotal' => '120.00', 'confirm' => true], null, $env['office']);
             // Ohne Leistungszuordnung: vollständige Freigabe gibt nichts frei, der Storno bleibt reine Betragsbuchung.

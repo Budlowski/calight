@@ -99,6 +99,8 @@ final class BillingClosureTest extends TestCase
     public function testExternalInvoiceAndQuantityBlockers(): void
     {
         $this->withPractice(function (array $env): void {
+            // AM3 vor dem operativen Abschluss (danach sind keine Aufmaßabschlüsse mehr möglich): gemessen 5.403,34 € nach Anerkennung.
+            $this->complete($env, [['1.04', '60'], ['2.04', '20']], '2026-12-20');
             $this->operativelyComplete($env, true);
             $this->assertSame(true, in_array('quantities_undecided', $this->keys($env, 'blockers'), true), 'Ungeklärte Mehrmengen 1.03/2.01.');
             $this->assertThrows(OrderValidationException::class, fn () => $env['orders']->closeBilling($env['orderId'], 'complete', 'Test', true, $env['office']));

@@ -158,7 +158,8 @@ final class BillingAllocationTest extends TestCase
             $allocation = (string) $env['pdo']->query("SELECT id FROM billing_position_allocations WHERE billing_id = '" . $invoice . "' AND direction = 'allocate' ORDER BY amount DESC LIMIT 1")->fetchColumn();
             $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->reverseAllocation($invoice, $allocation, ['reason' => ''], $env['office']));
             $env['billing']->reverseAllocation($invoice, $allocation, ['reason' => 'Falsche Rechnung'], $env['office']);
-            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->reverseAllocation($invoice, $allocation, ['reason' => 'Nochmals'], $env['office']));
+            // Zweites Aufheben ist ein veralteter Stand (Konflikt), wie bei Rapportzuordnungen (WorkReportBillingTest).
+            $this->assertThrows(BillingConflictException::class, fn () => $env['billing']->reverseAllocation($invoice, $allocation, ['reason' => 'Nochmals'], $env['office']));
             $free = $this->items($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am2);
             $this->assertSame(1, count($free));
             // Erneut zuordnen (auf eine andere Rechnung) und damit wieder gebunden.
