@@ -28,14 +28,14 @@ final class PositionBillingRepository
                 CASE WHEN l.target_node_id IS NOT NULL THEN l.target_source_type || ':' || l.target_source_id || ':' || l.target_node_id END AS key,
                 CASE WHEN l.target_source_type IS NOT NULL AND l.target_node_id IS NULL THEN l.target_source_type || ':' || l.target_source_id END AS source_key,
                 l.quantity_decision_id AS decision_id, l.pricing_basis AS basis, l.quantity, l.unit_price, l.line_total AS amount, l.effect, l.description,
-                'consume' AS direction
+                'consume' AS direction, '0.00' AS discount_amount
             FROM billing_lines l JOIN billings b ON b.id = l.billing_id
             WHERE l.order_id = :order AND (l.line_kind = 'position' OR (l.line_kind = 'amount_correction' AND l.target_source_type IS NOT NULL))
             UNION ALL
             SELECT r.id, r.billing_id, 'booked', s.kind, s.billing_number, s.title, 'position', 0,
                 r.target_source_type || ':' || r.target_source_id || ':' || r.target_node_id, NULL,
                 r.quantity_decision_id, NULL, r.quantity, r.unit_price, r.amount, CASE s.kind WHEN 'write_off' THEN 'not_charged' ELSE 'billed' END, '',
-                r.direction
+                r.direction, r.discount_amount
             FROM billing_releases r JOIN billings s ON s.id = r.source_billing_id
             WHERE r.order_id = :order2 AND r.target_kind = 'position'");
         $statement->execute(['order' => $orderId, 'order2' => $orderId]);
@@ -101,6 +101,97 @@ final class PositionBillingRepository
         return array_map('intval', $statement->fetchAll(PDO::FETCH_KEY_PAIR));
     }
 
+    /**
+     * Positionsverbrauch eines erfassten Belegs (Phase 5.5.3) je Position und Preisgrundlage: abgerechnete
+     * Menge und Betrag der Positionszeilen sowie bisherige Freigaben (netto, mit anteiligem Nachlass).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function positionConsumption(string $billingId): array
+    {
+        $statement = $this->pdo->prepare("SELECT target_source_type AS source_type, target_source_id AS source_id, target_node_id AS node_id,
+                quantity_decision_id AS decision_id, kind, quantity, amount, discount_amount, unit_price, unit, description, sort_order, basis FROM (
+                SELECT l.target_source_type, l.target_source_id, l.target_node_id, l.quantity_decision_id, 'consumed' AS kind, l.quantity, l.line_total AS amount,
+                    '0.00' AS discount_amount, l.unit_price, l.unit, l.description, l.sort_order, l.pricing_basis AS basis
+                FROM billing_lines l WHERE l.billing_id = :a AND l.line_kind = 'position' AND l.effect = 'billed'
+                UNION ALL
+                SELECT r.target_source_type, r.target_source_id, r.target_node_id, r.quantity_decision_id, 'released',
+                    CASE r.direction WHEN 'rebill' THEN '-' || r.quantity ELSE r.quantity END,
+                    CASE r.direction WHEN 'rebill' THEN '-' || r.amount ELSE r.amount END,
+                    CASE r.direction WHEN 'rebill' THEN '-' || r.discount_amount ELSE r.discount_amount END, r.unit_price, NULL, NULL, 1000000, NULL
+                FROM billing_releases r WHERE r.source_billing_id = :b AND r.target_kind = 'position'
+            ) ORDER BY sort_order");
+        $statement->execute(['a' => $billingId, 'b' => $billingId]);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Aufmaßanteile eines erfassten Belegs je Aufmaßbeitrag: Anteile der Positionszeilen abzüglich
+     * bisher freigegebener Anteile (netto), mit Abschlussfolge (Freigabe: jüngste zuerst).
+     *
+     * @return list<array<string,mixed>> measurement_id, key, quantity (netto gebunden), measurement_number, completion_sequence
+     */
+    public function boundShares(string $billingId): array
+    {
+        $statement = $this->pdo->prepare("SELECT x.measurement_id, x.key, x.decision_id, SUM(x.quantity) AS quantity, m.measurement_number, m.completion_sequence FROM (
+                SELECT s.measurement_id, s.source_type || ':' || s.source_id || ':' || s.node_id AS key, l.quantity_decision_id AS decision_id, CAST(s.quantity AS REAL) AS quantity
+                FROM billing_measurement_shares s JOIN billing_lines l ON l.id = s.billing_line_id WHERE l.billing_id = :a
+                UNION ALL
+                SELECT s.measurement_id, s.source_type || ':' || s.source_id || ':' || s.node_id, r.quantity_decision_id,
+                    CASE r.direction WHEN 'release' THEN -CAST(s.quantity AS REAL) ELSE CAST(s.quantity AS REAL) END
+                FROM billing_measurement_shares s JOIN billing_releases r ON r.id = s.release_id WHERE r.source_billing_id = :b
+            ) x JOIN measurements m ON m.id = x.measurement_id
+            GROUP BY x.measurement_id, x.key, x.decision_id HAVING SUM(x.quantity) > 0.0005
+            ORDER BY m.completion_sequence DESC");
+        $statement->execute(['a' => $billingId, 'b' => $billingId]);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Nachlass bzw. Aufschlag je Quelle, den ein Beleg noch trägt: Nachlasszeilen abzüglich der mit
+     * Freigaben bereits zurückgegebenen Anteile; dazu der noch gebundene Positionswert je Quelle.
+     *
+     * @return array<string,array{discount:string,value:string}> Quelle ('type:id') => Werte
+     */
+    public function boundDiscounts(string $billingId): array
+    {
+        $statement = $this->pdo->prepare("SELECT source_key, SUM(discount) AS discount, SUM(value) AS value FROM (
+                SELECT l.target_source_type || ':' || l.target_source_id AS source_key, CAST(l.line_total AS REAL) AS discount, 0 AS value
+                FROM billing_lines l WHERE l.billing_id = :a AND l.line_kind = 'amount_correction' AND l.target_source_type IS NOT NULL AND l.effect = 'billed'
+                UNION ALL
+                SELECT l.target_source_type || ':' || l.target_source_id, 0, CAST(l.line_total AS REAL)
+                FROM billing_lines l WHERE l.billing_id = :b AND l.line_kind = 'position' AND l.effect = 'billed'
+                UNION ALL
+                SELECT r.target_source_type || ':' || r.target_source_id,
+                    CASE r.direction WHEN 'release' THEN -CAST(r.discount_amount AS REAL) ELSE CAST(r.discount_amount AS REAL) END,
+                    CASE r.direction WHEN 'release' THEN -CAST(r.amount AS REAL) ELSE CAST(r.amount AS REAL) END
+                FROM billing_releases r WHERE r.source_billing_id = :c AND r.target_kind = 'position'
+            ) GROUP BY source_key");
+        $statement->execute(['a' => $billingId, 'b' => $billingId, 'c' => $billingId]);
+        $result = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $result[(string) $row['source_key']] = ['discount' => sprintf('%.2f', (float) $row['discount']), 'value' => sprintf('%.2f', (float) $row['value'])];
+        }
+        return $result;
+    }
+
+    /** Aufmaßanteile von Freigaben (für Wiederbelastung beim Storno einer Korrektur). @param list<string> $releaseIds @return array<string,list<array<string,mixed>>> */
+    public function releaseShares(array $releaseIds): array
+    {
+        if ($releaseIds === []) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($releaseIds), '?'));
+        $statement = $this->pdo->prepare("SELECT s.release_id, s.measurement_id, s.source_type, s.source_id, s.node_id, s.quantity, m.measurement_number
+            FROM billing_measurement_shares s JOIN measurements m ON m.id = s.measurement_id WHERE s.release_id IN ({$marks}) ORDER BY s.rowid");
+        $statement->execute($releaseIds);
+        $result = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $result[(string) $row['release_id']][] = $row;
+        }
+        return $result;
+    }
+
     /** @param list<array<string,mixed>> $shares */
     public function insertShares(array $shares): void
     {
@@ -148,10 +239,17 @@ final class PositionBillingRepository
             return [];
         }
         $marks = implode(',', array_fill(0, count($measurementIds), '?'));
-        $statement = $this->pdo->prepare("SELECT s.measurement_id, b.status, SUM(CAST(s.quantity AS REAL)) AS quantity
-            FROM billing_measurement_shares s JOIN billing_lines l ON l.id = s.billing_line_id JOIN billings b ON b.id = l.billing_id
-            WHERE s.measurement_id IN ({$marks}) AND b.status IN ('prepared', 'booked') GROUP BY s.measurement_id, b.status");
-        $statement->execute($measurementIds);
+        // Freigegebene Anteile (Phase 5.5.3) mindern die abgerechnete Menge; Wiederbelastungen erhöhen sie wieder.
+        $statement = $this->pdo->prepare("SELECT measurement_id, status, SUM(quantity) AS quantity FROM (
+                SELECT s.measurement_id, b.status, CAST(s.quantity AS REAL) AS quantity
+                FROM billing_measurement_shares s JOIN billing_lines l ON l.id = s.billing_line_id JOIN billings b ON b.id = l.billing_id
+                WHERE s.measurement_id IN ({$marks}) AND b.status IN ('prepared', 'booked')
+                UNION ALL
+                SELECT s.measurement_id, 'booked', CASE r.direction WHEN 'release' THEN -CAST(s.quantity AS REAL) ELSE CAST(s.quantity AS REAL) END
+                FROM billing_measurement_shares s JOIN billing_releases r ON r.id = s.release_id
+                WHERE s.measurement_id IN ({$marks})
+            ) GROUP BY measurement_id, status");
+        $statement->execute([...$measurementIds, ...$measurementIds]);
         $result = [];
         foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $result[(string) $row['measurement_id']][$row['status'] === 'prepared' ? 'reserved' : 'billed'] = (string) $row['quantity'];

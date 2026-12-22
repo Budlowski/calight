@@ -272,6 +272,12 @@ final class PositionBillingState
             if ($this->pots[$pot]['discountable']) {
                 $source = $this->pots[$pot]['sourceKey'];
                 $this->sources[$source]['effective'] = $this->sources[$source]['effective']->plus($amount->multipliedBy($sign));
+                // Freigabe bzw. Wiederbelastung (Phase 5.5.3): der mitgegebene anteilige Nachlass gilt nicht mehr bzw. wieder
+                // als gewährt, damit eine erneute Abrechnung denselben Nachlass erhält (kumulativ je Quelle, D10).
+                if (($line['direction'] ?? 'consume') !== 'consume') {
+                    $this->sources[$source]['discount'] = $this->sources[$source]['discount']
+                        ->plus(BigDecimal::of((string) ($line['discount_amount'] ?? '0'))->multipliedBy($sign));
+                }
             }
         }
     }

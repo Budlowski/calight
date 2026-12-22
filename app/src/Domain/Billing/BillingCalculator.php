@@ -34,6 +34,8 @@ final class BillingCalculator
      * gilt nie als offen oder erneut abrechenbar.
      */
     public const REDUCTION_REASONS = ['goodwill', 'discount', 'defect_deduction', 'price_error'];
+    /** Gründe, bei denen ein nicht freigegebener Korrekturbetrag kein Nachlass ist (Leistung über anderen Beleg abgerechnet). */
+    public const REBILL_REASONS = ['duplicate', 'wrong_recipient', 'reissue'];
     /**
      * Einordnung einer Unterschreitung des vorbereiteten Rechnungsbetrags (Phase 5.3.1). Nur Preisnachlass
      * und Kulanz sind Nachlass; Rundung und Sonstiges gelten als erledigte Differenz; bei einer
@@ -116,7 +118,8 @@ final class BillingCalculator
             if ($source === null || $source['kind'] === 'write_off') {
                 continue;
             }
-            $amount = BigDecimal::of((string) $release['amount']);
+            // Positionsfreigaben (Phase 5.5.3) geben den anteiligen Nachlass der Quelle mit zurück.
+            $amount = BigDecimal::of((string) $release['amount'])->plus((string) ($release['discount_amount'] ?? '0'));
             $key = (string) $release['billing_id'];
             $releasedBy[$key] = ($releasedBy[$key] ?? BigDecimal::zero())->plus($release['direction'] === 'release' ? $amount : $amount->negated());
         }
@@ -327,10 +330,17 @@ final class BillingCalculator
         if (in_array($origin['kind'], self::CORRECTION_KINDS, true)) {
             return self::reduction($origin, $chain, $releasedBy, $depth + 1)->negated();
         }
-        if ($billing['kind'] !== 'credit' || !in_array((string) ($billing['reason_code'] ?? ''), self::REDUCTION_REASONS, true)) {
+        $released = $releasedBy[(string) $billing['id']] ?? BigDecimal::zero();
+        $reason = (string) ($billing['reason_code'] ?? '');
+        // Phase 5.5.3: Gibt eine Korrektur Leistungen frei und schreibt mehr gut als deren Wert (z. B. 20 m
+        // freigegeben und zusätzlich 50 € Kulanz), ist der Mehrbetrag ein endgültiger Abzug – unabhängig vom
+        // gewählten Grund. Ausgenommen sind Gründe, nach denen die Leistung über einen anderen Beleg
+        // abgerechnet bleibt bzw. neu abgerechnet wird.
+        $commercial = in_array($reason, self::REDUCTION_REASONS, true) || ($released->isPositive() && !in_array($reason, self::REBILL_REASONS, true));
+        if ($billing['kind'] !== 'credit' || !$commercial) {
             return BigDecimal::zero();
         }
-        $value = BillingChain::amount($billing)->minus($releasedBy[(string) $billing['id']] ?? BigDecimal::zero());
+        $value = BillingChain::amount($billing)->minus($released);
         return $value->isNegative() ? BigDecimal::zero() : $value;
     }
 

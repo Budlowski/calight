@@ -291,7 +291,7 @@ final readonly class WorkReportBillingRepository
     /** Alle Freigaben eines Auftrags (für BillingCalculator). @return list<array<string,mixed>> */
     public function releasesForOrder(string $orderId): array
     {
-        $statement = $this->pdo->prepare('SELECT billing_id, source_billing_id, direction, quantity, amount FROM billing_releases WHERE order_id = :order');
+        $statement = $this->pdo->prepare('SELECT billing_id, source_billing_id, direction, quantity, amount, discount_amount FROM billing_releases WHERE order_id = :order');
         $statement->execute(['order' => $orderId]);
         return $statement->fetchAll(PDO::FETCH_ASSOC);
     }
