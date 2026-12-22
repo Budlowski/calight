@@ -315,15 +315,19 @@
     const meta = root.querySelector("[data-document-meta]");
     headForm.hidden = !editable();
     if (meta) {
-      meta.hidden = editable();
+      // Aufmaßdatum, Leistungszeitraum und Korrekturbezug stehen im Kopf; die Karte bleibt nur für Bemerkungen.
       const period = measurement.serviceFrom
         ? (measurement.serviceTo && measurement.serviceTo !== measurement.serviceFrom ? `${format.date(measurement.serviceFrom)} – ${format.date(measurement.serviceTo)}` : format.date(measurement.serviceFrom))
         : "";
-      meta.innerHTML = `<dl class="project-facts measurement-meta">
-          <div><dt>Aufmaßdatum</dt><dd>${esc(format.date(measurement.measurementDate))}</dd></div>
-          ${period ? `<div><dt>Leistungszeitraum</dt><dd>${esc(period)}</dd></div>` : ""}
-          ${measurement.correctedNumber ? `<div><dt>Korrektur zu</dt><dd>${esc(measurement.correctedNumber)}</dd></div>` : ""}
-        </dl>${measurement.notes ? `<div class="measurement-meta-notes"><span class="field-label">Bemerkungen</span><p>${esc(measurement.notes)}</p></div>` : ""}`;
+      const facts = root.querySelector("[data-net-total]")?.closest("dl");
+      facts?.querySelectorAll("[data-head-fact]").forEach((node) => node.remove());
+      if (facts && !editable()) {
+        facts.insertAdjacentHTML("beforeend", `<div data-head-fact><dt>Aufmaßdatum</dt><dd>${esc(format.date(measurement.measurementDate))}</dd></div>
+          ${period ? `<div data-head-fact><dt>Leistungszeitraum</dt><dd>${esc(period)}</dd></div>` : ""}
+          ${measurement.correctedNumber ? `<div data-head-fact><dt>Korrektur zu</dt><dd>${esc(measurement.correctedNumber)}</dd></div>` : ""}`);
+      }
+      meta.hidden = editable() || !measurement.notes;
+      meta.innerHTML = measurement.notes ? `<div class="measurement-meta-notes"><span class="field-label">Bemerkungen</span><p>${esc(measurement.notes)}</p></div>` : "";
     }
     const takeAll = root.querySelector("[data-take-all-remainders]");
     if (takeAll) takeAll.hidden = !canTakeRemainder();
