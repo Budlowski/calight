@@ -94,7 +94,7 @@ h3 { margin: var(--space-2) 0 0; font-size: var(--font-base); font-weight: var(-
 .sidebar { display: flex; min-height: 0; flex-direction: column; overflow-y: auto; padding: var(--space-5) var(--space-3); background: #243f57; }
 .sidebar a { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: var(--radius); color: white; text-decoration: none; }
 .sidebar a:hover { background: #31536f; }
-.sidebar a[aria-current="page"] { background: #31536f; font-weight: 600; box-shadow: inset 3px 0 0 #8cc3ea; }
+.sidebar a[aria-current="page"] { background: #31536f; font-weight: 600; }
 .sidebar-section-label:first-child { margin-top: var(--space-1); }
 .sidebar-section-label { margin: var(--space-5) 10px var(--space-1); color: #9fb1c0; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
 .sidebar-management { display: flex; flex-direction: column; margin-top: auto; }
