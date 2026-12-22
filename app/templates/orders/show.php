@@ -108,6 +108,17 @@ $measurementBilling=[];
 foreach($positionBilling['measurements']??[] as $entry)$measurementBilling[$entry['id']]=$entry;
 $reportBilling=$billingOverview['workReportBilling']['totals']??null;
 $hasReportBilling=($billingOverview['workReportBilling']['reports']??[])!==[];
+// „Jetzt abrechenbar“ (Phase 5.5.2.2): überall dieselbe Summe wie im Abrechnungsreiter – Aufmaße plus Rapporte.
+$measurementAvailable=(string)($positionBilling['availableValue']??'0.00');
+$reportAvailable=$hasReportBilling?(string)($reportBilling['availableAmount']??'0.00'):'0.00';
+$nowAvailable=(string)\Brick\Math\BigDecimal::of($measurementAvailable)->plus($reportAvailable)->toScale(2);
+$nowParts=[];
+if((float)$measurementAvailable>0)$nowParts[]='Aufmaße '.$money($measurementAvailable);
+if((float)$reportAvailable>0)$nowParts[]='Rapporte '.$money($reportAvailable);
+$canBillNow=($billingOverview['permissions']['create']??false)===true&&!($billingOverview['review']['pending']??false);
+$invoiceCount=(int)($billingSummary['counts']['invoices']??$billingSummary['counts']['booked']??0);
+$invoicedHint=$billingSummary===null?'':(!$billingSummary['invoicedComplete']?'bekannte Teilsumme':($invoiceCount>0?$countLabel($invoiceCount,'erfasste Rechnung','erfasste Rechnungen'):'noch keine Rechnung'));
+$billingDrafts=array_values(array_filter($billingOverview['billings']??[],static fn(array $b):bool=>($b['status']??'')==='draft'));
 $planned=$plannedEffort??null;
 $measurementLabels=['draft'=>'Entwurf','completed'=>'Abgeschlossen'];
 $workReportLabels=['draft'=>'Entwurf','submitted'=>'Eingereicht','processed'=>'Bewertet'];
@@ -141,9 +152,9 @@ if($qc){
 }elseif($totals!==null&&$totals['counts']['overrun']>0)
     $add('warning','triangle-alert','Mengenüberschreitungen',$countLabel((int)$totals['counts']['overrun'],'Position','Positionen').($commercial?' · '.$money($totals['overrunValue']).' netto':''),'services:lv:overrun','Prüfen');
 if($positionBilling!==null){
-    if((float)$positionBilling['availableValue']>0)$add('info','badge-euro','Ausgeführte Leistungen abrechenbar',$money($positionBilling['availableValue']).' netto aus abgeschlossenen Aufmaßen'.((float)($billingSummary['openProgressNetTotal']??0)>0?' · offene Abschläge '.$money($billingSummary['openProgressNetTotal']).' beachten':''),$canBillServices?'!services':'billing',$canBillServices?'Abrechnen':'Öffnen');
     if((int)$positionBilling['overbilledCount']>0)$add('warning','triangle-alert','Überabrechnung nach Korrektur',$countLabel((int)$positionBilling['overbilledCount'],'Position','Positionen').' · '.$money($positionBilling['overbilledValue']).' netto mehr abgerechnet als ausgeführt; per Rechnungskorrektur klären','billing','Prüfen');
 }
+if((float)$nowAvailable>0)$add('info','badge-euro','Leistungen abrechenbar',$money($nowAvailable).' netto'.($nowParts!==[]?' · '.implode(' · ',$nowParts):'').((float)($billingSummary['openProgressNetTotal']??0)>0?' · offene Abschläge '.$money($billingSummary['openProgressNetTotal']).' beachten':''),'billing',$canBillNow?'Abrechnen':'Öffnen');
 foreach($pendingResumptions??[] as $draft)$add('warning','ruler','Entfallene Leistung erfasst',$draft['title'].': '.implode(', ',$draft['positions']).' – Wiederaufnahme beim Abschluss klären','services:measurements','Prüfen');
 if($submittedReports>0)$add('warning','clipboard-check','Rapporte zur Bewertung',$countLabel($submittedReports,'Rapport eingereicht','Rapporte eingereicht'),'execution:work-reports','Bewerten');
 if($draftMeasurements>0)$add('info','ruler','Aufmaßentwürfe',$countLabel($draftMeasurements,'Entwurf noch nicht abgeschlossen','Entwürfe noch nicht abgeschlossen'),'services:measurements','Öffnen');
@@ -151,7 +162,9 @@ if($pendingAddenda>0)$add('info','file-plus','Nachträge offen',$countLabel($pen
 if($billingSummary!==null){
     $counts=$billingSummary['counts'];
     if(($counts['prepared']??0)>0)$add('warning','badge-euro','Vorbereitete Abrechnungen',$countLabel((int)$counts['prepared'],'Abrechnung wartet','Abrechnungen warten').' auf die erfasste Rechnung','billing','Erfassen');
-    if(($counts['draft']??0)>0)$add('info','badge-euro','Abrechnungsentwürfe',$countLabel((int)$counts['draft'],'Entwurf','Entwürfe').' in Bearbeitung'.(($billingOverview['effectiveRecipient']??null)===null?' · Rechnungsanschrift fehlt':''),'billing','Öffnen');
+    // Entwürfe einzeln mit Umfang, damit erkennbar ist, was fertigzustellen ist.
+    foreach($billingDrafts as $billingDraft)$add('info','badge-euro','Abrechnungsentwurf fertigstellen',$billingDraft['title'].' · '.$countLabel((int)($billingDraft['lineCount']??0),'Position','Positionen').' · '.$money($billingDraft['draftNetTotal']??'0.00').' netto'.(($billingOverview['effectiveRecipient']??null)===null?' · Rechnungsanschrift fehlt':''),'billing','Öffnen');
+    if($billingDrafts===[]&&($counts['draft']??0)>0)$add('info','badge-euro','Abrechnungsentwürfe',$countLabel((int)$counts['draft'],'Entwurf','Entwürfe').' in Bearbeitung','billing','Öffnen');
     if((float)$billingSummary['unassignedNetTotal']>0)$add('info','badge-euro','Rechnungsbeträge ohne Leistungszuordnung',$money($billingSummary['unassignedNetTotal']).' netto','billing','Zuordnen');
     if(($billingOverview['review']['pending']??false)===true)$add('warning','history','Abrechnungsstand ungeprüft','Übernommener Altbestand: bestehende Rechnungen erfassen und Stand prüfen','billing','Prüfen');
 }
@@ -182,9 +195,9 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
             if((float)($billingSummary['openProgressNetTotal']??0)>0)$nowHint[]='offene Abschläge '.$money($billingSummary['openProgressNetTotal']);
             if((float)($billingSummary['unassignedNetTotal']??0)>0)$nowHint[]='ohne Zuordnung '.$money($billingSummary['unassignedNetTotal']);
             if((float)$totals['unclarifiedOverrunValue']>0)$nowHint[]='ungeklärt '.$money($totals['unclarifiedOverrunValue']);
-            $kpis[]=['Jetzt abrechenbar',$money($positionBilling['availableValue']),$nowHint!==[]?implode(' · ',$nowHint):'aus abgeschlossenen Aufmaßen',$canBillServices?'!services':'billing'];
+            $kpis[]=['Jetzt abrechenbar',$money($nowAvailable),implode(' · ',[...$nowParts,...$nowHint])?:'keine offenen Leistungen','billing'];
         }
-        if($billingSummary!==null)$kpis[]=['Bereits abgerechnet',$money($billingSummary['invoicedNetTotal']),$billingSummary['invoicedComplete']?$countLabel((int)($billingSummary['counts']['invoices']??$billingSummary['counts']['booked']),'erfasste Rechnung','erfasste Rechnungen'):'bekannte Teilsumme','billing'];
+        if($billingSummary!==null)$kpis[]=['Bereits abgerechnet',$money($billingSummary['invoicedNetTotal']),$invoicedHint,'billing'];
         if($determinable&&$qc){
             $hint=[];
             if((float)$totals['recognizedOverrunValue']>0)$hint[]='inkl. anerkannter Mehrmengen +'.$money($totals['recognizedOverrunValue']);
@@ -195,9 +208,9 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
     }elseif($commercial){
         if($reportBilling!==null&&$hasReportBilling){
             $kpis[]=['Bewertete Rapporte',$money($reportBilling['evaluatedAmount']),'davon abrechenbar '.$money($reportBilling['billableAmount']),'execution:work-reports'];
-            $kpis[]=['Noch abrechenbar',$money($reportBilling['availableAmount']),'aus bewerteten Rapporten','billing'];
+            $kpis[]=['Jetzt abrechenbar',$money($nowAvailable),'aus bewerteten Rapporten','billing'];
         }
-        if($billingSummary!==null)$kpis[]=['Bereits abgerechnet',$money($billingSummary['invoicedNetTotal']),$billingSummary['invoicedComplete']?$countLabel((int)($billingSummary['counts']['invoices']??$billingSummary['counts']['booked']),'erfasste Rechnung','erfasste Rechnungen'):'bekannte Teilsumme','billing'];
+        if($billingSummary!==null)$kpis[]=['Bereits abgerechnet',$money($billingSummary['invoicedNetTotal']),$invoicedHint,'billing'];
     }
     if($showWork&&count($kpis)<5)$kpis[]=['Arbeitsstunden',$hours($orderHours['hours']),$planned!==null&&$planned['hours']!==null?'kalkuliert '.$hours($planned['hours']):$hours($orderHours['approvedHours']).' festgeschrieben','execution'];
     if(!$commercial&&$totals!==null)array_unshift($kpis,['Positionen begonnen',$totals['counts']['started'].' / '.$totals['counts']['positions'],($totals['counts']['complete']+$totals['counts']['overrun']).' vollständig','services:lv']);
@@ -355,13 +368,9 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
     </section>
     <?php if ($canWriteOrders): // Sichtbarkeit für Monteure: Zuordnung nur über die Mitarbeiter-ID (Büro, orders.write). ?>
     <section class="card order-employees-card" data-order-employees data-order-id="<?= $escape($order['id']) ?>">
-        <div class="section-heading"><div><h2><span class="section-icon" data-icon="user-check" aria-hidden="true"></span>Zugeordnete Mitarbeiter</h2><span class="muted">Steuert, welche Monteure den Auftrag sehen (ab „In Bearbeitung“).</span></div></div>
+        <div class="section-heading"><div><h2><span class="section-icon" data-icon="user-check" aria-hidden="true"></span><span data-employees-title>Zugeordnete Mitarbeiter</span></h2></div><button class="button button-light button-small" type="button" data-employees-open data-icon="plus" hidden>Zuordnen</button></div>
         <div class="notice" data-employees-message role="status" hidden></div>
         <ul class="order-employee-list" data-employees-list><li class="muted">Wird geladen …</li></ul>
-        <form class="order-employee-add" data-employees-add hidden>
-            <label class="order-employee-select"><span class="visually-hidden">Mitarbeiter hinzufügen</span><select name="employeeId" required></select></label>
-            <button class="button button-light" type="submit" data-icon="plus">Zuordnen</button>
-        </form>
     </section>
     <?php endif; ?>
     </div>
@@ -525,7 +534,7 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
                     </optgroup><?php endif; ?>
                 </select></label>
                 <?php if($qc&&$canDecideQuantities&&!$billingClosed&&$qcc['overrun_unclarified']>0): ?><button class="button button-small" type="button" data-quantity-bulk data-icon="clipboard-check" title="Ungeklärte Mehrmengen auswählen und zum Vertragspreis anerkennen">Mehrmengen prüfen (<?= $escape((string)$qcc['overrun_unclarified']) ?>)</button><?php endif; ?>
-                <?php if($canBillServices): ?><button class="button button-light button-small" type="button" data-services-open data-services-mode="lv" data-icon="badge-euro"<?= (float)$positionBilling['availableValue']>0?'':' disabled title="Derzeit sind keine ausgeführten Leistungen abrechenbar."' ?>>Leistungen abrechnen</button><?php endif; ?>
+                <?php if($canBillServices): ?><button class="button button-light button-small" type="button" data-order-tab-link="billing" data-icon="badge-euro">Zur Abrechnung</button><?php endif; ?>
                 <button class="button button-light button-small" type="button" data-lv-collapse-all data-icon="chevrons-up">Titel einklappen</button>
                 <button class="button button-light button-small" type="button" data-lv-expand-all data-icon="chevrons-down">Alle ausklappen</button>
                 <span class="order-lv-filter-note" data-lv-filter-note role="status" hidden>Filter aktiv · Summen gelten für den gesamten Auftrag <button class="button button-light button-small" type="button" data-lv-reset data-icon="x">Zurücksetzen</button></span>
@@ -556,7 +565,7 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
         <summary class="section-heading"><h2><span class="section-icon" data-icon="ruler" aria-hidden="true"></span>Aufmaße (<?= count($mo['measurements']) ?>)</h2><span class="muted"><?= $escape($countLabel(count($completedMeasurements),'abgeschlossen','abgeschlossen')) ?><?= $draftMeasurements>0?' · '.$escape($countLabel($draftMeasurements,'Entwurf','Entwürfe')):'' ?><?= $commercial&&$mo['completedNetTotal']!==null?' · '.$escape($money($mo['completedNetTotal'])).' netto':'' ?></span>
             <span class="order-summary-actions">
                 <?php if($completedMeasurements!==[]): ?><button class="button button-light button-small" type="button" data-summary-dialog="<?= $escape($order['id']) ?>" data-summary-priced="<?= $commercial?'1':'0' ?>" data-summary-measurements="<?= $escape(json_encode(array_map(static fn(array $m):array=>['id'=>$m['id'],'label'=>$m['measurementNumber'].' · '.(new DateTimeImmutable($m['measurementDate']))->format('d.m.Y')],$completedMeasurements),JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)) ?>" data-icon="file-down">Gesamtaufmaß</button><?php endif; ?>
-                <?php if($canBillServices&&$completedMeasurements!==[]): ?><button class="button button-light button-small" type="button" data-services-open data-icon="badge-euro"<?= (float)$positionBilling['availableValue']>0?'':' disabled title="Keine abrechenbaren Leistungen: alle Aufmaßleistungen sind abgerechnet, reserviert oder noch ungeklärt."' ?>>Aufmaße abrechnen</button><?php endif; ?>
+                <?php if($canBillServices&&$completedMeasurements!==[]): ?><button class="button button-light button-small" type="button" data-order-tab-link="billing" data-icon="badge-euro">Zur Abrechnung</button><?php endif; ?>
                 <?php if($mo['measurable']&&$acceptsNewWork&&\App\Http\Session::can('measurements.write')): ?><button class="button button-small" type="button" data-create-measurement="<?= $escape($order['id']) ?>" data-icon="plus">Aufmaß anlegen</button><?php endif; ?>
             </span></summary>
         <div class="notice" data-measurement-message role="status" hidden></div>
@@ -694,7 +703,7 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
 <script src="/assets/order-contacts.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-contacts.js')) ?>" defer></script>
 <?php if($showBilling): ?><script src="/assets/billing-ui.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/billing-ui.js')) ?>" defer></script>
 <script src="/assets/billing-corrections.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/billing-corrections.js')) ?>" defer></script>
+<script src="/assets/services-model.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/services-model.js')) ?>" defer></script><script src="/assets/order-services.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-services.js')) ?>" defer></script>
 <script src="/assets/order-billing.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-billing.js')) ?>" defer></script><?php endif; ?>
-<?php if($showBilling): ?><script src="/assets/order-services.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-services.js')) ?>" defer></script><?php endif; ?>
 <?php if($qc): ?><script src="/assets/order-quantities.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-quantities.js')) ?>" defer></script><?php endif; ?>
 <script src="/assets/order-detail.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-detail.js')) ?>" defer></script>

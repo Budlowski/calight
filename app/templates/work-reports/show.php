@@ -89,5 +89,5 @@ $mobile = (bool) ($mobile ?? false); ?>
         <div class="work-report-billing-total"><span>Nettobetrag</span><strong data-billing-total>0,00 €</strong><small class="muted" data-billable-total></small></div>
     </section>
 </div>
-<?php if (!$mobile): ?><script src="/assets/billing-ui.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/billing-ui.js')) ?>" defer></script><?php endif; ?>
+<?php if (!$mobile): ?><script src="/assets/billing-ui.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/billing-ui.js')) ?>" defer></script><script src="/assets/services-model.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/services-model.js')) ?>" defer></script><script src="/assets/order-services.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/order-services.js')) ?>" defer></script><?php endif; ?>
 <script src="/assets/work-report-detail.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/work-report-detail.js')) ?>" defer></script>

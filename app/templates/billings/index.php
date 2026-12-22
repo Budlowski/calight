@@ -50,5 +50,5 @@
     <div class="overview-results" data-list aria-live="polite"></div>
 </div>
 <script src="/assets/billing-ui.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/billing-ui.js')) ?>" defer></script>
-<script src="/assets/order-services.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/order-services.js')) ?>" defer></script>
+<script src="/assets/services-model.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/services-model.js')) ?>" defer></script><script src="/assets/order-services.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/order-services.js')) ?>" defer></script>
 <script src="/assets/billings.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/billings.js')) ?>" defer></script>

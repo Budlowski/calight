@@ -380,7 +380,7 @@
    * aus dem Auftrag vorbelegt. Abrechenbare Rapporte werden angeboten (Phase 5.4); genau ein
    * vollständig verfügbarer Rapport eines geprüften Regieauftrags ist vorausgewählt.
    */
-  function newDraftDialog({ order = null, context = null, kinds, onDone, manual = false }) {
+  function newDraftDialog({ order = null, context = null, kinds, onDone, manual = false, kind = "" }) {
     const form = document.createElement("form");
     form.className = "form-stack";
     form.noValidate = true;
@@ -406,6 +406,8 @@
       reportBox.hidden = manual || !!globalThis.CalightServices || !overview || form.elements.kind.value === "progress" || !overview.reports.some((report) => report.selectable || report.status === "submitted");
     };
     form.elements.kind.addEventListener("change", sync);
+    // Vorbelegung aus „Weitere Aktionen“ (Abschlagsabrechnung bzw. freie Abrechnung).
+    if (kind && [...form.elements.kind.options].some((option) => option.value === kind)) form.elements.kind.value = kind;
     sync();
     const box = form.querySelector("[data-context]");
     const show = contextLoader(form, context, (data) => {
@@ -433,7 +435,7 @@
     orderSearch(form, show);
     if (order) show(order.id);
     Calight.createDialog({
-      title: "Abrechnung vorbereiten",
+      title: kind === "progress" ? "Abschlagsabrechnung" : manual ? "Freie Abrechnung" : "Abrechnung vorbereiten",
       form,
       wide: true,
       submitLabel: "Entwurf anlegen",

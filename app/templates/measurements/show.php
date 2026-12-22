@@ -74,5 +74,5 @@ $mobile = (bool) ($mobile ?? false); ?>
     </section>
 
 </div>
-<?php if (!$mobile): ?><script src="/assets/order-services.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/order-services.js')) ?>" defer></script><?php endif; ?>
+<?php if (!$mobile): ?><script src="/assets/services-model.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/services-model.js')) ?>" defer></script><script src="/assets/order-services.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/order-services.js')) ?>" defer></script><?php endif; ?>
 <script src="/assets/measurement-detail.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/measurement-detail.js')) ?>" defer></script>

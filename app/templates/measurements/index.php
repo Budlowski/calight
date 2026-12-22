@@ -37,5 +37,5 @@
     </div>
     <div class="overview-results" data-list aria-live="polite"></div>
 </div>
-<script src="/assets/order-services.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/order-services.js')) ?>" defer></script>
+<script src="/assets/services-model.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/services-model.js')) ?>" defer></script><script src="/assets/order-services.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/order-services.js')) ?>" defer></script>
 <script src="/assets/measurements.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/measurements.js')) ?>" defer></script>

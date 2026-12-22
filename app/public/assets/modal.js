@@ -82,7 +82,7 @@
     // Breitere Variante für Verwaltungsformulare mit zweispaltigem Raster.
     const variant = size ?? (wide ? "lg" : "md");
     dialog.classList.toggle("is-wide", variant === "lg");
-    for (const name of ["sm", "lg", "xl"]) dialog.classList.toggle(`is-size-${name}`, variant === name);
+    for (const name of ["sm", "lg", "xl", "fit"]) dialog.classList.toggle(`is-size-${name}`, variant === name);
     previousFocus = document.activeElement;
     outsideCloses = closeOnOutside;
     closeGuard = confirmClose;
@@ -163,9 +163,11 @@
     confirmLabel = "Bestätigen",
     cancelLabel = "Abbrechen",
     danger = false,
+    size = null,
   }) {
     return open({
       title,
+      size,
       content: html === undefined ? content : markup(html),
       actions: [
         { label: cancelLabel, value: false },

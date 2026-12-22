@@ -60,5 +60,5 @@
 </div>
 <script src="/assets/billing-ui.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/billing-ui.js')) ?>" defer></script>
 <script src="/assets/billing-corrections.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/billing-corrections.js')) ?>" defer></script>
-<script src="/assets/order-services.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/order-services.js')) ?>" defer></script>
+<script src="/assets/services-model.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/services-model.js')) ?>" defer></script><script src="/assets/order-services.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/order-services.js')) ?>" defer></script>
 <script src="/assets/billing-detail.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/billing-detail.js')) ?>" defer></script>
