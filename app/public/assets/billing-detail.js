@@ -67,12 +67,15 @@
   // --- Kopf ----------------------------------------------------------------
   function renderHeader() {
     const draft = billing.status === "draft";
-    root.querySelector("[data-number]").textContent = billing.number || "Entwurf ohne Nummer";
+    // Ohne Nummer keine eigene Zeile: Status „Entwurf“ steht bereits im Badge (keine Doppelanzeige).
+    root.querySelector("[data-number]").textContent = billing.number || "";
+    root.querySelector("[data-number]").hidden = !billing.number;
     root.querySelector("[data-title]").textContent = billing.title;
     root.querySelector("[data-current-crumb]").textContent = billing.number || "Entwurf";
     document.title = `${billing.number || "Entwurf"} · Abrechnungen`;
     // Herkunft nur, wenn sie etwas aussagt (nacherfasst, Altbestand).
-    root.querySelector("[data-status-line]").innerHTML = `${B.statusBadge(billing)}<span>${esc(billing.kindLabel)}</span>`
+    // Im bearbeitbaren Entwurf steht die Belegart im Kopfeditor – hier nicht doppelt.
+    root.querySelector("[data-status-line]").innerHTML = `${B.statusBadge(billing)}${billing.permissions.edit ? "" : `<span>${esc(billing.kindLabel)}</span>`}`
       + `${billing.origin !== "prepared" ? `<span>${esc(billing.originLabel)}</span>` : ""}${B.flags(billing)}`;
     const p = billing.permissions;
     root.querySelector("[data-actions]").innerHTML = [
@@ -83,9 +86,11 @@
       ...correctionActions(),
       moreMenu(moreActions()),
     ].join("");
+    // Kunde und Auftrag kompakt: Auftragstitel nur, wenn er von der sichtbaren Bezeichnung abweicht.
+    const sameTitle = billing.order && billing.title.trim().toLocaleLowerCase("de").includes(billing.order.title.trim().toLocaleLowerCase("de"));
     const order = billing.order
-      ? `<a href="/orders/${encodeURIComponent(billing.order.id)}#billing">${esc(billing.order.number)} · ${esc(billing.order.title)}</a>` : "–";
-    const facts = [["Kunde", esc(billing.customerName)], ["Auftrag", order]];
+      ? `<a href="/orders/${encodeURIComponent(billing.order.id)}#billing"${sameTitle ? ` title="${esc(billing.order.title)}"` : ""}>${esc(billing.order.number)}${sameTitle ? "" : ` · ${esc(billing.order.title)}`}</a>` : "–";
+    const facts = [["Kunde · Auftrag", `${esc(billing.customerName)} · ${order}`]];
     if (billing.projectName) facts.push(["Objekt", esc(billing.projectName)]);
     // Im bearbeitbaren Entwurf stehen Empfänger, Zeitraum und Summe im Editor (keine Doppelanzeige).
     if (!p.edit) {
@@ -286,20 +291,28 @@
   /** Vorschau der Summen (exakt in Cent) inkl. Titelsummen; maßgeblich bleibt die Serverberechnung. */
   function previewTotals(editor) {
     let total = 0n;
-    let number = 0;
     const groups = new Map();
+    // Nummerierung je Gruppe (Phase 5.5.2.3): Vertragspositionen zeigen ihre LV-Nummer, Rapportleistungen und
+    // weitere Positionen zählen innerhalb ihrer Gruppe ab 1. Reine Anzeige – keine IDs oder Belegnummern.
+    const counters = new Map();
+    let number = 0;
+    let lineCount = 0;
     editor.querySelectorAll("[data-line]").forEach((row) => {
       const line = readLine(row);
       const numberCell = row.querySelector("[data-line-number]");
+      const groupKey = (row.dataset.path || "").startsWith("report|") ? row.dataset.path.split("|").slice(0, 2).join("|") : line.system ? "system" : "manual";
+      number = counters.get(groupKey) ?? 0;
+      const advance = () => { counters.set(groupKey, ++number); return number; };
+      if (!blank(line)) lineCount += 1;
       let cents = 0n;
       if (line.system) {
-        if (numberCell) numberCell.textContent = String(++number);
+        if (numberCell) numberCell.textContent = String(advance());
         cents = exact.toUnits(row.querySelector("[data-system-total]").dataset.value, 2);
       } else if (row.querySelector("[name=lineTotal]")) {
-        if (numberCell) numberCell.textContent = blank(line) ? "" : String(++number);
+        if (numberCell) numberCell.textContent = blank(line) ? "" : String(advance());
         if (validDecimal(line.lineTotal)) cents = exact.toUnits(line.lineTotal, 2);
       } else {
-        if (numberCell) numberCell.textContent = blank(line) ? "" : String(++number);
+        if (numberCell) numberCell.textContent = blank(line) ? "" : String(advance());
         const quantity = line.quantity || (line.kind === "flat" ? "1" : "");
         const cell = row.querySelector("[data-line-total]");
         if (validDecimal(quantity) && validDecimal(line.unitPrice)) {
@@ -309,7 +322,6 @@
           cell.textContent = blank(line) ? "" : "–";
         }
       }
-      if (!line.system && !numberCell) number += blank(line) ? 0 : 1;
       total += cents;
       const parts = (row.dataset.path || "").split("|");
       for (let depth = 1; depth <= parts.length; depth++) {
@@ -323,10 +335,10 @@
     });
     const head = editor.querySelector("[data-manual-head]");
     if (head) head.hidden = !editor.querySelector("[data-lines] [data-line]");
-    editor.querySelector("[data-draft-total]").textContent = number ? B.money(exact.fromUnits(total, 2)) : "Keine Positionen";
+    editor.querySelector("[data-draft-total]").textContent = lineCount ? B.money(exact.fromUnits(total, 2)) : "Keine Positionen";
     const count = editor.querySelector("[data-line-count]");
-    if (count) count.textContent = number ? `(${number})` : "";
-    return { total: exact.fromUnits(total, 2), count: number };
+    if (count) count.textContent = lineCount ? `(${lineCount})` : "";
+    return { total: exact.fromUnits(total, 2), count: lineCount };
   }
 
   /** Suche und Ein-/Ausklappen wirken nur auf die Anzeige; Summen betreffen immer den ganzen Entwurf. */
@@ -375,11 +387,28 @@
           </div>
         </div>
       </div>`;
-    const periodHint = sessionStorage.getItem("calight.billing.periodHint");
-    if (periodHint) {
-      sessionStorage.removeItem("calight.billing.periodHint");
-      head.querySelector("[data-period-hint]").innerHTML = `<small class="billing-hint">${esc(periodHint)}</small>`;
-    }
+    sessionStorage.removeItem("calight.billing.periodHint");
+    head.querySelector("[data-period-hint]").innerHTML = periodNotice();
+  }
+
+  /**
+   * Leistungszeitraum (Phase 5.5.2.3): kompakter Sammelhinweis bei fehlenden Zeiträumen, Einzelheiten aufklappbar.
+   * Grundlage sind die Leistungsnachweise des Entwurfs; es werden keine Zeiträume erfunden.
+   */
+  function periodNotice() {
+    const sources = [
+      ...(billing.measurementEvidence ?? []).map((entry) => ({ label: `Aufmaß ${entry.number}`, from: entry.serviceFrom, to: entry.serviceTo })),
+      ...(billing.evidence ?? []).filter((report) => !report.superseded).map((report) => ({ label: `Rapport ${report.number}`, from: report.workDate, to: report.workDateTo || report.workDate })),
+    ];
+    const missing = sources.filter((source) => !source.from || !source.to);
+    if (!missing.length) return "";
+    const measurementsMissing = missing.filter((source) => source.label.startsWith("Aufmaß")).length;
+    const known = sources.filter((source) => source.from && source.to);
+    const text = `Leistungszeitraum unvollständig. ${format.count(missing.length, measurementsMissing === missing.length ? "Aufmaß" : "Nachweis", measurementsMissing === missing.length ? "Aufmaße" : "Nachweise")} ohne Zeitraum.`;
+    const rows = sources.map((source) => `<li>${esc(source.label)}: ${source.from && source.to ? esc(B.period(source.from, source.to)) : "<em>kein Zeitraum erfasst</em>"}</li>`).join("");
+    const basis = known.length ? `Vorgeschlagener Zeitraum aus ${esc(known.map((source) => source.label).join(", "))} – bitte prüfen.` : "Bitte den Leistungszeitraum manuell erfassen.";
+    return `<span class="billing-period-notice"><small class="billing-hint">${esc(text)}</small>
+      <details class="billing-period-details"><summary>Details</summary><ul>${rows}</ul><small class="muted">${basis}</small></details></span>`;
   }
 
   function renderEditor(container) {

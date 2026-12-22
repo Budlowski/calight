@@ -180,7 +180,7 @@
     const name = esc(recipient.number ? `${recipient.number} · ${recipient.name}` : recipient.name);
     const lines = recipient.addressLines?.length ? `<small>${recipient.addressLines.map(esc).join("<br>")}</small>` : "";
     const hint = recipient.addressStatus === "delivery_only"
-      ? '<small class="billing-hint">Nur eine Lieferadresse hinterlegt – Anschrift bitte bewusst wählen.</small>'
+      ? '<small class="billing-hint">Nur Lieferadresse vorhanden. Bitte Anschrift auswählen.</small>'
       : recipient.addressStatus === "none" ? '<small class="muted">Keine Anschrift hinterlegt</small>' : "";
     return `${name}${lines}${hint}`;
   };

@@ -99,7 +99,7 @@ final readonly class ContactPickerService
             ], $addresses),
             'suggestedAddress' => $suggested['key'] ?? '',
             'addressNotice' => ($billingAddress['status'] ?? '') === 'delivery_only'
-                ? 'Beim Kontakt ist nur eine Lieferadresse hinterlegt. Bitte bewusst auswählen, ob sie verwendet werden soll.' : '',
+                ? 'Nur Lieferadresse vorhanden. Bitte Anschrift auswählen.' : '',
             'capabilities' => $capabilities + ['createPerson' => $canRelate && $capabilities['create'], 'linkPerson' => $canLink],
         ];
     }
