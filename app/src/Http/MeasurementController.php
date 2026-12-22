@@ -29,7 +29,12 @@ final readonly class MeasurementController
         $router->add('GET', '/measurements/{id}', fn (Request $request, array $parameters): Response => $this->view->render('measurements/show', [
             'measurementId' => $parameters['id'],
         ]));
-        $router->add('GET', '/api/measurements', fn (Request $request): Response => Response::json(['data' => $this->visible($this->withBilling($this->service->page($this->listQuery($request->query), $this->actor(), $this->billingRoots($request->query))))]));
+        $router->add('GET', '/api/measurements', function (Request $request): Response {
+            // Abrechnungsstand je Auftrag einmal je Anfrage (Filter und Zeilenanzeige teilen sich den Zwischenspeicher).
+            $states = [];
+            $roots = $this->billingRoots($request->query, $states);
+            return Response::json(['data' => $this->visible($this->withBilling($this->service->page($this->listQuery($request->query), $this->actor(), $roots), $states))]);
+        });
         $router->add('GET', '/api/measurements/{id}', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->visible($this->service->detail($parameters['id'], $this->actor()))]));
         $router->add('POST', '/api/measurements', fn (Request $request): Response => $this->mutate($request, fn (array $data) => $this->service->create($data, $this->actor()), 201));
         $router->add('PUT', '/api/measurements/{id}', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data) => $this->service->update($parameters['id'], $data, $this->actor())));
@@ -67,12 +72,11 @@ final readonly class MeasurementController
      * @param array<string,mixed> $page
      * @return array<string,mixed>
      */
-    private function withBilling(array $page): array
+    private function withBilling(array $page, array &$states = []): array
     {
         if ($this->billing === null || !Session::can('billing.read')) {
             return $page;
         }
-        $states = &$this->billingStates;
         foreach ($page['items'] as $index => $item) {
             if ($item['status'] !== 'completed') {
                 continue;
@@ -95,9 +99,6 @@ final readonly class MeasurementController
         return $page;
     }
 
-    /** @var array<string,array<string,array<string,mixed>>> Abrechnungsstand je Auftrag, einmal je Anfrage berechnet */
-    private array $billingStates = [];
-
     public const BILLING_FILTERS = ['available', 'not_billed', 'partial', 'prepared', 'billed', 'clarification'];
 
     /**
@@ -107,7 +108,7 @@ final readonly class MeasurementController
      * @param array<string,mixed> $query
      * @return list<string>|null
      */
-    private function billingRoots(array $query): ?array
+    private function billingRoots(array $query, array &$states): ?array
     {
         $filter = is_string($query['billing'] ?? null) ? $query['billing'] : '';
         if (!in_array($filter, self::BILLING_FILTERS, true) || $this->billing === null || !Session::can('billing.read')) {
@@ -115,15 +116,15 @@ final readonly class MeasurementController
         }
         $roots = [];
         foreach ($this->service->orderIdsWithCompleted() as $orderId) {
-            if (!array_key_exists($orderId, $this->billingStates)) {
+            if (!array_key_exists($orderId, $states)) {
                 try {
-                    $this->billingStates[$orderId] = array_column($this->billing->summary($orderId, $this->actor())['measurements'], null, 'id');
+                    $states[$orderId] = array_column($this->billing->summary($orderId, $this->actor())['measurements'], null, 'id');
                 } catch (\Throwable) {
                     // Nicht sichtbare oder nicht abrechenbare Aufträge fallen aus dem Filter.
-                    $this->billingStates[$orderId] = [];
+                    $states[$orderId] = [];
                 }
             }
-            foreach ($this->billingStates[$orderId] as $rootId => $state) {
+            foreach ($states[$orderId] as $rootId => $state) {
                 $hints = array_column($state['hints'], 'key');
                 $match = match ($filter) {
                     'available' => (bool) $state['hasAvailable'],
