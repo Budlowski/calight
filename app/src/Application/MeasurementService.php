@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application;
 
+use App\Infrastructure\Persistence\PositionBillingRepository;
+
 use App\Domain\Calculation\Decimal;
 use App\Domain\Order\OrderBasisPositions;
 use App\Domain\Order\OrderProgress;
@@ -213,6 +215,41 @@ final readonly class MeasurementService
     }
 
     /**
+     * Grundlage der Abrechnung aus Aufmaßen (Phase 5.5.2, PositionBillingService): Quellen, Positionen,
+     * kaufmännischer Mengenstand (Ledger) und die Aufmaßbeiträge in Abschlussreihenfolge, jeweils mit
+     * ihrem Ursprungsaufmaß (Korrekturaufmaße werden ihrem Ursprung zugerechnet). Mit $extra werden
+     * zusätzliche, noch nicht abgeschlossene Aufmaßzeilen eingerechnet (Prüfung beim Abschluss).
+     *
+     * @param array<string,mixed> $actor
+     * @param list<array<string,mixed>> $extra
+     * @return array{order:array<string,mixed>,sources:list<array<string,mixed>>,positions:array<string,array<string,mixed>>,ledger:array<string,array<string,mixed>>,contributions:list<array<string,mixed>>}
+     */
+    public function billingBasis(string $orderId, ?array $actor, array $extra = []): array
+    {
+        // Ohne Benutzer: interne Kennzahlenberechnung (BillingService::summary), keine Ausgabe an Dritte.
+        $order = $actor === null ? ($this->orders->find($orderId) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']))
+            : $this->accessibleOrder($orderId, $actor);
+        $sources = $this->sources($order);
+        $rows = [...$this->measurements->completedItems($orderId), ...$extra];
+        $parents = [];
+        foreach ($rows as $row) {
+            $parents[(string) $row['measurement_id']] = $row['correction_of_id'] ?? null;
+        }
+        $contributions = [];
+        foreach ($rows as $row) {
+            $root = (string) $row['measurement_id'];
+            $guard = 0;
+            while (($parents[$root] ?? null) !== null && $guard++ < 50) {
+                $root = (string) $parents[$root];
+            }
+            $contributions[] = ['key' => $this->itemKey($row), 'measurement_id' => (string) $row['measurement_id'], 'root_id' => $root,
+                'quantity' => (string) $row['quantity'], 'correction' => ($row['correction_of_id'] ?? null) !== null];
+        }
+        return ['order' => $order, 'sources' => $sources, 'positions' => $this->positionMap($sources),
+            'ledger' => $this->ledger($orderId, $sources, $rows), 'contributions' => $contributions];
+    }
+
+    /**
      * @param list<array<string,mixed>> $sources
      * @param list<array<string,mixed>> $rows abgeschlossene Aufmaßzeilen (Abschlussreihenfolge)
      * @return array<string,array<string,mixed>>
@@ -353,7 +390,7 @@ final readonly class MeasurementService
         foreach ($items as $item) {
             $current[$this->itemKey($item)] = $item;
         }
-        $before = $completed ? ['at' => (string) $measurement['completed_at'], 'number' => (string) $measurement['measurement_number']] : null;
+        $before = $completed ? (int) $measurement['completion_sequence'] : null;
         $previous = $this->sumByKey($this->measurements->completedQuantities((string) $measurement['order_id'], $id, $before));
 
         $resultSources = [];
@@ -403,6 +440,34 @@ final readonly class MeasurementService
             'cumulativeNetTotal' => Decimal::money($previousNet->plus($currentNet)),
             'overrunValue' => (new OrderProgress())->calculate($sources, $state)['totals']['overrunValue'],
         ];
+        // Ausgeführte, als entfallen entschiedene Leistung im Entwurf: Hinweis für alle (ohne Werte); die
+        // Wiederaufnahme klärt beim Abschluss ein Benutzer mit Abrechnungsrecht (Konzept 4.5).
+        $result['resumptionHints'] = !$completed ? array_map(static fn (array $hint): array => ['key' => $hint['key'], 'number' => $hint['number'],
+            'shortText' => $hint['shortText'], 'label' => $hint['label']], $this->resumptions($measurement, $items)) : [];
+        return $result;
+    }
+
+    /**
+     * Aufmaßentwürfe eines Auftrags, die als entfallen entschiedene Leistung wieder ausführen
+     * (Handlungsbedarf im Auftrag: Übergabe vom Monteur an das Büro).
+     *
+     * @return list<array{id:string,title:string,positions:list<string>}>
+     */
+    public function pendingResumptions(string $orderId): array
+    {
+        if ($this->decisions === null) {
+            return [];
+        }
+        $result = [];
+        foreach ($this->measurements->forOrder($orderId) as $row) {
+            if ($row['status'] !== 'draft') {
+                continue;
+            }
+            $hints = $this->resumptions($row, $this->measurements->items((string) $row['id']));
+            if ($hints !== []) {
+                $result[] = ['id' => (string) $row['id'], 'title' => (string) $row['title'], 'positions' => array_map(static fn (array $hint): string => 'Pos. ' . $hint['number'], $hints)];
+            }
+        }
         return $result;
     }
 
@@ -457,6 +522,7 @@ final readonly class MeasurementService
         $version = $this->version($input);
         $confirmed = filter_var($input['confirmOverrun'] ?? false, FILTER_VALIDATE_BOOL);
         $confirmedResumption = filter_var($input['confirmResumption'] ?? false, FILTER_VALIDATE_BOOL);
+        $confirmedOverbilling = filter_var($input['confirmOverbilling'] ?? false, FILTER_VALIDATE_BOOL);
 
         // Die Prüfung gegen bereits abgeschlossene Mengen und der Abschluss laufen in
         // derselben Schreibtransaktion: Ein gleichzeitig abgeschlossenes Aufmaß desselben
@@ -486,6 +552,16 @@ final readonly class MeasurementService
             }
             if ($resumptions !== [] && !$this->can($actor, 'billing.write')) {
                 throw new OrderValidationException(['Das Aufmaß führt als entfallen entschiedene Leistung wieder aus. Die Wiederaufnahme bestätigt ein Benutzer mit Abrechnungsrechten; bitte das Büro informieren.']);
+            }
+            // Schutz bereits reservierter bzw. abgerechneter Mengen (Phase 5.5.2, Konzept 8.1).
+            $overbilling = $this->billingImpact($measurement, $items, $actor);
+            if ($overbilling['reserved'] !== []) {
+                throw new OrderValidationException(['Das Aufmaß senkt Mengen, die bereits zur Abrechnung vorbereitet sind: ' . implode('; ', $overbilling['reserved'])
+                    . '. Bitte die vorbereitete Abrechnung zuerst verwerfen oder anpassen und danach das Aufmaß abschließen.']);
+            }
+            if ($overbilling['billed'] !== [] && !$confirmedOverbilling) {
+                $this->pdo->rollBack();
+                return ['completed' => false, 'overbilling' => $overbilling['billed']];
             }
             $this->measurements->markOverrunsConfirmed($id, array_column($overruns, 'key'));
 
@@ -518,6 +594,55 @@ final readonly class MeasurementService
             throw $exception;
         }
         return ['completed' => true, 'measurement' => $this->detail($id, $actor)];
+    }
+
+    /**
+     * Wirkung eines Aufmaßes auf bereits verbrauchte Mengen: Positionen, deren abrechenbare Menge unter
+     * die reservierte (Sperre) bzw. abgerechnete Menge (Bestätigung, danach Überabrechnung mit
+     * Handlungsbedarf; historische Rechnungen bleiben unverändert) sinken würde. Ohne Beträge.
+     *
+     * @param array<string,mixed> $measurement
+     * @param list<array<string,mixed>> $items
+     * @param array<string,mixed> $actor
+     * @return array{reserved:list<string>,billed:list<array<string,string>>}
+     */
+    private function billingImpact(array $measurement, array $items, array $actor): array
+    {
+        $result = ['reserved' => [], 'billed' => []];
+        $lowers = array_filter($items, static fn (array $item): bool => BigDecimal::of((string) $item['quantity'])->isNegative());
+        if ($this->decisions === null || $lowers === []) {
+            return $result;
+        }
+        $orderId = (string) $measurement['order_id'];
+        $repository = new PositionBillingRepository($this->pdo);
+        if ($repository->lines($orderId) === []) {
+            return $result;
+        }
+        $service = new PositionBillingService($this, $repository);
+        $extra = array_map(static fn (array $item): array => $item + ['measurement_id' => (string) $measurement['id'], 'correction_of_id' => $measurement['correction_of_id'] ?? null], $items);
+        $before = $service->context($orderId, null)['state']->positions();
+        $after = $service->context($orderId, null, $extra)['state']->positions();
+        $positions = $this->positionMap($this->sources((array) $this->orders->find($orderId)));
+        foreach ($after as $key => $entry) {
+            $previous = $before[$key]['overbilled'] ?? BigDecimal::zero();
+            if (!$entry['overbilled']->isGreaterThan($previous)) {
+                continue;
+            }
+            $label = 'Pos. ' . ($positions[$key]['number'] ?? '') . ' ' . ($positions[$key]['shortText'] ?? '');
+            $settled = $entry['billed']->plus($entry['waived']);
+            if ($entry['capacity']->isLessThan($settled->plus($entry['reserved'])) && $entry['reserved']->isPositive() && !$entry['capacity']->isLessThan($settled)) {
+                $result['reserved'][] = $label;
+                continue;
+            }
+            if ($entry['reserved']->isPositive()) {
+                $result['reserved'][] = $label;
+                continue;
+            }
+            $result['billed'][] = ['key' => $key, 'number' => (string) ($positions[$key]['number'] ?? ''), 'shortText' => (string) ($positions[$key]['shortText'] ?? ''),
+                'unit' => (string) ($positions[$key]['unit'] ?? ''), 'billedQuantity' => $this->quantity($settled),
+                'executedQuantity' => $this->quantity($entry['capacity']), 'overbilledQuantity' => $this->quantity($entry['overbilled'])];
+        }
+        return $result;
     }
 
     /**

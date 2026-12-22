@@ -15,6 +15,7 @@ use App\Http\AccessDeniedException;
 use App\Infrastructure\Persistence\AttachmentStore;
 use App\Infrastructure\Persistence\BillingRepository;
 use App\Infrastructure\Persistence\NumberRangeRepository;
+use App\Infrastructure\Persistence\PositionBillingRepository;
 use App\Infrastructure\Persistence\QuantityDecisionRepository;
 use App\Infrastructure\Persistence\WorkReportBillingRepository;
 use App\Security\RolePermissions;
@@ -95,10 +96,15 @@ final readonly class BillingService
         private NumberRangeRepository $numberRanges,
         private AttachmentStore $store,
         private ModuleService $modules,
+        private ?PositionBillingService $positions = null,
     ) {
         $this->reportBilling = new WorkReportBillingRepository($pdo);
         $this->quantityDecisions = new QuantityDecisionRepository($pdo);
+        $this->positionRepository = new PositionBillingRepository($pdo);
     }
+
+    /** Abrechnung aus Aufmaßen (Phase 5.5.2): Anteile, Verbrauch und Altbelege ohne Zuordnung. */
+    private PositionBillingRepository $positionRepository;
 
     /** Mengenentscheidungen (Phase 5.5.1): Aufheben einer Ausbuchung hebt „nicht berechnen“ mit auf. */
     private QuantityDecisionRepository $quantityDecisions;
@@ -157,7 +163,24 @@ final readonly class BillingService
         $correction = $this->correctionView($row, $lines, $order, $writable);
         $mayAllocate = $writable && $row['status'] === 'booked' && in_array($row['kind'], BillingCalculator::BASE_KINDS, true) && $row['order_id'] !== null
             && $correction['state']['key'] !== 'cancelled';
+        // Phase 5.5.2: Herkunft der Positionszeilen (Vertragsposition, Aufmaße, Preisgrundlage) und Konflikte im Entwurf.
+        $origins = [];
+        $positionConflicts = [];
+        if ($this->positions !== null && $order !== null && array_filter($lines, static fn (array $line): bool => $line['line_kind'] === 'position' && $line['effect'] === 'billed') !== []) {
+            $context = $this->positions->context((string) $order['id'], $actor);
+            $shares = $this->positionRepository->sharesForBilling($id);
+            foreach ($lines as $line) {
+                if ($line['line_kind'] === 'position' && $line['effect'] === 'billed') {
+                    $origins[(string) $line['id']] = $this->positions->origin($context, $line, $shares[(string) $line['id']] ?? []);
+                }
+            }
+            if ($row['status'] === 'draft') {
+                $positionConflicts = $this->positions->conflicts($context, $this->positions->workingLines($lines, $shares));
+            }
+        }
+        $isOfferOrder = $order !== null && ($order['order_type'] ?? '') === 'offer';
         return $item + [
+            'positionConflicts' => $positionConflicts,
             'version' => (int) $row['version'],
             'notes' => (string) $row['notes'],
             'periodFrom' => $row['period_from'], 'periodTo' => $row['period_to'],
@@ -182,6 +205,10 @@ final readonly class BillingService
                 // Rapportleistung: dauerhafte Herkunft und (im Entwurf) noch verfügbare Menge.
                 'workReportId' => $line['work_report_id'], 'workReportNumber' => $line['work_report_id'] !== null ? ($reportNumbers[$line['work_report_id']] ?? null) : null,
                 'workReportItemId' => $line['work_report_billing_item_id'],
+                // Vertragsposition (Phase 5.5.2): Herkunft; Nachlass je Quelle wird automatisch berechnet.
+                'origin' => $origins[(string) $line['id']] ?? null,
+                'pricingBasis' => $line['pricing_basis'] ?? null,
+                'system' => $line['line_kind'] === 'amount_correction' && ($line['target_source_type'] ?? null) !== null,
                 'availableQuantity' => $line['work_report_billing_item_id'] !== null ? ($sources['items'][$line['work_report_billing_item_id']]['availableQuantity'] ?? null) : null,
                 'stale' => $line['work_report_billing_item_id'] !== null && (($sources['items'][$line['work_report_billing_item_id']]['stale'] ?? true)
                     || !BigDecimal::of((string) ($sources['items'][$line['work_report_billing_item_id']]['unitPrice'] ?? '0'))->isEqualTo((string) $line['unit_price'])),
@@ -224,6 +251,7 @@ final readonly class BillingService
                 'upload' => $writable && in_array($row['status'], ['prepared', 'booked'], true),
                 // Phase 5.4: Rapporte übernehmen (Entwurf) bzw. nachträglich zuordnen (erfasste Rechnung, auch nach dem Abschluss).
                 'addWorkReports' => $writable && $row['status'] === 'draft' && $orderOpen && in_array($row['kind'], ['invoice', 'partial'], true),
+                'addPositions' => $writable && $row['status'] === 'draft' && $orderOpen && $isOfferOrder && $this->positions !== null && in_array($row['kind'], ['invoice', 'partial'], true),
                 'allocate' => $mayAllocate,
                 // Aufheben einer Zuordnung gibt Leistung frei: nur bei offener Abrechnung (Phase 5.3.1).
                 'reverseAllocation' => $writable && $orderOpen,
@@ -273,6 +301,8 @@ final readonly class BillingService
             'workReports' => $this->workReportEvaluation($orderId, $actor),
             // Phase 5.4: abrechenbare Leistungen aus Rapporten (Stand je Rapport, Kennzahlen).
             'workReportBilling' => $this->reportOverview($order, $actor),
+            // Phase 5.5.2: Abrechnung aus Aufmaßen (nur Angebotsaufträge).
+            'positionBilling' => $this->positions !== null && $order['order_type'] === 'offer' ? $this->positions->summary($orderId, $actor) + ['legacyInvoices' => $this->legacyInvoices($orderId)] : null,
             'effectiveRecipient' => $effectiveRecipient,
             'billings' => array_map($this->listItem(...), $rows),
             'review' => [
@@ -310,8 +340,12 @@ final readonly class BillingService
     private function summary(array $order, ?array $rows = null): array
     {
         $orderId = (string) $order['id'];
+        $billedOverrun = '0.00';
+        if ($this->positions !== null && ($order['order_type'] ?? '') === 'offer' && $this->positionRepository->lines($orderId) !== []) {
+            $billedOverrun = (string) $this->positions->context($orderId, null)['state']->totals()['billedOverrunValue'];
+        }
         return BillingCalculator::orderSummary(self::contract($order), $rows ?? $this->billings->forOrder($orderId), $this->billings->linesForOrder($orderId),
-            self::orderState($order), $this->reportBilling->allocatedByBilling($orderId), $this->reportBilling->releasesForOrder($orderId));
+            self::orderState($order), $this->reportBilling->allocatedByBilling($orderId), $this->reportBilling->releasesForOrder($orderId), $billedOverrun);
     }
 
     /** Datei herunterladen (nur mit Abrechnungsrecht). @param array<string,mixed> $actor @return array{contents:string,name:string,mimeType:string} */
@@ -370,7 +404,10 @@ final readonly class BillingService
             }
             [$from, $to] = $this->period($input);
             [$recipientId, $addressKey] = $this->recipientInput($input, $row);
-            $lines = $this->editorLines($id, (string) $order['id'], $kind, $input['lines'] ?? [], $now);
+            $current = $this->billings->lines($id);
+            $positionInputs = [];
+            $lines = $this->editorLines($id, (string) $order['id'], $kind, $input['lines'] ?? [], $now, $positionInputs);
+            ['lines' => $lines, 'shares' => $shares] = $this->withPositions($id, $order, $lines, $positionInputs, $current, null, $actor, $now);
             if (!$this->billings->update($id, $this->version($input), [
                 'kind' => $kind, 'title' => $title, 'period_from' => $from, 'period_to' => $to,
                 'recipient_customer_id' => $recipientId, 'recipient_address_key' => $addressKey,
@@ -379,6 +416,7 @@ final readonly class BillingService
                 throw new BillingConflictException();
             }
             $this->billings->replaceLines($id, $lines);
+            $this->positionRepository->insertShares($shares);
             $this->billings->addEvent($id, 'updated', (string) $actor['id'], $now);
         });
         return $this->detail($id, $actor);
@@ -434,9 +472,29 @@ final readonly class BillingService
             if ($snapshot['addressStatus'] === 'missing') {
                 throw new OrderValidationException(['Die gewählte Anschrift des Rechnungsempfängers ist nicht mehr vorhanden. Bitte im Entwurf eine Anschrift auswählen.']);
             }
+            // Vertragspositionen (Phase 5.5.2): Verfügbarkeit verbindlich prüfen, Beträge kumulativ neu
+            // berechnen (D10) und Nachlass je Quelle anpassen – alles in derselben Transaktion.
+            $positionNote = '';
+            $warnings = [];
+            if (array_filter($lines, static fn (array $line): bool => $line['line_kind'] === 'position') !== []) {
+                [$lines, $warnings, $positionNote] = $this->preparePositions($id, $order, $lines, $actor, $now);
+                $total = BigDecimal::zero();
+                foreach ($lines as $line) {
+                    $total = $total->plus((string) $line['line_total']);
+                }
+                if (!$total->isPositive()) {
+                    throw new OrderValidationException(['Die Nettosumme muss größer als 0 € sein.']);
+                }
+            }
             // Rapportleistungen: Bewertung unverändert und noch verfügbar (exakt, in derselben Transaktion).
-            $warnings = $this->checkWorkReportLines($lines, $order);
-            $this->confirmContractLimits($order, (string) $row['kind'], $total, ($input['confirm'] ?? false) === true, $warnings);
+            $warnings = [...$warnings, ...$this->checkWorkReportLines($lines, $order)];
+            // Reine Leistungsabrechnungen aus Positionen sind durch die Mengenprüfung begrenzt (auch anerkannte Mehrmengen).
+            $positionOnly = array_filter($lines, static fn (array $line): bool => !in_array($line['line_kind'], ['position', 'amount_correction'], true)) === [];
+            if ($positionOnly) {
+                $this->confirmWarnings($warnings, ($input['confirm'] ?? false) === true);
+            } else {
+                $this->confirmContractLimits($order, (string) $row['kind'], $total, ($input['confirm'] ?? false) === true, $warnings);
+            }
             $number = $this->numberRanges->allocate('billing', 'billing', $id, Uuid::v4(), new DateTimeImmutable($now));
             if (!$this->billings->update($id, (int) $row['version'], [
                 'status' => 'prepared', 'billing_number' => $number, 'prepared_net_total' => Decimal::money($total),
@@ -445,9 +503,59 @@ final readonly class BillingService
             ])) {
                 throw new BillingConflictException();
             }
-            $this->billings->addEvent($id, 'prepared', (string) $actor['id'], $now);
+            $this->billings->addEvent($id, 'prepared', (string) $actor['id'], $now, $positionNote);
         });
         return $this->detail($id, $actor);
+    }
+
+    /**
+     * Positionszeilen beim Vorbereiten: Konflikte (inzwischen reserviert oder abgerechnet) weisen ab,
+     * Beträge und Nachlass werden gegen den aktuellen Verbrauch neu berechnet, erfasste Rechnungen
+     * ohne Leistungszuordnung verlangen eine Bestätigung (D15), die im Verlauf festgehalten wird.
+     *
+     * @param array<string,mixed> $order
+     * @param list<array<string,mixed>> $lines
+     * @param array<string,mixed> $actor
+     * @return array{0:list<array<string,mixed>>,1:list<array{key:string,message:string}>,2:string}
+     */
+    private function preparePositions(string $id, array $order, array $lines, array $actor, string $now): array
+    {
+        if ($this->positions === null) {
+            throw new OrderValidationException(['Die Abrechnung aus Aufmaßen ist nicht verfügbar.']);
+        }
+        $this->assertReviewed($order);
+        $context = $this->positions->context((string) $order['id'], $actor);
+        $working = $this->positions->workingLines($lines, $this->positionRepository->sharesForBilling($id));
+        $conflicts = $this->positions->conflicts($context, $working);
+        if ($conflicts !== []) {
+            throw new BillingConflictException(implode(' ', array_column($conflicts, 'message'))
+                . ' Es wurde nichts vorbereitet. Bitte im Entwurf „Auf verfügbare Mengen kürzen“ wählen oder die Mengen anpassen.');
+        }
+        $others = array_values(array_filter($lines, static fn (array $line): bool => $line['line_kind'] !== 'position'
+            && !($line['line_kind'] === 'amount_correction' && $line['target_source_type'] !== null)));
+        $placeholders = [];
+        foreach ($lines as $line) {
+            if ($line['line_kind'] === 'position') {
+                $placeholders[] = ['__position' => count($placeholders)];
+            }
+        }
+        $inputs = array_map(static fn (array $line, int $index): array => ['lineId' => $line['lineId'], 'quantity' => (string) $line['quantity'],
+            'description' => $line['description'], 'position' => $index + 1], $working, array_keys($working));
+        ['lines' => $rows, 'shares' => $shares] = $this->withPositions($id, $order, [...$others, ...$placeholders], $inputs, $lines, null, $actor, $now);
+        $this->billings->replaceLines($id, $rows);
+        $this->positionRepository->insertShares($shares);
+        $legacy = $this->legacyInvoices((string) $order['id']);
+        $warnings = [];
+        $note = '';
+        if ($legacy !== []) {
+            $list = implode('; ', array_map(static fn (array $invoice): string => ($invoice['kindLabel'] . ' ' . ($invoice['number'] ?? '')
+                . ($invoice['date'] !== null ? ' vom ' . (new DateTimeImmutable((string) $invoice['date']))->format('d.m.Y') : '')
+                . ': ' . number_format((float) $invoice['amount'], 2, ',', '.') . ' €'), $legacy));
+            $warnings[] = ['key' => 'unassigned_invoices', 'message' => 'Für diesen Auftrag gibt es erfasste Rechnungen ohne Leistungszuordnung (' . $list
+                . '). Calight kann nicht erkennen, ob diese Rechnungen Leistungen dieser Abrechnung bereits enthalten. Bitte vor dem Vorbereiten prüfen.'];
+            $note = 'Vorbereitet trotz Rechnungen ohne Leistungszuordnung: ' . mb_substr($list, 0, 400);
+        }
+        return [$rows, $warnings, $note];
     }
 
     /** Vorbereitete Abrechnung ohne Beleg verwerfen; Nummer und Verlauf bleiben. @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
@@ -667,6 +775,200 @@ final readonly class BillingService
             $this->billings->addEvent($id, 'updated', (string) $actor['id'], $now, 'Rapporte übernommen: ' . implode(', ', array_column($reports, 'report_number')));
         });
         return $this->detail($id, $actor);
+    }
+
+    // -------------------------------------------------------------------------
+    // Abrechnung aus Aufmaßen (Phase 5.5.2, docs/BILLING_MEASUREMENT_CONCEPT.md 7.2)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Daten des Dialogs „Leistungen abrechnen“ eines Angebotsauftrags: Aufmaße, Positionen und
+     * Preisgrundlagen mit Verfügbarkeit, Quellen mit Nachlass, Kennzahlen, Hinweise und Entwürfe.
+     * Mit billingId werden die bereits im Entwurf enthaltenen Mengen ausgewiesen.
+     *
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function positionSelection(string $orderId, ?string $billingId, array $actor): array
+    {
+        $this->requireRead($actor);
+        $order = $this->billings->orderState($orderId) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
+        if ($this->positions === null || $order['order_type'] !== 'offer') {
+            throw new OrderValidationException(['Leistungen aus Aufmaßen werden nur bei Angebotsaufträgen abgerechnet. Regieleistungen bitte über Rapporte abrechnen.']);
+        }
+        $draftLines = [];
+        if ($billingId !== null && $billingId !== '') {
+            $draft = $this->billings->find($billingId);
+            if ($draft === null || $draft['status'] !== 'draft' || (string) $draft['order_id'] !== $orderId) {
+                throw new OrderValidationException(['Der Entwurf ist nicht mehr bearbeitbar. Bitte neu laden.']);
+            }
+            $draftLines = $this->positions->workingLines($this->billings->lines($billingId), $this->positionRepository->sharesForBilling($billingId));
+        }
+        $context = $this->positions->context($orderId, $actor);
+        $summary = $this->summary($order);
+        $writable = $this->canWrite($actor) && $this->modules->isEnabled('billing');
+        $closed = $order['billing_closed_at'] !== null;
+        $reviewPending = (int) $order['billing_review_required'] === 1 && $order['billing_reviewed_at'] === null;
+        return $this->positions->overview($context, $draftLines) + [
+            'order' => ['id' => $orderId, 'number' => $order['order_number'], 'title' => (string) $order['title'], 'closed' => $closed],
+            'billingId' => $billingId ?: null,
+            'summary' => $summary,
+            'legacyInvoices' => $this->legacyInvoices($orderId),
+            'drafts' => $this->draftChoices($orderId),
+            'workReports' => $this->reportOverview($order, $actor),
+            'reviewPending' => $reviewPending,
+            'permissions' => [
+                'create' => $writable && !$closed && !$reviewPending,
+                'decide' => $writable && !$closed,
+            ],
+        ];
+    }
+
+    /**
+     * Leistungen aus Aufmaßen bzw. nach Vertrag übernehmen: neuer Entwurf (erst beim Bestätigen, nie leer)
+     * oder Ergänzung eines bestehenden Entwurfs. Gleiche Preisgrundlage = eine Zeile; bereits enthaltene
+     * Mengen werden nicht doppelt übernommen. Entwürfe reservieren nichts.
+     *
+     * @param array<string,mixed> $input orderId, billingId (optional), items[], confirmContract, kind, title, version
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function fromPositions(array $input, array $actor): array
+    {
+        $this->requireWrite($actor);
+        if ($this->positions === null) {
+            throw new OrderValidationException(['Die Abrechnung aus Aufmaßen ist nicht verfügbar.']);
+        }
+        $items = is_array($input['items'] ?? null) && array_is_list($input['items']) ? $input['items'] : [];
+        if ($items === [] || count($items) > 2000) {
+            throw new OrderValidationException(['Bitte mindestens eine Leistung auswählen.']);
+        }
+        $existingId = trim((string) ($input['billingId'] ?? ''));
+        $id = $existingId !== '' ? $existingId : Uuid::v4();
+        $now = Clock::now();
+        $hint = null;
+        $this->transaction(function () use ($input, $actor, $items, $existingId, $id, $now, &$hint): void {
+            $existing = $existingId !== '' ? $this->draft($existingId) : null;
+            if ($existing !== null && !in_array($existing['kind'], ['invoice', 'partial'], true)) {
+                throw new OrderValidationException(['Leistungen können nur in Rechnungen und Teilrechnungen übernommen werden.']);
+            }
+            $order = $this->openOrder($existing !== null ? (string) $existing['order_id'] : (string) ($input['orderId'] ?? ''));
+            if ($order['order_type'] !== 'offer') {
+                throw new OrderValidationException(['Leistungen aus Aufmaßen werden nur bei Angebotsaufträgen abgerechnet.']);
+            }
+            $this->assertReviewed($order);
+            $context = $this->positions->context((string) $order['id'], $actor);
+            $current = $existing !== null ? $this->billings->lines($id) : [];
+            $working = $this->positions->workingLines($current, $existing !== null ? $this->positionRepository->sharesForBilling($id) : []);
+            $working = $this->positions->take($context, $items, $working, self::flag($input['confirmContract'] ?? false));
+            $others = array_values(array_filter($current, static fn (array $line): bool => $line['line_kind'] !== 'position'
+                && !($line['line_kind'] === 'amount_correction' && $line['target_source_type'] !== null)));
+            ['lines' => $lines, 'shares' => $shares] = $this->withPositions($id, $order, $others, [], $current, $working, $actor, $now);
+            [$from, $to, $hint] = $this->measurementPeriod($context, $working);
+            if (count($lines) > self::MAX_LINES) {
+                throw new OrderValidationException(['Eine Abrechnung kann höchstens ' . self::MAX_LINES . ' Positionen enthalten. Bitte die Auswahl auf mehrere Abrechnungen verteilen.']);
+            }
+            if ($existing === null) {
+                $kind = in_array($input['kind'] ?? 'invoice', ['invoice', 'partial'], true) ? (string) ($input['kind'] ?? 'invoice') : 'invoice';
+                $title = $this->text($input['title'] ?? '', 200, 'Bezeichnung');
+                [$recipientId, $addressKey] = $this->defaultRecipient($order);
+                $this->billings->insert([
+                    'id' => $id, 'kind' => $kind, 'status' => 'draft', 'origin' => 'prepared',
+                    'title' => $title !== '' ? $title : (string) $order['title'],
+                    'customer_id' => $order['customer_id'], 'order_id' => $order['id'],
+                    'recipient_customer_id' => $recipientId, 'recipient_address_key' => $addressKey,
+                    'period_from' => $from, 'period_to' => $to,
+                    'created_by_user_id' => (string) $actor['id'], 'created_at' => $now, 'updated_at' => $now,
+                ]);
+                $this->billings->replaceLines($id, $lines);
+                $this->positionRepository->insertShares($shares);
+                $this->billings->addEvent($id, 'created', (string) $actor['id'], $now, 'Aus Leistungen: ' . $this->takeoverNote($context, $working));
+                return;
+            }
+            $periodFrom = $existing['period_from'] !== null && ($from === null || $existing['period_from'] < $from) ? $existing['period_from'] : $from;
+            $periodTo = $existing['period_to'] !== null && ($to === null || $existing['period_to'] > $to) ? $existing['period_to'] : $to;
+            if (!$this->billings->update($id, isset($input['version']) ? $this->version($input) : (int) $existing['version'], ['period_from' => $periodFrom, 'period_to' => $periodTo, 'updated_at' => $now])) {
+                throw new BillingConflictException();
+            }
+            $this->billings->replaceLines($id, $lines);
+            $this->positionRepository->insertShares($shares);
+            $this->billings->addEvent($id, 'updated', (string) $actor['id'], $now, 'Leistungen übernommen: ' . $this->takeoverNote($context, $working));
+        });
+        return $this->detail($id, $actor) + ['periodHint' => $hint];
+    }
+
+    /**
+     * Leistungszeitraum aus den tatsächlich erfassten Leistungszeiträumen der beteiligten Aufmaße (nie aus
+     * Aufmaß- oder Belegdatum). Fehlt er teilweise, entsteht ein Hinweis.
+     *
+     * @param array<string,mixed> $context
+     * @param list<array<string,mixed>> $working
+     * @return array{0:?string,1:?string,2:?string}
+     */
+    private function measurementPeriod(array $context, array $working): array
+    {
+        $roots = [];
+        foreach ($working as $line) {
+            foreach (array_keys($line['shares']) as $segmentId) {
+                $roots[explode('|', (string) $segmentId)[0]] = true;
+            }
+        }
+        if ($roots === []) {
+            return [null, null, null];
+        }
+        $from = null;
+        $to = null;
+        $missing = [];
+        foreach ($context['measurementRows'] as $row) {
+            $isRoot = isset($roots[(string) $row['id']]) || ($row['correction_of_id'] !== null && isset($roots[(string) $row['correction_of_id']]));
+            if (!$isRoot) {
+                continue;
+            }
+            if ($row['service_from'] === null || $row['service_to'] === null) {
+                $missing[] = (string) $row['measurement_number'];
+                continue;
+            }
+            $from = $from === null || $row['service_from'] < $from ? (string) $row['service_from'] : $from;
+            $to = $to === null || $row['service_to'] > $to ? (string) $row['service_to'] : $to;
+        }
+        $hint = $missing === [] ? null : 'Für ' . (count($missing) === 1 ? 'Aufmaß ' : 'die Aufmaße ') . implode(', ', $missing)
+            . ' ist kein Leistungszeitraum erfasst. Bitte den Leistungszeitraum der Abrechnung prüfen.';
+        return [$from, $to, $hint];
+    }
+
+    /** @param array<string,mixed> $context @param list<array<string,mixed>> $working */
+    private function takeoverNote(array $context, array $working): string
+    {
+        $numbers = [];
+        $byContract = false;
+        foreach ($working as $line) {
+            $byContract = $byContract || $line['basis'] === 'contract';
+            foreach (array_keys($line['shares']) as $segmentId) {
+                $numbers[explode('|', (string) $segmentId)[0]] = true;
+            }
+        }
+        $labels = [];
+        foreach ($context['measurementRows'] as $row) {
+            if (isset($numbers[(string) $row['id']])) {
+                $labels[] = (string) $row['measurement_number'];
+            }
+        }
+        if ($byContract) {
+            $labels[] = 'nach Vertrag (Erbringung bestätigt)';
+        }
+        return mb_substr(implode(', ', $labels), 0, 400);
+    }
+
+    /**
+     * Erfasste Rechnungen ohne Leistungszuordnung (D15): Nummer, Datum und Betrag für den Hinweis vor
+     * dem Vorbereiten weiterer Positionsabrechnungen.
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function legacyInvoices(string $orderId): array
+    {
+        return array_map(static fn (array $row): array => ['id' => $row['id'], 'number' => $row['external_number'], 'date' => $row['external_date'],
+            'amount' => $row['external_net_total'], 'kindLabel' => self::KIND_LABELS[$row['kind']] ?? $row['kind']], $this->positionRepository->unassignedInvoices($orderId));
     }
 
     /**
@@ -2220,8 +2522,9 @@ final readonly class BillingService
      *
      * @return list<array<string,mixed>>
      */
-    private function editorLines(string $billingId, string $orderId, string $kind, mixed $input, string $now): array
+    private function editorLines(string $billingId, string $orderId, string $kind, mixed $input, string $now, ?array &$positionInputs = null): array
     {
+        $positionInputs = [];
         if (!is_array($input) || !array_is_list($input)) {
             throw new OrderValidationException(['Ungültige Positionen.']);
         }
@@ -2242,6 +2545,17 @@ final readonly class BillingService
             }
             $sort = count($lines) + 1;
             $lineKind = (string) ($row['kind'] ?? $allowed[0]);
+            if ($lineKind === 'amount_correction' && ($row['system'] ?? false) === true) {
+                // Nachlass/Aufschlag der Quelle: wird aus den Positionszeilen neu berechnet.
+                continue;
+            }
+            if ($lineKind === 'position' && in_array($kind, ['invoice', 'partial'], true)) {
+                // Vertragsposition: Herkunft, Einheit und Preis bleiben; Menge und Beschreibung prüft withPositions().
+                $positionInputs[] = ['lineId' => trim((string) ($row['lineId'] ?? '')), 'quantity' => $row['quantity'] ?? '',
+                    'description' => $this->text($row['description'] ?? '', 500, "Position {$position}: Beschreibung"), 'position' => $position];
+                $lines[] = ['__position' => count($positionInputs) - 1];
+                continue;
+            }
             if (!in_array($lineKind, $allowed, true)) {
                 throw new OrderValidationException(["Position {$position}: Diese Positionsart ist für " . self::KIND_LABELS[$kind] . 'en nicht vorgesehen.']);
             }
@@ -2285,6 +2599,88 @@ final readonly class BillingService
             $this->requestedItems($workItems, $orderId, false);
         }
         return $lines;
+    }
+
+    /**
+     * Positionszeilen eines Entwurfs (Phase 5.5.2) zusammensetzen: übernommene Zeilen mit geänderter
+     * Menge bzw. Beschreibung (Anteile werden angepasst, Verfügbarkeit geprüft), neu übernommene
+     * Leistungen ($added, Arbeitsform) sowie die Nachlasszeilen je Quelle. Platzhalter aus editorLines()
+     * werden in Eingabereihenfolge ersetzt, neue Positionen und Nachlässe folgen am Ende.
+     *
+     * @param array<string,mixed> $order
+     * @param list<array<string,mixed>> $lines Zeilen mit Platzhaltern ['__position' => n]
+     * @param list<array<string,mixed>> $inputs Positionsangaben aus dem Editor
+     * @param list<array<string,mixed>> $current bisher gespeicherte Zeilen des Entwurfs
+     * @param list<array<string,mixed>>|null $added vollständige Arbeitsform nach einer Übernahme (ersetzt $inputs)
+     * @param array<string,mixed> $actor
+     * @return array{lines:list<array<string,mixed>>,shares:list<array<string,mixed>>,working:list<array<string,mixed>>}
+     */
+    private function withPositions(string $billingId, array $order, array $lines, array $inputs, array $current, ?array $added, array $actor, string $now): array
+    {
+        $hasPositions = $added !== null || $inputs !== [];
+        if (!$hasPositions) {
+            return ['lines' => array_values(array_filter($lines, static fn (array $line): bool => !isset($line['__position']))), 'shares' => [], 'working' => []];
+        }
+        if ($this->positions === null) {
+            throw new OrderValidationException(['Die Abrechnung aus Aufmaßen ist nicht verfügbar.']);
+        }
+        $context = $this->positions->context((string) $order['id'], $actor);
+        if ($added !== null) {
+            $working = $added;
+        } else {
+            $stored = [];
+            foreach ($this->positions->workingLines($current, $this->positionRepository->sharesForBilling($billingId)) as $line) {
+                $stored[$line['lineId']] = $line;
+            }
+            $working = [];
+            $seen = [];
+            foreach ($inputs as $input) {
+                $line = $stored[$input['lineId']] ?? null;
+                if ($line === null || isset($seen[$input['lineId']])) {
+                    throw new OrderValidationException(["Position {$input['position']}: Vertragspositionen werden über „Aufmaßleistungen übernehmen“ hinzugefügt. Bitte die Seite neu laden."]);
+                }
+                $seen[$input['lineId']] = true;
+                $quantity = $this->decimal($input['quantity'], Decimal::QUANTITY_SCALE, "Position {$input['position']}: Menge")
+                    ?? throw new OrderValidationException(["Position {$input['position']}: Bitte eine Menge angeben."]);
+                if (!BigDecimal::of($quantity)->isPositive()) {
+                    throw new OrderValidationException(["Position {$input['position']}: Die Menge muss größer als 0 sein. Zum Entfernen die Zeile löschen."]);
+                }
+                $line['description'] = $input['description'] !== '' ? $input['description'] : $line['description'];
+                $line['position'] = $input['position'];
+                $working[] = $line;
+            }
+            foreach ($working as $index => $line) {
+                $quantity = BigDecimal::of($this->decimal($inputs[$index]['quantity'], Decimal::QUANTITY_SCALE, 'Menge') ?? '0');
+                if (!$quantity->isEqualTo($line['quantity'])) {
+                    $others = array_values(array_filter($working, static fn (array $other, int $otherIndex): bool => $otherIndex !== $index, ARRAY_FILTER_USE_BOTH));
+                    $working[$index] = $this->positions->resize($context, $line, $quantity, $others);
+                }
+            }
+        }
+        ['lines' => $rows, 'shares' => $shares] = $this->positions->rows($context, $working, $billingId, (string) $order['id'], 0, $now);
+        $positionRows = array_slice($rows, 0, count($working));
+        $discountRows = array_slice($rows, count($working));
+        $result = [];
+        $used = [];
+        foreach ($lines as $line) {
+            if (isset($line['__position'])) {
+                if ($added === null) {
+                    $result[] = $positionRows[$line['__position']];
+                    $used[$line['__position']] = true;
+                }
+                continue;
+            }
+            $result[] = $line;
+        }
+        foreach ($positionRows as $index => $row) {
+            if (!isset($used[$index])) {
+                $result[] = $row;
+            }
+        }
+        foreach ([...$result, ...$discountRows] as $index => $row) {
+            $final[] = ['sort_order' => $index + 1] + $row;
+        }
+        return ['lines' => array_map(static fn (array $row): array => array_replace($row, ['sort_order' => $row['sort_order']]), $final ?? []), 'shares' => $shares, 'working' => $working];
     }
 
     /** @param array<string,mixed> $row */

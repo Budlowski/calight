@@ -6,6 +6,7 @@ namespace App\Http;
 
 use App\Application\MeasurementPdfService;
 use App\Application\MeasurementService;
+use App\Application\PositionBillingService;
 use App\Domain\Order\OrderValidationException;
 use App\Security\ConfidentialDataFilter;
 use App\View\View;
@@ -14,7 +15,7 @@ use JsonException;
 /** Aufmaße: Übersicht, Bearbeitungsseite und JSON-API (Rechte siehe AuthorizationPolicy). */
 final readonly class MeasurementController
 {
-    public function __construct(private View $view, private MeasurementService $service, private ?MeasurementPdfService $pdf = null)
+    public function __construct(private View $view, private MeasurementService $service, private ?MeasurementPdfService $pdf = null, private ?PositionBillingService $billing = null)
     {
     }
 
@@ -27,7 +28,7 @@ final readonly class MeasurementController
         $router->add('GET', '/measurements/{id}', fn (Request $request, array $parameters): Response => $this->view->render('measurements/show', [
             'measurementId' => $parameters['id'],
         ]));
-        $router->add('GET', '/api/measurements', fn (Request $request): Response => Response::json(['data' => $this->visible($this->service->page($this->listQuery($request->query), $this->actor()))]));
+        $router->add('GET', '/api/measurements', fn (Request $request): Response => Response::json(['data' => $this->visible($this->withBilling($this->service->page($this->listQuery($request->query), $this->actor())))]));
         $router->add('GET', '/api/measurements/{id}', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->visible($this->service->detail($parameters['id'], $this->actor()))]));
         $router->add('POST', '/api/measurements', fn (Request $request): Response => $this->mutate($request, fn (array $data) => $this->service->create($data, $this->actor()), 201));
         $router->add('PUT', '/api/measurements/{id}', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data) => $this->service->update($parameters['id'], $data, $this->actor())));
@@ -58,6 +59,41 @@ final readonly class MeasurementController
      * @param array<string,mixed> $data
      * @return array<string,mixed>
      */
+    /**
+     * Abrechnungsstand je abgeschlossenem Aufmaß (Phase 5.5.2), nur mit billing.read. Korrekturen
+     * werden beim Ursprung abgerechnet und zeigen dessen Stand.
+     *
+     * @param array<string,mixed> $page
+     * @return array<string,mixed>
+     */
+    private function withBilling(array $page): array
+    {
+        if ($this->billing === null || !Session::can('billing.read')) {
+            return $page;
+        }
+        $states = [];
+        foreach ($page['items'] as $index => $item) {
+            if ($item['status'] !== 'completed') {
+                continue;
+            }
+            $orderId = (string) $item['orderId'];
+            if (!array_key_exists($orderId, $states)) {
+                try {
+                    $states[$orderId] = array_column($this->billing->summary($orderId, $this->actor())['measurements'], null, 'id');
+                } catch (\Throwable) {
+                    $states[$orderId] = [];
+                }
+            }
+            $root = (string) ($item['correctionOfId'] ?? $item['id']);
+            $state = $states[$orderId][$root] ?? null;
+            if ($state !== null) {
+                $page['items'][$index]['billing'] = ['state' => $state['billingState'], 'label' => $state['billingStateLabel'], 'hasAvailable' => $state['hasAvailable'],
+                    'atOrigin' => $root !== (string) $item['id'], 'hints' => array_column($state['hints'], 'label')];
+            }
+        }
+        return $page;
+    }
+
     private function visible(array $data): array
     {
         return Session::can('commercial.read') ? $data : ConfidentialDataFilter::salesValues($data);

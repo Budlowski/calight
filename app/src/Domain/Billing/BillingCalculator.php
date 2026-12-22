@@ -104,7 +104,7 @@ final class BillingCalculator
      * @param list<array<string,mixed>> $releases Leistungsfreigaben des Auftrags (Phase 5.3)
      * @return array<string,mixed>
      */
-    public static function orderSummary(array $contract, array $billings, array $lines, array $state, array $allocated = [], array $releases = []): array
+    public static function orderSummary(array $contract, array $billings, array $lines, array $state, array $allocated = [], array $releases = [], string $billedOverrun = '0.00'): array
     {
         $chain = new BillingChain($billings);
         $byId = $chain->byId();
@@ -242,7 +242,8 @@ final class BillingCalculator
                 if (($line['effect'] ?? 'billed') !== 'billed') {
                     continue;
                 }
-                if (in_array($line['line_kind'], self::PERFORMANCE_LINES, true)) {
+                if (in_array($line['line_kind'], self::PERFORMANCE_LINES, true)
+                    || ($line['line_kind'] === 'amount_correction' && ($line['target_source_type'] ?? null) !== null)) {
                     $performance = $performance->plus((string) $line['line_total']);
                 } elseif ($line['line_kind'] === 'progress_deduction') {
                     $deducted = $deducted->plus(BigDecimal::of((string) $line['line_total'])->abs());
@@ -264,7 +265,7 @@ final class BillingCalculator
         $complete = !$state['reviewRequired'] || $state['reviewed'];
         $known = $complete && $counts['unknown'] === 0;
         // Verbleibender Vertragswert: weder berechnet noch als Nachlass gewährt noch bewusst ausgebucht.
-        $remaining = $current !== null && $known ? $current->minus($invoiced)->minus($reduction)->minus($settled)->minus($waived->minus($overrunWaived)) : null;
+        $remaining = $current !== null && $known ? $current->minus($invoiced)->minus($reduction)->minus($settled)->minus($waived->minus($overrunWaived))->plus($billedOverrun) : null;
         $openProgress = $progress->minus($deducted);
 
         return [
@@ -287,6 +288,8 @@ final class BillingCalculator
             'reductionNetTotal' => Decimal::money($reduction),
             'waivedNetTotal' => Decimal::money($waived),
             'overrunWaivedNetTotal' => Decimal::money($overrunWaived),
+            // Phase 5.5.2: abgerechnete anerkannte Mehrmengen liegen außerhalb des Vertragswerts (keine künstliche Überabrechnung).
+            'billedOverrunNetTotal' => Decimal::money(BigDecimal::of($billedOverrun)),
             'releasedNetTotal' => Decimal::money($released),
             // Phase 5.3.1: eingeordnete Unterschreitungen ohne Nachlasscharakter (Rundung, Sonstiges; nicht offen),
             // bewusst offen gelassene Teilabrechnungsreste und noch nicht eingeordnete (ungeklärte) Differenzen.

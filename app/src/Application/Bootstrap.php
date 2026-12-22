@@ -175,7 +175,8 @@ final readonly class Bootstrap
         // Mobiles Frontend: dieselben Dienste, nur lesende Projektionen ohne kaufmännische Werte.
         $mobileWorkspace=new MobileWorkspace($modules,$orderService,$measurementService,$dailyReportService,$workReportService,$materialRequestService,$documentService,$timeTracking,$timeApprovals);
 
-        $billingService=new BillingService($this->pdo,new \App\Infrastructure\Persistence\BillingRepository($this->pdo),$numberRanges,$documentStore,$modules);
+        $positionBilling=new PositionBillingService($measurementService,new \App\Infrastructure\Persistence\PositionBillingRepository($this->pdo));
+        $billingService=new BillingService($this->pdo,new \App\Infrastructure\Persistence\BillingRepository($this->pdo),$numberRanges,$documentStore,$modules,$positionBilling);
 
         // Startseite „Übersicht“: bündelt die Listen der Fachdienste (keine eigene Statuslogik).
         $dashboard=new DashboardService($this->pdo,$modules,$offerService,$orderService,$measurementService,$customerProjectService,$purchaseOrderService,$materialRequestService,$workReportService,$dailyReportService,$timeTracking,$timeApprovals);
@@ -200,7 +201,7 @@ final readonly class Bootstrap
             new EmployeeController($view,new EmployeeService($employeeRepository,$userRepository,$this->pdo,$userAccess)),
             new DailyReportController($view,$dailyReportService,$materialRequestService,new DailyReportPdfService($dailyReportService,$documentSettingsRepository)),
             new MaterialRequestController($view,$materialRequestService),
-            new MeasurementController($view,$measurementService,new MeasurementPdfService($measurementService,$measurementRepository,$documentSettingsRepository,$documentArchive)),
+            new MeasurementController($view,$measurementService,new MeasurementPdfService($measurementService,$measurementRepository,$documentSettingsRepository,$documentArchive),$positionBilling),
             new WorkReportController($view,$workReportService,new WorkReportPdfService($workReportService,$documentSettingsRepository,$documentArchive),$documentSettingsRepository),
             new PurchaseOrderController($view,$purchaseOrderService),
             new DocumentController($view,$documentService),
@@ -219,7 +220,7 @@ final readonly class Bootstrap
                 new ContactPickerService($this->pdo, new BusinessPartnerInfo($this->pdo), $contactManagementAccess, $contactService),
                 $this->cardDavConnections($root, $modules), $cardDavSync, $cardDavBooks),
             $dashboard,
-            new \App\Http\BillingController($view, $billingService, new QuantityDecisionService($this->pdo, $quantityDecisions, $measurementService, $billingService, $modules)),
+            new \App\Http\BillingController($view, $billingService, new QuantityDecisionService($this->pdo, $quantityDecisions, $measurementService, $billingService, $modules, $positionBilling)),
         );
     }
 }

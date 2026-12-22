@@ -43,7 +43,28 @@ final readonly class QuantityDecisionService
         private MeasurementService $measurements,
         private BillingService $billing,
         private ModuleService $modules,
+        private ?PositionBillingService $positionBilling = null,
     ) {
+    }
+
+    /**
+     * Schutz bereits reservierter oder abgerechneter Mengen (Phase 5.5.2): Eine Entscheidung darf die
+     * abrechenbare Menge einer Position nicht unter ihren Verbrauch senken (z. B. Anerkennung aufheben,
+     * Preis ändern, Übertrag lösen). Der Verbrauch ist zuerst über Verwerfen bzw. Korrektur zu klären.
+     *
+     * @param array<string,mixed> $actor
+     * @param array<string,string|int>|null $before
+     */
+    private function guardConsumption(string $orderId, array $actor, ?array $before): void
+    {
+        if ($this->positionBilling === null || $before === null) {
+            return;
+        }
+        $after = $this->positionBilling->context($orderId, $actor)['state']->totals();
+        if (BigDecimal::of((string) $after['overbilledValue'])->isGreaterThan((string) $before['overbilledValue'])) {
+            throw new OrderValidationException(['Die Entscheidung betrifft Mengen, die bereits zur Abrechnung vorbereitet oder abgerechnet sind. '
+                . 'Bitte zuerst die vorbereitete Abrechnung verwerfen bzw. die Rechnung korrigieren; danach kann die Entscheidung geändert werden.']);
+        }
     }
 
     /**
@@ -105,7 +126,9 @@ final readonly class QuantityDecisionService
         $result = [];
         $this->transaction(function () use ($orderId, $input, $actor, &$result): void {
             $before = $this->measurements->quantityState($orderId, $actor);
+            $billingBefore = $this->positionBilling?->context($orderId, $actor)['state']->totals();
             $id = $this->apply($before, $input, $actor, Clock::now(), true);
+            $this->guardConsumption($orderId, $actor, $billingBefore);
             $after = $this->measurements->quantityState($orderId, $actor);
             $result = ['impact' => $this->impact($before, $after, [(string) $input['key']]), 'createdIds' => [$id]];
         }, $dryRun);

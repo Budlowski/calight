@@ -81,6 +81,8 @@ final readonly class OrderController
    'materialRequests'=>$this->materialRequests?->openForOrder($id,$actor)??[],
    'workReports'=>$this->workReports!==null&&Session::can('workreports.read')?$this->workReports->forOrder($id,$actor):null,
    'measurementOverview'=>$measurementOverview,
+   // Entfallene Leistung in Aufmaßentwürfen (Übergabe an das Büro, ohne Werte).
+   'pendingResumptions'=>$measurementOverview!==null?$this->measurements?->pendingResumptions($id)??[]:[],
    'orderProgress'=>$orderProgress,
    'billingOverview'=>$billingOverview,
    'plannedEffort'=>$planned,

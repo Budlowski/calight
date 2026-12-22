@@ -120,21 +120,19 @@ final readonly class MeasurementRepository
      * @return list<array{source_type:string,source_id:string,node_id:string,quantity:string}>
      */
     /**
-     * @param array{at:string,number:string}|null $completedBefore Abschlusszeitpunkt und Nummer des betrachteten Aufmaßes
+     * @param int|null $completedBefore Abschlussfolge (completion_sequence) des betrachteten Aufmaßes
      */
-    public function completedQuantities(string $orderId, ?string $excludeId = null, ?array $completedBefore = null): array
+    public function completedQuantities(string $orderId, ?string $excludeId = null, ?int $completedBefore = null): array
     {
         // Für ein abgeschlossenes Aufmaß zählen nur die vorher abgeschlossenen als „bereits aufgemessen“.
-        // Bei gleichem Zeitstempel (Sekundenauflösung) entscheidet die fortlaufend vergebene Aufmaßnummer.
+        // Maßgeblich ist die beim Abschluss vergebene, eindeutige Abschlussfolge (unabhängig vom Nummernformat).
         $sql = "SELECT i.source_type, i.source_id, i.node_id, i.quantity
             FROM measurement_items i JOIN measurements m ON m.id = i.measurement_id
             WHERE m.order_id = :order AND m.status = 'completed' AND m.id <> :exclude";
         $params = ['order' => $orderId, 'exclude' => $excludeId ?? ''];
         if ($completedBefore !== null) {
-            $sql .= " AND (m.completed_at < :at1 OR (m.completed_at = :at2 AND (length(m.measurement_number) < length(:num1)
-                OR (length(m.measurement_number) = length(:num2) AND m.measurement_number < :num3))))";
-            $params += ['at1' => $completedBefore['at'], 'at2' => $completedBefore['at'],
-                'num1' => $completedBefore['number'], 'num2' => $completedBefore['number'], 'num3' => $completedBefore['number']];
+            $sql .= ' AND m.completion_sequence < :sequence';
+            $params['sequence'] = $completedBefore;
         }
         $statement = $this->pdo->prepare($sql);
         $statement->execute($params);
@@ -151,11 +149,11 @@ final readonly class MeasurementRepository
     {
         $statement = $this->pdo->prepare("SELECT i.source_type, i.source_id, i.node_id, i.quantity, i.line_total, i.overrun_confirmed,
                 m.id AS measurement_id, m.measurement_number, m.title, m.measurement_date, m.service_from, m.service_to,
-                m.completed_at, m.correction_of_id, c.measurement_number AS corrected_number
+                m.completed_at, m.completion_sequence, m.correction_of_id, c.measurement_number AS corrected_number
             FROM measurement_items i JOIN measurements m ON m.id = i.measurement_id
             LEFT JOIN measurements c ON c.id = m.correction_of_id
             WHERE m.order_id = :order AND m.status = 'completed'
-            ORDER BY m.completed_at, length(m.measurement_number), m.measurement_number, i.sort_order");
+            ORDER BY m.completion_sequence, i.sort_order");
         $statement->execute(['order' => $orderId]);
         return $statement->fetchAll();
     }
@@ -164,18 +162,16 @@ final readonly class MeasurementRepository
      * Nettosummen der vor einem Aufmaß abgeschlossenen Aufmaße (gleiche Reihenfolge wie completedQuantities);
      * Grundlage des kumulierten Aufmaßstands, historisch unveränderlich.
      *
-     * @param array{at:string,number:string}|null $completedBefore
+     * @param int|null $completedBefore
      * @return list<string>
      */
-    public function completedNetTotals(string $orderId, ?string $excludeId = null, ?array $completedBefore = null): array
+    public function completedNetTotals(string $orderId, ?string $excludeId = null, ?int $completedBefore = null): array
     {
         $sql = "SELECT m.net_total FROM measurements m WHERE m.order_id = :order AND m.status = 'completed' AND m.id <> :exclude";
         $params = ['order' => $orderId, 'exclude' => $excludeId ?? ''];
         if ($completedBefore !== null) {
-            $sql .= " AND (m.completed_at < :at1 OR (m.completed_at = :at2 AND (length(m.measurement_number) < length(:num1)
-                OR (length(m.measurement_number) = length(:num2) AND m.measurement_number < :num3))))";
-            $params += ['at1' => $completedBefore['at'], 'at2' => $completedBefore['at'],
-                'num1' => $completedBefore['number'], 'num2' => $completedBefore['number'], 'num3' => $completedBefore['number']];
+            $sql .= ' AND m.completion_sequence < :sequence';
+            $params['sequence'] = $completedBefore;
         }
         $statement = $this->pdo->prepare($sql);
         $statement->execute($params);
@@ -252,7 +248,8 @@ final readonly class MeasurementRepository
     public function complete(string $id, int $version, string $number, string $netTotal, string $userId, string $completedAt, array $totals): bool
     {
         $statement = $this->pdo->prepare("UPDATE measurements SET status = 'completed', measurement_number = :number, net_total = :net_total,
-            completed_by_user_id = :user, completed_at = :completed_at, version = version + 1, updated_at = :completed_at
+            completed_by_user_id = :user, completed_at = :completed_at, version = version + 1, updated_at = :completed_at,
+            completion_sequence = (SELECT COALESCE(MAX(completion_sequence), 0) + 1 FROM measurements)
             WHERE id = :id AND version = :version AND status = 'draft'");
         $statement->execute(['number' => $number, 'net_total' => $netTotal, 'user' => $userId, 'completed_at' => $completedAt, 'id' => $id, 'version' => $version]);
         if ($statement->rowCount() !== 1) {

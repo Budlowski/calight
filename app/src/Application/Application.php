@@ -204,6 +204,15 @@ final readonly class Application
                 $message = 'Die Rapportleistung ist zwischenzeitlich bereits reserviert oder abgerechnet worden. Bitte die Seite neu laden.';
                 return Response::json(['error' => $message, 'details' => [$message]], 409);
             }
+            // Abrechnung aus Aufmaßen (Migration 0074): Doppelabrechnungsschutz je Position und Aufmaßbeitrag.
+            if (str_contains($exception->getMessage(), 'calight_position_overbilled') || str_contains($exception->getMessage(), 'calight_billing_share_invalid')) {
+                $message = 'Leistungen dieser Abrechnung sind zwischenzeitlich bereits reserviert, abgerechnet oder verändert worden. Es wurde nichts gespeichert. Bitte neu laden und die Mengen auf die verfügbaren Mengen kürzen.';
+                return Response::json(['error' => $message, 'details' => [$message], 'conflict' => true], 409);
+            }
+            if (str_contains($exception->getMessage(), 'calight_measurement_sequence_missing')) {
+                $message = 'Die Abschlussfolge eines Aufmaßes ist fest vergeben und kann nicht geändert werden.';
+                return Response::json(['error' => $message, 'details' => [$message]], 409);
+            }
             // Rechnungskorrekturen (Migration 0071): Korrektur- und Mengengrenzen, Belegbeziehungen, Dubletten.
             if (str_contains($exception->getMessage(), 'calight_billing_overcorrected')) {
                 $message = 'Der Beleg bzw. die Leistung ist zwischenzeitlich bereits korrigiert oder freigegeben worden. Bitte die Seite neu laden.';

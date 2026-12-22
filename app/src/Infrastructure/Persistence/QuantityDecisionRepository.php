@@ -70,7 +70,7 @@ final class QuantityDecisionRepository
     public function lastMeasurementId(string $orderId): ?string
     {
         $statement = $this->pdo->prepare("SELECT id FROM measurements WHERE order_id = :order AND status = 'completed'
-            ORDER BY completed_at DESC, length(measurement_number) DESC, measurement_number DESC LIMIT 1");
+            ORDER BY completion_sequence DESC LIMIT 1");
         $statement->execute(['order' => $orderId]);
         $id = $statement->fetchColumn();
         return $id === false ? null : (string) $id;
