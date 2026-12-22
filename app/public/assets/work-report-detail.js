@@ -219,30 +219,32 @@
       : `<span class="muted">Abrechnungsart: ${esc(modes[reportMode()] || "Nach Aufwand")}</span>`;
     if (!billing.length) {
       billingBox.innerHTML = '<p class="empty-state">Noch keine Abrechnungspositionen. Übernehmen Sie den Leistungsnachweis oder fügen Sie Positionen hinzu.</p>';
-    } else if (!editable) {
-      billingBox.innerHTML = `<div class="measurement-table-wrap"><table class="measurement-totals work-report-billing-table"><thead><tr><th>Art</th><th>Bezeichnung</th><th class="m-num">Menge</th><th class="m-num">Abrechenbar</th><th>Abrechnungsart</th><th>Einheit</th><th class="m-num">Einzelpreis</th><th class="m-num">Gesamt</th></tr></thead><tbody>${billing
-        .map((item) => {
-          const mode = item.billingMode || reportMode();
-          const billable = BILLABLE_MODES.includes(mode) ? (item.billableQuantity ?? item.quantity) : "0";
-          return `<tr><td>${esc(types[item.type] || item.type)}</td><td>${esc(item.description)}</td><td class="m-num">${display(item.quantity, 3)}</td><td class="m-num">${display(billable, 3)}</td><td>${esc(modes[mode] || mode)}${item.billingMode ? "" : ' <small class="muted">(Vorgabe)</small>'}</td><td>${esc(item.unit)}</td><td class="m-num">${format.money(item.unitPrice)}</td><td class="m-num">${money(lineTotal(item))}</td></tr>`;
-        }).join("")}</tbody></table></div>`;
     } else {
-      billingBox.innerHTML = billing.map((item, index) => `
-        <div class="work-report-row work-report-billing-row" data-billing-index="${index}">
-          <label><span class="field-label">Art</span><select data-billing-field="type">${Object.entries(types).map(([value, label]) => `<option value="${value}"${value === item.type ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label>
-          <label class="work-report-wide"><span class="field-label">Bezeichnung</span><input data-billing-field="description" maxlength="500" value="${esc(item.description)}"></label>
-          <label><span class="field-label">Menge</span><input data-billing-field="quantity" inputmode="decimal" value="${esc(inputValue(item.quantity))}"></label>
-          <label><span class="field-label">Einheit</span><input data-billing-field="unit" maxlength="20" value="${esc(item.unit)}"></label>
-          <label><span class="field-label">Einzelpreis €</span><input data-billing-field="unitPrice" inputmode="decimal" value="${esc(String(item.unitPrice).replace(".", ","))}" placeholder="0,00"></label>
-          <label><span class="field-label">Abrechnungsart</span><select data-billing-field="billingMode">${modeOptions(item.billingMode || "", true)}</select></label>
-          <label><span class="field-label">Abrechenbare Menge</span><input data-billing-field="billableQuantity" inputmode="decimal" value="${esc(inputValue(item.billableQuantity ?? ""))}" placeholder="= Menge" title="Leer = volle bewertete Menge; z. B. 4 von 6 h, Rest als Kulanz"></label>
-          <div class="work-report-line-total"><span class="field-label">Gesamt</span><strong data-line-total>${money(lineTotal(item))}</strong></div>
-          <div class="work-report-row-actions">
+      // Kompakte Tabelle (Phase 5.5.2.2): gleiche Spalten für Bearbeitung und Leseansicht.
+      const head = `<colgroup><col class="wr-col-type"><col><col class="wr-col-qty"><col class="wr-col-unit"><col class="wr-col-price"><col class="wr-col-mode"><col class="wr-col-qty"><col class="wr-col-total">${editable ? '<col class="wr-col-actions">' : ""}</colgroup>
+        <thead><tr><th>Art</th><th>Bezeichnung</th><th class="m-num">Menge</th><th>Einheit</th><th class="m-num">EP</th><th>Abrechnungsart</th><th class="m-num">Abrechenbare Menge</th><th class="m-num">Gesamt netto</th>${editable ? '<th><span class="visually-hidden">Aktionen</span></th>' : ""}</tr></thead>`;
+      const rows = billing.map((item, index) => {
+        const mode = item.billingMode || reportMode();
+        if (!editable) {
+          const billable = BILLABLE_MODES.includes(mode) ? (item.billableQuantity ?? item.quantity) : "0";
+          return `<tr><td>${esc(types[item.type] || item.type)}</td><td>${esc(item.description)}</td><td class="m-num">${display(item.quantity, 3)}</td><td>${esc(item.unit)}</td><td class="m-num">${format.money(item.unitPrice)}</td><td>${esc(modes[mode] || mode)}${item.billingMode ? "" : ' <small class="muted">(Vorgabe)</small>'}</td><td class="m-num">${display(billable, 3)}</td><td class="m-num">${money(lineTotal(item))}</td></tr>`;
+        }
+        return `<tr class="work-report-billing-row" data-billing-index="${index}">
+          <td><select data-billing-field="type" aria-label="Art">${Object.entries(types).map(([value, label]) => `<option value="${value}"${value === item.type ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></td>
+          <td><input data-billing-field="description" maxlength="500" aria-label="Bezeichnung" value="${esc(item.description)}"></td>
+          <td><input class="m-num" data-billing-field="quantity" inputmode="decimal" aria-label="Menge" value="${esc(inputValue(item.quantity))}"></td>
+          <td><input data-billing-field="unit" maxlength="20" aria-label="Einheit" value="${esc(item.unit)}"></td>
+          <td><input class="m-num" data-billing-field="unitPrice" inputmode="decimal" aria-label="Einzelpreis in Euro" value="${esc(String(item.unitPrice).replace(".", ","))}" placeholder="0,00"></td>
+          <td><select data-billing-field="billingMode" aria-label="Abrechnungsart">${modeOptions(item.billingMode || "", true)}</select></td>
+          <td><input class="m-num" data-billing-field="billableQuantity" inputmode="decimal" aria-label="Abrechenbare Menge" value="${esc(inputValue(item.billableQuantity ?? ""))}" placeholder="= Menge" title="Leer = volle bewertete Menge; z. B. 4 von 6 h, Rest als Kulanz"></td>
+          <td class="m-num"><strong data-line-total>${money(lineTotal(item))}</strong></td>
+          <td><div class="work-report-row-actions">
             <button class="icon-button" type="button" data-billing-move="-1" data-icon="arrow-up" title="Nach oben" aria-label="Position nach oben"${index === 0 ? " disabled" : ""}></button>
             <button class="icon-button" type="button" data-billing-move="1" data-icon="arrow-down" title="Nach unten" aria-label="Position nach unten"${index === billing.length - 1 ? " disabled" : ""}></button>
             <button class="icon-button icon-button-danger" type="button" data-billing-remove data-icon="trash" title="Position entfernen" aria-label="Position entfernen"></button>
-          </div>
-        </div>`).join("");
+          </div></td></tr>`;
+      }).join("");
+      billingBox.innerHTML = `<div class="measurement-table-wrap"><table class="measurement-totals work-report-billing-table${editable ? " is-editable" : ""}">${head}<tbody>${rows}</tbody></table></div>`;
     }
     renderBillingTotal();
   }
@@ -298,7 +300,7 @@
     billing.push({ type: "other", description: "", quantity: "1", unit: "psch", unitPrice: "", costItemId: null });
     setDirty("billing", true);
     renderBilling();
-    billingBox.querySelector(".work-report-billing-row:last-child [data-billing-field='description']")?.focus();
+    billingBox.querySelector("tr[data-billing-index]:last-child [data-billing-field='description']")?.focus();
   });
 
   // Vorschlag aus dem Leistungsnachweis: Stunden je Tätigkeitsart zusammengefasst, Material je Zeile.
@@ -377,7 +379,7 @@
     box.innerHTML = `<div class="step-section-heading"><div><h3>Abrechnung</h3><small>${B.reportBillingBadge(s)}</small></div>
         <div class="step-section-actions">
           ${s.permissions.allocate ? '<button class="button button-light button-small" type="button" data-action="allocate" data-icon="link">Rechnung zuordnen</button>' : ""}
-          ${s.permissions.create ? '<button class="button button-small" type="button" data-action="bill" data-icon="badge-euro">Abrechnung vorbereiten</button>' : ""}</div></div>
+          ${s.permissions.create ? '<button class="button button-small" type="button" data-action="bill" data-icon="badge-euro">Abrechnen</button>' : ""}</div></div>
       ${!s.orderId ? '<p class="notice">Ohne Auftrag: Für die Abrechnung den Rapport zuerst einem Auftrag zuordnen.</p>' : ""}
       ${s.reviewPending ? '<p class="notice notice-warning">Abrechnungsstand des Auftrags ungeprüft: Bitte zuerst bestehende Rechnungen klären (erfassen bzw. diesem Rapport zuordnen).</p>' : ""}
       ${s.correctionOfBilled ? `<p class="notice notice-warning">Korrektur zu bereits abgerechnetem Rapport ${esc(s.correctionOfBilled.numbers.join(", "))} (${esc(B.money(s.correctionOfBilled.amount))} netto). Nur die Differenz bewusst abrechnen.</p>` : ""}
@@ -449,7 +451,7 @@
     if (report.canCorrect) more.push('<button type="button" data-action="correct" data-icon="copy">Korrekturrapport anlegen</button>');
     if (office && report.canAssignOrder) more.push('<button type="button" data-action="assign-order" data-icon="clipboard-list">Auftrag zuordnen …</button>');
     // Phase 5.4: vollständig bewerteten Rapport direkt abrechnen (Entwurf ohne Zwischendialog).
-    if (office && billingState?.permissions.create) actions.unshift('<button class="button" type="button" data-action="bill" data-icon="badge-euro">Abrechnung vorbereiten</button>');
+    if (office && billingState?.permissions.create) actions.unshift('<button class="button" type="button" data-action="bill" data-icon="badge-euro">Abrechnen</button>');
     actions.push(menu("Weitere Aktionen", "menu", more));
     root.querySelector("[data-actions]").innerHTML = actions.join("");
 
@@ -679,8 +681,8 @@
       notifyBilling("Leistungsbewertung abgeschlossen.", "success");
     },
     async bill() {
-      await CalightBilling.billReports({ orderId: report.orderId, reportIds: [report.id], openDrafts: billingState?.openDrafts ?? [],
-        onDone: (created) => location.assign(CalightBilling.href(created)) });
+      // Gemeinsame Leistungsauswahl des Auftrags mit diesem Rapport vorausgewählt (Phase 5.5.2.2).
+      await CalightServices.open({ orderId: report.orderId, report: report.id });
     },
     async allocate() {
       await CalightBilling.allocationDialog({ orderId: report.orderId, reportId: report.id, onDone: () => { Calight.toast("Leistungen der Rechnung zugeordnet."); loadBillingState(); } });

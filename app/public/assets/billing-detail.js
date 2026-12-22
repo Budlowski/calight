@@ -154,7 +154,7 @@
     if (line.kind === "position" && line.origin) return positionLineRow(line);
     if (line.system) return systemLineRow(line);
     const progress = line.kind === "progress_amount";
-    // Rapportleistungen entstehen nur über „Rapporte übernehmen“, nie durch Umstellen der Art.
+    // Rapportleistungen entstehen nur über „Leistungen übernehmen“, nie durch Umstellen der Art.
     const entries = Object.entries(kinds).filter(([key]) => key !== "work_report_item" && key !== "position");
     const kind = entries.length > 1
       ? `<select name="kind" class="billing-kind-select" aria-label="Art">${entries.map(([key, label]) => `<option value="${esc(key)}"${key === line.kind ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>`
@@ -393,8 +393,7 @@
         <button class="icon-button" type="button" data-groups-expand data-icon="chevrons-down" title="Alle Titel ausklappen" aria-label="Alle Titel ausklappen"></button>
         <button class="icon-button" type="button" data-groups-collapse data-icon="chevrons-up" title="Alle Titel einklappen" aria-label="Alle Titel einklappen"></button>
         <button class="button button-light button-small" type="button" data-add-line data-icon="plus">Position hinzufügen</button>
-        ${p.addPositions ? `<button class="button button-light button-small" type="button" data-services-open data-services-order="${esc(billing.order.id)}" data-services-billing="${esc(id)}" data-services-version="${esc(billing.version)}" data-services-mode="measurements" data-icon="ruler">Aufmaßleistungen übernehmen</button>` : ""}
-        ${p.addWorkReports ? '<button class="button button-light button-small" type="button" data-add-reports data-icon="clipboard-check">Rapporte übernehmen</button>' : ""}
+        ${p.addPositions || p.addWorkReports ? `<button class="button button-light button-small" type="button" data-services-open data-services-order="${esc(billing.order.id)}" data-services-billing="${esc(id)}" data-services-version="${esc(billing.version)}" data-icon="badge-euro">Leistungen übernehmen</button>` : ""}
       </div>`;
     container.innerHTML = `<form class="form-stack billing-editor" id="billing-draft" data-draft novalidate>
       <div class="measurement-table-wrap billing-lines-wrap"><table class="measurement-totals billing-lines-table billing-lines-edit">
@@ -855,6 +854,27 @@
       event.returnValue = "";
     }
   });
+  // Interne Navigation (Links der Anwendung) bei ungespeicherten Änderungen mit eigenem Dialog absichern;
+  // externe Fenster und Downloads bleiben unberührt, Schließen/Neuladen deckt „beforeunload“ ab.
+  document.addEventListener("click", async (event) => {
+    const link = event.target.closest?.("a[href]");
+    if (!dirty || !link || link.target === "_blank" || link.hasAttribute("download") || event.defaultPrevented
+      || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const url = new URL(link.href, location.href);
+    if (url.origin !== location.origin || (url.pathname === location.pathname && url.hash)) return;
+    event.preventDefault();
+    const choice = await CalightModal.open({
+      title: "Ungespeicherte Änderungen",
+      content: "Der Abrechnungsentwurf enthält ungespeicherte Änderungen.",
+      actions: [{ label: "Abbrechen", value: null }, { label: "Verwerfen", value: "discard" }, { label: "Speichern und weiter", value: "save", primary: true }],
+    });
+    if (!choice) return;
+    if (choice === "save") {
+      try { await save({ quiet: true }); } catch (exception) { showDraftError(exception); return; }
+    }
+    setDirty(false);
+    location.href = url.href;
+  }, true);
   document.addEventListener("calight:billing-reload", () => reload().catch(fail));
   reload().catch(fail);
 })();
