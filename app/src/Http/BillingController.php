@@ -70,6 +70,7 @@ final readonly class BillingController
         // Nachträgliche Leistungszuordnung zu einer erfassten Rechnung und begründete Aufhebung (Gegenbuchung).
         $router->add('POST', '/api/billings/{id}/allocations', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->allocate($parameters['id'], $data, $this->actor())));
         $router->add('POST', '/api/billings/{id}/allocations/{allocation}/reverse', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->reverseAllocation($parameters['id'], $parameters['allocation'], $data, $this->actor())));
+        $router->add('POST', '/api/billings/{id}/assignment', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->completeAssignment($parameters['id'], $data, $this->actor())));
         $router->add('POST', '/api/billings/{id}/files', fn (Request $request, array $parameters): Response => $this->event($request, function (array $data, ?array $upload) use ($parameters): array {
             return $this->service->addFile($parameters['id'], $data, $upload ?? throw new OrderValidationException(['Bitte eine Datei auswählen.']), $this->actor());
         }, 201));

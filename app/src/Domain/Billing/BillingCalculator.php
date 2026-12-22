@@ -152,6 +152,7 @@ final class BillingCalculator
         $settled = $zero;
         $openDifference = $zero;
         $unclassified = $zero;
+        $additional = $zero;
         $counts = ['draft' => 0, 'prepared' => 0, 'booked' => 0, 'discarded' => 0, 'progress' => 0, 'unassigned' => 0, 'difference' => 0, 'unknown' => 0,
             'unclassified' => 0, 'corrections' => 0, 'cancelled' => 0, 'corrected' => 0, 'writeOffs' => 0, 'invoices' => 0];
         foreach ($billings as $billing) {
@@ -262,6 +263,29 @@ final class BillingCalculator
                 $unassigned = $unassigned->plus($assignment['unassignedNetTotal']);
                 $counts['unassigned']++;
             }
+            // Phase 5.5.4: Abweichung einer vollständigen Leistungszuordnung vom Rechnungsbetrag – gleiche Einordnung
+            // wie die Abweichung vom vorbereiteten Betrag (D14); ein bestätigter Mehrerlös erhöht die Prognose.
+            if ($assignment['key'] === 'full' && $kind !== 'progress') {
+                $difference = BigDecimal::of($assignment['differenceNetTotal']);
+                if ($difference->isNegative()) {
+                    $counts['difference']++;
+                    $deviation = $deviation->plus($difference);
+                    $gap = $difference->negated();
+                    $differenceKind = (string) ($billing['difference_kind'] ?? '');
+                    if (in_array($differenceKind, self::DIFFERENCE_REDUCTION, true)) {
+                        $reduction = $reduction->plus($gap);
+                    } elseif (in_array($differenceKind, self::DIFFERENCE_SETTLED, true)) {
+                        $settled = $settled->plus($gap);
+                    } elseif ($differenceKind === 'partial') {
+                        $openDifference = $openDifference->plus($gap);
+                    } else {
+                        $unclassified = $unclassified->plus($gap);
+                        $counts['unclassified']++;
+                    }
+                } elseif ($difference->isPositive() && $assignment['completed']) {
+                    $additional = $additional->plus($difference);
+                }
+            }
         }
 
         // Datenstand: vollständig, wenn der Auftrag nach Einführung angelegt oder ausdrücklich geprüft wurde.
@@ -299,6 +323,8 @@ final class BillingCalculator
             'settledDifferenceNetTotal' => Decimal::money($settled),
             'openDifferenceNetTotal' => Decimal::money($openDifference),
             'unclassifiedDifferenceNetTotal' => Decimal::money($unclassified),
+            // Phase 5.5.4: bestätigter Rechnungsbetrag über dem zugeordneten Leistungswert (separat berechnete Leistungen o. Ä.).
+            'additionalRevenueNetTotal' => Decimal::money($additional),
             // Summe der begründeten Abweichungen erfasster Rechnungen von ihrem vorbereiteten Betrag (8.6).
             // Ein gewährter Nachlass mindert den berechneten Betrag und erhöht damit den rechnerischen
             // Restwert; er wird nicht als offene Leistung gedeutet, sondern hier gesondert ausgewiesen.
@@ -355,26 +381,43 @@ final class BillingCalculator
      * fehlende Zuordnung. Abschläge (Betragsabrechnung), Korrekturbelege, Ausbuchungen und stornierte
      * Belege benötigen keine Leistungszuordnung.
      *
+     * Phase 5.5.4: Ob eine Zuordnung vollständig ist, entscheidet nicht allein die Gleichheit zweier Beträge.
+     * Liegt der zugeordnete Wert unter dem Rechnungsbetrag, bleibt die Zuordnung offen, bis der Anwender sie
+     * ausdrücklich als vollständig bestätigt (assignment_completed_at); erst dann gilt der Unterschied als
+     * Mehrerlös (z. B. separat berechnete Leistungen). Liegt er darüber, ist die Zuordnung vollständig und der
+     * Unterschied eine Abweichung, die über die Differenzarten eingeordnet wird – nie automatisch als Nachlass.
+     * Eine bestätigte Rechnung ohne jede Zuordnung benötigt keine Leistungszuordnung.
+     *
      * @param array<string,mixed> $billing
-     * @return array{key:string,label:string,unassignedNetTotal:string,assignedNetTotal:string}
+     * @return array{key:string,label:string,unassignedNetTotal:string,assignedNetTotal:string,differenceNetTotal:string,completed:bool}
      */
     public static function assignment(array $billing, string $unassignedLines, string $allocated, bool $cancelled): array
     {
         $applicable = ($billing['status'] ?? null) === 'booked' && in_array((string) $billing['kind'], self::BASE_KINDS, true)
             && $billing['kind'] !== 'progress' && !$cancelled;
         $basis = BigDecimal::of($unassignedLines === '' ? '0' : $unassignedLines);
-        if (!$applicable || !$basis->isPositive()) {
-            return ['key' => 'not_applicable', 'label' => '', 'unassignedNetTotal' => '0.00', 'assignedNetTotal' => Decimal::money(BigDecimal::of($allocated === '' ? '0' : $allocated))];
-        }
         $assigned = BigDecimal::of($allocated === '' ? '0' : $allocated);
+        $completed = ($billing['assignment_completed_at'] ?? null) !== null;
+        if (!$applicable || !$basis->isPositive()) {
+            return ['key' => 'not_applicable', 'label' => '', 'unassignedNetTotal' => '0.00', 'assignedNetTotal' => Decimal::money($assigned), 'differenceNetTotal' => '0.00', 'completed' => false];
+        }
         $assigned = $assigned->isNegative() ? BigDecimal::zero() : $assigned;
         $open = $basis->minus($assigned);
-        if (!$open->isPositive()) {
-            return ['key' => 'full', 'label' => 'Vollständig zugeordnet', 'unassignedNetTotal' => '0.00', 'assignedNetTotal' => Decimal::money($assigned)];
+        // Differenz Rechnungsbetrag − zugeordneter Leistungswert (positiv: Mehrerlös, negativ: Abweichung nach unten).
+        $difference = Decimal::money($open);
+        if ($completed && !$assigned->isPositive()) {
+            return ['key' => 'not_required', 'label' => 'Keine Leistungszuordnung erforderlich', 'unassignedNetTotal' => '0.00', 'assignedNetTotal' => '0.00',
+                'differenceNetTotal' => $difference, 'completed' => true];
+        }
+        if ($completed || !$open->isPositive()) {
+            return ['key' => 'full', 'label' => $open->isZero() ? 'Vollständig zugeordnet' : 'Vollständig zugeordnet · Abweichung', 'unassignedNetTotal' => '0.00',
+                'assignedNetTotal' => Decimal::money($assigned), 'differenceNetTotal' => $difference, 'completed' => $completed];
         }
         return $assigned->isPositive()
-            ? ['key' => 'partial', 'label' => 'Teilweise zugeordnet', 'unassignedNetTotal' => Decimal::money($open), 'assignedNetTotal' => Decimal::money($assigned)]
-            : ['key' => 'none', 'label' => 'Ohne Leistungszuordnung', 'unassignedNetTotal' => Decimal::money($open), 'assignedNetTotal' => '0.00'];
+            ? ['key' => 'partial', 'label' => 'Teilweise zugeordnet', 'unassignedNetTotal' => Decimal::money($open), 'assignedNetTotal' => Decimal::money($assigned),
+                'differenceNetTotal' => $difference, 'completed' => false]
+            : ['key' => 'none', 'label' => 'Ohne Leistungszuordnung', 'unassignedNetTotal' => Decimal::money($open), 'assignedNetTotal' => '0.00',
+                'differenceNetTotal' => $difference, 'completed' => false];
     }
 
     /** Summe der gebuchten Zeilen „Betrag ohne Leistungszuordnung“ eines Belegs. @param list<array<string,mixed>> $lines */

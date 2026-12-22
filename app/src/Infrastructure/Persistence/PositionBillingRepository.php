@@ -18,7 +18,9 @@ final class PositionBillingRepository
 
     /**
      * Positionszeilen, Nachlasszeilen je Quelle und Positionsfreigaben aller Belege eines Auftrags.
-     * Freigaben erscheinen als Zeilen mit Richtung 'release'/'rebill' (Status „gebucht“).
+     * Freigaben erscheinen als Zeilen mit Richtung 'release'/'rebill' (Status „gebucht“). Nachträgliche
+     * Positionszuordnungen (Phase 5.5.4) erscheinen wie gebuchte Belegzeilen (Aufheben als 'release'),
+     * ihr anteiliger Nachlass als Nachlasszeile der Quelle.
      *
      * @return list<array<string,mixed>>
      */
@@ -37,13 +39,27 @@ final class PositionBillingRepository
                 r.quantity_decision_id, NULL, r.quantity, r.unit_price, r.amount, CASE s.kind WHEN 'write_off' THEN 'not_charged' ELSE 'billed' END, '',
                 r.direction, r.discount_amount
             FROM billing_releases r JOIN billings s ON s.id = r.source_billing_id
-            WHERE r.order_id = :order2 AND r.target_kind = 'position'");
-        $statement->execute(['order' => $orderId, 'order2' => $orderId]);
+            WHERE r.order_id = :order2 AND r.target_kind = 'position'
+            UNION ALL
+            SELECT a.id, a.billing_id, 'booked', b.kind, b.billing_number, b.title, 'position', 0,
+                a.target_source_type || ':' || a.target_source_id || ':' || a.target_node_id, NULL,
+                a.quantity_decision_id, a.pricing_basis, a.quantity, a.unit_price, a.amount, 'billed', a.description,
+                CASE a.direction WHEN 'reverse' THEN 'release' ELSE 'consume' END, '0.00'
+            FROM billing_position_allocations a JOIN billings b ON b.id = a.billing_id
+            WHERE a.order_id = :order3
+            UNION ALL
+            SELECT 'd:' || a.id, a.billing_id, 'booked', b.kind, b.billing_number, b.title, 'amount_correction', 0, NULL,
+                a.target_source_type || ':' || a.target_source_id, NULL, NULL, NULL, NULL,
+                CASE a.direction WHEN 'reverse' THEN printf('%.2f', -CAST(a.discount_amount AS REAL)) ELSE a.discount_amount END, 'billed', '', 'consume', '0.00'
+            FROM billing_position_allocations a JOIN billings b ON b.id = a.billing_id
+            WHERE a.order_id = :order4 AND CAST(a.discount_amount AS REAL) <> 0");
+        $statement->execute(['order' => $orderId, 'order2' => $orderId, 'order3' => $orderId, 'order4' => $orderId]);
         return $statement->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /**
-     * Aufmaßanteile des Auftrags (Zeilen und Freigaben).
+     * Aufmaßanteile des Auftrags (Zeilen, Freigaben und nachträgliche Positionszuordnungen; eine
+     * Zuordnung ist zugleich ihr eigener Anteil, das Aufheben ein freigebender Anteil).
      *
      * @return list<array<string,mixed>>
      */
@@ -52,8 +68,13 @@ final class PositionBillingRepository
         $statement = $this->pdo->prepare("SELECT s.id, s.billing_line_id AS line_id, s.release_id, r.direction, s.measurement_id AS root_id,
                 s.source_type || ':' || s.source_id || ':' || s.node_id AS key, s.quantity
             FROM billing_measurement_shares s LEFT JOIN billing_releases r ON r.id = s.release_id
-            WHERE s.order_id = :order ORDER BY s.rowid");
-        $statement->execute(['order' => $orderId]);
+            WHERE s.order_id = :order
+            UNION ALL
+            SELECT a.id, CASE a.direction WHEN 'allocate' THEN a.id END, CASE a.direction WHEN 'reverse' THEN a.id END,
+                CASE a.direction WHEN 'reverse' THEN 'release' END, a.measurement_id,
+                a.target_source_type || ':' || a.target_source_id || ':' || a.target_node_id, a.quantity
+            FROM billing_position_allocations a WHERE a.order_id = :order2 AND a.measurement_id IS NOT NULL");
+        $statement->execute(['order' => $orderId, 'order2' => $orderId]);
         return $statement->fetchAll(PDO::FETCH_ASSOC);
     }
 
@@ -120,8 +141,14 @@ final class PositionBillingRepository
                     CASE r.direction WHEN 'rebill' THEN '-' || r.amount ELSE r.amount END,
                     CASE r.direction WHEN 'rebill' THEN '-' || r.discount_amount ELSE r.discount_amount END, r.unit_price, NULL, NULL, 1000000, NULL
                 FROM billing_releases r WHERE r.source_billing_id = :b AND r.target_kind = 'position'
+                UNION ALL
+                SELECT a.target_source_type, a.target_source_id, a.target_node_id, a.quantity_decision_id, 'consumed',
+                    CASE a.direction WHEN 'reverse' THEN '-' || a.quantity ELSE a.quantity END,
+                    CASE a.direction WHEN 'reverse' THEN '-' || a.amount ELSE a.amount END,
+                    '0.00', a.unit_price, a.unit, a.description, 500000, a.pricing_basis
+                FROM billing_position_allocations a WHERE a.billing_id = :c
             ) ORDER BY sort_order");
-        $statement->execute(['a' => $billingId, 'b' => $billingId]);
+        $statement->execute(['a' => $billingId, 'b' => $billingId, 'c' => $billingId]);
         return $statement->fetchAll(PDO::FETCH_ASSOC);
     }
 
@@ -140,10 +167,14 @@ final class PositionBillingRepository
                 SELECT s.measurement_id, s.source_type || ':' || s.source_id || ':' || s.node_id, r.quantity_decision_id,
                     CASE r.direction WHEN 'release' THEN -CAST(s.quantity AS REAL) ELSE CAST(s.quantity AS REAL) END
                 FROM billing_measurement_shares s JOIN billing_releases r ON r.id = s.release_id WHERE r.source_billing_id = :b
+                UNION ALL
+                SELECT a.measurement_id, a.target_source_type || ':' || a.target_source_id || ':' || a.target_node_id, a.quantity_decision_id,
+                    CASE a.direction WHEN 'reverse' THEN -CAST(a.quantity AS REAL) ELSE CAST(a.quantity AS REAL) END
+                FROM billing_position_allocations a WHERE a.billing_id = :c AND a.measurement_id IS NOT NULL
             ) x JOIN measurements m ON m.id = x.measurement_id
             GROUP BY x.measurement_id, x.key, x.decision_id HAVING SUM(x.quantity) > 0.0005
             ORDER BY m.completion_sequence DESC");
-        $statement->execute(['a' => $billingId, 'b' => $billingId]);
+        $statement->execute(['a' => $billingId, 'b' => $billingId, 'c' => $billingId]);
         return $statement->fetchAll(PDO::FETCH_ASSOC);
     }
 
@@ -166,8 +197,13 @@ final class PositionBillingRepository
                     CASE r.direction WHEN 'release' THEN -CAST(r.discount_amount AS REAL) ELSE CAST(r.discount_amount AS REAL) END,
                     CASE r.direction WHEN 'release' THEN -CAST(r.amount AS REAL) ELSE CAST(r.amount AS REAL) END
                 FROM billing_releases r WHERE r.source_billing_id = :c AND r.target_kind = 'position'
+                UNION ALL
+                SELECT a.target_source_type || ':' || a.target_source_id,
+                    CASE a.direction WHEN 'reverse' THEN -CAST(a.discount_amount AS REAL) ELSE CAST(a.discount_amount AS REAL) END,
+                    CASE a.direction WHEN 'reverse' THEN -CAST(a.amount AS REAL) ELSE CAST(a.amount AS REAL) END
+                FROM billing_position_allocations a WHERE a.billing_id = :d
             ) GROUP BY source_key");
-        $statement->execute(['a' => $billingId, 'b' => $billingId, 'c' => $billingId]);
+        $statement->execute(['a' => $billingId, 'b' => $billingId, 'c' => $billingId, 'd' => $billingId]);
         $result = [];
         foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $result[(string) $row['source_key']] = ['discount' => sprintf('%.2f', (float) $row['discount']), 'value' => sprintf('%.2f', (float) $row['value'])];
@@ -221,6 +257,8 @@ final class PositionBillingRepository
             WHERE b.order_id = :order AND b.status = 'booked' AND b.kind IN ('invoice', 'partial', 'final', 'replacement')
                 AND NOT EXISTS (SELECT 1 FROM billing_lines l WHERE l.billing_id = b.id AND l.line_kind IN ('position', 'work_report_item') AND l.effect = 'billed')
                 AND NOT EXISTS (SELECT 1 FROM billing_allocations a WHERE a.billing_id = b.id)
+                AND NOT EXISTS (SELECT 1 FROM billing_position_allocations a WHERE a.billing_id = b.id)
+                AND b.assignment_completed_at IS NULL
                 AND NOT EXISTS (SELECT 1 FROM billings c WHERE c.related_billing_id = b.id AND c.kind = 'cancellation' AND c.status = 'booked')
             ORDER BY b.external_date, b.external_number");
         $statement->execute(['order' => $orderId]);
@@ -248,12 +286,59 @@ final class PositionBillingRepository
                 SELECT s.measurement_id, 'booked', CASE r.direction WHEN 'release' THEN -CAST(s.quantity AS REAL) ELSE CAST(s.quantity AS REAL) END
                 FROM billing_measurement_shares s JOIN billing_releases r ON r.id = s.release_id
                 WHERE s.measurement_id IN ({$marks})
+                UNION ALL
+                SELECT a.measurement_id, 'booked', CASE a.direction WHEN 'reverse' THEN -CAST(a.quantity AS REAL) ELSE CAST(a.quantity AS REAL) END
+                FROM billing_position_allocations a WHERE a.measurement_id IN ({$marks})
             ) GROUP BY measurement_id, status");
-        $statement->execute([...$measurementIds, ...$measurementIds]);
+        $statement->execute([...$measurementIds, ...$measurementIds, ...$measurementIds]);
         $result = [];
         foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $result[(string) $row['measurement_id']][$row['status'] === 'prepared' ? 'reserved' : 'billed'] = (string) $row['quantity'];
         }
         return $result;
+    }
+    /** @param array<string,mixed> $row */
+    public function insertAllocation(array $row): void
+    {
+        $columns = ['id', 'billing_id', 'order_id', 'target_source_type', 'target_source_id', 'target_node_id', 'quantity_decision_id', 'pricing_basis', 'measurement_id',
+            'direction', 'reverses_allocation_id', 'quantity', 'unit_price', 'amount', 'discount_amount', 'description', 'unit', 'reason', 'user_id', 'created_at'];
+        $this->pdo->prepare('INSERT INTO billing_position_allocations (' . implode(', ', $columns) . ') VALUES (:' . implode(', :', $columns) . ')')
+            ->execute(array_intersect_key($row, array_flip($columns)));
+    }
+
+    /** Eine Positionszuordnung mit Kennzeichen, ob sie bereits aufgehoben ist. @return array<string,mixed>|null */
+    public function allocation(string $id): ?array
+    {
+        $statement = $this->pdo->prepare("SELECT a.*, EXISTS (SELECT 1 FROM billing_position_allocations r WHERE r.reverses_allocation_id = a.id) AS reversed
+            FROM billing_position_allocations a WHERE a.id = :id");
+        $statement->execute(['id' => $id]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        return $row === false ? null : $row;
+    }
+
+    /**
+     * Positionszuordnungen eines Belegs (mit Aufmaß, Benutzer und Aufhebung) für den Leistungsnachweis.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function allocationsForBilling(string $billingId): array
+    {
+        $statement = $this->pdo->prepare("SELECT a.*, u.display_name AS user_name, m.measurement_number, m.title AS measurement_title, m.measurement_date,
+                m.service_from AS measurement_service_from, m.service_to AS measurement_service_to, m.net_total AS measurement_net_total,
+                (SELECT r.id FROM billing_position_allocations r WHERE r.reverses_allocation_id = a.id) AS reversed_by
+            FROM billing_position_allocations a LEFT JOIN users u ON u.id = a.user_id LEFT JOIN measurements m ON m.id = a.measurement_id
+            WHERE a.billing_id = :billing ORDER BY m.completion_sequence, a.created_at, a.rowid");
+        $statement->execute(['billing' => $billingId]);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** Zugeordnete Positionswerte (Betrag + anteiliger Nachlass, netto nach Aufhebungen) je Beleg eines Auftrags. @return array<string,string> */
+    public function allocatedByBilling(string $orderId): array
+    {
+        $statement = $this->pdo->prepare("SELECT billing_id, printf('%.2f', SUM(CASE direction WHEN 'reverse' THEN -1 ELSE 1 END
+                * (CAST(amount AS REAL) + CAST(discount_amount AS REAL)))) AS total
+            FROM billing_position_allocations WHERE order_id = :order GROUP BY billing_id");
+        $statement->execute(['order' => $orderId]);
+        return array_map('strval', $statement->fetchAll(PDO::FETCH_KEY_PAIR));
     }
 }

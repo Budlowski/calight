@@ -30,7 +30,7 @@ final class ConfidentialDataFilter
         // Auftragsprognose inkl. Rapporten (Phase 5.5.2.3).
         'forecastAmount', 'orderForecastValue',
         // Erlösprognose und Freigabewerte (Phase 5.5.3).
-        'forecast', 'deductionValue', 'performanceValue', 'reportValue', 'releasedValue', 'discountAmount',
+        'forecast', 'deductionValue', 'performanceValue', 'reportValue', 'releasedValue', 'discountAmount', 'additionalValue', 'waivedValue', 'unassignedValue', 'differenceNetTotal', 'additionalRevenueNetTotal', 'allocatedNetTotal',
     ];
 
     /** @param array<string,mixed> $data @return array<string,mixed> */

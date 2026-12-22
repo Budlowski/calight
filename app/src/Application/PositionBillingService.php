@@ -399,7 +399,9 @@ final class PositionBillingService
             $available = $state->potAvailable($potKey);
             if ($pot === null || $quantity->isGreaterThan($available)) {
                 $key = $pot['key'] ?? explode('#', $potKey)[0];
+                // Art (Phase 5.5.4, 13.1): kürzen, solange noch Menge verfügbar ist; sonst nicht mehr verfügbar.
                 $result[] = ['key' => $key, 'pot' => $potKey, 'available' => self::quantity($available),
+                    'type' => $pot !== null && $available->isPositive() ? 'shorten' : 'unavailable',
                     'message' => $this->positionLabel($context, $key) . ': verfügbar inzwischen ' . self::format($available) . ' ' . ($pot['unit'] ?? '')
                         . ' statt ' . self::format($quantity) . ' ' . ($pot['unit'] ?? '') . '.'];
             }
@@ -408,7 +410,8 @@ final class PositionBillingService
             $available = $state->segmentAvailable($segmentId);
             if ($quantity->isGreaterThan($available)) {
                 $key = explode('|', $segmentId)[1] ?? '';
-                $result[] = ['key' => $key, 'pot' => (string) (explode('|', $segmentId)[2] ?? ''), 'available' => self::quantity($available),
+                // Aufmaßanteil anderweitig gebunden: Zuordnung neu übernehmen (Anteile werden dabei neu ermittelt).
+                $result[] = ['key' => $key, 'pot' => (string) (explode('|', $segmentId)[2] ?? ''), 'available' => self::quantity($available), 'type' => 'missing',
                     'message' => $this->positionLabel($context, $key) . ': Ein Aufmaßanteil ist inzwischen anderweitig reserviert oder abgerechnet.'];
             }
         }
@@ -450,6 +453,9 @@ final class PositionBillingService
         return [
             'key' => $key, 'number' => $position['number'] ?? '', 'shortText' => $position['shortText'] ?? '', 'unitPrice' => $position['unitPrice'] ?? null,
             'sourceKey' => $sourceKey, 'sourceLabel' => $context['sourceLabels'][$sourceKey] ?? '', 'titles' => $context['titles'][$key] ?? [],
+            // Reihenfolge im Leistungsverzeichnis (Grundlagen und Titel nacheinander), damit jeder Titel im Editor genau
+            // einmal erscheint, auch wenn Leistungen später ergänzt wurden (Phase 5.5.4, Abschnitt 22).
+            'lvOrder' => self::lvOrder($context)[$key] ?? PHP_INT_MAX,
             'basis' => $line['pricing_basis'], 'basisLabel' => PositionBillingState::BASIS_LABELS[$line['pricing_basis'] ?? 'measured'] ?? '',
             'potLabel' => $pot !== null ? $this->potLabel($pot) : 'Preisgrundlage nicht mehr wirksam',
             'decision' => $decision, 'measurements' => $measurements, 'missing' => $position === null,
@@ -654,6 +660,12 @@ final class PositionBillingService
      * @param list<array<string,mixed>> $sources
      * @return array<string,list<string>>
      */
+    /** @param array<string,mixed> $context @return array<string,int> */
+    private static function lvOrder(array $context): array
+    {
+        return array_flip(array_map('strval', array_keys($context['titles'] ?? [])));
+    }
+
     private function titles(array $sources): array
     {
         $result = [];

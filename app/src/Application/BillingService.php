@@ -155,19 +155,20 @@ final readonly class BillingService
         $recipient = $this->recipientView($row);
         $allocations = $this->reportBilling->allocationsForBilling($id);
         $sources = $this->lineSources($lines, $allocations);
-        $allocated = BigDecimal::zero();
-        foreach ($allocations as $allocation) {
-            $allocated = $allocation['direction'] === 'reverse' ? $allocated->minus((string) $allocation['amount']) : $allocated->plus((string) $allocation['amount']);
-        }
+        $positionAllocations = $this->positionRepository->allocationsForBilling($id);
+        $allocated = $this->allocatedValue($id);
         $reportNumbers = array_column($sources['reports'], 'number', 'id');
         $correction = $this->correctionView($row, $lines, $order, $writable, ($actor['role'] ?? '') === 'admin');
+        // Phase 5.5.4: nachträglich zuordnen nur an Rechnungen mit Betrag ohne Leistungszuordnung, solange nicht bestätigt.
+        $assignmentApplicable = ($item['assignment']['key'] ?? 'not_applicable') !== 'not_applicable';
         $mayAllocate = $writable && $row['status'] === 'booked' && in_array($row['kind'], BillingCalculator::BASE_KINDS, true) && $row['order_id'] !== null
-            && $correction['state']['key'] !== 'cancelled';
+            && $correction['state']['key'] !== 'cancelled' && $assignmentApplicable && $row['assignment_completed_at'] === null;
         // Phase 5.5.2: Herkunft der Positionszeilen (Vertragsposition, Aufmaße, Preisgrundlage) und Konflikte im Entwurf.
         $origins = [];
         $positionConflicts = [];
         $measurementEvidence = [];
-        if ($this->positions !== null && $order !== null && array_filter($lines, static fn (array $line): bool => $line['line_kind'] === 'position' && $line['effect'] === 'billed') !== []) {
+        if ($this->positions !== null && $order !== null && (array_filter($lines, static fn (array $line): bool => $line['line_kind'] === 'position' && $line['effect'] === 'billed') !== []
+            || $positionAllocations !== [])) {
             $context = $this->positions->context((string) $order['id'], $actor);
             $shares = $this->positionRepository->sharesForBilling($id);
             foreach ($lines as $line) {
@@ -175,12 +176,13 @@ final readonly class BillingService
                     $origins[(string) $line['id']] = $this->positions->origin($context, $line, $shares[(string) $line['id']] ?? []);
                 }
             }
-            $measurementEvidence = self::measurementEvidence($lines, $shares, $origins);
+            $measurementEvidence = self::measurementEvidence($lines, $shares, $origins, $positionAllocations, $writable && $orderOpen);
             if ($row['status'] === 'draft') {
                 $positionConflicts = $this->positions->conflicts($context, $this->positions->workingLines($lines, $shares));
                 foreach ($lines as $line) {
                     if (($line['pricing_basis'] ?? null) === 'measured' && ($shares[(string) $line['id']] ?? []) === []) {
-                        $positionConflicts[] = ['key' => null, 'available' => null, 'message' => 'Position „' . $line['description'] . '“ hat keine Aufmaßzuordnung; bitte entfernen und neu übernehmen.'];
+                        $positionConflicts[] = ['key' => null, 'lineId' => (string) $line['id'], 'available' => null, 'type' => 'missing',
+                            'message' => 'Position „' . $line['description'] . '“ hat keine Aufmaßzuordnung; bitte entfernen und neu übernehmen.'];
                     }
                 }
             }
@@ -239,11 +241,12 @@ final readonly class BillingService
             'evidence' => $this->evidence($lines, $allocations, $sources['reports'], $writable && $orderOpen),
             'assignmentSummary' => $this->assignmentSummary($row, $lines, $allocated),
             'allocation' => $mayAllocate ? $this->allocationAvailability((string) $row['order_id']) : ['available' => false, 'hint' => ''],
+            'assignmentCompleted' => $row['assignment_completed_at'] !== null ? ['at' => $row['assignment_completed_at'], 'userName' => $this->userName($row['assignment_completed_by_user_id'] ?? null)] : null,
             // Phase 5.3: Korrekturstand, Belegbeziehungen, Freigaben und mögliche Korrekturvorgänge.
             'correction' => $correction,
             'reasonCode' => $row['reason_code'],
             'lineKinds' => array_intersect_key(self::LINE_LABELS, array_flip(self::EDITOR_LINES[$row['kind']] ?? [])),
-            'events' => $this->eventsView($id, $row, $correction),
+            'events' => $this->eventsView($id, $row, $correction, $allocations, $positionAllocations),
             'files' => array_map(fn (array $file): array => $this->fileView($id, $file), $this->billings->files($id)),
             'order' => $order === null ? null : [
                 'id' => $order['id'], 'number' => $order['order_number'], 'title' => $order['title'], 'status' => $order['status'],
@@ -264,6 +267,9 @@ final readonly class BillingService
                 'addWorkReports' => $writable && $row['status'] === 'draft' && $orderOpen && in_array($row['kind'], ['invoice', 'partial'], true),
                 'addPositions' => $writable && $row['status'] === 'draft' && $orderOpen && $isOfferOrder && $this->positions !== null && in_array($row['kind'], ['invoice', 'partial'], true),
                 'allocate' => $mayAllocate,
+                // Phase 5.5.4: Leistungszuordnung bewusst als vollständig bestätigen bzw. wieder öffnen (auch Einordnung der Abweichung).
+                'completeAssignment' => $writable && $assignmentApplicable && $row['assignment_completed_at'] === null && $correction['state']['key'] !== 'cancelled',
+                'reopenAssignment' => $writable && $assignmentApplicable && $row['assignment_completed_at'] !== null,
                 // Aufheben einer Zuordnung gibt Leistung frei: nur bei offener Abrechnung (Phase 5.3.1).
                 'reverseAllocation' => $writable && $orderOpen,
                 // Differenz zum vorbereiteten Betrag (nachträglich) einordnen.
@@ -367,12 +373,23 @@ final readonly class BillingService
             return null;
         }
         $reportValue = ($reports['reports'] ?? []) !== [] ? (string) ($reports['totals']['forecastAmount'] ?? '0.00') : '0.00';
-        $deductions = BigDecimal::of((string) $summary['reductionNetTotal'])->plus((string) $summary['settledDifferenceNetTotal']);
+        // Phase 5.5.4 (13.4): Ausbuchungen sind endgültige Erlösverzichte und mindern die Prognose. Ausgebuchte
+        // Rapportleistungen sind in der Rapportprognose bereits abgezogen, nicht berechnete Mehrmengen waren nie
+        // Teil der Leistungsprognose – beide werden nicht erneut abgezogen. Aufgehobene Ausbuchungen zählen nicht.
+        $reportWaived = ($reports['reports'] ?? []) !== [] ? (string) ($reports['totals']['waivedAmount'] ?? '0.00') : '0.00';
+        $waived = BigDecimal::of((string) $summary['waivedNetTotal'])->minus((string) $summary['overrunWaivedNetTotal'])->minus($reportWaived);
+        $waived = $waived->isNegative() ? BigDecimal::zero() : $waived;
+        $deductions = BigDecimal::of((string) $summary['reductionNetTotal'])->plus((string) $summary['settledDifferenceNetTotal'])->plus($waived);
+        $additional = BigDecimal::of((string) ($summary['additionalRevenueNetTotal'] ?? '0.00'));
         return [
             'performanceValue' => Decimal::money(BigDecimal::of((string) $progress['forecastValue'])),
             'reportValue' => Decimal::money(BigDecimal::of($reportValue)),
             'deductionValue' => Decimal::money($deductions),
-            'total' => Decimal::money(BigDecimal::of((string) $progress['forecastValue'])->plus($reportValue)->minus($deductions)),
+            'waivedValue' => Decimal::money($waived),
+            'additionalValue' => Decimal::money($additional),
+            // Unsicherheit: erfasster Rechnungsbetrag ohne (vollständige) Leistungszuordnung – Erlös bekannt, Leistung offen.
+            'unassignedValue' => Decimal::money(BigDecimal::of((string) $summary['unassignedNetTotal'])),
+            'total' => Decimal::money(BigDecimal::of((string) $progress['forecastValue'])->plus($reportValue)->minus($deductions)->plus($additional)),
         ];
     }
 
@@ -385,7 +402,17 @@ final readonly class BillingService
             $billedOverrun = (string) $this->positions->context($orderId, null)['state']->totals()['billedOverrunValue'];
         }
         return BillingCalculator::orderSummary(self::contract($order), $rows ?? $this->billings->forOrder($orderId), $this->billings->linesForOrder($orderId),
-            self::orderState($order), $this->reportBilling->allocatedByBilling($orderId), $this->reportBilling->releasesForOrder($orderId), $billedOverrun);
+            self::orderState($order), $this->allocatedByBilling($orderId), $this->reportBilling->releasesForOrder($orderId), $billedOverrun);
+    }
+
+    /** Nachträglich zugeordnete Leistungswerte je Beleg: Rapporte und Vertragspositionen (Phase 5.5.4). @return array<string,string> */
+    private function allocatedByBilling(string $orderId): array
+    {
+        $result = $this->reportBilling->allocatedByBilling($orderId);
+        foreach ($this->positionRepository->allocatedByBilling($orderId) as $billingId => $value) {
+            $result[$billingId] = (string) BigDecimal::of($result[$billingId] ?? '0')->plus($value);
+        }
+        return $result;
     }
 
     /** Datei herunterladen (nur mit Abrechnungsrecht). @param array<string,mixed> $actor @return array{contents:string,name:string,mimeType:string} */
@@ -1234,7 +1261,13 @@ final readonly class BillingService
      * Rechnungsbetrag und Belegzeilen unverändert. Jede Zuordnung bleibt mit Benutzer, Zeitpunkt und
      * Begründung erhalten.
      *
-     * @param array<string,mixed> $input items[{itemId, quantity}], reason, confirm
+     * Phase 5.5.4: dieselbe Auswahl wie „Leistungen abrechnen“ – Aufmaßbeiträge und Teilmengen
+     * (positions: [{segment, quantity}] bzw. [{pot, basis: contract, quantity}]), ganze Rapporte
+     * (reportIds) bzw. Rapportleistungen mit Teilmengen (reportItems bzw. bisher items: [{itemId, quantity}]).
+     * Zugeordnet wird nur an Rechnungen, die mit einem Betrag ohne Leistungszuordnung erfasst wurden; in
+     * Calight vorbereitete Rechnungen tragen ihre Leistungen bereits.
+     *
+     * @param array<string,mixed> $input positions, reportIds, reportItems, items, confirmContract, reason, confirm
      * @param array<string,mixed> $actor
      * @return array<string,mixed>
      */
@@ -1242,43 +1275,186 @@ final readonly class BillingService
     {
         $this->requireWrite($actor);
         $reason = $this->text($input['reason'] ?? '', 500, 'Begründung');
-        $entries = is_array($input['items'] ?? null) && array_is_list($input['items']) ? $input['items'] : [];
-        if ($entries === [] || count($entries) > self::MAX_LINES) {
-            throw new OrderValidationException(['Bitte mindestens eine Rapportleistung zuordnen.']);
+        $list = static fn (mixed $value): array => is_array($value) && array_is_list($value) ? $value : [];
+        $reportEntries = [];
+        $positionItems = $list($input['positions'] ?? null);
+        foreach ($list($input['items'] ?? null) as $entry) {
+            if (is_array($entry) && array_key_exists('itemId', $entry)) {
+                $reportEntries[] = $entry;
+            } else {
+                $positionItems[] = $entry;
+            }
+        }
+        $reportIds = $list($input['reportIds'] ?? null);
+        if ($reportEntries === [] && $positionItems === [] && $reportIds === []) {
+            throw new OrderValidationException(['Bitte mindestens eine Leistung zuordnen.']);
+        }
+        if (count($reportEntries) + count($positionItems) > self::MAX_LINES || count($reportIds) > 50) {
+            throw new OrderValidationException(['Es können höchstens ' . self::MAX_LINES . ' Leistungen auf einmal zugeordnet werden.']);
         }
         $now = Clock::now();
-        $this->transaction(function () use ($billingId, $entries, $reason, $input, $actor, $now): void {
+        $this->transaction(function () use ($billingId, $reportEntries, $positionItems, $reportIds, $reason, $input, $actor, $now): void {
             $billing = $this->billings->find($billingId) ?? throw new OrderValidationException(['Abrechnung wurde nicht gefunden.']);
-            if ($billing['status'] !== 'booked' || !in_array($billing['kind'], BillingCalculator::BASE_KINDS, true) || $billing['order_id'] === null) {
-                throw new OrderValidationException(['Rapportleistungen können nur einer erfassten Rechnung zugeordnet werden.']);
+            if ($billing['status'] !== 'booked' || !in_array($billing['kind'], BillingCalculator::BASE_KINDS, true) || $billing['kind'] === 'progress' || $billing['order_id'] === null) {
+                throw new OrderValidationException(['Leistungen können nur einer erfassten Rechnung zugeordnet werden. Abschläge sind Betragsabrechnungen und werden mit der Schlussrechnung verrechnet.']);
             }
             if ((new BillingChain($this->billings->forOrder((string) $billing['order_id'])))->state($billingId)['key'] === 'cancelled') {
                 throw new OrderValidationException(['Die Rechnung ist storniert. Bitte die Leistungen der Ersatzrechnung bzw. einer neuen Rechnung zuordnen.']);
             }
-            $requested = $this->requestedItems($entries, (string) $billing['order_id'], true);
+            if (!BigDecimal::of(BillingCalculator::unassignedLineTotal($this->billings->lines($billingId)))->isPositive()) {
+                throw new OrderValidationException(['Diese Rechnung wurde mit ihren Leistungen in Calight vorbereitet. Weitere Leistungen bitte über eine eigene Abrechnung abrechnen '
+                    . 'oder einer nacherfassten Rechnung zuordnen.']);
+            }
+            if ($billing['assignment_completed_at'] !== null) {
+                throw new OrderValidationException(['Die Leistungszuordnung dieser Rechnung ist als vollständig bestätigt. Bitte die Bestätigung zuerst aufheben („Zuordnung wieder öffnen“).']);
+            }
+            $orderId = (string) $billing['order_id'];
+            $reportEntries = [...$reportEntries, ...$this->reportAllocationEntries($orderId, $reportIds, $input['reportItems'] ?? null)];
             $total = BigDecimal::zero();
             $rows = [];
-            foreach ($requested as $itemId => [$item, $quantity, $state]) {
-                $amount = $quantity->isEqualTo($state['availableQuantity']) ? BigDecimal::of($state['availableAmount']) : WorkReportBillingState::amount($quantity, (string) $item['unit_price']);
-                $total = $total->plus($amount);
-                $rows[] = [
-                    'id' => Uuid::v4(), 'billing_id' => $billingId, 'order_id' => $billing['order_id'], 'work_report_id' => $item['report_id'],
-                    'work_report_billing_item_id' => $itemId, 'direction' => 'allocate', 'reverses_allocation_id' => null,
-                    'quantity' => (string) $quantity->toScale(Decimal::QUANTITY_SCALE), 'unit_price' => (string) $item['unit_price'],
-                    'amount' => Decimal::money($amount), 'reason' => $reason, 'user_id' => (string) $actor['id'], 'created_at' => $now,
-                ];
+            if ($reportEntries !== []) {
+                foreach ($this->requestedItems($reportEntries, $orderId, true) as $itemId => [$item, $quantity, $state]) {
+                    $amount = $quantity->isEqualTo($state['availableQuantity']) ? BigDecimal::of($state['availableAmount']) : WorkReportBillingState::amount($quantity, (string) $item['unit_price']);
+                    $total = $total->plus($amount);
+                    $rows[] = [
+                        'id' => Uuid::v4(), 'billing_id' => $billingId, 'order_id' => $billing['order_id'], 'work_report_id' => $item['report_id'],
+                        'work_report_billing_item_id' => $itemId, 'direction' => 'allocate', 'reverses_allocation_id' => null,
+                        'quantity' => (string) $quantity->toScale(Decimal::QUANTITY_SCALE), 'unit_price' => (string) $item['unit_price'],
+                        'amount' => Decimal::money($amount), 'reason' => $reason, 'user_id' => (string) $actor['id'], 'created_at' => $now,
+                    ];
+                }
             }
-            // Zuordnung über den Rechnungsbetrag hinaus nur bewusst (z. B. gewährter Nachlass).
+            $positionRows = [];
+            if ($positionItems !== []) {
+                $order = $this->billings->orderState($orderId);
+                if ($this->positions === null || ($order['order_type'] ?? '') !== 'offer') {
+                    throw new OrderValidationException(['Vertragspositionen können nur bei Aufträgen aus einem Angebot zugeordnet werden.']);
+                }
+                $positionRows = $this->positionAllocationRows($billing, $positionItems, self::flag($input['confirmContract'] ?? false), $reason, $actor, $now);
+                foreach ($positionRows as $row) {
+                    $total = $total->plus($row['amount'])->plus($row['discount_amount']);
+                }
+            }
+            // Zuordnung über den Rechnungsbetrag hinaus nur bewusst (z. B. gewährter Nachlass); die Abweichung wird danach eingeordnet.
             $capacity = BigDecimal::of((string) $billing['external_net_total'])->minus($this->assignedNetTotal($billingId));
             if ($total->isGreaterThan($capacity)) {
-                $this->confirmWarnings([['key' => 'allocation_capacity', 'message' => 'Die zugeordneten Leistungen (' . Decimal::money($total) . ' €) übersteigen den noch nicht zugeordneten Rechnungsbetrag ('
-                    . Decimal::money($capacity->isNegative() ? BigDecimal::zero() : $capacity) . ' €). Der Rechnungsbetrag bleibt unverändert; die Leistungen gelten dennoch als abgerechnet.']], ($input['confirm'] ?? false) === true);
+                $this->confirmWarnings([['key' => 'allocation_capacity', 'message' => 'Die zugeordneten Leistungen (' . self::euro($total) . ') übersteigen den noch nicht zugeordneten Rechnungsbetrag ('
+                    . self::euro($capacity->isNegative() ? BigDecimal::zero() : $capacity) . '). Der Rechnungsbetrag bleibt unverändert; die Leistungen gelten dennoch als abgerechnet. '
+                    . 'Die Abweichung bitte anschließend beim Bestätigen der Zuordnung einordnen.']], self::flag($input['confirm'] ?? false));
             }
             foreach ($rows as $row) {
                 $this->reportBilling->insertAllocation($row);
             }
+            foreach ($positionRows as $row) {
+                $this->positionRepository->insertAllocation($row);
+            }
         });
         return $this->detail($billingId, $actor);
+    }
+
+    /**
+     * Ganze Rapporte bzw. gewählte Rapportleistungen eines Auftrags als Zuordnungen (gleiche Auswahl wie
+     * beim Abrechnen): ohne Positionsauswahl alle noch verfügbaren Mengen.
+     *
+     * @param list<mixed> $reportIds
+     * @return list<array{itemId:string,quantity:string}>
+     */
+    private function reportAllocationEntries(string $orderId, array $reportIds, mixed $picked): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map(static fn (mixed $id): string => is_scalar($id) ? trim((string) $id) : '', $reportIds))));
+        if ($ids === []) {
+            return [];
+        }
+        $pickedMap = self::reportItemQuantities($picked);
+        $reports = $this->reportBilling->reports($ids);
+        $states = $this->reportStates(array_values($reports));
+        $entries = [];
+        foreach ($ids as $reportId) {
+            $report = $reports[$reportId] ?? throw new OrderValidationException(['Ein gewählter Rapport wurde nicht gefunden.']);
+            if ((string) $report['order_id'] !== $orderId) {
+                throw new OrderValidationException(['Rapport ' . $report['report_number'] . ' gehört nicht zu diesem Auftrag.']);
+            }
+            foreach ($states[$reportId]['items'] as $item) {
+                if ($pickedMap !== null) {
+                    if (isset($pickedMap[$item['id']])) {
+                        $entries[] = ['itemId' => (string) $item['id'], 'quantity' => (string) $pickedMap[$item['id']]];
+                    }
+                } elseif (BigDecimal::of((string) $item['availableQuantity'])->isPositive()) {
+                    $entries[] = ['itemId' => (string) $item['id'], 'quantity' => (string) $item['availableQuantity']];
+                }
+            }
+        }
+        return $entries;
+    }
+
+    /**
+     * Positionszuordnungen aus der Leistungsauswahl: dieselbe Prüfung, Rundung (kumulativ je Preisgrundlage)
+     * und Nachlassberechnung je Quelle wie beim Abrechnen (PositionBillingService), gespeichert je Aufmaßbeitrag
+     * bzw. je Position „nach Vertrag“. Betrag und Nachlass werden exakt auf die Beiträge verteilt.
+     *
+     * @param array<string,mixed> $billing @param list<mixed> $items @param array<string,mixed> $actor
+     * @return list<array<string,mixed>>
+     */
+    private function positionAllocationRows(array $billing, array $items, bool $confirmContract, string $reason, array $actor, string $now): array
+    {
+        $orderId = (string) $billing['order_id'];
+        $context = $this->positions->context($orderId, $actor);
+        /** @var PositionBillingState $state */
+        $state = $context['state'];
+        $working = $this->positions->take($context, $items, [], $confirmContract);
+        $built = $this->positions->rows($context, $working, (string) $billing['id'], $orderId, 0, $now);
+        $shares = [];
+        foreach ($built['shares'] as $share) {
+            $shares[(string) $share['billing_line_id']][] = $share;
+        }
+        $rows = [];
+        $discounts = [];
+        foreach ($built['lines'] as $line) {
+            if ($line['line_kind'] === 'amount_correction') {
+                $discounts[$line['target_source_type'] . ':' . $line['target_source_id']] = BigDecimal::of((string) $line['line_total']);
+                continue;
+            }
+            $key = $line['target_source_type'] . ':' . $line['target_source_id'] . ':' . $line['target_node_id'];
+            $pot = $state->pot($key . ($line['quantity_decision_id'] !== null ? '#d:' . $line['quantity_decision_id'] : '#contract'));
+            $number = (string) ($context['positions'][$key]['number'] ?? '');
+            $parts = $line['pricing_basis'] === 'measured'
+                ? array_map(static fn (array $share): array => [(string) $share['measurement_id'], BigDecimal::of((string) $share['quantity'])], $shares[(string) $line['id']] ?? [])
+                : [[null, BigDecimal::of((string) $line['quantity'])]];
+            if ($parts === []) {
+                throw new OrderValidationException(['Position ' . $number . ': Die Aufmaßzuordnung ist nicht eindeutig. Bitte die Auswahl neu laden.']);
+            }
+            $lineTotal = BigDecimal::of((string) $line['line_total']);
+            $lineQuantity = BigDecimal::of((string) $line['quantity']);
+            $rest = $lineTotal;
+            foreach ($parts as $index => [$measurementId, $quantity]) {
+                $amount = $index === count($parts) - 1 ? $rest : $lineTotal->multipliedBy($quantity)->dividedBy($lineQuantity, Decimal::MONEY_SCALE, RoundingMode::HalfUp);
+                $rest = $rest->minus($amount);
+                $rows[] = ['id' => Uuid::v4(), 'billing_id' => (string) $billing['id'], 'order_id' => $orderId, 'target_source_type' => $line['target_source_type'],
+                    'target_source_id' => $line['target_source_id'], 'target_node_id' => $line['target_node_id'], 'quantity_decision_id' => $line['quantity_decision_id'],
+                    'pricing_basis' => $line['pricing_basis'], 'measurement_id' => $measurementId, 'direction' => 'allocate', 'reverses_allocation_id' => null,
+                    'quantity' => (string) $quantity->toScale(Decimal::QUANTITY_SCALE), 'unit_price' => (string) $line['unit_price'], 'amount' => Decimal::money($amount),
+                    'discount_amount' => '0.00', 'description' => trim($number . ' ' . $line['description']), 'unit' => (string) $line['unit'], 'reason' => $reason,
+                    'user_id' => (string) $actor['id'], 'created_at' => $now,
+                    '_source' => ($pot['discountable'] ?? false) ? $line['target_source_type'] . ':' . $line['target_source_id'] : null];
+            }
+        }
+        foreach ($discounts as $sourceKey => $discount) {
+            $indexes = array_keys(array_filter($rows, static fn (array $row): bool => $row['_source'] === $sourceKey));
+            $value = BigDecimal::zero();
+            foreach ($indexes as $index) {
+                $value = $value->plus($rows[$index]['amount']);
+            }
+            if ($indexes === [] || !$value->isPositive()) {
+                continue;
+            }
+            $rest = $discount;
+            foreach ($indexes as $position => $index) {
+                $part = $position === count($indexes) - 1 ? $rest : $discount->multipliedBy($rows[$index]['amount'])->dividedBy($value, Decimal::MONEY_SCALE, RoundingMode::HalfUp);
+                $rows[$index]['discount_amount'] = Decimal::money($part);
+                $rest = $rest->minus($part);
+            }
+        }
+        return array_map(static fn (array $row): array => array_diff_key($row, ['_source' => true]), $rows);
     }
 
     /** Zuordnung aufheben: begründete Gegenbuchung, die ursprüngliche Zuordnung bleibt sichtbar. @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
@@ -1291,6 +1467,26 @@ final readonly class BillingService
         }
         $now = Clock::now();
         $this->transaction(function () use ($billingId, $allocationId, $reason, $actor, $now): void {
+            $closedMessage = 'Der Auftrag ist kaufmännisch abgeschlossen. Eine Zuordnung kann nicht aufgehoben werden, weil die Leistung dadurch wieder abrechenbar würde. '
+                . 'Bitte bei Bedarf die Abrechnung des Auftrags wieder öffnen.';
+            // Phase 5.5.4: Positionszuordnung (je Aufmaßbeitrag bzw. Position nach Vertrag).
+            $position = $this->positionRepository->allocation($allocationId);
+            if ($position !== null) {
+                if ((string) $position['billing_id'] !== $billingId || $position['direction'] !== 'allocate') {
+                    throw new OrderValidationException(['Zuordnung wurde nicht gefunden.']);
+                }
+                if ((int) $position['reversed'] === 1) {
+                    throw new BillingConflictException();
+                }
+                $order = $this->billings->orderState((string) $position['order_id']);
+                if ($order !== null && $order['billing_closed_at'] !== null) {
+                    throw new OrderValidationException([$closedMessage]);
+                }
+                $this->assertAllocationNotReleased($position);
+                $this->positionRepository->insertAllocation(['id' => Uuid::v4(), 'direction' => 'reverse', 'reverses_allocation_id' => $allocationId, 'reason' => $reason,
+                    'user_id' => (string) $actor['id'], 'created_at' => $now] + $position);
+                return;
+            }
             $allocation = $this->reportBilling->allocation($allocationId);
             if ($allocation === null || (string) $allocation['billing_id'] !== $billingId || $allocation['direction'] !== 'allocate') {
                 throw new OrderValidationException(['Zuordnung wurde nicht gefunden.']);
@@ -1301,8 +1497,7 @@ final readonly class BillingService
             // Aufheben macht Leistung wieder abrechenbar (Freigabe): wie jede Freigabe nur bei offener Abrechnung.
             $order = $this->billings->orderState((string) $allocation['order_id']);
             if ($order !== null && $order['billing_closed_at'] !== null) {
-                throw new OrderValidationException(['Der Auftrag ist kaufmännisch abgeschlossen. Eine Zuordnung kann nicht aufgehoben werden, weil die Leistung dadurch wieder abrechenbar würde. '
-                    . 'Bitte bei Bedarf die Abrechnung des Auftrags wieder öffnen.']);
+                throw new OrderValidationException([$closedMessage]);
             }
             $this->reportBilling->insertAllocation([
                 'id' => Uuid::v4(), 'billing_id' => $billingId, 'order_id' => $allocation['order_id'], 'work_report_id' => $allocation['work_report_id'],
@@ -1312,6 +1507,106 @@ final readonly class BillingService
             ]);
         });
         return $this->detail($billingId, $actor);
+    }
+
+    /**
+     * Eine Positionszuordnung kann nicht aufgehoben werden, soweit ihre Menge bereits durch eine Korrektur
+     * freigegeben ist (keine doppelte Freigabe). Verständliche Meldung vor der Datenbankregel.
+     *
+     * @param array<string,mixed> $allocation
+     */
+    private function assertAllocationNotReleased(array $allocation): void
+    {
+        $key = $allocation['target_source_type'] . ':' . $allocation['target_source_id'] . ':' . $allocation['target_node_id'];
+        $groupId = 'p:' . $key . '|' . (string) ($allocation['quantity_decision_id'] ?? '');
+        $group = $this->positionGroups((string) $allocation['billing_id'])[$groupId] ?? null;
+        $bound = $group['releasable'] ?? BigDecimal::zero();
+        if ($group === null || BigDecimal::of((string) $allocation['quantity'])->isGreaterThan($bound->plus('0.0005'))) {
+            throw new OrderValidationException(['Diese Zuordnung ist bereits ganz oder teilweise durch eine Rechnungskorrektur bzw. ein Storno freigegeben. '
+                . 'Bitte stattdessen die Korrektur prüfen; bereits freigegebene Mengen werden nicht erneut freigegeben.']);
+        }
+    }
+
+    /**
+     * Leistungszuordnung bewusst als vollständig bestätigen bzw. wieder öffnen (Phase 5.5.4). Eine
+     * Unterschreitung des Rechnungsbetrags durch die zugeordneten Leistungen (Leistungswert höher) wird dabei
+     * wie jede Rechnungsdifferenz eingeordnet (D14); ein höherer Rechnungsbetrag gilt nach Bestätigung als
+     * Mehrerlös (optional begründet). Rechnungsbetrag und Zuordnungen bleiben unverändert; Verlauf am Beleg.
+     *
+     * @param array<string,mixed> $input complete (true: bestätigen, false: wieder öffnen), differenceKind, differenceReason, version
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function completeAssignment(string $id, array $input, array $actor): array
+    {
+        $this->requireWrite($actor);
+        $complete = !array_key_exists('complete', $input) || self::flag($input['complete']);
+        $now = Clock::now();
+        $this->transaction(function () use ($id, $input, $actor, $complete, $now): void {
+            $row = $this->billings->find($id) ?? throw new OrderValidationException(['Abrechnung wurde nicht gefunden.']);
+            $lines = $this->billings->lines($id);
+            $cancelled = $row['order_id'] !== null && (new BillingChain($this->billings->forOrder((string) $row['order_id'])))->state($id)['key'] === 'cancelled';
+            $assignment = BillingCalculator::assignment($row, BillingCalculator::unassignedLineTotal($lines), Decimal::money($this->allocatedValue($id)), $cancelled);
+            if ($assignment['key'] === 'not_applicable') {
+                throw new OrderValidationException(['Für diesen Beleg ist keine Leistungszuordnung vorgesehen (z. B. Abschlag, Korrektur, storniert oder in Calight vorbereitet).']);
+            }
+            $before = ['assignment' => $row['assignment_completed_at'] !== null ? 'Vollständig bestätigt' : 'Offen',
+                'difference_kind' => $row['difference_kind'], 'difference_reason' => (string) $row['difference_reason']];
+            if ($complete) {
+                if ($row['assignment_completed_at'] !== null) {
+                    throw new OrderValidationException(['Die Leistungszuordnung ist bereits als vollständig bestätigt.']);
+                }
+                $difference = BigDecimal::of($assignment['differenceNetTotal']);
+                $fields = ['assignment_completed_at' => $now, 'assignment_completed_by_user_id' => (string) $actor['id']];
+                if ($difference->isNegative()) {
+                    $fields += $this->differenceFields('invoice', $assignment['assignedNetTotal'], Decimal::money(BigDecimal::of($assignment['assignedNetTotal'])->plus($difference)),
+                        $input['differenceKind'] ?? null, $input['differenceReason'] ?? '');
+                } else {
+                    $fields += ['difference_kind' => null, 'difference_reason' => $this->text($input['differenceReason'] ?? '', 500, 'Begründung der Differenz')];
+                }
+                $note = $difference->isZero() ? 'Leistungszuordnung als vollständig bestätigt.'
+                    : 'Leistungszuordnung als vollständig bestätigt; Abweichung zum Rechnungsbetrag ' . self::euro($difference->negated()) . '.';
+                $after = ['assignment' => 'Vollständig bestätigt', 'difference_kind' => $fields['difference_kind'], 'difference_reason' => $fields['difference_reason']];
+            } else {
+                if ($row['assignment_completed_at'] === null) {
+                    throw new OrderValidationException(['Die Leistungszuordnung ist nicht als vollständig bestätigt.']);
+                }
+                $fields = ['assignment_completed_at' => null, 'assignment_completed_by_user_id' => null, 'difference_kind' => null, 'difference_reason' => ''];
+                $note = $this->text($input['reason'] ?? '', 500, 'Begründung');
+                $note = $note !== '' ? $note : 'Leistungszuordnung wieder geöffnet.';
+                $after = ['assignment' => 'Offen', 'difference_kind' => null, 'difference_reason' => ''];
+            }
+            if (!$this->billings->update($id, $this->version($input), $fields + ['updated_at' => $now])) {
+                throw new BillingConflictException();
+            }
+            $this->billings->addEvent($id, 'reference_corrected', (string) $actor['id'], $now, $note, self::referenceValues($before), self::referenceValues($after));
+        });
+        return $this->detail($id, $actor);
+    }
+
+    private function userName(mixed $userId): ?string
+    {
+        if (!is_string($userId) || $userId === '') {
+            return null;
+        }
+        $statement = $this->pdo->prepare('SELECT display_name FROM users WHERE id = :id');
+        $statement->execute(['id' => $userId]);
+        $name = $statement->fetchColumn();
+        return $name === false ? null : (string) $name;
+    }
+
+    /** Wirksam nachträglich zugeordneter Leistungswert eines Belegs (Rapporte und Positionen, nach Aufhebungen). */
+    private function allocatedValue(string $billingId): BigDecimal
+    {
+        $total = BigDecimal::zero();
+        foreach ($this->reportBilling->allocationsForBilling($billingId) as $allocation) {
+            $total = $allocation['direction'] === 'reverse' ? $total->minus((string) $allocation['amount']) : $total->plus((string) $allocation['amount']);
+        }
+        foreach ($this->positionRepository->allocationsForBilling($billingId) as $allocation) {
+            $value = BigDecimal::of((string) $allocation['amount'])->plus((string) $allocation['discount_amount']);
+            $total = $allocation['direction'] === 'reverse' ? $total->minus($value) : $total->plus($value);
+        }
+        return $total;
     }
 
     /** @param array<string,mixed> $order @param array<string,mixed> $actor @return array<string,mixed> */
@@ -1533,10 +1828,7 @@ final readonly class BillingService
                 $total = $total->plus((string) $line['line_total']);
             }
         }
-        foreach ($this->reportBilling->allocationsForBilling($billingId) as $allocation) {
-            $total = $allocation['direction'] === 'reverse' ? $total->minus((string) $allocation['amount']) : $total->plus((string) $allocation['amount']);
-        }
-        return $total;
+        return $total->plus($this->allocatedValue($billingId));
     }
 
     /**
@@ -1549,25 +1841,68 @@ final readonly class BillingService
      * @param array<string,array<string,mixed>> $origins
      * @return list<array<string,mixed>>
      */
-    private static function measurementEvidence(array $lines, array $shares, array $origins): array
+    private static function measurementEvidence(array $lines, array $shares, array $origins, array $allocations = [], bool $canReverse = false): array
     {
         $result = [];
+        $open = static function (array &$result, string $root, array $share): void {
+            $result[$root] ??= ['id' => $root, 'kind' => 'measurement', 'number' => $share['measurement_number'], 'title' => (string) $share['measurement_title'],
+                'date' => $share['measurement_date'], 'serviceFrom' => $share['measurement_service_from'] ?? null, 'serviceTo' => $share['measurement_service_to'] ?? null,
+                'fullNetTotal' => $share['measurement_net_total'] ?? null, 'amount' => BigDecimal::zero(), 'positions' => [], 'sources' => []];
+        };
         foreach ($lines as $line) {
             foreach ($shares[(string) $line['id']] ?? [] as $share) {
                 $root = (string) $share['root_id'];
-                $result[$root] ??= ['id' => $root, 'number' => $share['measurement_number'], 'title' => (string) $share['measurement_title'],
-                    'date' => $share['measurement_date'], 'serviceFrom' => $share['measurement_service_from'] ?? null, 'serviceTo' => $share['measurement_service_to'] ?? null,
-                    'fullNetTotal' => $share['measurement_net_total'] ?? null, 'amount' => BigDecimal::zero(), 'positions' => []];
+                $open($result, $root, $share);
                 $amount = BigDecimal::of((string) $share['quantity'])->multipliedBy((string) $line['unit_price'])->toScale(2, RoundingMode::HalfUp);
                 $result[$root]['amount'] = $result[$root]['amount']->plus($amount);
+                $result[$root]['sources']['line'] = true;
                 $origin = $origins[(string) $line['id']] ?? [];
-                $result[$root]['positions'][] = ['number' => $origin['number'] ?? '', 'shortText' => $origin['shortText'] ?? (string) $line['description'],
+                $result[$root]['positions'][] = ['number' => $origin['number'] ?? '', 'shortText' => $origin['shortText'] ?? (string) $line['description'], 'source' => 'line',
                     'quantity' => (string) $share['quantity'], 'unit' => (string) $line['unit'], 'unitPrice' => (string) $line['unit_price'], 'amount' => Decimal::money($amount)];
             }
         }
-        return array_values(array_map(static fn (array $entry): array => ['amount' => Decimal::money($entry['amount']),
-            'positionCount' => count(array_unique(array_column($entry['positions'], 'number'))),
-            'partial' => $entry['fullNetTotal'] !== null && BigDecimal::of((string) $entry['fullNetTotal'])->isGreaterThan($entry['amount'])] + $entry, $result));
+        // Phase 5.5.4: nachträgliche Positionszuordnungen je Aufmaß bzw. „Nach Vertrag“, mit Aufhebung.
+        $reversals = [];
+        foreach ($allocations as $allocation) {
+            if ($allocation['direction'] === 'reverse') {
+                $reversals[(string) $allocation['reverses_allocation_id']] = $allocation;
+            }
+        }
+        foreach ($allocations as $allocation) {
+            if ($allocation['direction'] !== 'allocate') {
+                continue;
+            }
+            $root = $allocation['measurement_id'] !== null ? (string) $allocation['measurement_id'] : 'contract';
+            if ($root === 'contract') {
+                $result[$root] ??= ['id' => null, 'kind' => 'contract', 'number' => 'Nach Vertrag', 'title' => 'Vertragsleistungen ohne Aufmaß', 'date' => null, 'serviceFrom' => null,
+                    'serviceTo' => null, 'fullNetTotal' => null, 'amount' => BigDecimal::zero(), 'positions' => [], 'sources' => []];
+            } else {
+                $open($result, $root, ['measurement_number' => $allocation['measurement_number'], 'measurement_title' => $allocation['measurement_title'],
+                    'measurement_date' => $allocation['measurement_date'], 'measurement_service_from' => $allocation['measurement_service_from'],
+                    'measurement_service_to' => $allocation['measurement_service_to'], 'measurement_net_total' => $allocation['measurement_net_total']]);
+            }
+            $reversal = $reversals[(string) $allocation['id']] ?? null;
+            [$number, $text] = array_pad(explode(' ', (string) $allocation['description'], 2), 2, '');
+            if ($reversal === null) {
+                $result[$root]['amount'] = $result[$root]['amount']->plus((string) $allocation['amount']);
+                $result[$root]['sources']['allocation'] = true;
+            }
+            $result[$root]['positions'][] = ['number' => $number, 'shortText' => $text, 'source' => 'allocation', 'allocationId' => $allocation['id'],
+                'quantity' => (string) $allocation['quantity'], 'unit' => (string) $allocation['unit'], 'unitPrice' => (string) $allocation['unit_price'],
+                'amount' => Decimal::money(BigDecimal::of((string) $allocation['amount'])), 'discountAmount' => (string) $allocation['discount_amount'],
+                'userName' => $allocation['user_name'], 'at' => $allocation['created_at'], 'reason' => (string) $allocation['reason'],
+                'reversed' => $reversal !== null,
+                'reversal' => $reversal === null ? null : ['userName' => $reversal['user_name'], 'at' => $reversal['created_at'], 'reason' => (string) $reversal['reason']],
+                'canReverse' => $canReverse && $reversal === null];
+        }
+        return array_values(array_map(static function (array $entry): array {
+            $sources = array_keys($entry['sources']);
+            return ['amount' => Decimal::money($entry['amount']),
+                'positionCount' => count(array_unique(array_column(array_filter($entry['positions'], static fn (array $p): bool => empty($p['reversed'])), 'number'))),
+                // Art der Zuordnung: regulär übernommen, nachträglich zugeordnet oder beides.
+                'assignment' => count($sources) > 1 ? 'mixed' : ($sources[0] ?? 'allocation'),
+                'partial' => $entry['fullNetTotal'] !== null && BigDecimal::of((string) $entry['fullNetTotal'])->isGreaterThan($entry['amount'])] + array_diff_key($entry, ['sources' => true]);
+        }, $result));
     }
 
     /**
@@ -1864,12 +2199,6 @@ final readonly class BillingService
                 }
 
                 // Leistungsmengen: Storno einer Korrektur belastet deren Freigaben erneut; sonst nur ausdrücklich gewählte Freigaben.
-                if ($mode === 'cancel_replace' && $this->hasPositionConsumption($id)) {
-                    // Positionsleistungen (Aufmaße) können nicht unmittelbar auf eine nacherfasste Ersatzrechnung übergehen
-                    // (Zuordnung erst ab Phase 5.5.4): Storno mit Freigabe, danach normale Abrechnung der Leistungen.
-                    throw new OrderValidationException(['Mit diesem Beleg sind Leistungen aus Aufmaßen abgerechnet. Bitte „Stornieren“ mit Freigabe der Leistungen wählen '
-                        . 'und die Leistungen danach über „Freigegebene Leistungen abrechnen“ neu abrechnen.']);
-                }
                 [$releaseMode, $releases] = $isCorrection
                     ? ['none', $this->rebillRows($id)]
                     : $this->releaseRows($id, $mode === 'cancel_replace' ? 'full' : (string) ($input['releaseMode'] ?? ''), $input['releases'] ?? []);
@@ -1921,8 +2250,12 @@ final readonly class BillingService
                         ['reason_code' => $reasonCode, 'reason_text' => $reasonText],
                         [$this->line($replacementId, (string) $order['id'], 1, 'unassigned_amount', self::LINE_LABELS['unassigned_amount'], null, '', null, $replacement['external_net_total'], $now)],
                         $closed, $actor, $now, 'Ersatzrechnung zu ' . self::documentName($row) . ', im selben Schritt mit dem Storno erfasst.');
-                    // Die Ersatzrechnung übernimmt alle freigegebenen Leistungen (keine Zwischenphase mit offener Leistung).
-                    foreach ($releases as $release) {
+                    // Die Ersatzrechnung übernimmt alle freigegebenen Leistungen (keine Zwischenphase mit offener Leistung):
+                    // Rapportleistungen und – seit Phase 5.5.4 – Vertragspositionen als nachträgliche Zuordnung.
+                    foreach ($this->transferAllocations($releases, $replacementId, (string) $order['id'], 'Übernommen aus ' . self::documentName($row) . ' (Storno mit Ersatzrechnung)', $actor, $now) as $transfer) {
+                        $this->positionRepository->insertAllocation($transfer);
+                    }
+                    foreach (array_filter($releases, static fn (array $release): bool => $release['target_kind'] === 'work_report_item') as $release) {
                         $this->reportBilling->insertAllocation([
                             'id' => Uuid::v4(), 'billing_id' => $replacementId, 'order_id' => $order['id'], 'work_report_id' => $release['work_report_id'],
                             'work_report_billing_item_id' => $release['work_report_billing_item_id'], 'direction' => 'allocate', 'reverses_allocation_id' => null,
@@ -2180,6 +2513,7 @@ final readonly class BillingService
         $groups = $this->positionGroups($billingId);
         $quantities = [];
         $positionQuantities = [];
+        $preferred = [];
         if ($mode === 'full') {
             foreach ($items as $itemId => $entry) {
                 $quantities[$itemId] = $entry['releasable'];
@@ -2197,6 +2531,11 @@ final readonly class BillingService
                 }
                 if (isset($groups[$itemId])) {
                     $positionQuantities[$itemId] = ($positionQuantities[$itemId] ?? BigDecimal::zero())->plus($quantity);
+                    // Phase 5.5.4 (13.3): optional gezielt aus einem bestimmten Aufmaß freigeben (sonst jüngste zuerst).
+                    $measurementId = is_array($entry) && is_scalar($entry['measurementId'] ?? null) ? trim((string) $entry['measurementId']) : '';
+                    if ($measurementId !== '') {
+                        $preferred[$itemId][$measurementId] = ($preferred[$itemId][$measurementId] ?? BigDecimal::zero())->plus($quantity);
+                    }
                     continue;
                 }
                 if (!isset($items[$itemId])) {
@@ -2223,7 +2562,7 @@ final readonly class BillingService
                 'quantity' => (string) $quantity->toScale(Decimal::QUANTITY_SCALE), 'unit_price' => $entry['unitPrice'], 'amount' => Decimal::money($amount->isNegative() ? BigDecimal::zero() : $amount),
                 'display' => ['source' => 'Rapport ' . $entry['reportNumber'], 'description' => $entry['description'], 'unit' => $entry['unit']]];
         }
-        $rows = [...$rows, ...$this->positionReleaseRows($billingId, $groups, $positionQuantities)];
+        $rows = [...$rows, ...$this->positionReleaseRows($billingId, $groups, $positionQuantities, $preferred)];
         return [$rows === [] ? 'none' : $mode, $rows];
     }
 
@@ -2284,7 +2623,7 @@ final readonly class BillingService
      * @param array<string,array<string,mixed>> $groups @param array<string,BigDecimal> $quantities
      * @return list<array<string,mixed>>
      */
-    private function positionReleaseRows(string $billingId, array $groups, array $quantities): array
+    private function positionReleaseRows(string $billingId, array $groups, array $quantities, array $preferred = []): array
     {
         if ($quantities === []) {
             return [];
@@ -2317,9 +2656,22 @@ final readonly class BillingService
                 $left[$sourceKey]['discount'] = $left[$sourceKey]['discount']->minus($discount);
                 $left[$sourceKey]['value'] = $left[$sourceKey]['value']->minus($amount);
             }
-            // Aufmaßanteile: jüngste zuerst (dokumentierte Regel, wie beim Kürzen im Editor).
+            // Aufmaßanteile: jüngste zuerst (dokumentierte Regel, wie beim Kürzen im Editor); gezielt gewählte Aufmaße
+            // (13.3) zuerst und höchstens mit der dort gewählten Menge.
             $need = $quantity;
             $shares = [];
+            if (isset($preferred[$groupId])) {
+                $ordered = [];
+                foreach ($preferred[$groupId] as $measurementId => $wanted) {
+                    $match = array_values(array_filter($group['shares'], static fn (array $share): bool => (string) $share['measurement_id'] === (string) $measurementId));
+                    if ($match === [] || $wanted->isGreaterThan(BigDecimal::of((string) $match[0]['quantity'])->plus('0.0005'))) {
+                        throw new OrderValidationException(['„' . $label . '“: Aus dem gewählten Aufmaß ist diese Menge mit dem Beleg nicht (mehr) abgerechnet.']);
+                    }
+                    $ordered[] = ['quantity' => (string) $wanted] + $match[0];
+                }
+                $rest = array_values(array_filter($group['shares'], static fn (array $share): bool => !isset($preferred[$groupId][(string) $share['measurement_id']])));
+                $group['shares'] = [...$ordered, ...$rest];
+            }
             $sharedTotal = BigDecimal::zero();
             foreach ($group['shares'] as $share) {
                 $sharedTotal = $sharedTotal->plus(BigDecimal::of((string) $share['quantity'])->toScale(Decimal::QUANTITY_SCALE, RoundingMode::HalfUp));
@@ -2346,6 +2698,48 @@ final readonly class BillingService
                 'quantity' => (string) $quantity->toScale(Decimal::QUANTITY_SCALE), 'unit_price' => $group['unitPrice'], 'amount' => Decimal::money($amount), 'discount_amount' => Decimal::money($discount),
                 'shares' => $shares,
                 'display' => ['source' => implode(', ', array_map(static fn (array $share): string => $share['number'], $shares)) ?: 'Nach Vertrag', 'description' => $label, 'unit' => $group['unit']]];
+        }
+        return $rows;
+    }
+
+    /**
+     * Storno mit Ersatzrechnung (Phase 5.5.4): freigegebene Positionen als nachträgliche Zuordnung der
+     * Ersatzrechnung – je Aufmaßanteil bzw. Rest „nach Vertrag“, Betrag und Nachlass exakt verteilt.
+     *
+     * @param list<array<string,mixed>> $releases @param array<string,mixed> $actor
+     * @return list<array<string,mixed>>
+     */
+    private function transferAllocations(array $releases, string $billingId, string $orderId, string $reason, array $actor, string $now): array
+    {
+        $rows = [];
+        foreach ($releases as $release) {
+            if ($release['target_kind'] !== 'position' || $release['direction'] !== 'release') {
+                continue;
+            }
+            $quantity = BigDecimal::of((string) $release['quantity']);
+            $parts = [];
+            $shared = BigDecimal::zero();
+            foreach ($release['shares'] ?? [] as $share) {
+                $parts[] = [(string) $share['measurement_id'], BigDecimal::of((string) $share['quantity'])];
+                $shared = $shared->plus((string) $share['quantity']);
+            }
+            if ($quantity->minus($shared)->isGreaterThan('0.0005')) {
+                $parts[] = [null, $quantity->minus($shared)];
+            }
+            [$amountRest, $discountRest] = [BigDecimal::of((string) $release['amount']), BigDecimal::of((string) $release['discount_amount'])];
+            foreach ($parts as $index => [$measurementId, $part]) {
+                $last = $index === count($parts) - 1;
+                $amount = $last ? $amountRest : BigDecimal::of((string) $release['amount'])->multipliedBy($part)->dividedBy($quantity, Decimal::MONEY_SCALE, RoundingMode::HalfUp);
+                $discount = $last ? $discountRest : BigDecimal::of((string) $release['discount_amount'])->multipliedBy($part)->dividedBy($quantity, Decimal::MONEY_SCALE, RoundingMode::HalfUp);
+                $amountRest = $amountRest->minus($amount);
+                $discountRest = $discountRest->minus($discount);
+                $rows[] = ['id' => Uuid::v4(), 'billing_id' => $billingId, 'order_id' => $orderId, 'target_source_type' => $release['target_source_type'],
+                    'target_source_id' => $release['target_source_id'], 'target_node_id' => $release['target_node_id'], 'quantity_decision_id' => $release['quantity_decision_id'],
+                    'pricing_basis' => $measurementId !== null ? 'measured' : 'contract', 'measurement_id' => $measurementId, 'direction' => 'allocate',
+                    'reverses_allocation_id' => null, 'quantity' => (string) $part->toScale(Decimal::QUANTITY_SCALE), 'unit_price' => (string) $release['unit_price'],
+                    'amount' => Decimal::money($amount), 'discount_amount' => Decimal::money($discount), 'description' => (string) ($release['display']['description'] ?? ''),
+                    'unit' => (string) ($release['display']['unit'] ?? ''), 'reason' => $reason, 'user_id' => (string) $actor['id'], 'created_at' => $now];
+            }
         }
         return $rows;
     }
@@ -2674,11 +3068,13 @@ final readonly class BillingService
                     $items[] = ['itemId' => $group['id'], 'kind' => 'position', 'description' => $group['description'], 'unit' => $group['unit'], 'unitPrice' => $group['unitPrice'],
                         'source' => implode(', ', array_map(static fn (array $share): string => (string) $share['measurement_number'], $group['shares'])) ?: 'Nach Vertrag',
                         'reportNumber' => '', 'releasableQuantity' => (string) $group['releasable']->toScale(Decimal::QUANTITY_SCALE),
-                        'releasableAmount' => Decimal::money($group['releasableAmount'])];
+                        'releasableAmount' => Decimal::money($group['releasableAmount']),
+                        // 13.3: Aufmaßanteile für eine optional gezielte Freigabe (Standard: jüngste zuerst).
+                        'shares' => array_values(array_map(static fn (array $share): array => ['measurementId' => (string) $share['measurement_id'],
+                            'number' => (string) $share['measurement_number'], 'quantity' => (string) $share['quantity']], $group['shares']))];
                 }
             }
         }
-        $positionConsumption = array_filter($items, static fn (array $item): bool => $item['kind'] === 'position') !== [];
         $releaseRows = $this->reportBilling->releasesForBilling($id);
         $releaseShares = $this->positionRepository->releaseShares(array_map(static fn (array $release): string => (string) $release['id'], $releaseRows));
         $releases = array_map(fn (array $release): array => [
@@ -2716,8 +3112,8 @@ final readonly class BillingService
             'permissions' => [
                 'correct' => $writable && $booked && $base && $remaining->isPositive(),
                 'cancel' => $writable && $booked && ($base || $isCorrection) && $remaining->isPositive(),
-                // Leistungen aus Aufmaßen gehen nicht unmittelbar auf eine Ersatzrechnung über (Zuordnung erst 5.5.4): Storno mit Freigabe.
-                'replace' => $writable && $booked && $base && $row['kind'] !== 'progress' && $remaining->isPositive() && !$positionConsumption,
+                // Phase 5.5.4: Leistungen aus Aufmaßen gehen wie Rapportleistungen als Zuordnung auf die Ersatzrechnung über.
+                'replace' => $writable && $booked && $base && $row['kind'] !== 'progress' && $remaining->isPositive(),
                 // Ersatzrechnung zu einem bereits stornierten Beleg nachträglich erfassen.
                 'recordReplacement' => $writable && $booked && $base && $row['kind'] !== 'progress' && $state['key'] === 'cancelled' && $replacements === [],
                 'reverseWriteOff' => $writable && $booked && $row['kind'] === 'write_off' && $row['related_billing_id'] === null && !$reversed && !$closed,
@@ -2738,7 +3134,7 @@ final readonly class BillingService
      * @param array<string,mixed> $row @param array<string,mixed> $correction
      * @return list<array<string,mixed>>
      */
-    private function eventsView(string $id, array $row, array $correction): array
+    private function eventsView(string $id, array $row, array $correction, array $allocations = [], array $positionAllocations = []): array
     {
         $classified = static function (array $event): bool {
             $keys = array_keys(json_decode((string) ($event['after_json'] ?? '{}'), true) ?: []);
@@ -2750,6 +3146,28 @@ final readonly class BillingService
             'after' => $event['after_json'] !== null ? json_decode((string) $event['after_json'], true) : null,
             'userName' => $event['user_name'], 'at' => $event['created_at'],
         ], $this->billings->events($id));
+        foreach ($events as $index => $event) {
+            // Phase 5.5.4: Bestätigung bzw. Wiedereröffnung der Leistungszuordnung.
+            if (is_array($event['after']) && array_key_exists('Leistungszuordnung', $event['after'])) {
+                $events[$index]['label'] = $event['after']['Leistungszuordnung'] === 'Offen' ? 'Leistungszuordnung wieder geöffnet' : 'Leistungszuordnung als vollständig bestätigt';
+            }
+        }
+        // Nachträgliche Zuordnungen und Aufhebungen (Rapporte und Positionen) je Vorgang im Verlauf.
+        $acts = [];
+        foreach ([...$allocations, ...$positionAllocations] as $allocation) {
+            $key = $allocation['direction'] . '|' . $allocation['created_at'] . '|' . $allocation['user_id'];
+            $value = BigDecimal::of((string) $allocation['amount'])->plus((string) ($allocation['discount_amount'] ?? '0'));
+            $acts[$key] ??= ['direction' => $allocation['direction'], 'count' => 0, 'value' => BigDecimal::zero(), 'reason' => (string) $allocation['reason'],
+                'userName' => $allocation['user_name'] ?? null, 'at' => $allocation['created_at']];
+            $acts[$key]['count']++;
+            $acts[$key]['value'] = $acts[$key]['value']->plus($value);
+        }
+        foreach ($acts as $act) {
+            $events[] = ['action' => $act['direction'] === 'reverse' ? 'allocation_reversed' : 'allocated',
+                'label' => ($act['direction'] === 'reverse' ? 'Zuordnung aufgehoben' : 'Leistungen nachträglich zugeordnet') . ' (' . $act['count'] . ' ' . ($act['count'] === 1 ? 'Position' : 'Positionen')
+                    . ', ' . self::euro($act['value']) . ')',
+                'note' => $act['reason'], 'before' => null, 'after' => null, 'userName' => $act['userName'], 'at' => $act['at']];
+        }
         $labels = ['credit' => 'Korrigiert durch', 'cancellation' => 'Storniert durch', 'replacement' => 'Ersetzt durch', 'write_off' => 'Aufgehoben durch'];
         foreach ($correction['children'] as $child) {
             $events[] = [
@@ -3081,7 +3499,22 @@ final readonly class BillingService
                 return ['available' => true, 'hint' => ''];
             }
         }
-        return ['available' => false, 'hint' => 'Keine weiteren zuordenbaren Rapportleistungen. Neue Leistungen werden zuordenbar, sobald ein Rapport zu diesem Auftrag bewertet ist.'];
+        // Phase 5.5.4: noch verfügbare Aufmaßbeiträge bzw. Vertragspositionen ohne Aufmaß.
+        $order = $this->billings->orderState($orderId);
+        if ($this->positions !== null && ($order['order_type'] ?? '') === 'offer') {
+            $state = $this->positions->context($orderId, null)['state'];
+            foreach ($state->segments() as $segmentId => $segment) {
+                if ($segment['pot'] !== null && $segment['reason'] === null && $state->segmentAvailable((string) $segmentId)->isPositive()) {
+                    return ['available' => true, 'hint' => ''];
+                }
+            }
+            foreach ($state->pots() as $potKey => $pot) {
+                if (($pot['byContract'] ?? false) && $state->potAvailable((string) $potKey)->isPositive()) {
+                    return ['available' => true, 'hint' => ''];
+                }
+            }
+        }
+        return ['available' => false, 'hint' => 'Keine weiteren zuordenbaren Leistungen. Neue Leistungen werden zuordenbar, sobald ein Aufmaß abgeschlossen bzw. ein Rapport zu diesem Auftrag bewertet ist.'];
     }
 
     /** Summe einer mit „|“ verketteten Betragsliste (exakt). */
@@ -3678,7 +4111,8 @@ final readonly class BillingService
         $labels = ['external_number' => 'Rechnungsnummer', 'external_date' => 'Belegdatum', 'external_net_total' => 'Nettobetrag',
             'external_gross_total' => 'Bruttobetrag', 'external_reference' => 'Externe Referenz', 'external_kind_label' => 'Belegart laut Buchhaltung',
             'external_system' => 'Buchhaltungssoftware', 'cumulative_net_total' => 'Kumulierter Leistungsstand',
-            'cumulative_previous_net_total' => 'Bereits berücksichtigt', 'difference_kind' => 'Einordnung der Differenz', 'difference_reason' => 'Begründung der Differenz'];
+            'cumulative_previous_net_total' => 'Bereits berücksichtigt', 'difference_kind' => 'Einordnung der Differenz', 'difference_reason' => 'Begründung der Differenz',
+            'assignment' => 'Leistungszuordnung'];
         $result = [];
         foreach ($labels as $key => $label) {
             if (array_key_exists($key, $values)) {
