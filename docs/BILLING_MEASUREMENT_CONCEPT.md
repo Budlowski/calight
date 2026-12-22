@@ -945,3 +945,57 @@ GROUP BY l.id HAVING ABS(CAST(l.quantity AS REAL) - SUM(CAST(s.quantity AS REAL)
 ### 20.7 Offen
 - Test für tiefe Korrekturketten (13.3, Korrektur einer Korrektur über mehrere Stufen) ist weiterhin offen.
 - Die visuelle Prüfung erfolgte mit den echten Komponenten und Testdaten in einer lokalen Prüfumgebung, nicht in der laufenden Installation.
+
+## 21. Umsetzung Phase 5.5.2.3
+
+### 21.1 Fehlende Aufmaßnachweise in gemischten Entwürfen
+- **Ursache:** `fromWorkReports` hat beim Ergänzen eines bestehenden Entwurfs alle Zeilen per `replaceLines` neu geschrieben. Das `DELETE` auf `billing_lines` löscht per `ON DELETE CASCADE` die `billing_measurement_shares` der vorhandenen Aufmaßzeilen. Die Zeilen und Beträge blieben sichtbar, aber:
+  - der Leistungsnachweis des Aufmaßes fehlte;
+  - beim Vorbereiten wären die Aufmaßmengen nicht reserviert worden.
+- **Betroffen:** `POST /api/billings/from-selection` mit Aufmaßen und Rapporten (Phase 5.5.2.2) sowie das Ergänzen von Rapporten in einen Entwurf mit Aufmaßzeilen.
+- **Behebung:** Neue Rapportzeilen werden nur angefügt (`BillingRepository::appendLines`); vorhandene Zeilen und Anteile bleiben unberührt.
+- **Schutz für bestehende Entwürfe:** Es gibt keine automatische Korrektur. Ein Entwurf mit Aufmaßzeilen ohne Anteile (`pricing_basis = 'measured'`) zeigt einen Konflikthinweis. Das Vorbereiten wird mit dem Grund und dem Ausweg abgewiesen: Position entfernen und über „Leistungen übernehmen“ neu übernehmen.
+- **Nur lesende Prüfung:**
+  ```sql
+  SELECT b.id, b.status, b.title, l.id AS line_id, l.description
+  FROM billing_lines l JOIN billings b ON b.id = l.billing_id
+  WHERE l.pricing_basis = 'measured'
+    AND NOT EXISTS (SELECT 1 FROM billing_measurement_shares s WHERE s.billing_line_id = l.id);
+  ```
+
+### 21.2 Auftragsprognose
+**Änderung gegenüber 5.5.1:** Die Prognose schließt jetzt zusätzlich abrechenbare Rapportleistungen ein.
+
+Prognostizierter Auftragswert = `forecastValue` (Vertragsgrundlage inkl. Nachträge, Bereinigung, anerkannte Mehrmengen und abweichende Preise, Regeln wie bisher) + `workReportBilling.totals.forecastAmount`.
+
+Für `forecastAmount` gilt je Rapport:
+- gültige Fassung: abrechenbarer Anteil, d. h. die Arten „Nach Aufwand“ und „Pauschal“ mit der abrechenbaren Menge;
+- ersetzte Fassung: nur bereits Reserviertes oder Abgerechnetes;
+- abzüglich Ausbuchungen;
+- nicht berücksichtigt werden „Im Auftrag enthalten“, Gewährleistung, Kulanz, interne Leistungen und reine Leistungsnachweise.
+
+Der Wert hängt nicht vom Abrechnungsfortschritt ab: Entwurf, Vorbereiten und Rechnungserfassung verändern ihn nicht.
+
+Praxisfall: 4.936,08 + 467,26 + 350,00 = 5.753,34 €.
+
+Verwendet wird die Prognose in der Auftragsübersicht (Kennzahl und Auswertung) und in den Berechnungsdetails des Abrechnungsreiters. Reine Regieaufträge behalten ihre eigene Darstellung.
+
+### 21.3 Tiefe Korrekturketten (13.3)
+- **Befund:** Eine Korrektur einer Korrektur speicherte bisher die direkte Vorgängerkorrektur als `correction_of_id`. Der Kapazitätstrigger aus `0074` und einige Abfragen rechnen nur Ursprung und direkte Korrekturen. Ab der zweiten Stufe war der Überabrechnungsschutz daher unvollständig.
+- **Behebung ohne Migration:** Neue Korrekturen werden immer dem Ursprungsaufmaß zugeordnet (`MeasurementService::create`). Das entspricht der Regel „Abrechnung beim Ursprung“.
+- **Bestehende tiefere Ketten:** Diese Abfrage findet sie (nur lesend). Erwartet ist ein leeres Ergebnis; bei Treffern wird nichts automatisch geändert.
+  ```sql
+  SELECT c.id, c.measurement_number FROM measurements c JOIN measurements p ON p.id = c.correction_of_id WHERE p.correction_of_id IS NOT NULL;
+  ```
+- **Test:** `MeasurementBillingTest::testDeepCorrectionChainBillsAtRoot`.
+
+### 21.4 Darstellung
+- Ein gemeinsamer Abrechnungsstand für Aufmaße und Rapporte (siehe `ui-guidelines.md`).
+- „Auswahloptionen“ steht im Abschnittskopf; die Berechnungsdetails sind eine aufklappbare Fußzeile der Kennzahlenbox.
+- Der Editor zeigt keine doppelten Angaben mehr:
+  - keine Zeile „Entwurf ohne Nummer“;
+  - die Belegart nur im Kopfeditor;
+  - beim Auftrag nur die Nummer, wenn sein Titel in der Bezeichnung enthalten ist.
+- Der Leistungszeitraum hat einen kompakten Sammelhinweis mit „Details“.
+- Die Nummerierung läuft je Gruppe: LV-Nummer für Vertragspositionen, 1…n je Rapport und für weitere Positionen. Das ist reine Anzeige.
+- Die Aufmaßliste im Auftrag nutzt ein festes Spaltenraster.

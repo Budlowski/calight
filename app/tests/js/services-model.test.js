@@ -165,3 +165,19 @@ if (failures) {
   process.exit(1);
 }
 console.log("services-model: alle Prüfungen bestanden");
+
+// Phase 5.5.2.3: gemeinsamer Abrechnungsstand für Aufmaße und Rapporte.
+{
+  const S = globalThis.CalightServicesModel.billingStage;
+  const same = (actual, expected, label) => { if (actual !== expected) throw new Error(`${label}: ${actual} ≠ ${expected}`); };
+  same(S({ billable: "454.20", available: "454.20" }).key, "billable", "Aufmaß vollständig verfügbar");
+  same(S({ ready: true, billable: "350.00", available: "350.00" }).key, "billable", "Rapport vollständig verfügbar = gleicher Stand");
+  same(S({ ready: false, billable: "350.00" }).key, "pending", "Rapport nicht bewertet");
+  same(S({ billable: "100.00", reserved: "40.00", available: "60.00" }).key, "partly-prepared", "teilweise vorbereitet");
+  same(S({ billable: "100.00", reserved: "100.00" }).key, "prepared", "vorbereitet");
+  same(S({ billable: "100.00", billed: "30.00", reserved: "20.00", available: "50.00" }).key, "partly-billed", "gemischt");
+  same(S({ billable: "100.00", billed: "30.00", reserved: "20.00", available: "50.00" }).detail, "abgerechnet 30,00\u00a0€ · vorbereitet 20,00\u00a0€ · verfügbar 50,00\u00a0€", "gemischt Detail");
+  same(S({ billable: "100.00", billed: "100.00" }).key, "billed", "abgerechnet");
+  same(S({ billable: "0.00" }).key, "none", "nicht abrechenbar");
+  console.log("services-model: Abrechnungsstand bestanden");
+}

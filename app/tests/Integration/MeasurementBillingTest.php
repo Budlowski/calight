@@ -331,6 +331,113 @@ final class MeasurementBillingTest extends TestCase
         });
     }
 
+    /**
+     * Phase 5.5.2.3 (Fehlerbehebung): Rapporte in einen Entwurf mit Aufmaßzeilen übernehmen darf die Aufmaßanteile
+     * nicht löschen. Gemischt: ein Aufmaß- und ein Rapportnachweis – nach Laden, Vorbereiten und Rechnungserfassung.
+     */
+    public function testMixedDraftShowsMeasurementAndReportEvidence(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $am3 = $this->complete($env, [['1.04', '60'], ['2.04', '20']], '2026-12-20');
+            $report = $this->evaluatedReport($env, '2026-12-21', [['Arbeitszeit Monteur', '5', 'h', '60.00'], ['Zusätzliche Schalterdosen', '10', 'Stk', '5.00']]);
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $draft = $env['billing']->fromSelection(['orderId' => $env['orderId'], 'items' => $this->items($view, $am3), 'reportIds' => [$report['id']]], $env['office']);
+            $check = function (array $detail, string $stage) use ($am3, $report): void {
+                $this->assertSame([$am3], array_column($detail['measurementEvidence'], 'id'), $stage . ': Aufmaßnachweis');
+                $this->assertSame('454.20', $detail['measurementEvidence'][0]['amount'], $stage . ': Betrag des Aufmaßnachweises');
+                $this->assertSame([$report['id']], array_column($detail['evidence'], 'id'), $stage . ': Rapportnachweis');
+            };
+            $check($draft, 'Übernahme');
+            $check($env['billing']->detail($draft['id'], $env['office']), 'Neu geladen');
+            $this->assertSame([], $env['billing']->detail($draft['id'], $env['office'])['positionConflicts'], 'Keine fehlenden Aufmaßzuordnungen.');
+            // Auch der Weg „zuerst Aufmaß, dann Rapport in denselben Entwurf“ behält die Anteile.
+            $second = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->items($view, $am3)], $env['office']);
+            $second = $env['billing']->fromWorkReports(['billingId' => $second['id'], 'version' => $second['version'], 'reportIds' => [$report['id']]], $env['office']);
+            $check($second, 'Nachträglich ergänzt');
+            $prepared = $env['billing']->prepare($draft['id'], ['version' => $draft['version']], $env['office']);
+            $check($env['billing']->detail($draft['id'], $env['office']), 'Vorbereitet');
+            $this->assertSame('0.00', $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am3)['availableValue'], 'Vorbereiten reserviert die Aufmaßanteile.');
+            $env['billing']->book($draft['id'], ['version' => $prepared['version'], 'externalNumber' => 'RE-MIX-1', 'externalDate' => '2026-12-22', 'externalNetTotal' => '804.20'], null, $env['office']);
+            $check($env['billing']->detail($draft['id'], $env['office']), 'Rechnung erfasst');
+        });
+    }
+
+    /** Alle drei Aufmaße und ein Rapport ergeben vier Nachweise; reine Aufmaß- bzw. Rapportabrechnungen nur ihre eigenen. */
+    public function testEvidenceCountsPerSource(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $am3 = $this->complete($env, [['1.04', '60'], ['2.04', '20']], '2026-12-20');
+            $report = $this->evaluatedReport($env, '2026-12-21', [['Arbeitszeit Monteur', '5', 'h', '60.00'], ['Zusätzliche Schalterdosen', '10', 'Stk', '5.00']]);
+            $this->recognize($env, ['1.03', '2.01']);
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $all = $env['billing']->fromSelection(['orderId' => $env['orderId'], 'items' => $this->allAvailable($view), 'reportIds' => [$report['id']]], $env['office']);
+            $this->assertSame(3, count($all['measurementEvidence']));
+            $this->assertSame(1, count($all['evidence']));
+            $this->assertSame('5403.34', array_reduce($all['measurementEvidence'], static fn (string $sum, array $entry): string => (string) \Brick\Math\BigDecimal::of($sum)->plus($entry['amount'])->toScale(2), '0.00'), 'Keine doppelte Anrechnung.');
+            $onlyMeasurement = $env['billing']->fromSelection(['orderId' => $env['orderId'], 'items' => $this->items($view, $am3)], $env['office']);
+            $this->assertSame([[$am3], []], [array_column($onlyMeasurement['measurementEvidence'], 'id'), $onlyMeasurement['evidence']]);
+            $onlyReport = $env['billing']->fromSelection(['orderId' => $env['orderId'], 'reportIds' => [$report['id']]], $env['office']);
+            $this->assertSame([[], [$report['id']]], [$onlyReport['measurementEvidence'], array_column($onlyReport['evidence'], 'id')]);
+        });
+    }
+
+    /**
+     * Auftragsprognose (Phase 5.5.2.3): Vertrag 4.936,08 + anerkannte Mehrmengen 467,26 + Rapporte 350,00 = 5.753,34.
+     * Unverändert bei Entwurf, Vorbereitung und Rechnungserfassung; vertraglich enthaltene Rapportleistungen zählen nicht.
+     */
+    public function testOrderForecastIncludesAdditionalReports(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $this->complete($env, [['1.04', '60'], ['2.04', '20']], '2026-12-20');
+            $this->recognize($env, ['1.03', '2.01']);
+            $report = $this->evaluatedReport($env, '2026-12-21', [['Arbeitszeit Monteur', '5', 'h', '60.00'], ['Zusätzliche Schalterdosen', '10', 'Stk', '5.00']]);
+            $this->evaluatedReport($env, '2026-12-22', [['Im Vertrag enthaltene Leistung', '2', 'h', '60.00', 'included']]);
+            $forecast = function () use ($env): string {
+                $base = $env['service']->orderProgress($env['orderId'], $env['office'], ['commercial' => true])['totals']['forecastValue'];
+                $reports = $env['billing']->orderWorkReports($env['orderId'], $env['office'])['totals']['forecastAmount'];
+                return (string) \Brick\Math\BigDecimal::of($base)->plus($reports)->toScale(2);
+            };
+            $this->assertSame('5403.34', $env['service']->orderProgress($env['orderId'], $env['office'], ['commercial' => true])['totals']['forecastValue']);
+            $this->assertSame('350.00', $env['billing']->orderWorkReports($env['orderId'], $env['office'])['totals']['forecastAmount'], 'Enthaltene Leistungen zählen nicht.');
+            $this->assertSame('5753.34', $forecast());
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $draft = $env['billing']->fromSelection(['orderId' => $env['orderId'], 'items' => $this->allAvailable($view), 'reportIds' => [$report['id']]], $env['office']);
+            $this->assertSame('5753.34', $forecast(), 'Entwurf');
+            $prepared = $env['billing']->prepare($draft['id'], ['version' => $draft['version']], $env['office']);
+            $this->assertSame('5753.34', $forecast(), 'Vorbereitet');
+            $env['billing']->book($draft['id'], ['version' => $prepared['version'], 'externalNumber' => 'RE-PROG-1', 'externalDate' => '2026-12-22', 'externalNetTotal' => '5753.34'], null, $env['office']);
+            $this->assertSame('5753.34', $forecast(), 'Rechnung erfasst');
+        });
+    }
+
+    /**
+     * 13.3 Tiefe Korrekturkette: Ursprung → Korrektur → Korrektur der Korrektur. Alle Stufen hängen am Ursprung;
+     * Verfügbarkeit, Reservierung, Überabrechnungsschutz und Leistungsnachweis rechnen beim Ursprungsaufmaß.
+     */
+    public function testDeepCorrectionChainBillsAtRoot(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $am3 = $this->complete($env, [['1.04', '60'], ['2.04', '20']], '2026-12-20');
+            $first = $this->complete($env, [['2.04', '-5']], '2026-12-21', $am3);
+            $second = $this->complete($env, [['2.04', '3']], '2026-12-22', $first);
+            $third = $this->complete($env, [['1.04', '-10']], '2026-12-23', $second);
+            foreach ([$first, $second, $third] as $correction) {
+                $this->assertSame($am3, $env['service']->detail($correction, $env['office'])['correctionOfId'], 'Jede Korrektur hängt am Ursprung.');
+            }
+            // 1.04: 60 − 10 = 50 m × 5,93 = 296,50; 2.04: 20 − 5 + 3 = 18 m × 4,92 = 88,56.
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $this->assertSame('385.06', $this->measurementState($view, $am3)['availableValue']);
+            $draft = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->items($view, $am3)], $env['office']);
+            $stale = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->items($view, $am3)], $env['office']);
+            $this->assertSame('385.06', $draft['draftNetTotal']);
+            $this->assertSame([$am3], array_column($draft['measurementEvidence'], 'id'), 'Ein Nachweis beim Ursprung.');
+            $env['billing']->prepare($draft['id'], ['version' => $draft['version']], $env['office']);
+            $this->assertSame('0.00', $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am3)['availableValue']);
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->items($view, $am3)], $env['office']));
+            $this->assertThrows(BillingConflictException::class, fn () => $env['billing']->prepare($stale['id'], ['version' => $stale['version']], $env['office']), 'Überabrechnungsschutz.');
+        });
+    }
+
     /** @param array<string,mixed> $env @param list<array{0:string,1:string,2:string,3:string}> $items @return array<string,mixed> */
     private function evaluatedReport(array $env, string $date, array $items): array
     {
@@ -348,7 +455,7 @@ final class MeasurementBillingTest extends TestCase
         $submitted = $service->submit($saved['id'], ['version' => $saved['version']], $env['office']);
         $billed = $service->saveBilling($submitted['id'], ['version' => $submitted['version'], 'items' => array_map(static fn (array $item): array => [
             'type' => $item[2] === 'h' ? 'labor' : 'material', 'description' => $item[0], 'quantity' => $item[1], 'unit' => $item[2], 'unitPrice' => $item[3],
-        ], $items)], $env['office']);
+        ] + (isset($item[4]) ? ['billingMode' => $item[4]] : []), $items)], $env['office']);
         return $service->process($submitted['id'], ['version' => $billed['version']], $env['office']);
     }
 
@@ -386,9 +493,10 @@ final class MeasurementBillingTest extends TestCase
     }
 
     /** @param array<string,mixed> $env @param list<array{0:string,1:string}> $items */
-    private function complete(array $env, array $items, string $date): string
+    private function complete(array $env, array $items, string $date, ?string $correctionOf = null): string
     {
-        $draft = $env['service']->create(['orderId' => $env['orderId'], 'title' => 'Teilaufmaß', 'measurementDate' => $date], $env['office']);
+        $draft = $env['service']->create($correctionOf !== null ? ['correctionOf' => $correctionOf, 'measurementDate' => $date]
+            : ['orderId' => $env['orderId'], 'title' => 'Teilaufmaß', 'measurementDate' => $date], $env['office']);
         $draft = $env['service']->update($draft['id'], ['version' => $draft['version'], 'title' => $draft['title'], 'measurementDate' => $date, 'serviceFrom' => $date, 'serviceTo' => $date, 'notes' => '',
             'items' => array_map(fn (array $item): array => ['key' => $env['keys'][$item[0]], 'quantity' => $item[1]], $items)], $env['office']);
         $result = $env['service']->complete($draft['id'], ['version' => $draft['version'], 'confirmOverrun' => true], $env['office']);

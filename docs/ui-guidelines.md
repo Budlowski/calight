@@ -282,3 +282,64 @@ Eigenständige Oberfläche für Monteure (`templates/layout/mobile.php`, `templa
 - **Bereichsköpfe:** Links stehen Symbol, Titel, Anzahl und Hinweis, rechts `.section-actions` mit Aktionen. Aktionen in einem aufklappbaren Kopf klappen ihn nicht um.
 - **Zuordnungen** (Ansprechpartner, Mitarbeiter): Kopf „Titel (n)“ mit „Zuordnen“, Liste mit Entfernen-Aktion und Auswahl im Dialog mit Suche. Bereits Zugeordnete werden nicht angeboten.
 - **Geschäftspartnerfeld:** „Anlegen“ und „Vorhandenen Kontakt zuordnen“ stehen als „+“-Menü direkt neben dem Feld.
+
+## Bedienelemente, Felder und Bereiche (verbindlich ab Phase 5.5.2.3)
+Alle Werte stehen als Design-Tokens in `app.css` (`--button-*`, `--control-height`, `--action-gap`, `--chevron-url`). Module setzen **keine** eigenen Höhen, Innenabstände oder Schriftgrößen für Buttons und Felder.
+
+| | Standard | Kompakt |
+|---|---|---|
+| Einsatz | Seiten- und Abschnittsköpfe, Formulare, Such-, Filter- und Werkzeugleisten, Modal-Fuß | nur Aktionen in Tabellenzeilen und Listeneinträgen |
+| Klassen | `.button`, `.button-light`, `.button-danger-light`, `.button-small` außerhalb von Zeilen | `.table-action`, `.button-compact`, `.button`/`.button-small` innerhalb `td`/`li`/Listenzeilen |
+| Höhe | 34 px | 28 px |
+| Schrift | 14 px, Stärke 600 | 13 px, Stärke 600 |
+| Icon | 16 px | 14 px |
+| Innenabstand horizontal | 12 px | 9 px |
+| Abstand Icon/Text | 6 px | 5 px |
+| Eckenradius | 4 px | 4 px |
+| Icon-Button | 34 × 34 | 28 × 28 |
+
+**Für alle Buttons gilt:**
+- Primär- und Sekundärbuttons haben dieselben Maße und einen 1-px-Rahmen; der Rahmen der Primärbuttons ist transparent.
+- `line-height: 1` und kein Zeilenumbruch.
+- Abstand zwischen Buttons einer Gruppe: 6 px.
+- Destruktive Hauptaktionen (`.button-danger-light` in `.order-detail-actions`) stehen mit 12 px Abstand abgesetzt.
+- Breiten richten sich nach dem Inhalt; für gleichartige Abschnittsaktionen ist eine gemeinsame Mindestbreite zulässig.
+- Auf Touch-Geräten vergrößert ein Pseudo-Element die Trefferfläche von Icon- und Zeilenbuttons.
+
+**Felder:**
+- Eingabefelder und Selects sind 34 px hoch, in Tabellenzeilen 30 px.
+- Ausnahme sind die Mengenfelder der Leistungsauswahl und des Abrechnungseditors mit 34 px.
+- Textareas behalten die dynamische Höhe (`data-autogrow`).
+- Buttons neben Feldern sind exakt gleich hoch; geprüft wird das über berechnete Maße.
+
+**Bereiche:**
+- Boxen haben 16 px Abstand und 16 px Innenabstand.
+- Im Kopf stehen links Symbol, Titel, Anzahl und Hinweis, rechts `.section-actions` in Standardgröße und gegebenenfalls das Aufklappsymbol.
+- Das Aufklappsymbol ist ein Chevron aus dem Iconsystem (`chevron-right`), geschlossen nach rechts und geöffnet nach unten (Drehung um 90°), mit 28 px Bedienfläche. Dreieckszeichen werden nicht mehr verwendet.
+
+**Aktionsmenüs:**
+- Alle Menüs verwenden `details.context-menu` mit `.context-menu-panel`: 14 px, Stärke 500, Zeilen 34 px hoch, Icons 16 px, ein gemeinsamer Schatten.
+- Escape, Pfeiltasten und Schutz vor abgeschnittenen Menüs regelt `ui.js` zentral.
+- „Weitere Aktionen“ ist kaufmännischen Sonderfunktionen vorbehalten, „Auswahloptionen“ den Auswahlhilfen der Leistungsauswahl.
+
+**Abrechnungsstand:**
+- Für Aufmaße und Rapporte gibt es eine gemeinsame Darstellung (`CalightServicesModel.billingStage` bzw. `App\Domain\Billing\BillingStage`):
+
+  | Farbe | Stand |
+  |---|---|
+  | grau | Noch nicht abrechenbar |
+  | blau | Abrechenbar |
+  | violett | Teilweise vorbereitet / Vorbereitet |
+  | orange | Teilweise abgerechnet |
+  | grün | Abgerechnet |
+
+- Der operative Status (abgeschlossen, bewertet) bleibt ein eigenes Badge.
+- Entwürfe sind nur ein Hinweis („In Entwurf enthalten“).
+
+**Listen:**
+- Listen im Auftrag nutzen `.order-grid-row` mit festem Raster: Nummer/Bezeichnung · Status · Abrechnungsstand · Netto (rechtsbündig) · Datum · Aktionen.
+- In globalen Listen (`.overview-table`) ist die Bezeichnung die flexible Spalte; Kunde mindestens 200 px; Datums-, Status- und Betragsspalten bieten Platz für das Sortiersymbol.
+
+**Zahlen:**
+- Beträge verwenden tabellarische Ziffern und stehen mit geschütztem Leerzeichen vor „€“.
+- Darstellungsfunktionen verändern nie interne Mengen: API-Format und deutsche Eingabe bleiben getrennt (siehe Abschnitt 20.1 im Konzept).
