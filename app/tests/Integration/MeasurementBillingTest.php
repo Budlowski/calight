@@ -304,16 +304,17 @@ final class MeasurementBillingTest extends TestCase
             $this->assertThrows(AccessDeniedException::class, fn () => $env['billing']->fromSelection(['orderId' => $env['orderId'], 'reportIds' => [$report['id']]], $env['technician']));
 
             // Alles: neun Aufmaßzeilen plus zwei Rapportzeilen = 5.753,34; Vorbereiten reserviert beides.
+            // Die Rapportleistungen übersteigen den Auftragswert: Vorbereiten braucht die übliche Bestätigung.
             $this->recognize($env, ['1.03', '2.01']);
             $all = $env['billing']->fromSelection(['orderId' => $env['orderId'], 'items' => $this->allAvailable($env['billing']->positionSelection($env['orderId'], null, $env['office'])),
                 'reportIds' => [$report['id']]], $env['office']);
             $this->assertSame('5753.34', $all['draftNetTotal']);
             $this->assertSame(11, count($all['lines']));
-            $env['billing']->prepare($all['id'], ['version' => $all['version']], $env['office']);
+            $env['billing']->prepare($all['id'], ['version' => $all['version'], 'confirm' => true], $env['office']);
             $after = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
             $this->assertSame('0.00', $after['totals']['availableValue']);
             $this->assertSame('0.00', $env['billing']->orderWorkReports($env['orderId'], $env['office'])['totals']['availableAmount']);
-            $this->assertThrows(BillingConflictException::class, fn () => $env['billing']->prepare($mixed['id'], ['version' => $mixed['version']], $env['office']), 'Paralleler Entwurf: Konflikt beim Vorbereiten.');
+            $this->assertThrows(BillingConflictException::class, fn () => $env['billing']->prepare($mixed['id'], ['version' => $mixed['version'], 'confirm' => true], $env['office']), 'Paralleler Entwurf: Konflikt beim Vorbereiten.');
         });
     }
 
@@ -403,7 +404,7 @@ final class MeasurementBillingTest extends TestCase
             $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
             $draft = $env['billing']->fromSelection(['orderId' => $env['orderId'], 'items' => $this->allAvailable($view), 'reportIds' => [$report['id']]], $env['office']);
             $this->assertSame('5753.34', $forecast(), 'Entwurf');
-            $prepared = $env['billing']->prepare($draft['id'], ['version' => $draft['version']], $env['office']);
+            $prepared = $env['billing']->prepare($draft['id'], ['version' => $draft['version'], 'confirm' => true], $env['office']);
             $this->assertSame('5753.34', $forecast(), 'Vorbereitet');
             $env['billing']->book($draft['id'], ['version' => $prepared['version'], 'externalNumber' => 'RE-PROG-1', 'externalDate' => '2026-12-22', 'externalNetTotal' => '5753.34'], null, $env['office']);
             $this->assertSame('5753.34', $forecast(), 'Rechnung erfasst');
