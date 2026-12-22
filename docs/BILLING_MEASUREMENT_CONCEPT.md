@@ -27,7 +27,7 @@ Kennzeichnung im Text:
 | D10 | **Kumulative Rundung** je Vertragsposition und Preisgrundlage sowie je Quelle für Nachlass und Aufschlag. Erforderliche Rundungsausgleiche werden ausgewiesen. Abweichungen zur Buchhaltung werden über die Differenzarten aus 5.3.1 behandelt (4.6). **[Abweichung von der früheren Empfehlung]** |
 | D11 | Bei extern erstellten kumulierten Rechnungen werden kumulierter Leistungsstand, berücksichtigte frühere Rechnungen und aktueller Rechnungsbetrag strukturiert gespeichert. Nur der aktuelle Betrag wirkt als Erlös (4.8). |
 | D12 | Nachträgliche Zuordnung über eine Schwestertabelle (`billing_position_allocations`). |
-| D13 | Kennzahlenzeile mit sechs Werten: Auftragswert netto · Aufgemessen · Leistungsfortschritt · Jetzt abrechenbar · Bereits abgerechnet · Prognostizierter Auftragswert. „Jetzt abrechenbar“ führt zur Leistungsauswahl. Kompakte Optik und responsive Darstellung (umgesetzt mit 5.5.5). |
+| D13 | Kennzahlenzeile mit sechs Werten: Auftragswert netto · Aufgemessen · Leistungsfortschritt · Jetzt abrechenbar · Bereits abgerechnet · Prognostizierter Auftragswert. „Jetzt abrechenbar“ führt zur Leistungsauswahl. Kompakte Optik und responsive Darstellung (vorgesehen mit 5.5.5; noch nicht umgesetzt – der Reiter „Abrechnung“ zeigt seit 5.5.2.2 die Zeile Aus Aufmaßen · Aus Rapporten · Vorbereitet · Abgerechnet · Jetzt abrechenbar, Prognose und Restwert in den Berechnungsdetails; Entscheidung in 5.5.5). |
 | D14 | Differenzen bei nachträglichen Zuordnungen werden über die Differenzarten aus 5.3.1 eingeordnet. Es gibt keine automatische Deutung als Nachlass. |
 | D15 | Vor der Vorbereitung einer weiteren Abrechnung werden betroffene Rechnungen ohne vollständige Zuordnung mit ihren Beträgen, möglichen Überschneidungen und einer direkten Zuordnungsmöglichkeit gezeigt. Ungeklärte Überschneidungen brauchen eine Bestätigung mit Eintrag im Verlauf; eine eindeutig festgestellte Doppelabrechnung wird gesperrt (8.6). |
 | D16 | Mehrmengen über Nachtrag werden ausdrücklich auf eine Nachtragsposition übertragen, mit nachvollziehbarer Verknüpfung (4.4). |
@@ -1147,3 +1147,22 @@ Vor dem Speichern zeigt eine Vorschau (`dryRun`) Wirkung, Freigabewert, Prognose
 - **Kein Datenverlust:** Gleiche Positionen mit gleicher Preisgrundlage führt der Server bereits zusammen (`take()` je Preisgrundlage), Aufmaßanteile bleiben erhalten.
 - **Behebung:** `origin.lvOrder` (Reihenfolge im Leistungsverzeichnis, je Auftragsgrundlage). Der Editor sortiert stabil danach, sodass jeder Titel je Grundlage genau einmal erscheint. Beim nächsten Speichern folgt die Zeilenreihenfolge dem Leistungsverzeichnis.
 - **Grenzen:** Bestehende doppelte Zeilen derselben Preisgrundlage (Altbestand vor 5.5.2.2) werden nicht automatisch zusammengeführt, damit keine Aufmaßanteile verloren gehen.
+
+## 24. Abschluss Phase 5.5.4 – Restkorrekturen und Roadmap-Abgleich
+
+### 24.1 Verfügbarkeit im bestehenden Entwurf
+- „Leistungen übernehmen“ im Editor zeigt je Nachweis, Gruppe und Teilzeile die Spalten Gesamt netto, Abgerechnet, Reserviert, **Im Entwurf** und **Noch verfügbar** (= verfügbar − im aktuellen Entwurf).
+- Vollständig enthaltene Nachweise sind standardmäßig ausgeblendet („Bereits enthaltene anzeigen (n)“), teilweise enthaltene bleiben sichtbar und sind gekennzeichnet. Ein vollständig enthaltener Nachweis zeigt statt des Abrechnungsstands nur „Im Entwurf“ (kein doppelter Status).
+- Die globale Verfügbarkeit bleibt unverändert: Entwürfe reservieren nichts; andere Entwürfe sehen dieselben Mengen weiterhin als verfügbar.
+
+### 24.2 Herleitung der Erlösprognose
+- Die Berechnungsdetails zeigen unter „Herleitung der Erlösprognose“ nur von null verschiedene Bestandteile: ursprünglicher Vertragswert, angenommene Nachträge, entfallene Leistungen, anerkannte Mehrmengen, abweichende Preise, weitere ausgeführte Leistungen, Rapportleistungen, Nachlässe/Kulanz, endgültige Rechnungsdifferenzen, Ausbuchungen und zusätzlicher Erlös; Summe = `forecast.total`.
+- Grundlage ist ausschließlich `BillingService::forecast` (keine zweite Berechnung); die Bestandteile sind disjunkt (Abzug = Nachlass + erledigte Differenz + Ausbuchung). Keine zusätzlichen Kennzahlkacheln.
+
+### 24.3 Tests
+- `BillingAllocationTest`: zwei Aufträge desselben Kunden (keine auftragsübergreifende Zuordnung, Dienst und Datenbank), tiefe Korrekturkette mit Zuordnung beim Ursprung, Teilfreigabe und Neuabrechnung nach Zuordnung, vollständig/teilweise im Entwurf enthaltene Nachweise, direkte Triggerprüfungen (erlaubt/verboten), Aufheben bei abhängiger Korrektur.
+- Migration 0076 mit vollständig konsistenten Bestandsdaten (Benutzer, Kontakt, Kunde, Auftrag, Rapport, erfasste Rechnung mit Rapportzuordnung) bei aktiven Fremdschlüsseln: `integrity_check` ok, `foreign_key_check` leer.
+
+### 24.4 Widersprüche zur Dokumentation
+- D13 war als „umgesetzt mit 5.5.5“ beschrieben, 5.5.5 ist jedoch nicht umgesetzt (korrigiert).
+- Die Abschlussregeln „ab 5.5.5“ in 9.1 sind im Code nicht enthalten: `OrderWorkRules::closureItems` prüft nur operative Vorgänge und Abrechnungsentwürfe.
