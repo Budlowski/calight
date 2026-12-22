@@ -66,14 +66,15 @@ final class PositionBillingRepository
     public function shares(string $orderId): array
     {
         $statement = $this->pdo->prepare("SELECT s.id, s.billing_line_id AS line_id, s.release_id, r.direction, s.measurement_id AS root_id,
-                s.source_type || ':' || s.source_id || ':' || s.node_id AS key, s.quantity
+                s.source_type || ':' || s.source_id || ':' || s.node_id AS key, s.quantity, s.rowid AS ord
             FROM billing_measurement_shares s LEFT JOIN billing_releases r ON r.id = s.release_id
             WHERE s.order_id = :order
             UNION ALL
             SELECT a.id, CASE a.direction WHEN 'allocate' THEN a.id END, CASE a.direction WHEN 'reverse' THEN a.id END,
                 CASE a.direction WHEN 'reverse' THEN 'release' END, a.measurement_id,
-                a.target_source_type || ':' || a.target_source_id || ':' || a.target_node_id, a.quantity
-            FROM billing_position_allocations a WHERE a.order_id = :order2 AND a.measurement_id IS NOT NULL");
+                a.target_source_type || ':' || a.target_source_id || ':' || a.target_node_id, a.quantity, 1000000000 + a.rowid
+            FROM billing_position_allocations a WHERE a.order_id = :order2 AND a.measurement_id IS NOT NULL
+            ORDER BY ord");
         $statement->execute(['order' => $orderId, 'order2' => $orderId]);
         return $statement->fetchAll(PDO::FETCH_ASSOC);
     }
