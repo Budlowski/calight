@@ -274,3 +274,11 @@ Eigenständige Oberfläche für Monteure (`templates/layout/mobile.php`, `templa
 - **Mengen:** `Calight.format.quantity(value, unit)` ohne nachgestellte Nullen, mit deutschem Dezimalkomma. Geldbeträge haben immer zwei Nachkommastellen. Eingabefelder behalten den eingegebenen Wert.
 - **Tabellen:** Zahlen rechtsbündig mit `tabular-nums`; Datum und Beträge ohne Umbruch; Spaltenbreiten über `colgroup`; Aktionen in der letzten Spalte.
 - **Bestehende Entwürfe:** Vor dem Anlegen prüfen, ob die Auswahl schon in einem Entwurf steht. Dann „Entwurf öffnen“ oder „In diesen Entwurf übernehmen“ anbieten, nie stillschweigend doppeln. Absendeknöpfe sind während der Anfrage gesperrt.
+
+### Ergänzungen Phase 5.5.2.2
+- **Leistungsauswahl:** Es gibt eine Komponente für Reiter und Dialog (`CalightServices.mount`). Der Dialog nutzt die Größe `fit`, hat einen einzigen Scrollbereich und auf dem Desktop keine horizontale Scrollleiste.
+- **Mengen:** API-Werte werden nur mit `CalightServicesModel.apiUnits` gelesen, Benutzereingaben nur mit `inputUnits`. Ein Format darf nie mit dem Parser des anderen gelesen werden.
+- **Trennlinien:** Kopf und folgende Liste ergeben genau eine Linie; zugeklappte Bereiche haben keine Unterkante. Das ist zentral in `app.css` geregelt; einzelne Masken brauchen keine eigenen Korrekturen.
+- **Bereichsköpfe:** Links stehen Symbol, Titel, Anzahl und Hinweis, rechts `.section-actions` mit Aktionen. Aktionen in einem aufklappbaren Kopf klappen ihn nicht um.
+- **Zuordnungen** (Ansprechpartner, Mitarbeiter): Kopf „Titel (n)“ mit „Zuordnen“, Liste mit Entfernen-Aktion und Auswahl im Dialog mit Suche. Bereits Zugeordnete werden nicht angeboten.
+- **Geschäftspartnerfeld:** „Anlegen“ und „Vorhandenen Kontakt zuordnen“ stehen als „+“-Menü direkt neben dem Feld.

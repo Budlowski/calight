@@ -895,3 +895,53 @@ Stand: umgesetzt, PHP-Tests stehen auf OMV aus. Umfang: Mengenmodell und kaufmä
 - Ungespeicherte-Änderungen-Warnung über den Editor hinaus (14.6).
 - Test und gegebenenfalls Triggererweiterung für tiefe Korrekturketten (13.3).
 - Visuelle Prüfung aller Masken.
+
+## 20. Umsetzung Phase 5.5.2.2
+
+### 20.1 Mengenfehler „Faktor 1000“
+- **Ursache:** Die frühere Leistungsauswahl (`order-services.js`) las Mengen aus der API (kanonisch mit drei Nachkommastellen, z. B. `"1.000"` = 1) mit einem Parser für deutsche Eingaben. Ein Punkt mit genau drei folgenden Ziffern galt dort als Tausendertrennzeichen, also wurde aus `"1.000"` die Zahl 1000 und aus `"7.500"` die Zahl 7500. Betroffen waren nur die Anzeige, Live-Summen und die vorbelegten Mengen im Browser.
+- **Gespeicherte Daten:** Der Server nimmt Mengen nur kanonisch an (`^\d{1,12}(\.\d{1,3})?$`) und prüft jede Übernahme gegen die verfügbare Menge (`take()`, Kapazitätstrigger). Überhöhte Mengen wurden abgewiesen und nicht gespeichert. Gespeicherte Daten sind nach Code-Lage nicht betroffen. Für eine eigene Kontrolle siehe 20.6.
+- **Behebung:** `services-model.js` trennt strikt zwei Formate. `apiUnits()` liest nur das API-Format (Punkt als Dezimaltrennzeichen, Abweisung bei unzulässigen Stellen). `inputUnits()` liest nur deutsche Benutzereingaben (Komma als Dezimaltrennzeichen, Punkt als Tausendertrennzeichen nur in gültiger Gruppierung). Intern wird in Tausendsteln gerechnet (BigInt). Es gibt keine Division als Ausweg.
+- **Tests:** `tests/js/services-model.test.js` prüft 0; 0,001; 0,125; 0,5; 1; 1,5; 7,5; 16; 20; 72; 100; 350 und „1.000“ als Eingabe 1000, jeweils im API- und Eingabeformat, sowie Übernahme, Live-Summen, Payload und erneutes Laden. `MeasurementBillingTest::testQuantityApiFormatIsNeverThousandsSeparated` deckt die Serverseite ab.
+
+### 20.2 Ablauf und Reiter „Abrechnung“
+- **Ablauf:** Auftrag öffnen, abrechenbare Aufmaße und Rapporte sehen, auswählen, Entwurf anlegen und danach prüfen bzw. vorbereiten. Es gibt keine Zwischendialoge und keine Bestätigung; nach dem Anlegen öffnet sich direkt der Editor.
+- **Reihenfolge im Reiter:**
+  1. Kennzahlen: Aus Aufmaßen, Aus Rapporten, Vorbereitet, Abgerechnet, Jetzt abrechenbar.
+  2. „Berechnungsdetails“, aufklappbar: Vertragswert, Prognose und Restwert getrennt von abrechenbaren Beträgen.
+  3. „Abrechenbare Leistungen“.
+  4. „Abrechnungen und Rechnungen“ mit „Bestehende Rechnung erfassen“ und „Weitere Aktionen“: Freie Abrechnung, Abschlagsabrechnung, Nach Vertrag, Rapportleistungen zuordnen, Nicht berechnen.
+  5. „Rechnungsempfänger“.
+- **Gleiche Werte überall:** „Jetzt abrechenbar“ ist überall Aufmaße plus Rapporte: in der Auftragsübersicht (Kennzahl und Handlungsbedarf), im Reiter, in der Auswahl und im Editor.
+
+### 20.3 Gemeinsame Auswahl „Abrechenbare Leistungen“
+- Es gibt eine Komponente (`CalightServices.mount`) für den Reiter (eingebettet) und den Dialog (Aufmaß, Rapport, Entwurf; Größe `fit`).
+- Die Tabelle hat aufklappbare Gruppen „Aufmaße“ und „Rapporte“ mit dreistufigen Kontrollkästchen. Je Nachweis lassen sich die Positionen mit Teilmengen aufklappen. Im Reiter ist nichts vorausgewählt.
+- „Weitere Optionen“ bietet LV-Ansicht, „Bis einschließlich Aufmaß“ und „Bis Stichtag“. „Nach Vertrag“ steht separat (D6 unverändert).
+- **Fußzeile:** Belegart, Zielentwurf, Anzahl der Aufmaße, Rapporte und Abrechnungspositionen, Gesamt netto, „Entwurf anlegen“ bzw. „In Entwurf übernehmen“.
+- **Bestehende Entwürfe:** Überschneidungen werden erkannt; je Nachweis erscheint der Link „In Entwurf enthalten“. Ein Zielentwurf schließt bereits enthaltene Anteile aus, sodass nichts doppelt übernommen wird. Parallele Entwürfe bleiben erlaubt; beim Vorbereiten greift weiter der Konflikt (409).
+- **Server:** `POST /api/billings/from-selection` übernimmt Aufmaßanteile (`items`) und Rapportleistungen (`reportIds`, optional `reportItems` mit Teilmengen im API-Format) in einer Transaktion. Rapport-Teilmengen werden gegen die verfügbare Menge geprüft; Positionen ohne Einzelpreis können nur vollständig übernommen werden.
+- **Leistungszeitraum:** Kommen die Leistungen aus mehreren Nachweisen, wird der Zeitraum zusammengefasst und einmal genannt (14.4).
+
+### 20.4 Editor und weitere Masken
+- Der Editor hat eine einzige Schaltfläche „Leistungen übernehmen“. Der Kopf ist zweizeilig: Belegart und Bezeichnung; darunter Zeitraum, Empfänger mit „+“-Menü und Anschrift.
+- Kundenaktionen (anlegen, vorhandenen Kontakt zuordnen) stehen systemweit als „+“-Menü neben dem Auswahlfeld (`partner-picker.js`). Die Funktionen sind unverändert.
+- **Ungespeicherte Änderungen:** Interne Links fragen „Speichern und weiter“, „Verwerfen“ oder „Abbrechen“. Schließen und Neuladen deckt `beforeunload` ab.
+- **Rapport:** Die Leistungsbewertung ist eine kompakte Tabelle mit Art, Bezeichnung, Menge, Einheit, EP, Abrechnungsart, abrechenbarer Menge, Gesamt netto und Aktionen. Nach dem Abschluss ist sie eine Leseansicht mit denselben Spalten. „Abrechnen“ öffnet die gemeinsame Auswahl mit vorausgewähltem Rapport.
+- **Mitarbeiterzuordnung:** Aufbau wie bei Ansprechpartnern: „Zugeordnete Mitarbeiter (n)“, „Zuordnen“, Dialog mit Suche nach Name oder Personalnummer und Mehrfachauswahl. Bereits Zugeordnete werden nicht angeboten.
+
+### 20.5 Gestaltung
+- **Doppelte Trennlinien:** Die Ursache war die Unterkante des Bereichskopfs zusammen mit der Oberkante der folgenden Liste. Behoben ist das zentral in `app.css`; zugeklappte Bereiche haben keine Unterkante.
+- **Bereichsköpfe:** Links stehen Symbol, Titel, Anzahl und Hinweis, rechts Aktionen. Klicks in den Aktionsbereich eines aufklappbaren Kopfes klappen ihn nicht um (zentral in `calight.js`).
+
+### 20.6 Optionale Datenprüfung (nur lesend)
+Diese Abfrage listet Abrechnungszeilen, deren Menge nicht der Summe ihrer Aufmaßanteile entspricht. Zeilen nach Vertrag haben keine Aufmaßanteile und erscheinen nicht. Erwartet ist ein leeres Ergebnis; es wird nichts korrigiert.
+```sql
+SELECT l.billing_id, l.id, l.quantity, SUM(s.quantity) AS shares
+FROM billing_lines l JOIN billing_measurement_shares s ON s.billing_line_id = l.id
+GROUP BY l.id HAVING ABS(CAST(l.quantity AS REAL) - SUM(CAST(s.quantity AS REAL))) > 0.0005;
+```
+
+### 20.7 Offen
+- Test für tiefe Korrekturketten (13.3, Korrektur einer Korrektur über mehrere Stufen) ist weiterhin offen.
+- Die visuelle Prüfung erfolgte mit den echten Komponenten und Testdaten in einer lokalen Prüfumgebung, nicht in der laufenden Installation.

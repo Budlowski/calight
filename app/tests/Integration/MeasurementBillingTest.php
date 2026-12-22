@@ -12,6 +12,7 @@ use App\Application\OfferService;
 use App\Application\OrderService;
 use App\Application\PositionBillingService;
 use App\Application\QuantityDecisionService;
+use App\Application\WorkReportService;
 use App\Domain\Billing\BillingConflictException;
 use App\Domain\Calculation\PriceCalculator;
 use App\Domain\Offer\OfferCalculator;
@@ -31,6 +32,7 @@ use App\Infrastructure\Persistence\OrderRepository;
 use App\Infrastructure\Persistence\PositionBillingRepository;
 use App\Infrastructure\Persistence\ProjectRepository;
 use App\Infrastructure\Persistence\QuantityDecisionRepository;
+use App\Infrastructure\Persistence\WorkReportRepository;
 use App\Support\Uuid;
 use App\Tests\TestCase;
 use PDO;
@@ -267,6 +269,89 @@ final class MeasurementBillingTest extends TestCase
         });
     }
 
+    /**
+     * Phase 5.5.2.2: gemeinsame Auswahl aus Aufmaßen und Rapporten in einem Schritt (POST /api/billings/from-selection).
+     * Praxisfall gemischt: RP = 5 h × 60 + 10 Stk × 5 = 350,00; AM3 + Rapport = 804,20; alles = 5.753,34.
+     */
+    public function testMixedSelectionMeasurementsAndReport(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $am3 = $this->complete($env, [['1.04', '60'], ['2.04', '20']], '2026-12-20');
+            $report = $this->evaluatedReport($env, '2026-12-21', [['Arbeitszeit Monteur', '5', 'h', '60.00'], ['Zusätzliche Schalterdosen', '10', 'Stk', '5.00']]);
+            $overview = $env['billing']->orderWorkReports($env['orderId'], $env['office']);
+            $this->assertSame('350.00', $overview['totals']['availableAmount']);
+            $items = array_column($overview['reports'][0]['items'], 'id');
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+
+            $onlyReport = $env['billing']->fromSelection(['orderId' => $env['orderId'], 'reportIds' => [$report['id']]], $env['office']);
+            $this->assertSame('350.00', $onlyReport['draftNetTotal']);
+            $mixed = $env['billing']->fromSelection(['orderId' => $env['orderId'], 'items' => $this->items($view, $am3), 'reportIds' => [$report['id']]], $env['office']);
+            $this->assertSame('804.20', $mixed['draftNetTotal']);
+            $this->assertSame([2, 2], [count(array_filter($mixed['lines'], static fn (array $line): bool => $line['kind'] === 'position')),
+                count(array_filter($mixed['lines'], static fn (array $line): bool => $line['kind'] === 'work_report_item'))]);
+            $this->assertSame(['2026-12-20', '2026-12-21'], [$mixed['periodFrom'], $mixed['periodTo']], 'Zeitraum über alle Nachweise.');
+            $this->assertSame(true, str_contains((string) ($mixed['periodHint'] ?? ''), 'zusammengefasst aus 1 Aufmaß und 1 Rapport'));
+
+            // Teilmengen je Rapportleistung; mehr als verfügbar und leere Auswahl werden abgewiesen.
+            $partial = $env['billing']->fromSelection(['orderId' => $env['orderId'], 'reportIds' => [$report['id']], 'reportItems' => [['itemId' => $items[0], 'quantity' => '2.000']]], $env['office']);
+            $this->assertSame('120.00', $partial['draftNetTotal']);
+            $this->assertSame('2.000', $partial['lines'][0]['quantity']);
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->fromSelection(['orderId' => $env['orderId'], 'reportIds' => [$report['id']],
+                'reportItems' => [['itemId' => $items[0], 'quantity' => '6.000']]], $env['office']), 'Mehr als verfügbar.');
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->fromSelection(['orderId' => $env['orderId'], 'reportIds' => [$report['id']],
+                'reportItems' => [['itemId' => $items[0], 'quantity' => '1,5']]], $env['office']), 'Nur kanonisches API-Format.');
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->fromSelection(['orderId' => $env['orderId']], $env['office']));
+            $this->assertThrows(AccessDeniedException::class, fn () => $env['billing']->fromSelection(['orderId' => $env['orderId'], 'reportIds' => [$report['id']]], $env['technician']));
+
+            // Alles: neun Aufmaßzeilen plus zwei Rapportzeilen = 5.753,34; Vorbereiten reserviert beides.
+            $this->recognize($env, ['1.03', '2.01']);
+            $all = $env['billing']->fromSelection(['orderId' => $env['orderId'], 'items' => $this->allAvailable($env['billing']->positionSelection($env['orderId'], null, $env['office'])),
+                'reportIds' => [$report['id']]], $env['office']);
+            $this->assertSame('5753.34', $all['draftNetTotal']);
+            $this->assertSame(11, count($all['lines']));
+            $env['billing']->prepare($all['id'], ['version' => $all['version']], $env['office']);
+            $after = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $this->assertSame('0.00', $after['totals']['availableValue']);
+            $this->assertSame('0.00', $env['billing']->orderWorkReports($env['orderId'], $env['office'])['totals']['availableAmount']);
+            $this->assertThrows(BillingConflictException::class, fn () => $env['billing']->prepare($mixed['id'], ['version' => $mixed['version']], $env['office']), 'Paralleler Entwurf: Konflikt beim Vorbereiten.');
+        });
+    }
+
+    /** Faktor-1000-Regression serverseitig: „1.000“ ist im API-Format genau 1; „1000“ übersteigt die Verfügbarkeit. */
+    public function testQuantityApiFormatIsNeverThousandsSeparated(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $am3 = $this->complete($env, [['2.04', '20']], '2026-12-20');
+            $segment = $this->items($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am3)[0]['segment'];
+            $draft = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => [['segment' => $segment, 'quantity' => '1.000']]], $env['office']);
+            $this->assertSame(['1.000', '4.92'], [$draft['lines'][0]['quantity'], $draft['draftNetTotal']]);
+            foreach (['1000', '1.000,000', '20.0001', '-1'] as $invalid) {
+                $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => [['segment' => $segment, 'quantity' => $invalid]]], $env['office']), $invalid);
+            }
+        });
+    }
+
+    /** @param array<string,mixed> $env @param list<array{0:string,1:string,2:string,3:string}> $items @return array<string,mixed> */
+    private function evaluatedReport(array $env, string $date, array $items): array
+    {
+        $employee = Uuid::v4();
+        $env['pdo']->prepare("INSERT INTO employees(id,display_name,hourly_cost_rate,active,created_at,updated_at) VALUES(:id,'Monteur Test','40.0000',1,'2026-12-01T00:00:00Z','2026-12-01T00:00:00Z')")
+            ->execute(['id' => $employee]);
+        $order = $env['orders']->detail($env['orderId']);
+        if (($order['status'] ?? '') === 'open') {
+            $env['orders']->changeStatus($env['orderId'], 'open', 'in_progress');
+        }
+        $service = $env['reports'];
+        $draft = $service->create(['orderId' => $env['orderId'], 'workDate' => $date], $env['office']);
+        $saved = $service->update($draft['id'], ['version' => $draft['version'], 'workDate' => $date, 'workDateTo' => '', 'contactPerson' => '', 'notes' => '',
+            'description' => 'Zusätzliche Schalterdosen', 'materials' => [], 'labor' => [['employeeId' => $employee, 'hours' => '5', 'workDate' => $date, 'activity' => 'Montage']]], $env['office']);
+        $submitted = $service->submit($saved['id'], ['version' => $saved['version']], $env['office']);
+        $billed = $service->saveBilling($submitted['id'], ['version' => $submitted['version'], 'items' => array_map(static fn (array $item): array => [
+            'type' => $item[2] === 'h' ? 'labor' : 'material', 'description' => $item[0], 'quantity' => $item[1], 'unit' => $item[2], 'unitPrice' => $item[3],
+        ], $items)], $env['office']);
+        return $service->process($submitted['id'], ['version' => $billed['version']], $env['office']);
+    }
+
     /** @param array<string,mixed> $env @param list<string> $numbers */
     private function recognize(array $env, array $numbers): void
     {
@@ -362,7 +447,8 @@ final class MeasurementBillingTest extends TestCase
             $order = $orders->createFromOffer($offerId);
             $keys = array_map(static fn (string $id): string => 'order:' . $order['id'] . ':' . $id, $ids);
 
-            $env = ['pdo' => $pdo, 'service' => $measurements, 'billing' => $billing, 'positions' => $positions,
+            $env = ['pdo' => $pdo, 'service' => $measurements, 'billing' => $billing, 'positions' => $positions, 'orders' => $orders,
+                'reports' => new WorkReportService($pdo, new WorkReportRepository($pdo), new OrderRepository($pdo), $numbers, new PriceCalculator(), null, $orders),
                 'quantities' => new QuantityDecisionService($pdo, $decisions, $measurements, $billing, $modules, $positions),
                 'orderId' => (string) $order['id'], 'office' => $office, 'technician' => $technician, 'keys' => $keys];
             foreach ([4 => '2026-12-10', 5 => '2026-12-17'] as $column => $date) {
