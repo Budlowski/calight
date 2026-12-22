@@ -271,6 +271,177 @@ final class BillingAllocationTest extends TestCase
         });
     }
 
+    /** Zwei Aufträge desselben Kunden: Leistungen werden nie auftragsübergreifend zugeordnet (Dienst und Datenbank). */
+    public function testCrossOrderAllocationRejected(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $second = ($env['newOrder'])();
+            $foreign = (string) $env['billing']->record(['orderId' => $second, 'kind' => 'invoice', 'externalNumber' => 'RE-X2', 'externalDate' => '2026-12-21',
+                'externalNetTotal' => '1000.00', 'confirm' => true], null, $env['office'])['id'];
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $am2 = $this->rootOf($view, '2026-12-17');
+            $available = $this->measurementState($view, $am2)['availableValue'];
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->allocate($foreign, ['positions' => $this->items($view, $am2), 'confirm' => true], $env['office']));
+            $this->assertSame($available, $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am2)['availableValue']);
+            $this->assertSame([], $env['billing']->positionSelection($second, null, $env['office'])['measurements'], 'Der zweite Auftrag sieht keine fremden Aufmaße.');
+
+            // Datenbank: Rechnung des einen, Auftrag bzw. Aufmaß des anderen Auftrags.
+            $invoice = $this->recordInvoice($env, 'RE-X1', '1000.00');
+            $env['billing']->allocate($invoice, ['positions' => $this->items($view, $am2), 'confirm' => true], $env['office']);
+            $row = $this->allocationId($env, $invoice);
+            $this->assertThrows(PDOException::class, fn () => $this->copyAllocation($env, $row, ['order_id' => "'" . $second . "'"]));
+            $this->assertThrows(PDOException::class, fn () => $this->copyAllocation($env, $row, ['billing_id' => "'" . $foreign . "'"]));
+        });
+    }
+
+    /** Tiefe Korrekturkette eines Aufmaßes: Zuordnung rechnet beim Ursprungsaufmaß mit dem korrigierten Stand. */
+    public function testDeepCorrectionChainAllocatedAtRoot(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $am3 = $this->complete($env, [['1.04', '60'], ['2.04', '20']], '2026-12-20');
+            $first = $this->complete($env, [['2.04', '-5']], '2026-12-21', $am3);
+            $second = $this->complete($env, [['2.04', '3']], '2026-12-22', $first);
+            $this->complete($env, [['1.04', '-10']], '2026-12-23', $second);
+            $invoice = $this->recordInvoice($env, 'RE-K', '385.06');
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $this->assertSame('385.06', $this->measurementState($view, $am3)['availableValue']);
+            $detail = $env['billing']->allocate($invoice, ['positions' => $this->items($view, $am3), 'confirm' => true], $env['office']);
+            $this->assertSame('385.06', $detail['assignmentSummary']['assignedNetTotal']);
+            $this->assertSame('0.00', $detail['assignment']['differenceNetTotal']);
+            $this->assertSame([$am3], array_values(array_unique(array_column($detail['measurementEvidence'], 'id'))), 'Ein Nachweis beim Ursprung.');
+            $this->assertSame([$am3], $env['pdo']->query("SELECT DISTINCT measurement_id FROM billing_position_allocations WHERE billing_id = '" . $invoice . "'")->fetchAll(\PDO::FETCH_COLUMN));
+            $this->assertSame('0.00', $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am3)['availableValue']);
+            // Eine weitere Korrektur nach der Zuordnung macht nur die Differenz verfügbar.
+            $this->complete($env, [['1.04', '2']], '2026-12-24', $am3);
+            $this->assertSame('11.86', $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am3)['availableValue']);
+        });
+    }
+
+    /** Teilfreigabe nach Zuordnung und erneute Abrechnung der freigegebenen Menge; Zuordnung bleibt in der Kette sichtbar. */
+    public function testPartialReleaseAndRebillAfterAllocation(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $invoice = $this->recordInvoice($env, 'RE-PR', '1662.18');
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $am2 = $this->rootOf($view, '2026-12-17');
+            $env['billing']->allocate($invoice, ['positions' => $this->items($view, $am2), 'confirm' => true], $env['office']);
+            $group = $this->group($env, $invoice, $env['keys']['2.03']);
+            $credit = $this->correct($env, $invoice, ['mode' => 'correct', 'reasonCode' => 'quantity_error', 'releaseMode' => 'partial', 'externalNetTotal' => '155.20',
+                'releases' => [['itemId' => $group['itemId'], 'quantity' => '40', 'measurementId' => $am2]]]);
+            $this->assertSame('155.20', $credit['impact']['releasedValue']);
+            $this->assertSame('155.20', $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am2)['availableValue']);
+            $rebill = $env['billing']->draftFromReleases($credit['createdIds'][0], $env['office']);
+            $this->assertSame('155.20', $rebill['draftNetTotal']);
+            $prepared = $env['billing']->prepare($rebill['id'], ['version' => $rebill['version'], 'confirm' => true], $env['office']);
+            $env['billing']->book($rebill['id'], ['version' => $prepared['version'], 'externalNumber' => 'RE-PR2', 'externalDate' => '2026-12-22', 'externalNetTotal' => '155.20', 'confirm' => true], null, $env['office']);
+            $this->assertSame('0.00', $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am2)['availableValue']);
+            // Die freigegebene Teilmenge kann nicht mehr über die ursprüngliche Zuordnung aufgehoben werden.
+            $allocation = (string) $env['pdo']->query("SELECT id FROM billing_position_allocations WHERE billing_id = '" . $invoice . "' AND target_node_id = '"
+                . substr($env['keys']['2.03'], strrpos($env['keys']['2.03'], ':') + 1) . "'")->fetchColumn();
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->reverseAllocation($invoice, $allocation, ['reason' => 'Test'], $env['office']));
+            $this->assertThrows(PDOException::class, fn () => $this->copyAllocation($env, $allocation, ['direction' => "'reverse'", 'reverses_allocation_id' => 'id', 'reason' => "'Direkt'"]));
+        });
+    }
+
+    /** Verfügbarkeit im bestehenden Entwurf: vollständig und teilweise enthaltene Nachweise; global unverändert. */
+    public function testDraftContainedAvailability(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $am1 = $this->rootOf($view, '2026-12-10');
+            $am2 = $this->rootOf($view, '2026-12-17');
+            $segment = $this->segmentOf($view, $am1, $env['keys']['1.02']);
+            $items = array_merge($this->items($view, $am2), [['segment' => $segment, 'quantity' => '20']]);
+            $draft = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $items], $env['office']);
+            $this->assertSame(self::plus('1662.18', '193.00'), $draft['draftNetTotal']);
+
+            $global = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $this->assertSame($this->measurementState($view, $am2)['availableValue'], $this->measurementState($global, $am2)['availableValue'], 'Entwürfe reservieren nichts.');
+            $inDraft = $env['billing']->positionSelection($env['orderId'], (string) $draft['id'], $env['office']);
+            $sum = static function (array $view, string $root): array {
+                $draft = 0.0;
+                $free = 0.0;
+                foreach ($view['segments'] as $row) {
+                    if ($row['rootId'] === $root && $row['pot'] !== null) {
+                        $draft += (float) $row['inDraft'];
+                        $free += (float) $row['available'] - (float) $row['inDraft'];
+                    }
+                }
+                return [round($draft, 3), round($free, 3)];
+            };
+            [$draftAm2, $freeAm2] = $sum($inDraft, $am2);
+            $this->assertSame(0.0, $freeAm2, 'AM2 ist vollständig im Entwurf.');
+            $this->assertSame(true, $draftAm2 > 0);
+            [$draftAm1] = $sum($inDraft, $am1);
+            $this->assertSame(20.0, $draftAm1, 'AM1 ist nur teilweise im Entwurf.');
+            foreach ($inDraft['segments'] as $row) {
+                if ($row['id'] === $segment) {
+                    $this->assertSame('20.000', $row['inDraft']);
+                    $this->assertSame('30.000', number_format((float) $row['available'] - (float) $row['inDraft'], 3, '.', ''));
+                }
+            }
+            // Ein zweiter Entwurf sieht die Mengen des ersten weiterhin als verfügbar.
+            $other = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->items($view, $am1)], $env['office']);
+            $this->assertSame('2819.70', $other['draftNetTotal'], 'AM1 ohne ungeklärte Mehrmenge 2.01 (50 m × 3,29 €).');
+        });
+    }
+
+    /** Datenbankregeln direkt: erlaubte und verbotene Einfügungen ohne Anwendungslogik. */
+    public function testAllocationTriggersDirectly(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $invoice = $this->recordInvoice($env, 'RE-DB', '1662.18');
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $am2 = $this->rootOf($view, '2026-12-17');
+            $env['billing']->allocate($invoice, ['positions' => $this->items($view, $am2), 'confirm' => true], $env['office']);
+            $row = $this->allocationId($env, $invoice);
+            $reverse = ['direction' => "'reverse'", 'reverses_allocation_id' => 'id', 'reason' => "'Direkt'"];
+
+            // Verboten: Gegenbuchung ohne Begründung, mit abweichender Menge, zu fremder Rechnung.
+            $this->assertThrows(PDOException::class, fn () => $this->copyAllocation($env, $row, ['reason' => "''"] + $reverse));
+            $this->assertThrows(PDOException::class, fn () => $this->copyAllocation($env, $row, ['quantity' => "'0.001'"] + $reverse));
+            $other = $this->recordInvoice($env, 'RE-DB2', '100.00');
+            $this->assertThrows(PDOException::class, fn () => $this->copyAllocation($env, $row, ['billing_id' => "'" . $other . "'"] + $reverse));
+            // Verboten: Entwurf als Ziel, Abschlag als Ziel, „nach Vertrag“ trotz abgeschlossenem Aufmaß, Doppelzuordnung.
+            $draft = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->items($view, $this->rootOf($view, '2026-12-10'))], $env['office']);
+            $this->assertThrows(PDOException::class, fn () => $this->copyAllocation($env, $row, ['billing_id' => "'" . $draft['id'] . "'"]));
+            $progress = (string) $env['billing']->record(['orderId' => $env['orderId'], 'kind' => 'progress', 'externalNumber' => 'AB-DB', 'externalDate' => '2026-12-21',
+                'externalNetTotal' => '100.00', 'confirm' => true], null, $env['office'])['id'];
+            $this->assertThrows(PDOException::class, fn () => $this->copyAllocation($env, $row, ['billing_id' => "'" . $progress . "'"]));
+            $this->assertThrows(PDOException::class, fn () => $this->copyAllocation($env, $row, ['pricing_basis' => "'contract'", 'measurement_id' => 'NULL']));
+            $this->assertThrows(PDOException::class, fn () => $this->copyAllocation($env, $row, ['billing_id' => "'" . $other . "'"]));
+
+            // Erlaubt: begründete Gegenbuchung mit gleichen Werten – genau einmal.
+            $this->copyAllocation($env, $row, $reverse);
+            $this->assertThrows(PDOException::class, fn () => $this->copyAllocation($env, $row, $reverse));
+            // Erlaubt danach: erneute Zuordnung derselben Menge zu einer anderen erfassten Rechnung.
+            $this->copyAllocation($env, $row, ['billing_id' => "'" . $other . "'"]);
+            $this->assertThrows(PDOException::class, fn () => $env['pdo']->exec("UPDATE billings SET assignment_completed_at = '2026-12-22T00:00:00Z' WHERE id = '" . $draft['id'] . "'"));
+        });
+    }
+
+    /** Aufheben einer Zuordnung mit abhängiger Korrektur wird verständlich abgelehnt; nach Storno der Korrektur möglich. */
+    public function testReverseWithDependentCorrection(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $invoice = $this->recordInvoice($env, 'RE-DC', '1662.18');
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $am2 = $this->rootOf($view, '2026-12-17');
+            $env['billing']->allocate($invoice, ['positions' => $this->items($view, $am2), 'confirm' => true], $env['office']);
+            $group = $this->group($env, $invoice, $env['keys']['1.02']);
+            $credit = $this->correct($env, $invoice, ['mode' => 'correct', 'reasonCode' => 'quantity_error', 'releaseMode' => 'partial', 'externalNetTotal' => '96.50',
+                'releases' => [['itemId' => $group['itemId'], 'quantity' => '10', 'measurementId' => $am2]]]);
+            $node = substr($env['keys']['1.02'], strrpos($env['keys']['1.02'], ':') + 1);
+            $allocation = (string) $env['pdo']->query("SELECT id FROM billing_position_allocations WHERE billing_id = '" . $invoice . "' AND target_node_id = '" . $node . "'")->fetchColumn();
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->reverseAllocation($invoice, $allocation, ['reason' => 'Falsch zugeordnet'], $env['office']));
+            $this->assertSame(0, (int) $env['pdo']->query("SELECT COUNT(*) FROM billing_position_allocations WHERE direction = 'reverse'")->fetchColumn());
+            // Storno der Korrektur bindet die Menge wieder; danach ist das Aufheben möglich.
+            $this->correct($env, $credit['createdIds'][0], ['mode' => 'cancel', 'reasonCode' => 'other', 'reasonText' => 'Irrtum', 'externalNetTotal' => '96.50']);
+            $env['billing']->reverseAllocation($invoice, $allocation, ['reason' => 'Falsch zugeordnet'], $env['office']);
+            $this->assertSame('482.50', $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am2)['availableValue']);
+        });
+    }
+
     // --- Hilfen ----------------------------------------------------------------------------------------
 
     /** @param array<string,mixed> $env */
@@ -303,6 +474,26 @@ final class BillingAllocationTest extends TestCase
         $env['billing']->book($draft['id'], ['version' => $prepared['version'], 'externalNumber' => $number, 'externalDate' => '2026-12-21',
             'externalNetTotal' => $net ?? $draft['draftNetTotal'], 'confirm' => true], null, $env['office']);
         return (string) $draft['id'];
+    }
+
+    /** @param array<string,mixed> $env */
+    private function allocationId(array $env, string $invoice): string
+    {
+        return (string) $env['pdo']->query("SELECT id FROM billing_position_allocations WHERE billing_id = '" . $invoice . "' AND direction = 'allocate' ORDER BY amount DESC LIMIT 1")->fetchColumn();
+    }
+
+    /**
+     * Kopiert eine Zuordnung per SQL mit geänderten Spalten (SQL-Ausdrücke, bezogen auf die Quellzeile).
+     *
+     * @param array<string,mixed> $env @param array<string,string> $overrides
+     */
+    private function copyAllocation(array $env, string $id, array $overrides): void
+    {
+        $columns = ['billing_id', 'order_id', 'target_source_type', 'target_source_id', 'target_node_id', 'quantity_decision_id', 'pricing_basis', 'measurement_id',
+            'direction', 'reverses_allocation_id', 'quantity', 'unit_price', 'amount', 'discount_amount', 'description', 'unit', 'reason', 'user_id', 'created_at'];
+        $select = array_map(static fn (string $column): string => $overrides[$column] ?? $column, $columns);
+        $env['pdo']->exec('INSERT INTO billing_position_allocations (id, ' . implode(', ', $columns) . ") SELECT '" . bin2hex(random_bytes(8)) . "', "
+            . implode(', ', $select) . " FROM billing_position_allocations WHERE id = '" . $id . "'");
     }
 
     /** @param array<string,mixed> $env */

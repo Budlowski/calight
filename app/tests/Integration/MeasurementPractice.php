@@ -177,7 +177,24 @@ trait MeasurementPractice
             $env = ['pdo' => $pdo, 'service' => $measurements, 'billing' => $billing, 'positions' => $positions, 'orders' => $orders,
                 'reports' => new WorkReportService($pdo, new WorkReportRepository($pdo), new OrderRepository($pdo), $numbers, new PriceCalculator(), null, $orders),
                 'quantities' => new QuantityDecisionService($pdo, $decisions, $measurements, $billing, $modules, $positions),
-                'orderId' => (string) $order['id'], 'office' => $office, 'technician' => $technician, 'keys' => $keys];
+                'orderId' => (string) $order['id'], 'office' => $office, 'technician' => $technician, 'keys' => $keys,
+                // Zweiter Auftrag desselben Kunden mit gleichem Leistungsverzeichnis (eigene Positionen).
+                'newOrder' => function () use ($offerService, $orders, $customer, $nodes): string {
+                    $copy = json_decode(json_encode($nodes, JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
+                    array_walk_recursive($copy, static function (&$value, $field): void {
+                        if ($field === 'id') {
+                            $value = Uuid::v4();
+                        }
+                    });
+                    $id = $offerService->createDraft(null, 'Elektro-Rohinstallation Nebengebäude', $customer);
+                    $loaded = $offerService->loadDraft($id);
+                    $document = $loaded['offer'];
+                    $document['nodes'] = $copy;
+                    $etag = $offerService->saveDraft($id, $document, $loaded['etag']);
+                    $offerService->submitOffer($id, $etag, null, '2026-11-30', true);
+                    $offerService->changeStatus($id, 'submitted', 'commissioned');
+                    return (string) $orders->createFromOffer($id)['id'];
+                }];
             foreach ([4 => '2026-12-10', 5 => '2026-12-17'] as $column => $date) {
                 $items = [];
                 foreach (self::POSITIONS as $number => $row) {
