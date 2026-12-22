@@ -181,7 +181,9 @@ final class BillingClosureTest extends TestCase
             $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
             $this->book($env, $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->allAvailable($view)], $env['office']), 'RE-R');
             $this->operativelyComplete($env);
-            $env['orders']->closeBilling($env['orderId'], 'complete', '', false, $env['office']);
+            // Nicht gemessene Positionen (1.04, 2.04) haben offene Restmengen: bestätigbar, mit Begründung.
+            $this->assertSame(['open_remaining'], $this->keys($env, 'confirm'));
+            $env['orders']->closeBilling($env['orderId'], 'complete', 'Restmengen entfallen', true, $env['office']);
             $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->writeOff(['orderId' => $env['orderId'], 'amount' => '10.00', 'reasonText' => 'Test'], $env['office']));
             // Wiedereröffnen nur Administratoren (Büro und Monteur nicht).
             $this->assertThrows(AccessDeniedException::class, fn () => $env['orders']->reopenBilling($env['orderId'], 'complete', 'Nachtrag', $env['technician']));
@@ -192,7 +194,8 @@ final class BillingClosureTest extends TestCase
             $draft = $env['billing']->createDraft(['orderId' => $env['orderId'], 'kind' => 'invoice', 'title' => 'Nachtrag'], $env['office']);
             $this->assertSame(['billing_drafts'], $this->keys($env, 'blockers'));
             $env['billing']->deleteDraft($draft['id'], ['version' => $draft['version']], $env['office']);
-            $env['orders']->closeBilling($env['orderId'], 'complete', '', false, $env['office']);
+            $this->assertThrows(\App\Domain\Order\OrderOpenItemsException::class, fn () => $env['orders']->closeBilling($env['orderId'], 'complete', '', false, $env['office']));
+            $env['orders']->closeBilling($env['orderId'], 'complete', 'Restmengen entfallen', true, $env['office']);
             $this->assertSame(true, $this->closedAt($env) !== null);
         });
     }

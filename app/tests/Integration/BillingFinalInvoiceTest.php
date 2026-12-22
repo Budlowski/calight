@@ -111,6 +111,11 @@ final class BillingFinalInvoiceTest extends TestCase
             $this->assertSame(['600.00', '400.00'], [$this->offsets($env, $draft['id'])[0]['reserved'], $this->offsets($env, $draft['id'])[0]['open']]);
             $env['billing']->book($draft['id'], ['version' => $prepared['version'], 'externalNumber' => 'SR-1', 'externalDate' => '2026-12-22', 'externalNetTotal' => '5153.34', 'confirm' => true], null, $env['office']);
             $this->assertSame(['1000.00', '400.00'], array_slice($this->progress($env), 0, 2));
+            // Die Abschlussprüfung (mit Hinweisen) gibt es erst nach dem operativen Abschluss.
+            if ($env['orders']->detail($env['orderId'])['status'] === 'open') {
+                $env['orders']->changeStatus($env['orderId'], 'open', 'in_progress');
+            }
+            $env['orders']->changeStatus($env['orderId'], 'in_progress', 'completed', true, $env['office']);
             $this->assertSame(true, in_array('open_progress', $this->hintKeys($env), true), 'Nicht verrechneter Rest bleibt sichtbar (Hinweis, keine Sperre).');
 
             // Storno der Schlussrechnung mit Leistungsfreigabe: Abschlag wieder vollständig verrechenbar, neue Schlussrechnung möglich.
