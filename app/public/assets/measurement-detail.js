@@ -271,6 +271,21 @@
       measurement.status === "completed" ? `abgeschlossen von ${esc(measurement.completedByName)} am ${format.dateTime(measurement.completedAt)}` : `erstellt von ${esc(measurement.creatorName)}`,
     ].filter(Boolean).join(" · ");
     root.querySelector("[data-status-line]").innerHTML = `<span class="status-badge status-measurement-${esc(measurement.status)}">${STATUS_LABELS[measurement.status]}</span><span>${details}</span>`;
+    // Entfallene Leistung im Entwurf: Übergabe an das Büro (ohne Werte; Entscheidung beim Abschluss).
+    const statusLine = root.querySelector("[data-status-line]");
+    let resumptionHint = root.querySelector("[data-resumption-hint]");
+    const hints = measurement.resumptionHints || [];
+    if (hints.length && !resumptionHint) {
+      resumptionHint = document.createElement("div");
+      resumptionHint.className = "notice notice-warning measurement-resumption-hint";
+      resumptionHint.dataset.resumptionHint = "";
+      statusLine.after(resumptionHint);
+    }
+    if (resumptionHint) {
+      resumptionHint.hidden = !hints.length;
+      resumptionHint.innerHTML = hints.length ? `<strong>Als entfallen gekennzeichnete Leistung erfasst:</strong> ${hints.map((hint) => `${esc(hint.number)} ${esc(hint.shortText)}`).join(", ")}.
+        Die Mengen bleiben erfasst; das Büro klärt die Wiederaufnahme beim Abschluss des Aufmaßes. Die Position erscheint dort im Handlungsbedarf des Auftrags.` : "";
+    }
 
     // Alle Aktionen sitzen gemeinsam oben: Speichern sichert den Entwurf (weiter bearbeitbar),
     // Abschließen macht das Aufmaß nach Bestätigung verbindlich und unveränderlich.
@@ -319,6 +334,33 @@
       : "Abgeschlossene Aufmaße sind unveränderlich. Korrekturen werden als neues Korrekturaufmaß erfasst.";
   }
 
+  /**
+   * Kaufmännischer Stand eines abgeschlossenen Aufmaßes (Phase 5.5.2): nur mit Abrechnungsrecht; ohne
+   * Berechtigung bzw. bei Regieaufträgen bleibt der Bereich leer. Korrekturen werden beim Ursprung abgerechnet.
+   */
+  async function renderBillingState() {
+    const meta = root.querySelector("[data-document-meta]");
+    if (!meta || measurement.status !== "completed") return;
+    let data;
+    try {
+      data = await api(`/api/billings/order/${encodeURIComponent(measurement.orderId)}/services`);
+    } catch {
+      return;
+    }
+    const rootId = measurement.correctionRootId || measurement.correctionOfId || measurement.id;
+    const state = data.measurements.find((entry) => entry.id === rootId);
+    if (!state) return;
+    meta.querySelector("[data-measurement-billing]")?.remove();
+    const own = rootId === measurement.id;
+    const action = own && data.permissions.create && state.hasAvailable
+      ? `<button class="button button-light button-small" type="button" data-services-open data-services-order="${esc(measurement.orderId)}" data-services-measurement="${esc(rootId)}" data-icon="badge-euro">Abrechnung vorbereiten</button>` : "";
+    meta.insertAdjacentHTML("beforeend", `<div class="measurement-billing-summary" data-measurement-billing>
+      <span class="status-badge status-measurement-billing-${esc(state.billingState)}">${esc(state.billingStateLabel)}</span>
+      <span class="muted">${own ? `abgerechnet ${esc(format.money(state.billedValue))} · verfügbar ${esc(format.money(state.availableValue))}` : `Abrechnung beim Ursprung ${esc(state.number)}`}</span>
+      ${state.hints.map((hint) => `<span class="measurement-billing-hint">${esc(hint.label)}</span>`).join("")}${action}</div>`);
+    meta.hidden = false;
+  }
+
   function render() {
     renderHeader();
     renderSources();
@@ -338,6 +380,7 @@
     if (!filterInitialized) { filterInitialized = true; if (measurement.status === "completed") filter.value = "entered"; }
     setDirty(false);
     render();
+    renderBillingState();
   }
 
   // ---------------------------------------------------------------------------
@@ -442,15 +485,15 @@
     }
   }
 
-  async function complete(confirmOverrun = false, confirmResumption = false) {
+  async function complete(confirmOverrun = false, confirmResumption = false, confirmOverbilling = false) {
     const response = await fetch(`/api/measurements/${encodeURIComponent(measurement.id)}/complete`, {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-Token": root.dataset.csrf },
-      body: JSON.stringify({ version: measurement.version, confirmOverrun, confirmResumption }),
+      body: JSON.stringify({ version: measurement.version, confirmOverrun, confirmResumption, confirmOverbilling }),
     });
     const result = await response.json().catch(() => ({}));
-    if (response.status === 409 && (result.data?.overruns || result.data?.resumptions)) return result.data;
+    if (response.status === 409 && (result.data?.overruns || result.data?.resumptions || result.data?.overbilling)) return result.data;
     if (!response.ok) throw new Error((result.details || [result.error || "Abschluss fehlgeschlagen."]).join(" "));
     return result.data;
   }
@@ -516,6 +559,28 @@
     });
   }
 
+  /**
+   * Korrektur unter bereits abgerechnete Mengen: zulässig nach Bestätigung; es entsteht eine
+   * Überabrechnung mit Handlungsbedarf, erfasste Rechnungen bleiben unverändert.
+   */
+  function confirmOverbilling(items) {
+    const form = document.createElement("form");
+    form.className = "form-stack";
+    form.innerHTML = `
+      <div class="notice notice-warning"><strong>Das Aufmaß senkt Mengen, die bereits abgerechnet sind.</strong></div>
+      <ul class="measurement-overrun-list">${items.map((item) => `<li><strong>${esc(item.number)} ${esc(item.shortText)}</strong><br>
+        ausgeführt danach ${esc(unitText(toUnits(item.executedQuantity, 3), item.unit))} · abgerechnet ${esc(unitText(toUnits(item.billedQuantity, 3), item.unit))} ·
+        <span class="measurement-overrun">Überabrechnung ${esc(unitText(toUnits(item.overbilledQuantity, 3), item.unit))}</span></li>`).join("")}</ul>
+      <p>Erfasste Rechnungen werden nicht automatisch geändert. Die Überabrechnung erscheint im Handlungsbedarf des Auftrags und wird über eine Rechnungskorrektur geklärt.</p>
+      <label class="check-inline"><input type="checkbox" name="confirmOverbilling" required> Ich bestätige die Korrektur unter die abgerechnete Menge.</label>`;
+    return CalightModal.open({
+      title: "Korrektur bereits abgerechneter Mengen",
+      content: form,
+      actions: [{ label: "Abbrechen", value: false }, { label: "Bestätigen und abschließen", value: true, primary: true, validate: true }],
+      initialFocus: '[name="confirmOverbilling"]',
+    });
+  }
+
   root.querySelector("[data-actions]").addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button) return;
@@ -532,6 +597,10 @@
           if (!result.completed && result.resumptions?.length) {
             if (!(await confirmResumption(result.resumptions, result.canDecide === true))) return;
             result = await complete(overruns.length > 0, true);
+          }
+          if (!result.completed && result.overbilling?.length) {
+            if (!(await confirmOverbilling(result.overbilling))) return;
+            result = await complete(overruns.length > 0, true, true);
           }
           if (result.completed) {
             measurement = result.measurement;

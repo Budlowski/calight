@@ -35,6 +35,15 @@
   const orderFilter = root.querySelector("[data-order-filter]");
   let orders = [];
 
+  // Abrechnungsstand (Phase 5.5.2): nur sichtbar, wenn der Server ihn liefert (billing.read).
+  let billingColumn = false;
+  const billingCell = (measurement) => {
+    const state = measurement.billing;
+    if (!state) return "";
+    const title = [state.atOrigin ? "Abrechnung beim Ursprungsaufmaß" : "", ...state.hints].filter(Boolean).join(" · ");
+    return `<span class="status-badge status-measurement-billing-${esc(state.state)}"${title ? ` title="${esc(title)}"` : ""}>${esc(state.label)}</span>${state.hasAvailable && !state.atOrigin
+      ? ` <button class="text-link" type="button" data-services-open data-services-order="${esc(measurement.orderId)}" data-services-measurement="${esc(measurement.id)}">Abrechnen</button>` : ""}`;
+  };
   const renderCard = (measurement) => `
     <article class="overview-card" tabindex="0" data-href="${href(measurement)}">
       <div class="management-card-head"><span class="service-number">${esc(number(measurement))}</span>${badge(measurement)}</div>
@@ -52,7 +61,7 @@
     <thead><tr>
       ${header("number", "Nummer", "cell-number")}<th class="cell-title">Bezeichnung</th>${header("order", "Auftrag", "cell-number")}
       ${header("customer", "Kunde", "cell-text")}${header("date", "Datum", "cell-date")}<th class="cell-count">Positionen</th>
-      ${header("status", "Status", "cell-status")}${header("total", "Netto", "cell-money")}
+      ${header("status", "Status", "cell-status")}${billingColumn ? '<th class="cell-status">Abrechnungsstand</th>' : ""}${header("total", "Netto", "cell-money")}
     </tr></thead>
     <tbody>${items.map((measurement) => `
       <tr tabindex="0" data-href="${href(measurement)}">
@@ -63,6 +72,7 @@
         <td class="cell-date">${format.date(measurement.measurementDate)}</td>
         <td class="cell-count">${measurement.itemCount}</td>
         <td class="cell-status">${badge(measurement)}</td>
+        ${billingColumn ? `<td class="cell-status">${billingCell(measurement)}</td>` : ""}
         <td class="cell-money">${total(measurement)}</td>
       </tr>`).join("")}</tbody>`;
 
@@ -90,7 +100,10 @@
     emptyText: "Noch keine Aufmaße vorhanden.",
     noMatchText: "Keine Aufmaße entsprechen der aktuellen Auswahl.",
     loadingText: "Aufmaße werden geladen …",
-    renderTable,
+    renderTable: (items, header) => {
+      billingColumn = items.some((measurement) => measurement.billing);
+      return renderTable(items, header);
+    },
     renderCard,
   });
 

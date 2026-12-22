@@ -145,6 +145,8 @@
 
   const lineRow = (line, kinds) => {
     if (line.kind === "work_report_item") return reportLineRow(line);
+    if (line.kind === "position" && line.origin) return positionLineRow(line);
+    if (line.system) return systemLineRow(line);
     const progress = line.kind === "progress_amount";
     // Rapportleistungen entstehen nur über „Rapporte übernehmen“, nie durch Umstellen der Art.
     const entries = Object.entries(kinds).filter(([key]) => key !== "work_report_item");
@@ -176,8 +178,42 @@
       <td class="m-num"><span data-line-total></span></td>
       <td><button class="icon-button icon-button-danger" type="button" data-remove-line data-icon="trash" title="Position entfernen" aria-label="Position entfernen"></button></td>
     </tr>`;
+  /** Vertragsposition aus Aufmaß bzw. Vertrag (Phase 5.5.2): Einheit und Preis geschützt, Menge und Text änderbar. */
+  const originText = (origin) => [
+    origin.titles?.length ? origin.titles.join(" › ") : "",
+    origin.sourceLabel, origin.potLabel, origin.basisLabel,
+  ].filter(Boolean).join(" · ");
+  const originDetails = (origin) => origin.measurements?.length
+    ? `<details class="billing-origin"><summary>Herkunft</summary><ul>${origin.measurements.map((entry) => `<li>${esc(entry.number)}${entry.title ? ` · ${esc(entry.title)}` : ""}: ${esc(B.quantityText(entry.quantity))}${entry.transferred ? " (übertragen)" : ""}</li>`).join("")}</ul></details>`
+    : "";
+  const conflictFor = (line) => (billing.positionConflicts || []).find((conflict) => conflict.key === line.origin?.key);
+  const positionLineRow = (line) => {
+    const conflict = conflictFor(line);
+    return `<tr data-line data-position-line${conflict ? ' class="has-conflict"' : ""}>
+      <td class="billing-line-number" data-line-number></td>
+      <td><input type="hidden" name="kind" value="position"><input type="hidden" name="lineId" value="${esc(line.id)}">
+        <strong>Pos. ${esc(line.origin.number)}</strong><small class="muted">${esc(originText(line.origin))}</small>${originDetails(line.origin)}</td>
+      <td><textarea name="description" rows="2" maxlength="500" aria-label="Beschreibung">${esc(line.description || line.origin.shortText || "")}</textarea></td>
+      <td><input name="quantity" inputmode="decimal" value="${esc(decimalText(line.quantity))}" aria-label="Menge"><small class="muted">verfügbar ${esc(B.quantityText(line.origin.available))}</small>
+        ${conflict ? `<small class="billing-hint">${esc(conflict.message)}</small>` : ""}</td>
+      <td><input name="unit" value="${esc(line.unit ?? "")}" aria-label="Einheit" readonly tabindex="-1"></td>
+      <td><input name="unitPrice" value="${esc(moneyText(line.unitPrice))}" aria-label="Einzelpreis (aus dem Vertrag)" readonly tabindex="-1"></td>
+      <td class="m-num"><span data-line-total></span></td>
+      <td><button class="icon-button icon-button-danger" type="button" data-remove-line data-icon="trash" title="Position entfernen" aria-label="Position entfernen"></button></td>
+    </tr>`;
+  };
+  /** Nachlass bzw. Aufschlag laut Angebot: wird beim Speichern aus den Positionszeilen neu berechnet. */
+  const systemLineRow = (line) => `<tr data-line data-system-line>
+      <td class="billing-line-number" data-line-number></td>
+      <td><input type="hidden" name="kind" value="amount_correction"><span class="muted">Automatisch</span></td>
+      <td class="billing-line-text">${esc(line.description)}<small class="muted">wird aus den Positionen berechnet</small></td>
+      <td></td><td></td><td></td>
+      <td class="m-num"><span data-system-total data-value="${esc(line.lineTotal)}">${esc(B.money(line.lineTotal))}</span></td>
+      <td></td>
+    </tr>`;
   const validDecimal = (value) => value !== "" && exact.DECIMAL_PATTERN.test(value);
-  const readLine = (row) => ({
+  const readLine = (row) => row.hasAttribute("data-system-line") ? { kind: "amount_correction", system: true } : ({
+    lineId: row.querySelector("[name=lineId]")?.value || undefined,
     workReportItemId: row.querySelector("[name=workReportItemId]")?.value || undefined,
     kind: row.querySelector("[name=kind]").value,
     description: row.querySelector("[name=description]").value.trim(),
@@ -187,7 +223,7 @@
     lineTotal: row.querySelector("[name=lineTotal]") ? B.amountInput(row.querySelector("[name=lineTotal]").value) : "",
   });
   /** Vollständig leere Zeilen zählen nicht (der Server ignoriert sie ebenfalls). */
-  const blank = (line) => !line.description && !line.quantity && !line.unitPrice && !line.lineTotal;
+  const blank = (line) => !line.system && !line.description && !line.quantity && !line.unitPrice && !line.lineTotal;
 
   /** Vorschau der Summen (exakt in Cent); maßgeblich bleibt die Serverberechnung. */
   function previewTotals(editor) {
@@ -195,6 +231,11 @@
     let number = 0;
     editor.querySelectorAll("[data-line]").forEach((row) => {
       const line = readLine(row);
+      if (line.system) {
+        row.querySelector("[data-line-number]").textContent = String(++number);
+        total += exact.toUnits(row.querySelector("[data-system-total]").dataset.value, 2);
+        return;
+      }
       row.querySelector("[data-line-number]").textContent = blank(line) ? "" : String(++number);
       if (row.querySelector("[name=lineTotal]")) {
         if (validDecimal(line.lineTotal)) total += exact.toUnits(line.lineTotal, 2);
@@ -242,10 +283,20 @@
         <tbody data-lines>${lines.map((line) => lineRow(line, kinds)).join("")}</tbody>
         <tfoot><tr class="billing-total-row"><th colspan="6">Summe netto</th><th class="m-num" data-draft-total></th><th></th></tr></tfoot></table></div>
       <div class="form-actions billing-line-actions"><button class="button button-light button-small" type="button" data-add-line data-icon="plus">Position hinzufügen</button>
+        ${billing.permissions.addPositions ? `<button class="button button-light button-small" type="button" data-services-open data-services-order="${esc(billing.order.id)}" data-services-billing="${esc(id)}" data-services-version="${esc(billing.version)}" data-icon="badge-euro">Aufmaßleistungen übernehmen</button>` : ""}
         ${billing.permissions.addWorkReports ? '<button class="button button-light button-small" type="button" data-add-reports data-icon="clipboard-check">Rapporte übernehmen</button>' : ""}</div>
       ${B.field("Interne Bemerkung (optional)", `<textarea name="notes" rows="2" maxlength="2000">${esc(billing.notes)}</textarea>`)}
       <p class="field-error" data-draft-error hidden></p>
     </form>`;
+    if ((billing.positionConflicts || []).length) {
+      container.querySelector("[data-draft]").insertAdjacentHTML("afterbegin", `<div class="notice notice-warning" data-position-conflicts><p><strong>Verfügbare Mengen haben sich geändert.</strong> ${esc(billing.positionConflicts.map((conflict) => conflict.message).join(" "))}</p>
+        <button class="button button-light button-small" type="button" data-trim-positions data-icon="circle-alert">Auf verfügbare Mengen kürzen</button></div>`);
+    }
+    const periodHint = sessionStorage.getItem("calight.billing.periodHint");
+    if (periodHint) {
+      sessionStorage.removeItem("calight.billing.periodHint");
+      container.querySelector(".billing-period").insertAdjacentHTML("beforeend", `<small class="billing-hint">${esc(periodHint)}</small>`);
+    }
     const editor = form();
     CalightPartnerPicker.attach(editor.elements.recipientCustomerId, { purpose: "billings" });
     CalightPartnerPicker.details(editor.elements.recipientCustomerId, { purpose: "billings", address: editor.elements.recipientAddressKey });
@@ -259,6 +310,26 @@
       previewTotals(editor);
     });
     editor.addEventListener("click", (event) => {
+      if (event.target.closest("[data-services-open]") && dirty) {
+        // Übernahme arbeitet auf dem gespeicherten Stand: zuerst speichern.
+        event.stopPropagation();
+        save({ quiet: true }).then(() => form().querySelector("[data-services-open]")?.click()).catch(showDraftError);
+        return;
+      }
+      if (event.target.closest("[data-trim-positions]")) {
+        for (const conflict of billing.positionConflicts || []) {
+          editor.querySelectorAll("[data-position-line]").forEach((row) => {
+            const line = billing.lines.find((entry) => entry.id === row.querySelector("[name=lineId]").value);
+            if (line?.origin?.key !== conflict.key) return;
+            if (Number(conflict.available) > 0) row.querySelector("[name=quantity]").value = decimalText(conflict.available);
+            else row.remove();
+          });
+        }
+        setDirty(true);
+        previewTotals(editor);
+        save().catch(showDraftError);
+        return;
+      }
       if (event.target.closest("[data-add-reports]")) addReports(editor).catch(showDraftError);
       if (event.target.closest("[data-add-line]")) {
         editor.querySelector("[data-lines]").insertAdjacentHTML("beforeend", lineRow({ kind: firstKind }, kinds));
@@ -612,5 +683,6 @@
       event.returnValue = "";
     }
   });
+  document.addEventListener("calight:billing-reload", () => reload().catch(fail));
   reload().catch(fail);
 })();
