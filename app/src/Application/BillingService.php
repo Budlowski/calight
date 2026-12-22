@@ -710,7 +710,8 @@ final readonly class BillingService
         $existingId = trim((string) ($input['billingId'] ?? ''));
         $id = $existingId !== '' ? $existingId : Uuid::v4();
         $now = Clock::now();
-        $this->transaction(function () use ($input, $actor, $reportIds, $existingId, $id, $now): void {
+        $picked = self::reportItemQuantities($input['items'] ?? null);
+        $this->transaction(function () use ($input, $actor, $reportIds, $existingId, $id, $now, $picked): void {
             $existing = $existingId !== '' ? $this->draft($existingId) : null;
             if ($existing !== null && !in_array($existing['kind'], ['invoice', 'partial'], true)) {
                 throw new OrderValidationException(['Rapportleistungen können nur in Rechnungen und Teilrechnungen übernommen werden.']);
@@ -745,7 +746,25 @@ final readonly class BillingService
                     if (isset($present[$item['id']]) || !BigDecimal::of($item['availableQuantity'])->isPositive()) {
                         continue;
                     }
-                    $lines[] = $this->line($id, (string) $order['id'], ++$sort, 'work_report_item', $item['description'], $item['availableQuantity'], $item['unit'], $item['unitPrice'], $item['availableAmount'], $now)
+                    [$quantity, $amount] = [$item['availableQuantity'], $item['availableAmount']];
+                    if ($picked !== null) {
+                        // Positionsauswahl (Phase 5.5.2.2): nur gewählte Positionen, Teilmengen höchstens bis zur verfügbaren Menge.
+                        if (!isset($picked[$item['id']])) {
+                            continue;
+                        }
+                        $wanted = $picked[$item['id']];
+                        if ($wanted->isGreaterThan((string) $item['availableQuantity'])) {
+                            throw new OrderValidationException(['Rapport ' . $reports[$reportId]['report_number'] . ', „' . $item['description'] . '“: verfügbar ' . self::quantityLabel(BigDecimal::of((string) $item['availableQuantity']))
+                                . ', angefordert ' . self::quantityLabel($wanted) . '. Bereits reservierte oder abgerechnete Mengen werden nicht erneut abgerechnet.']);
+                        }
+                        if ($wanted->isLessThan((string) $item['availableQuantity'])) {
+                            if ($item['unitPrice'] === null) {
+                                throw new OrderValidationException(['„' . $item['description'] . '“ hat keinen Einzelpreis und kann nur vollständig übernommen werden.']);
+                            }
+                            [$quantity, $amount] = [(string) $wanted->toScale(Decimal::QUANTITY_SCALE), Decimal::money($wanted->multipliedBy((string) $item['unitPrice'])->toScale(2, RoundingMode::HalfUp))];
+                        }
+                    }
+                    $lines[] = $this->line($id, (string) $order['id'], ++$sort, 'work_report_item', $item['description'], $quantity, $item['unit'], $item['unitPrice'], $amount, $now)
                         + ['work_report_id' => $reportId, 'work_report_billing_item_id' => $item['id']];
                 }
             }
@@ -781,6 +800,48 @@ final readonly class BillingService
             $this->billings->addEvent($id, 'updated', (string) $actor['id'], $now, 'Rapporte übernommen: ' . implode(', ', array_column($reports, 'report_number')));
         });
         return $this->detail($id, $actor);
+    }
+
+    /**
+     * Optionale Positionsauswahl einer Rapportübernahme: itemId → Menge (kanonische Dezimalzahl, höchstens drei
+     * Nachkommastellen; keine lokalisierten Eingaben). null = alle verfügbaren Positionen der gewählten Rapporte.
+     *
+     * @return array<string,BigDecimal>|null
+     */
+    /** Menge für Meldungen: deutsches Dezimalkomma, ohne nachgestellte Nullen. */
+    private static function quantityLabel(BigDecimal $value): string
+    {
+        $text = (string) $value->toScale(Decimal::QUANTITY_SCALE, RoundingMode::HalfUp);
+        return str_replace('.', ',', rtrim(rtrim($text, '0'), '.'));
+    }
+
+    private static function reportItemQuantities(mixed $items): ?array
+    {
+        if ($items === null) {
+            return null;
+        }
+        if (!is_array($items) || count($items) > 500) {
+            throw new OrderValidationException(['Die Positionsauswahl ist ungültig.']);
+        }
+        $result = [];
+        foreach (array_values($items) as $index => $item) {
+            $itemId = is_array($item) && is_scalar($item['itemId'] ?? null) ? trim((string) $item['itemId']) : '';
+            $quantity = is_array($item) && is_scalar($item['quantity'] ?? null) ? trim((string) $item['quantity']) : '';
+            if ($itemId === '' || !preg_match('/^\d{1,12}(\.\d{1,3})?$/', $quantity)) {
+                throw new OrderValidationException(['Auswahl ' . ($index + 1) . ': Bitte eine gültige Menge angeben.']);
+            }
+            if (isset($result[$itemId])) {
+                throw new OrderValidationException(['Eine Rapportposition wurde mehrfach ausgewählt.']);
+            }
+            $value = BigDecimal::of($quantity);
+            if ($value->isPositive()) {
+                $result[$itemId] = $value;
+            }
+        }
+        if ($result === []) {
+            throw new OrderValidationException(['Bitte mindestens eine Rapportposition mit einer Menge größer als null auswählen.']);
+        }
+        return $result;
     }
 
     // -------------------------------------------------------------------------
@@ -832,6 +893,74 @@ final readonly class BillingService
                 'decide' => $writable && !$closed,
             ],
         ];
+    }
+
+    /**
+     * Gemeinsame Leistungsauswahl (Phase 5.5.2.2): Aufmaßanteile, Vertragsmengen und Rapportpositionen in einem
+     * Schritt und in einer Transaktion übernehmen – entweder alles oder nichts. Es gelten unverändert die Regeln
+     * von fromPositions (Preisgrundlagen, D6, D10) und fromWorkReports (Bewertung, Verfügbarkeit).
+     *
+     * @param array<string,mixed> $input orderId, billingId, version, kind, items[], confirmContract, reportIds[], reportItems[]
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function fromSelection(array $input, array $actor): array
+    {
+        $this->requireWrite($actor);
+        $items = is_array($input['items'] ?? null) ? $input['items'] : [];
+        $reportIds = is_array($input['reportIds'] ?? null) ? $input['reportIds'] : [];
+        if ($items === [] && $reportIds === []) {
+            throw new OrderValidationException(['Bitte mindestens eine Leistung auswählen.']);
+        }
+        $result = null;
+        $this->transaction(function () use ($input, $actor, $items, $reportIds, &$result): void {
+            $billingId = trim((string) ($input['billingId'] ?? ''));
+            $version = $input['version'] ?? null;
+            if ($items !== []) {
+                $result = $this->fromPositions(['orderId' => $input['orderId'] ?? '', 'billingId' => $billingId, 'version' => $version, 'items' => $items,
+                    'confirmContract' => $input['confirmContract'] ?? false, 'kind' => $input['kind'] ?? 'partial'], $actor);
+                $billingId = (string) $result['id'];
+                $version = $result['version'];
+            }
+            if ($reportIds !== []) {
+                $reportInput = ['orderId' => $input['orderId'] ?? '', 'billingId' => $billingId, 'reportIds' => $reportIds, 'kind' => $input['kind'] ?? 'partial',
+                    'confirm' => $input['confirm'] ?? false];
+                if ($billingId !== '' && $version !== null) {
+                    $reportInput['version'] = $version;
+                }
+                if (array_key_exists('reportItems', $input)) {
+                    $reportInput['items'] = $input['reportItems'];
+                }
+                $hint = $result['periodHint'] ?? null;
+                $result = $this->fromWorkReports($reportInput, $actor) + ($hint !== null ? ['periodHint' => $hint] : []);
+            }
+        });
+        // Zusammengefasster Leistungszeitraum (14.4): ein Hinweis über alle übernommenen Nachweise.
+        $sources = [];
+        foreach ($items as $item) {
+            if (is_array($item) && is_string($item['segment'] ?? null)) {
+                $sources['m:' . explode('|', $item['segment'])[0]] = true;
+            }
+        }
+        foreach ($reportIds as $reportId) {
+            $sources['r:' . (string) $reportId] = true;
+        }
+        $measurementCount = count(array_filter(array_keys($sources), static fn (string $key): bool => str_starts_with($key, 'm:')));
+        $reportCount = count($sources) - $measurementCount;
+        if (count($sources) > 1 && ($result['periodFrom'] ?? null) !== null && ($result['periodTo'] ?? null) !== null) {
+            $parts = array_filter([$measurementCount > 0 ? $measurementCount . ' ' . ($measurementCount === 1 ? 'Aufmaß' : 'Aufmaßen') : '',
+                $reportCount > 0 ? $reportCount . ' ' . ($reportCount === 1 ? 'Rapport' : 'Rapporten') : '']);
+            $summary = 'Leistungszeitraum zusammengefasst aus ' . implode(' und ', $parts) . ': '
+                . self::germanDate((string) $result['periodFrom']) . ' – ' . self::germanDate((string) $result['periodTo']) . '.';
+            $result['periodHint'] = trim($summary . ' ' . (string) ($result['periodHint'] ?? ''));
+        }
+        return $result;
+    }
+
+    private static function germanDate(string $date): string
+    {
+        $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        return $parsed === false ? $date : $parsed->format('d.m.Y');
     }
 
     /**
@@ -3242,6 +3371,11 @@ final readonly class BillingService
      */
     private function transaction(callable $operation, bool $rollback = false): void
     {
+        if (!$rollback && $this->pdo->inTransaction()) {
+            // Teil einer umfassenderen Übernahme (fromSelection): Fehler beenden die äußere Transaktion.
+            $operation();
+            return;
+        }
         $this->pdo->exec('BEGIN IMMEDIATE');
         try {
             $operation();

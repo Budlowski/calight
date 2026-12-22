@@ -46,6 +46,7 @@ final readonly class BillingController
         $router->add('POST', '/api/billings/from-services', fn (Request $request): Response => $this->mutate($request, fn (array $data): array => $this->service->fromPositions($data, $this->actor()), 201));
         $router->add('GET', '/api/billings/order/{orderId}/work-reports', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->service->orderWorkReports($parameters['orderId'], $this->actor())]));
         $router->add('GET', '/api/billings/work-report/{reportId}', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->service->workReportBilling($parameters['reportId'], $this->actor())]));
+        $router->add('POST', '/api/billings/from-selection', fn (Request $request): Response => $this->mutate($request, fn (array $data): array => $this->service->fromSelection($data, $this->actor()), 201));
         $router->add('POST', '/api/billings/from-work-reports', fn (Request $request): Response => $this->mutate($request, fn (array $data): array => $this->service->fromWorkReports($data, $this->actor()), 201));
         // Bestehende Rechnung nacherfassen (optional mit Rechnungs-PDF im Feld „file“).
         $router->add('POST', '/api/billings/record', fn (Request $request): Response => $this->event($request, fn (array $data, ?array $upload): array => $this->service->record($data, $upload, $this->actor()), 201));
