@@ -177,6 +177,111 @@ final class MeasurementBillingTest extends TestCase
         });
     }
 
+    /**
+     * Phase 5.5.2.1, Praxisfall 1: alle drei Aufmaße mit anerkannten Mehrmengen ergeben 9 Zeilen und 5.403,34 €;
+     * „Nach Vertrag“ bietet nichts an, weil alle Vertragspositionen aufgemessen sind (D6); drei Leistungsnachweise.
+     */
+    public function testPracticeCaseAllMeasurementsAndNoContractBasis(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $this->complete($env, [['1.04', '60'], ['2.04', '20']], '2026-12-20');
+            $this->recognize($env, ['1.03', '2.01']);
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $this->assertSame([], array_values(array_filter($view['pots'], static fn (array $pot): bool => $pot['byContract'])), 'D6: keine Vertragsabrechnung für aufgemessene Positionen.');
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->fromPositions(['orderId' => $env['orderId'],
+                'confirmContract' => true, 'items' => [['pot' => $env['keys']['2.01'] . '#contract', 'basis' => 'contract', 'quantity' => '1']]], $env['office']));
+            $draft = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->allAvailable($view)], $env['office']);
+            $this->assertSame('5403.34', $draft['draftNetTotal']);
+            $this->assertSame(9, count(array_filter($draft['lines'], static fn (array $line): bool => $line['kind'] === 'position')));
+            $this->assertSame(3, count($draft['measurementEvidence']), 'Leistungsnachweise: drei Aufmaße.');
+            // Entwurf reserviert nichts; die Auswahl erkennt ihn als bestehenden Entwurf (Überschneidung).
+            $again = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $this->assertSame(1, count($again['drafts']));
+            $this->assertSame('5403.34', $again['drafts'][0]['netTotal']);
+            $this->assertSame(true, count($again['drafts'][0]['segments']) > 0, 'Entwurf nennt seine Leistungsanteile (Überschneidungserkennung).');
+            // Doppelübernahme in denselben Entwurf wird abgewiesen.
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->fromPositions(['orderId' => $env['orderId'], 'billingId' => $draft['id'],
+                'version' => $draft['version'], 'items' => $this->allAvailable($view)], $env['office']));
+        });
+    }
+
+    /** D6 teilweise: nur unaufgemessene Positionen sind „nach Vertrag“ abrechenbar; Nullzeilen zählen nicht als aufgemessen. */
+    public function testContractBasisOnlyForUnmeasuredPositions(): void
+    {
+        $this->withPractice(function (array $env): void {
+            // 2.04 wurde bisher nie aufgemessen; eine Nullzeile in einem Aufmaß ändert daran nichts.
+            $this->complete($env, [['2.04', '0'], ['1.04', '5']], '2026-12-20');
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $contract = array_values(array_filter($view['pots'], static fn (array $pot): bool => $pot['byContract']));
+            $this->assertSame([$env['keys']['2.04']], array_values(array_unique(array_column($contract, 'key'))));
+            $draft = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'confirmContract' => true, 'items' => [['pot' => $env['keys']['2.04'] . '#contract', 'basis' => 'contract', 'quantity' => '20']]], $env['office']);
+            $this->assertSame('98.40', $draft['draftNetTotal']);
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->fromPositions(['orderId' => $env['orderId'],
+                'confirmContract' => true, 'items' => [['pot' => $env['keys']['2.04'] . '#contract', 'basis' => 'contract', 'quantity' => '21']]], $env['office']), 'Keine Überschreitung über „Nach Vertrag“.');
+        });
+    }
+
+    /** Erstes Aufmaß nach Vertragsabrechnung: die nach Vertrag berechnete Menge wird angerechnet, nichts doppelt. */
+    public function testMeasurementAfterContractBillingCountsConsumedQuantity(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $draft = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'confirmContract' => true, 'items' => [['pot' => $env['keys']['2.04'] . '#contract', 'basis' => 'contract', 'quantity' => '20']]], $env['office']);
+            $env['billing']->prepare($draft['id'], ['version' => $draft['version']], $env['office']);
+            $am3 = $this->complete($env, [['2.04', '20']], '2026-12-20');
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $this->assertSame('0.00', $this->measurementState($view, $am3)['availableValue'], 'Vertraglich berechnete Menge verbraucht das spätere Aufmaß.');
+        });
+    }
+
+    /** D11: kumulierte Fremdrechnung – nur die Differenz zählt; falsche Angaben werden verständlich abgewiesen. */
+    public function testCumulativeExternalInvoice(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $am3 = $this->complete($env, [['1.04', '60'], ['2.04', '20']], '2026-12-20');
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $draft = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->items($view, $am3)], $env['office']);
+            $prepared = $env['billing']->prepare($draft['id'], ['version' => $draft['version']], $env['office']);
+            $base = ['version' => $prepared['version'], 'externalNumber' => 'RE-KUM-3', 'externalDate' => '2026-12-22', 'externalNetTotal' => '454.20', 'cumulative' => true];
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->book($draft['id'], $base + ['cumulativeNetTotal' => '5000.00', 'cumulativePreviousNetTotal' => '4500.00'], null, $env['office']));
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->book($draft['id'], $base + ['cumulativeNetTotal' => '100.00', 'cumulativePreviousNetTotal' => '200.00'], null, $env['office']));
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->book($draft['id'], $base + ['cumulativePreviousNetTotal' => '200.00'], null, $env['office']));
+            $booked = $env['billing']->book($draft['id'], $base + ['cumulativeNetTotal' => '5403.34', 'cumulativePreviousNetTotal' => '4949.14'], null, $env['office']);
+            $this->assertSame('booked', $booked['status']);
+            $this->assertSame('5403.34', $booked['cumulativeNetTotal']);
+            $this->assertSame('4949.14', $booked['cumulativePreviousNetTotal']);
+            $this->assertSame('454.20', $booked['externalNetTotal'], 'Als Umsatz zählt nur der neu berechnete Betrag.');
+        });
+    }
+
+    /** Regieaufträge und Aufträge ohne Angebot öffnen dieselbe Auswahl ohne Fehler (leere Leistungsübersicht). */
+    public function testSelectionAndOrderChoices(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $this->assertSame(true, isset($view['order']['type']));
+            $this->assertSame([], $view['drafts']);
+            $choices = $env['billing']->orderChoices('Elektro', $env['office']);
+            $this->assertSame([$env['orderId']], array_column($choices, 'id'));
+            $this->assertSame([], $env['billing']->orderChoices('gibt-es-nicht-xyz', $env['office']));
+            $this->assertThrows(AccessDeniedException::class, fn () => $env['billing']->orderChoices('', $env['technician']));
+        });
+    }
+
+    /** @param array<string,mixed> $env @param list<string> $numbers */
+    private function recognize(array $env, array $numbers): void
+    {
+        $overview = $env['quantities']->overview($env['orderId'], $env['office']);
+        $items = array_map(static fn (string $number): array => ['key' => $env['keys'][$number], 'token' => $overview['positions'][$env['keys'][$number]]['token']], $numbers);
+        $env['quantities']->recognizeAll($env['orderId'], ['items' => $items], $env['office']);
+    }
+
+    /** @param array<string,mixed> $view @return list<array{segment:string,quantity:string}> */
+    private function allAvailable(array $view): array
+    {
+        return array_values(array_map(static fn (array $segment): array => ['segment' => $segment['id'], 'quantity' => $segment['available']],
+            array_filter($view['segments'], static fn (array $segment): bool => $segment['pot'] !== null && (float) $segment['available'] > 0 && $segment['reason'] === null)));
+    }
+
     /** @param array<string,mixed> $view @return array<string,mixed> */
     private function measurementState(array $view, string $id): array
     {

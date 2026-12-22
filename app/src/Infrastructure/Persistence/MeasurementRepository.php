@@ -13,7 +13,7 @@ final readonly class MeasurementRepository
 {
     /** Sortierbare Spalten der Übersicht mit natürlicher Richtung. */
     public const LIST_SORTS = ['updated' => 'desc', 'date' => 'desc', 'number' => 'asc', 'order' => 'asc', 'customer' => 'asc', 'status' => 'asc', 'total' => 'desc'];
-    public const LIST_FILTERS = ['status', 'order'];
+    public const LIST_FILTERS = ['status', 'order', 'billing'];
 
     private const CUSTOMER_NAME = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
     private const SELECT = 'm.*, o.order_number, o.title AS order_title, o.status AS order_status, o.customer_id, c.customer_number, %s AS customer_name,
@@ -31,7 +31,11 @@ final readonly class MeasurementRepository
      * @param string|null $technicianId Techniker: eigene Aufmaße und solche für sie sichtbarer Aufträge (OrderVisibility).
      * @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string}
      */
-    public function page(ListQuery $query, ?string $technicianId): array
+    /**
+     * @param list<string>|null $rootIds Abrechnungsstand-Filter (Phase 5.5.2.1): nur abgeschlossene Aufmaße dieser
+     *        Ursprungs-IDs (Korrekturen zählen zu ihrem Ursprung); null = kein Filter
+     */
+    public function page(ListQuery $query, ?string $technicianId, ?array $rootIds = null): array
     {
         $page = (new Paginator($this->pdo))
             ->search($query, ['m.measurement_number', 'm.title', 'm.notes', 'o.order_number', 'o.title', self::CUSTOMER_NAME]);
@@ -44,6 +48,15 @@ final readonly class MeasurementRepository
         }
         if ($query->filter('order') !== null) {
             $page->where('m.order_id = :measurement_order', ['measurement_order' => (string) $query->filter('order')]);
+        }
+        if ($rootIds !== null) {
+            $names = [];
+            $parameters = [];
+            foreach (array_values($rootIds) as $index => $rootId) {
+                $names[] = ':measurement_root_' . $index;
+                $parameters['measurement_root_' . $index] = $rootId;
+            }
+            $page->where($names === [] ? '1 = 0' : "m.status = 'completed' AND COALESCE(m.correction_of_id, m.id) IN (" . implode(', ', $names) . ')', $parameters);
         }
         return $page->fetch(
             sprintf(self::SELECT, self::CUSTOMER_NAME),
@@ -61,6 +74,12 @@ final readonly class MeasurementRepository
             'm.id',
             $query,
         );
+    }
+
+    /** @return list<string> Aufträge mit mindestens einem abgeschlossenen Aufmaß (für den Abrechnungsstand-Filter). */
+    public function orderIdsWithCompleted(): array
+    {
+        return array_map('strval', $this->pdo->query("SELECT DISTINCT order_id FROM measurements WHERE status = 'completed' ORDER BY order_id")->fetchAll(PDO::FETCH_COLUMN));
     }
 
     /** @return array<string,mixed>|null */

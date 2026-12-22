@@ -54,12 +54,18 @@ final readonly class MeasurementService
      * @param array<string,mixed> $actor
      * @return array<string,mixed>
      */
-    public function page(array $parameters, array $actor): array
+    public function page(array $parameters, array $actor, ?array $rootIds = null): array
     {
         $query = ListQuery::fromArray($parameters, MeasurementRepository::LIST_SORTS, 'updated', MeasurementRepository::LIST_FILTERS);
-        $page = $this->measurements->page($query, $this->isTechnician($actor) ? (string) $actor['id'] : null);
+        $page = $this->measurements->page($query, $this->isTechnician($actor) ? (string) $actor['id'] : null, $rootIds);
         $page['items'] = array_map(fn (array $row): array => $this->summary($row, $actor), $page['items']);
         return $page;
+    }
+
+    /** @return list<string> */
+    public function orderIdsWithCompleted(): array
+    {
+        return $this->measurements->orderIdsWithCompleted();
     }
 
     /**

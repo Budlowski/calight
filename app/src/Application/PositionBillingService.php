@@ -59,7 +59,13 @@ final class PositionBillingService
             $positions[$key] = ['billed' => self::quantity($entry['billed']), 'reserved' => self::quantity($entry['reserved']),
                 'available' => $entry['byContract'] ? '0.000' : self::quantity($entry['available']), 'overbilled' => self::quantity($entry['overbilled'])];
         }
-        return $context['state']->totals() + ['measurements' => $this->measurementStates($context), 'positions' => $positions];
+        try {
+            // Gleiche Kennzahlen wie Auftragsübersicht und Leistungsverzeichnis (kaufmännische Sicht).
+            $progress = $this->measurements->orderProgress($orderId, $actor, ['commercial' => true])['totals'] ?? [];
+        } catch (\Throwable) {
+            $progress = [];
+        }
+        return $context['state']->totals() + ['measurements' => $this->measurementStates($context), 'positions' => $positions, 'progress' => $progress];
     }
 
     /**
@@ -99,11 +105,18 @@ final class PositionBillingService
                 'unitPrice' => $price, 'quantity' => self::quantity($segment['quantity']), 'reserved' => self::quantity($segment['reserved']),
                 'billed' => self::quantity($segment['billed']), 'available' => self::quantity($state->segmentAvailable($id)),
                 'inDraft' => self::quantity($inDraft['segments'][$id] ?? BigDecimal::zero()),
+                // Vertragsmenge und anerkannte Mehrmenge getrennt (Verbrauch belastet zuerst die Vertragsmenge).
+                'withinQuantity' => self::quantity($segment['withinQuantity']),
+                'withinAvailable' => self::quantity(self::max($segment['withinQuantity']->minus($segment['quantity']->minus($state->segmentAvailable($id))), BigDecimal::zero())),
             ];
         }
         $positions = [];
         $drafts = $this->repository->draftMeasurementKeys((string) $context['order']['id']);
         $billingState = $state->positions();
+        $measuredKeys = [];
+        foreach ($state->segments() as $segment) {
+            $measuredKeys[$segment['key']] = true;
+        }
         foreach ($context['positions'] as $key => $position) {
             $entry = $context['ledger'][$key] ?? null;
             $own = array_values(array_filter($pots, static fn (array $pot): bool => $pot['key'] === $key));
@@ -116,6 +129,8 @@ final class PositionBillingService
                 'key' => $key, 'number' => $position['number'], 'shortText' => $position['shortText'], 'unit' => $position['unit'],
                 'unitPrice' => $position['unitPrice'], 'effectiveType' => $position['effectiveType'], 'agreedQuantity' => $position['agreedQuantity'],
                 'measuredQuantity' => (string) ($entry['effectiveQuantity'] ?? '0.000'),
+                'remainingQuantity' => (string) ($entry['remainingQuantity'] ?? $position['agreedQuantity']),
+                'measured' => isset($measuredKeys[$key]),
                 'sourceKey' => $sourceKey, 'sourceLabel' => $context['sourceLabels'][$sourceKey] ?? '', 'titles' => $context['titles'][$key] ?? [],
                 'pots' => array_column($own, 'id'),
                 'unclarifiedQuantity' => self::quantity($unclarified),
@@ -421,9 +436,16 @@ final class PositionBillingService
             }
         }
         $measurements = [];
+        $potKey = $key . ($line['quantity_decision_id'] !== null ? '#d:' . $line['quantity_decision_id'] : '#contract');
+        $segments = $context['state']->segments();
         foreach ($shares as $share) {
+            // Herkunft getrennt nach Vertragsmenge und Mehrmenge (Verbrauch belastet zuerst die Vertragsmenge).
+            $quantity = BigDecimal::of((string) $share['quantity']);
+            $segment = $segments[$share['root_id'] . '|' . $share['key'] . '|' . $potKey] ?? null;
+            $within = $line['quantity_decision_id'] !== null || $segment === null ? BigDecimal::zero() : self::min($quantity, $segment['withinQuantity']);
             $measurements[] = ['id' => $share['root_id'], 'number' => $share['measurement_number'], 'title' => $share['measurement_title'],
-                'date' => $share['measurement_date'], 'quantity' => (string) $share['quantity'], 'transferred' => $share['key'] !== $key];
+                'date' => $share['measurement_date'], 'quantity' => (string) $share['quantity'], 'transferred' => $share['key'] !== $key,
+                'withinQuantity' => self::quantity($within), 'overrunQuantity' => self::quantity($quantity->minus($within))];
         }
         return [
             'key' => $key, 'number' => $position['number'] ?? '', 'shortText' => $position['shortText'] ?? '', 'unitPrice' => $position['unitPrice'] ?? null,
@@ -431,6 +453,8 @@ final class PositionBillingService
             'basis' => $line['pricing_basis'], 'basisLabel' => PositionBillingState::BASIS_LABELS[$line['pricing_basis'] ?? 'measured'] ?? '',
             'potLabel' => $pot !== null ? $this->potLabel($pot) : 'Preisgrundlage nicht mehr wirksam',
             'decision' => $decision, 'measurements' => $measurements, 'missing' => $position === null,
+            'unit' => $position['unit'] ?? '', 'agreedQuantity' => $position['agreedQuantity'] ?? null,
+            'billed' => $pot !== null ? self::quantity($pot['billed']) : '0.000', 'reserved' => $pot !== null ? self::quantity($pot['reserved']) : '0.000',
             'available' => $pot !== null ? self::quantity($context['state']->potAvailable($key . ($line['quantity_decision_id'] !== null ? '#d:' . $line['quantity_decision_id'] : '#contract'))) : '0.000',
         ];
     }

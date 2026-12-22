@@ -77,11 +77,16 @@ final class PositionBillingState
             ];
         }
         $byKey = [];
+        $measured = [];
         foreach ($contributions as $row) {
             $byKey[(string) $row['key']][] = $row;
+            // D6: nur tatsächlich erfasste Mengen zählen als Aufmaßbeitrag (leere Zeilen nicht).
+            if (!BigDecimal::of((string) $row['quantity'])->isZero()) {
+                $measured[(string) $row['key']] = true;
+            }
         }
         foreach ($positions as $key => $position) {
-            $this->buildPots((string) $key, $position, $ledger[$key] ?? null, isset($byKey[$key]));
+            $this->buildPots((string) $key, $position, $ledger[$key] ?? null, isset($measured[$key]));
         }
         foreach ($positions as $key => $position) {
             $this->buildSegments((string) $key, $position, $ledger[$key] ?? null, $byKey[$key] ?? []);
@@ -107,8 +112,10 @@ final class PositionBillingState
         if ($type === 'normal') {
             if (!$measured && !$incoming->isPositive()) {
                 // Ohne abgeschlossenes Aufmaß: Abrechnung nach Vertrag bis zur vereinbarten Menge (D6).
-                $byContract = $agreed->isPositive();
-                $within = $byContract ? $agreed : BigDecimal::zero();
+                // Entfallene Mengen bleiben ausgeschlossen.
+                $open = self::max($agreed->minus((string) ($entry['omittedQuantity'] ?? '0')), BigDecimal::zero());
+                $byContract = $open->isPositive();
+                $within = $open;
             } else {
                 $within = self::min(self::max($effective, BigDecimal::zero()), $agreed);
                 $recognized = BigDecimal::of((string) ($entry['recognizedContractQuantity'] ?? '0'));
@@ -196,7 +203,7 @@ final class PositionBillingState
             $left = self::max($quantity, $zero);
             $within = self::min($left, $withinLeft);
             $withinLeft = $withinLeft->minus($within);
-            $this->addSegment($root, $key, $key . '#contract', null, $within);
+            $this->addSegment($root, $key, $key . '#contract', null, $within, true);
             $left = $left->minus($within);
             foreach ($pools as $index => $pool) {
                 if (!$left->isPositive()) {
@@ -215,15 +222,23 @@ final class PositionBillingState
         }
     }
 
-    private function addSegment(string $root, string $key, ?string $pot, ?string $reason, BigDecimal $quantity): void
+    /**
+     * Ein Segment fasst je Aufmaß, Position und Preisgrundlage zusammen. Vertragsmenge und zum Vertragspreis
+     * anerkannte Mehrmenge teilen sich den Topf, bleiben aber über withinQuantity getrennt nachvollziehbar;
+     * Verbrauch belastet zuerst die Vertragsmenge, danach die Mehrmenge (eindeutige Zuordnung bei Freigaben).
+     */
+    private function addSegment(string $root, string $key, ?string $pot, ?string $reason, BigDecimal $quantity, bool $within = false): void
     {
         if (!$quantity->isPositive()) {
             return;
         }
         $id = $root . '|' . $key . '|' . ($pot ?? 'x:' . $reason);
         $segment = $this->segments[$id] ?? ['id' => $id, 'rootId' => $root, 'key' => $key, 'pot' => $pot, 'reason' => $reason,
-            'quantity' => BigDecimal::zero(), 'reserved' => BigDecimal::zero(), 'billed' => BigDecimal::zero()];
+            'quantity' => BigDecimal::zero(), 'withinQuantity' => BigDecimal::zero(), 'reserved' => BigDecimal::zero(), 'billed' => BigDecimal::zero()];
         $segment['quantity'] = $segment['quantity']->plus($quantity);
+        if ($within) {
+            $segment['withinQuantity'] = $segment['withinQuantity']->plus($quantity);
+        }
         $this->segments[$id] = $segment;
     }
 
@@ -307,7 +322,7 @@ final class PositionBillingState
             if (!isset($this->segments[$id])) {
                 // Anteil ohne (noch) passenden Beitrag, z. B. nach einer Korrektur: Beitrag mit Menge 0.
                 $this->segments[$id] = ['id' => $id, 'rootId' => (string) $share['root_id'], 'key' => (string) $share['key'], 'pot' => $pot, 'reason' => null,
-                    'quantity' => BigDecimal::zero(), 'reserved' => BigDecimal::zero(), 'billed' => BigDecimal::zero()];
+                    'quantity' => BigDecimal::zero(), 'withinQuantity' => BigDecimal::zero(), 'reserved' => BigDecimal::zero(), 'billed' => BigDecimal::zero()];
             }
             $bucket = $line['status'] === 'prepared' ? 'reserved' : 'billed';
             $quantity = BigDecimal::of((string) $share['quantity']);
@@ -337,7 +352,42 @@ final class PositionBillingState
         if ($segment === null || $segment['pot'] === null) {
             return BigDecimal::zero();
         }
-        return self::max($segment['quantity']->minus($segment['reserved'])->minus($segment['billed']), BigDecimal::zero());
+        $own = self::max($segment['quantity']->minus($segment['reserved'])->minus($segment['billed']), BigDecimal::zero());
+        // Ohne Aufmaßanteil verbrauchte Mengen (nach Vertrag abgerechnet, D6) belasten die ältesten Beiträge zuerst.
+        return self::min($own, $this->unsharedRoom($segmentId));
+    }
+
+    /** @var array<string,BigDecimal>|null */
+    private ?array $unsharedRooms = null;
+
+    /** Verfügbarkeit je Segment nach Abzug des Verbrauchs ohne Aufmaßanteile (in Abschlussreihenfolge). */
+    private function unsharedRoom(string $segmentId): BigDecimal
+    {
+        if ($this->unsharedRooms === null) {
+            $this->unsharedRooms = [];
+            $zero = BigDecimal::zero();
+            $byPot = [];
+            foreach ($this->segments as $id => $segment) {
+                if ($segment['pot'] !== null) {
+                    $byPot[$segment['pot']][$id] = $segment;
+                }
+            }
+            foreach ($byPot as $potKey => $segments) {
+                $pot = $this->pots[$potKey] ?? null;
+                $shared = $zero;
+                foreach ($segments as $segment) {
+                    $shared = $shared->plus($segment['reserved'])->plus($segment['billed']);
+                }
+                $unshared = $pot === null ? $zero : self::max(self::consumed($pot)->minus($shared), $zero);
+                foreach ($segments as $id => $segment) {
+                    $own = self::max($segment['quantity']->minus($segment['reserved'])->minus($segment['billed']), $zero);
+                    $take = self::min($own, $unshared);
+                    $unshared = $unshared->minus($take);
+                    $this->unsharedRooms[$id] = $own->minus($take);
+                }
+            }
+        }
+        return $this->unsharedRooms[$segmentId] ?? BigDecimal::zero();
     }
 
     /** @return array<string,array<string,mixed>> */
@@ -442,7 +492,11 @@ final class PositionBillingState
         $billedOverrun = $zero;
         $reservedOverrun = $zero;
         $discountBase = [];
+        $reservedValue = $zero;
+        $billedValue = $zero;
         foreach ($this->pots as $potKey => $pot) {
+            $reservedValue = $reservedValue->plus($pot['reservedAmount']);
+            $billedValue = $billedValue->plus($pot['billedAmount']);
             $free = self::max($pot['capacity']->minus(self::consumed($pot)), $zero);
             if ($free->isPositive()) {
                 $value = $this->amount($potKey, $free);
@@ -476,6 +530,9 @@ final class PositionBillingState
             'overbilledCount' => $overbilledCount,
             'billedOverrunValue' => Decimal::money($billedOverrun),
             'reservedOverrunValue' => Decimal::money($reservedOverrun),
+            // Positionswerte ohne Nachlasszeilen (Leistungsstand der Aufmaßabrechnung).
+            'reservedValue' => Decimal::money($reservedValue),
+            'billedValue' => Decimal::money($billedValue),
         ];
     }
 

@@ -26,6 +26,8 @@ final readonly class BillingController
             'billingId' => $parameters['id'],
         ]));
         // Feste Pfade vor /{id} registrieren.
+        // Globaler Einstieg „Abrechnung vorbereiten“: Auftrag wählen (Nummer, Bezeichnung, Kunde, Objekt).
+        $router->add('GET', '/api/billings/orders', fn (Request $request): Response => Response::json(['data' => $this->service->orderChoices((string) ($request->query['q'] ?? ''), $this->actor())]));
         $router->add('GET', '/api/billings/reference-data', fn (): Response => Response::json(['data' => $this->service->referenceData($this->actor())]));
         $router->add('GET', '/api/billings/order/{orderId}', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->service->orderOverview($parameters['orderId'], $this->actor())]));
         $router->add('POST', '/api/billings/order/{orderId}/review', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (): array => $this->service->markReviewed($parameters['orderId'], $this->actor())));

@@ -166,6 +166,7 @@ final readonly class BillingService
         // Phase 5.5.2: Herkunft der Positionszeilen (Vertragsposition, Aufmaße, Preisgrundlage) und Konflikte im Entwurf.
         $origins = [];
         $positionConflicts = [];
+        $measurementEvidence = [];
         if ($this->positions !== null && $order !== null && array_filter($lines, static fn (array $line): bool => $line['line_kind'] === 'position' && $line['effect'] === 'billed') !== []) {
             $context = $this->positions->context((string) $order['id'], $actor);
             $shares = $this->positionRepository->sharesForBilling($id);
@@ -174,6 +175,7 @@ final readonly class BillingService
                     $origins[(string) $line['id']] = $this->positions->origin($context, $line, $shares[(string) $line['id']] ?? []);
                 }
             }
+            $measurementEvidence = self::measurementEvidence($lines, $shares, $origins);
             if ($row['status'] === 'draft') {
                 $positionConflicts = $this->positions->conflicts($context, $this->positions->workingLines($lines, $shares));
             }
@@ -181,6 +183,7 @@ final readonly class BillingService
         $isOfferOrder = $order !== null && ($order['order_type'] ?? '') === 'offer';
         return $item + [
             'positionConflicts' => $positionConflicts,
+            'measurementEvidence' => $measurementEvidence,
             'version' => (int) $row['version'],
             'notes' => (string) $row['notes'],
             'periodFrom' => $row['period_from'], 'periodTo' => $row['period_to'],
@@ -191,6 +194,9 @@ final readonly class BillingService
             'externalReference' => (string) $row['external_reference'],
             'externalKindLabel' => (string) $row['external_kind_label'],
             'externalGrossTotal' => $row['external_gross_total'],
+            // Kumulierte Fremdrechnung (D11): Gesamtstand und bereits berücksichtigte Rechnungen.
+            'cumulativeNetTotal' => $row['cumulative_net_total'] ?? null,
+            'cumulativePreviousNetTotal' => $row['cumulative_previous_net_total'] ?? null,
             'differenceReason' => (string) $row['difference_reason'],
             'discardReason' => (string) $row['discard_reason'],
             'preparedAt' => $row['prepared_at'], 'bookedAt' => $row['booked_at'], 'discardedAt' => $row['discarded_at'], 'createdAt' => $row['created_at'],
@@ -793,24 +799,28 @@ final readonly class BillingService
     {
         $this->requireRead($actor);
         $order = $this->billings->orderState($orderId) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
-        if ($this->positions === null || $order['order_type'] !== 'offer') {
-            throw new OrderValidationException(['Leistungen aus Aufmaßen werden nur bei Angebotsaufträgen abgerechnet. Regieleistungen bitte über Rapporte abrechnen.']);
-        }
+        // Gemeinsame Leistungsauswahl (Phase 5.5.2.1): Angebotsaufträge mit Aufmaßen und Rapporten,
+        // Regieaufträge nur mit Rapporten; die fachlichen Regeln je Quelle bleiben getrennt.
+        $offer = $this->positions !== null && $order['order_type'] === 'offer';
         $draftLines = [];
         if ($billingId !== null && $billingId !== '') {
             $draft = $this->billings->find($billingId);
             if ($draft === null || $draft['status'] !== 'draft' || (string) $draft['order_id'] !== $orderId) {
                 throw new OrderValidationException(['Der Entwurf ist nicht mehr bearbeitbar. Bitte neu laden.']);
             }
-            $draftLines = $this->positions->workingLines($this->billings->lines($billingId), $this->positionRepository->sharesForBilling($billingId));
+            $draftLines = $offer ? $this->positions->workingLines($this->billings->lines($billingId), $this->positionRepository->sharesForBilling($billingId)) : [];
+            $draftKind = (string) $draft['kind'];
         }
-        $context = $this->positions->context($orderId, $actor);
         $summary = $this->summary($order);
         $writable = $this->canWrite($actor) && $this->modules->isEnabled('billing');
         $closed = $order['billing_closed_at'] !== null;
         $reviewPending = (int) $order['billing_review_required'] === 1 && $order['billing_reviewed_at'] === null;
-        return $this->positions->overview($context, $draftLines) + [
-            'order' => ['id' => $orderId, 'number' => $order['order_number'], 'title' => (string) $order['title'], 'closed' => $closed],
+        $overview = $offer ? $this->positions->overview($this->positions->context($orderId, $actor), $draftLines)
+            : ['measurements' => [], 'pots' => [], 'segments' => [], 'positions' => [], 'sources' => [], 'totals' => []];
+        return $overview + [
+            'order' => ['id' => $orderId, 'number' => $order['order_number'], 'title' => (string) $order['title'], 'closed' => $closed,
+                'type' => (string) $order['order_type'], 'customerName' => (string) ($order['customer_name'] ?? '')],
+            'draftKind' => $draftKind ?? null,
             'billingId' => $billingId ?: null,
             'summary' => $summary,
             'legacyInvoices' => $this->legacyInvoices($orderId),
@@ -1274,13 +1284,108 @@ final readonly class BillingService
         return $total;
     }
 
+    /**
+     * Leistungsnachweise aus Aufmaßen (Phase 5.5.2.1): je Ursprungsaufmaß nur die in dieser Abrechnung
+     * enthaltenen Mengen und Beträge (Menge × Einzelpreis der Zeile, je Aufmaß gerundet), zum Vergleich der
+     * Nettowert des vollständigen Aufmaßes.
+     *
+     * @param list<array<string,mixed>> $lines
+     * @param array<string,list<array<string,mixed>>> $shares
+     * @param array<string,array<string,mixed>> $origins
+     * @return list<array<string,mixed>>
+     */
+    private static function measurementEvidence(array $lines, array $shares, array $origins): array
+    {
+        $result = [];
+        foreach ($lines as $line) {
+            foreach ($shares[(string) $line['id']] ?? [] as $share) {
+                $root = (string) $share['root_id'];
+                $result[$root] ??= ['id' => $root, 'number' => $share['measurement_number'], 'title' => (string) $share['measurement_title'],
+                    'date' => $share['measurement_date'], 'serviceFrom' => $share['measurement_service_from'] ?? null, 'serviceTo' => $share['measurement_service_to'] ?? null,
+                    'fullNetTotal' => $share['measurement_net_total'] ?? null, 'amount' => BigDecimal::zero(), 'positions' => []];
+                $amount = BigDecimal::of((string) $share['quantity'])->multipliedBy((string) $line['unit_price'])->toScale(2, RoundingMode::HalfUp);
+                $result[$root]['amount'] = $result[$root]['amount']->plus($amount);
+                $origin = $origins[(string) $line['id']] ?? [];
+                $result[$root]['positions'][] = ['number' => $origin['number'] ?? '', 'shortText' => $origin['shortText'] ?? (string) $line['description'],
+                    'quantity' => (string) $share['quantity'], 'unit' => (string) $line['unit'], 'unitPrice' => (string) $line['unit_price'], 'amount' => Decimal::money($amount)];
+            }
+        }
+        return array_values(array_map(static fn (array $entry): array => ['amount' => Decimal::money($entry['amount']),
+            'positionCount' => count(array_unique(array_column($entry['positions'], 'number'))),
+            'partial' => $entry['fullNetTotal'] !== null && BigDecimal::of((string) $entry['fullNetTotal'])->isGreaterThan($entry['amount'])] + $entry, $result));
+    }
+
+    /**
+     * Auftragsauswahl für den globalen Einstieg „Abrechnung vorbereiten“: offene (nicht kaufmännisch
+     * abgeschlossene) Aufträge, Suche nach Nummer, Bezeichnung, Kunde und Objekt.
+     *
+     * @param array<string,mixed> $actor
+     * @return list<array<string,mixed>>
+     */
+    public function orderChoices(string $query, array $actor): array
+    {
+        $this->requireRead($actor);
+        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower(trim($query))) . '%';
+        $statement = $this->pdo->prepare("SELECT o.id, o.order_number, o.title, o.order_type, p.name AS project_name,
+                (SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id) AS customer_name
+            FROM orders o LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN projects p ON p.id = o.project_id
+            WHERE o.billing_closed_at IS NULL AND (lower(o.order_number) LIKE :q ESCAPE '\\' OR lower(o.title) LIKE :q ESCAPE '\\'
+                OR lower(COALESCE(p.name, '')) LIKE :q ESCAPE '\\'
+                OR lower(COALESCE((SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id), '')) LIKE :q ESCAPE '\\')
+            ORDER BY o.created_at DESC LIMIT 25");
+        $statement->execute(['q' => $like]);
+        return array_map(static fn (array $row): array => [
+            'id' => $row['id'], 'number' => $row['order_number'], 'title' => (string) $row['title'],
+            'typeLabel' => $row['order_type'] === 'offer' ? 'Angebotsauftrag' : 'Regieauftrag',
+            'customerName' => (string) ($row['customer_name'] ?? ''), 'objectName' => (string) ($row['project_name'] ?? ''),
+        ], $statement->fetchAll(PDO::FETCH_ASSOC));
+    }
+
     /** @return list<array<string,mixed>> */
     private function draftChoices(string $orderId): array
     {
+        // Unterscheidbare Entwürfe (Phase 5.5.2.1): Betrag, Bearbeiter und enthaltene Leistungsquellen
+        // (Aufmaße, Positionen, Rapportleistungen), damit Überschneidungen vor einer Neuanlage erkannt werden.
+        $rows = $this->reportBilling->openDrafts($orderId);
+        if ($rows === []) {
+            return [];
+        }
+        $ids = array_column($rows, 'id');
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $details = [];
+        $statement = $this->pdo->prepare("SELECT b.id, COALESCE(u.display_name, '') AS creator,
+                (SELECT COALESCE(SUM(CAST(l.line_total AS REAL)), 0) FROM billing_lines l WHERE l.billing_id = b.id AND l.effect = 'billed') AS net_total
+            FROM billings b LEFT JOIN users u ON u.id = b.created_by_user_id WHERE b.id IN ($marks)");
+        $statement->execute($ids);
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $details[$row['id']] = $row + ['measurements' => [], 'segments' => [], 'reportItems' => []];
+        }
+        $statement = $this->pdo->prepare("SELECT l.billing_id, s.measurement_id, l.quantity_decision_id, l.target_source_type, l.target_source_id, l.target_node_id,
+                s.source_type, s.source_id, s.node_id, s.quantity
+            FROM billing_measurement_shares s JOIN billing_lines l ON l.id = s.billing_line_id WHERE l.billing_id IN ($marks)");
+        $statement->execute($ids);
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $key = $row['source_type'] . ':' . $row['source_id'] . ':' . $row['node_id'];
+            $lineKey = $row['target_source_type'] . ':' . $row['target_source_id'] . ':' . $row['target_node_id'];
+            $pot = $lineKey . ($row['quantity_decision_id'] !== null ? '#d:' . $row['quantity_decision_id'] : '#contract');
+            $segment = $row['measurement_id'] . '|' . $key . '|' . $pot;
+            $details[$row['billing_id']]['measurements'][$row['measurement_id']] = true;
+            $details[$row['billing_id']]['segments'][$segment] = PositionBillingService::quantity(BigDecimal::of($details[$row['billing_id']]['segments'][$segment] ?? '0')->plus((string) $row['quantity']));
+        }
+        $statement = $this->pdo->prepare("SELECT billing_id, work_report_billing_item_id, quantity FROM billing_lines WHERE billing_id IN ($marks) AND work_report_billing_item_id IS NOT NULL");
+        $statement->execute($ids);
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $details[$row['billing_id']]['reportItems'][$row['work_report_billing_item_id']] = (string) $row['quantity'];
+        }
         return array_map(static fn (array $row): array => [
-            'id' => $row['id'], 'title' => $row['title'], 'kindLabel' => self::KIND_LABELS[$row['kind']] ?? $row['kind'],
-            'lineCount' => (int) $row['line_count'], 'updatedAt' => $row['updated_at'],
-        ], $this->reportBilling->openDrafts($orderId));
+            'id' => $row['id'], 'title' => $row['title'], 'kind' => $row['kind'], 'kindLabel' => self::KIND_LABELS[$row['kind']] ?? $row['kind'],
+            'lineCount' => (int) $row['line_count'], 'createdAt' => $row['created_at'], 'updatedAt' => $row['updated_at'],
+            'creatorName' => (string) ($details[$row['id']]['creator'] ?? ''),
+            'netTotal' => Decimal::money(BigDecimal::of((string) ($details[$row['id']]['net_total'] ?? '0'))->toScale(2, RoundingMode::HalfUp)),
+            'measurementIds' => array_keys($details[$row['id']]['measurements'] ?? []),
+            'segments' => $details[$row['id']]['segments'] ?? [],
+            'reportItems' => $details[$row['id']]['reportItems'] ?? [],
+        ], $rows);
     }
 
     /** @param list<string> $numbers */
@@ -2730,7 +2835,35 @@ final readonly class BillingService
             'external_kind_label' => $this->text($input['externalKindLabel'] ?? '', 100, 'Belegart laut Buchhaltung'),
             'external_system' => $this->text($input['externalSystem'] ?? '', 100, 'Buchhaltungssoftware'),
             'external_issuer' => '',
-        ];
+        ] + $this->cumulativeInput($input, $net);
+    }
+
+    /**
+     * Kumulierte Fremdrechnung (D11): Die Buchhaltung weist den Gesamtleistungsstand und die bereits
+     * berücksichtigten Rechnungen aus; erfasst wird als Rechnungsbetrag ausschließlich der neu berechnete
+     * Betrag. Gesamtstand − bereits berücksichtigt muss exakt dem Nettobetrag entsprechen.
+     *
+     * @param array<string,mixed> $input
+     * @return array{cumulative_net_total:?string,cumulative_previous_net_total:?string}
+     */
+    private function cumulativeInput(array $input, string $net): array
+    {
+        if (!self::flag($input['cumulative'] ?? false)) {
+            return ['cumulative_net_total' => null, 'cumulative_previous_net_total' => null];
+        }
+        $total = $this->money($input['cumulativeNetTotal'] ?? '', 'Kumulierter Leistungsstand')
+            ?? throw new OrderValidationException(['Bitte den kumulierten Leistungsstand der Rechnung angeben.']);
+        $previous = $this->money($input['cumulativePreviousNetTotal'] ?? '', 'Bereits berücksichtigt')
+            ?? throw new OrderValidationException(['Bitte den Betrag der bereits berücksichtigten Rechnungen angeben.']);
+        if (BigDecimal::of($previous)->isNegative() || BigDecimal::of($total)->isLessThan($previous)) {
+            throw new OrderValidationException(['Der kumulierte Leistungsstand darf nicht kleiner als die bereits berücksichtigten Rechnungen sein.']);
+        }
+        $expected = BigDecimal::of($total)->minus($previous);
+        if (!$expected->isEqualTo($net)) {
+            throw new OrderValidationException(['Kumulierter Leistungsstand ' . self::euro($total) . ' abzüglich bereits berücksichtigter ' . self::euro($previous)
+                . ' ergibt ' . self::euro(Decimal::money($expected)) . '. Als Nettobetrag ist nur dieser neu berechnete Betrag zu erfassen (erfasst: ' . self::euro($net) . ').']);
+        }
+        return ['cumulative_net_total' => $total, 'cumulative_previous_net_total' => $previous];
     }
 
     /**
@@ -2982,7 +3115,8 @@ final readonly class BillingService
     {
         $labels = ['external_number' => 'Rechnungsnummer', 'external_date' => 'Belegdatum', 'external_net_total' => 'Nettobetrag',
             'external_gross_total' => 'Bruttobetrag', 'external_reference' => 'Externe Referenz', 'external_kind_label' => 'Belegart laut Buchhaltung',
-            'external_system' => 'Buchhaltungssoftware', 'difference_kind' => 'Einordnung der Differenz', 'difference_reason' => 'Begründung der Differenz'];
+            'external_system' => 'Buchhaltungssoftware', 'cumulative_net_total' => 'Kumulierter Leistungsstand',
+            'cumulative_previous_net_total' => 'Bereits berücksichtigt', 'difference_kind' => 'Einordnung der Differenz', 'difference_reason' => 'Begründung der Differenz'];
         $result = [];
         foreach ($labels as $key => $label) {
             if (array_key_exists($key, $values)) {

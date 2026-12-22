@@ -65,7 +65,8 @@ final class PositionBillingRepository
     public function sharesForBilling(string $billingId): array
     {
         $statement = $this->pdo->prepare("SELECT s.billing_line_id AS line_id, s.measurement_id AS root_id,
-                s.source_type || ':' || s.source_id || ':' || s.node_id AS key, s.quantity, m.measurement_number, m.title AS measurement_title, m.measurement_date
+                s.source_type || ':' || s.source_id || ':' || s.node_id AS key, s.quantity, m.measurement_number, m.title AS measurement_title, m.measurement_date,
+                m.service_from AS measurement_service_from, m.service_to AS measurement_service_to, m.net_total AS measurement_net_total
             FROM billing_measurement_shares s JOIN billing_lines l ON l.id = s.billing_line_id JOIN measurements m ON m.id = s.measurement_id
             WHERE l.billing_id = :billing ORDER BY m.completion_sequence, s.rowid");
         $statement->execute(['billing' => $billingId]);
