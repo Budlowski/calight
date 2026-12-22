@@ -67,7 +67,7 @@
   function moreActions() {
     const p = billing.permissions;
     return [
-      p.correct ? '<button type="button" data-correct data-icon="square-pen">Erfasste Rechnungsdaten berichtigen</button>' : "",
+      p.correct ? '<button type="button" data-correct data-icon="file-text">Erfasste Rechnungsdaten berichtigen</button>' : "",
       p.classifyDifference ? '<button type="button" data-classify data-icon="badge-euro">Differenz einordnen</button>' : "",
       p.delete ? '<button type="button" data-delete data-icon="trash">Entwurf löschen</button>' : "",
     ].filter(Boolean);
