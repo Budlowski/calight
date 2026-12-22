@@ -146,10 +146,12 @@ trait MeasurementPractice
                 new OfferPdfService($pdo, new DocumentSettingsRepository($pdo), $validator, $calculator));
             $decisions = new QuantityDecisionRepository($pdo);
             $measurements = new MeasurementService($pdo, new MeasurementRepository($pdo), new OrderRepository($pdo), $numbers, new \App\Domain\Order\OrderBasisPositions(), $decisions);
-            $orders = new OrderService($pdo, new OrderRepository($pdo), $offers, $offerService, $numbers, $measurements);
+            $closure = new \App\Application\OrderClosureCheck($pdo, $measurements);
+            $orders = new OrderService($pdo, new OrderRepository($pdo), $offers, $offerService, $numbers, $measurements, $closure);
             $modules = new ModuleService($pdo);
             $positions = new PositionBillingService($measurements, new PositionBillingRepository($pdo));
             $billing = new BillingService($pdo, new BillingRepository($pdo), $numbers, new AttachmentStore($tmp . '/documents'), $modules, $positions);
+            $closure->useBilling($billing);
 
             $ids = [];
             $nodes = [];

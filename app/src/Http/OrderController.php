@@ -34,6 +34,8 @@ final readonly class OrderController
   $r->add('DELETE','/api/orders/{id}/employees/{employee}',fn(Request $q,array $p):Response=>$this->mutation($q,fn()=>$this->service->assignEmployee($p['id'],(string)$p['employee'],false,Session::user()??[])));
   // Statuswechsel: offene Vorgänge → 409 mit openItems, erneuter Aufruf mit confirmOpen=true (Systemaudit F-02).
   $r->add('PATCH','/api/orders/{id}/status',function(Request $q,array $p):Response{try{return$this->mutation($q,fn($d)=>$this->service->changeStatus($p['id'],(string)($d['expectedStatus']??''),(string)($d['status']??''),($d['confirmOpen']??false)===true,Session::user()??[]));}catch(OrderOpenItemsException $e){return Response::json(['error'=>$e->getMessage(),'openItems'=>$e->items,'requiresConfirmation'=>true],409);}});
+  // Abschlussprüfung (Phase 5.5.5): Sperren, bestätigbare Vorgänge und Hinweise für den Abschlussdialog.
+  $r->add('GET','/api/orders/{id}/closure-check',fn(Request $q,array $p):Response=>$this->api(fn()=>Response::json(['data'=>$this->service->closureCheck($p['id'],Session::user()??[])])));
   // Kaufmännischer Abschluss (Phase 5.1): offene Vorgänge → 409 mit openItems, erneuter Aufruf mit confirmOpen=true und Begründung.
   $r->add('POST','/api/orders/{id}/billing/close',function(Request $q,array $p):Response{try{return$this->mutation($q,fn($d)=>$this->service->closeBilling($p['id'],(string)($d['kind']??''),(string)($d['reason']??''),($d['confirmOpen']??false)===true,Session::user()??[]));}catch(OrderOpenItemsException $e){return Response::json(['error'=>$e->getMessage(),'openItems'=>$e->items,'requiresConfirmation'=>true],409);}});
   // Wiedereröffnung der Abrechnung: nur Administratoren (Prüfung im Service), Begründung Pflicht.
@@ -65,6 +67,9 @@ final readonly class OrderController
   // Abrechnungskennzahlen für die Übersicht aus demselben Dienst wie der Reiter „Abrechnung“.
   $billingOverview=null;
   if($this->billing!==null&&Session::can('billing.read')&&Session::can('commercial.read')){try{$billingOverview=$this->billing->orderOverview($id,$actor);}catch(OrderValidationException|AccessDeniedException){$billingOverview=null;}}
+  // Abschlussprüfung (Phase 5.5.5) für den Handlungsbedarf: nur bei operativ abgeschlossenen, kaufmännisch offenen Aufträgen.
+  $closureCheck=null;
+  if($billingOverview!==null&&($order['canCloseBilling']??false)===true&&Session::can('billing.close')){try{$closureCheck=$this->service->closureCheck($id,$actor);}catch(OrderValidationException|AccessDeniedException){$closureCheck=null;}}
   // Kalkulierte Stunden und Kosten aus Grundlage und angenommenen Nachträgen (interne Kalkulation): nur mit costs.read.
   $planned=Session::can('costs.read')?$this->service->plannedEffort($id):null;
   if($planned!==null)$planned['consumption']=\App\Domain\Order\PlannedEffort::consumption($planned['hours'],(string)$hours['hours']);
@@ -74,6 +79,7 @@ final readonly class OrderController
    'order'=>$order,
    'orderProjects'=>$orderProjects,
    'commercial'=>Session::can('commercial.read'),
+   'closureCheck'=>$closureCheck,
    'modulesActive'=>['work_tracking'=>$workTracking,'procurement'=>$procurement],
    // Mengenentscheidungen (Phase 5.5.1): nur mit Abrechnungsrecht und aktivem Modul; Sperre bei Abschluss prüft der Dienst.
    'canDecideQuantities'=>Session::can('billing.write')&&Session::can('commercial.read')&&($this->modules===null||$this->modules->isEnabled('billing'))&&($orderProgress['totals']['commercial']??false)===true,

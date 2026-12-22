@@ -3485,3 +3485,12 @@ td.cell-action, th.cell-action { width: 1%; white-space: nowrap; text-align: rig
   .step-section-heading > .step-section-actions:has(.billing-reports-hint) { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; min-width: 0; margin-left: 0; }
   .step-section-actions .billing-reports-hint { white-space: normal; }
 }
+/* Abschlussprüfung (Phase 5.5.5): kompakte Gruppen „Noch zu erledigen“, „Offene Vorgänge“, „Hinweise“. */
+.closure-group { display: grid; gap: var(--space-1); }
+.closure-group h3 { margin: 0; font-size: var(--font-small); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.closure-group.is-blocking h3 { color: var(--status-warning-fg); }
+.closure-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.closure-list li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: 6px 0; border-bottom: 1px solid var(--hairline); }
+.closure-list li:last-child { border-bottom: 0; }
+.closure-list .text-link { flex: 0 0 auto; white-space: nowrap; }
+.closure-group.is-hint .closure-list li { color: var(--muted); padding: 3px 0; border: 0; }

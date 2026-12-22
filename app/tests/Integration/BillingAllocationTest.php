@@ -252,6 +252,14 @@ final class BillingAllocationTest extends TestCase
                 $env['orders']->changeStatus($env['orderId'], 'open', 'in_progress');
             }
             $env['orders']->changeStatus($env['orderId'], 'in_progress', 'completed', true, $env['office']);
+            // Phase 5.5.5: offene Zuordnung und noch abrechenbare Aufmaße sperren den kaufmännischen Abschluss.
+            $check = $env['orders']->closureCheck($env['orderId'], $env['office']);
+            $this->assertSame(['billable', 'unassigned'], array_column($check['blockers'], 'key'));
+            $this->assertThrows(OrderValidationException::class, fn () => $env['orders']->closeBilling($env['orderId'], 'complete', 'Abgerechnet', true, $env['office']));
+            $this->completeAssignment($env, $invoice, ['reason' => 'Rest als Mehrerlös']);
+            $rest = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $this->bookPositions($env, $this->allAvailable($rest), 'RE-W2', null);
+            $this->assertSame([], $env['orders']->closureCheck($env['orderId'], $env['office'])['blockers']);
             $env['orders']->closeBilling($env['orderId'], 'complete', 'Abgerechnet', true, $env['office']);
             $allocation = (string) $env['pdo']->query("SELECT id FROM billing_position_allocations WHERE billing_id = '" . $invoice . "' LIMIT 1")->fetchColumn();
             $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->reverseAllocation($invoice, $allocation, ['reason' => 'Test'], $env['office']));

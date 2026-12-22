@@ -269,7 +269,9 @@ final class PositionBillingState
             if (($line['basis'] ?? null) === 'contract') {
                 $this->pots[$pot]['contractBasis'] = $this->pots[$pot]['contractBasis']->plus($quantity->multipliedBy($sign));
             }
-            if ($this->pots[$pot]['discountable']) {
+            // Nicht berechnete Mengen (Ausbuchung, Phase 5.5.5) tragen ihren Nachlass selbst (Nachlasszeile „nicht berechnet“)
+            // und zählen nicht zur Basis des kumulierten Nachlasses abgerechneter Leistungen (D10).
+            if ($this->pots[$pot]['discountable'] && $bucket !== 'waived') {
                 $source = $this->pots[$pot]['sourceKey'];
                 $this->sources[$source]['effective'] = $this->sources[$source]['effective']->plus($amount->multipliedBy($sign));
                 // Freigabe bzw. Wiederbelastung (Phase 5.5.3): der mitgegebene anteilige Nachlass gilt nicht mehr bzw. wieder

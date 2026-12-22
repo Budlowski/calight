@@ -138,7 +138,8 @@ final readonly class Bootstrap
         $measurementRepository=new MeasurementRepository($this->pdo);
         $quantityDecisions=new \App\Infrastructure\Persistence\QuantityDecisionRepository($this->pdo);
         $measurementService=new MeasurementService($this->pdo,$measurementRepository,new OrderRepository($this->pdo),$numberRanges,new \App\Domain\Order\OrderBasisPositions(),$quantityDecisions);
-        $orderService=new OrderService($this->pdo,new OrderRepository($this->pdo),$offers,$offerService,$numberRanges,$measurementService);
+        $closureCheck=new OrderClosureCheck($this->pdo,$measurementService);
+        $orderService=new OrderService($this->pdo,new OrderRepository($this->pdo),$offers,$offerService,$numberRanges,$measurementService,$closureCheck);
         // Kontaktverwaltung (Phase 4.2): Buchrechte, Rollen, Beziehungen, Fotos und Kontaktbücher.
         $contactRepository = new \App\Infrastructure\Persistence\ContactRepository($this->pdo);
         $contactBookAccess = new \App\Security\ContactBookAccess($this->pdo);
@@ -177,6 +178,8 @@ final readonly class Bootstrap
 
         $positionBilling=new PositionBillingService($measurementService,new \App\Infrastructure\Persistence\PositionBillingRepository($this->pdo));
         $billingService=new BillingService($this->pdo,new \App\Infrastructure\Persistence\BillingRepository($this->pdo),$numberRanges,$documentStore,$modules,$positionBilling);
+        // Abschlussprüfung des Auftrags kennt die Abrechnung (Phase 5.5.5); die Abrechnung hängt nicht vom Auftragsdienst ab.
+        $closureCheck->useBilling($billingService);
 
         // Startseite „Übersicht“: bündelt die Listen der Fachdienste (keine eigene Statuslogik).
         $dashboard=new DashboardService($this->pdo,$modules,$offerService,$orderService,$measurementService,$customerProjectService,$purchaseOrderService,$materialRequestService,$workReportService,$dailyReportService,$timeTracking,$timeApprovals);

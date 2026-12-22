@@ -180,9 +180,11 @@ final class BillingTest extends TestCase
             $this->assertThrows(OrderValidationException::class, fn () => $orders->closeBilling($order, 'complete', '', true, $office));
             $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE orders SET billing_closed_at = '2026-12-01T00:00:00Z', billing_closure_kind = 'complete', billing_closed_by_user_id = " . $pdo->quote($office['id']) . ' WHERE id = ' . $pdo->quote($order)));
             $billing->book($prepared['id'], ['version' => $prepared['version'], 'externalNumber' => 'R-9', 'externalDate' => '2026-11-25', 'externalNetTotal' => '300'], null, $office);
-            // Entwürfe werden als offener Vorgang gemeldet.
-            $billing->createDraft(['orderId' => $order], $office);
+            // Phase 5.5.5: offene Abrechnungsentwürfe sperren den Abschluss (fertigstellen oder löschen), keine Bestätigung.
+            $draft = $billing->createDraft(['orderId' => $order], $office);
             $this->assertTrue(in_array('billing_drafts', array_column(OrderWorkRules::closureItems($pdo, $order), 'key'), true));
+            $this->assertThrows(OrderValidationException::class, fn () => $orders->closeBilling($order, 'complete', 'Entwurf nicht mehr benötigt', true, $office));
+            $billing->deleteDraft($draft['id'], ['version' => $draft['version']], $office);
             $orders->closeBilling($order, 'complete', 'Entwurf nicht mehr benötigt', true, $office);
             $closedAt = substr((string) $pdo->query('SELECT billing_closed_at FROM orders WHERE id = ' . $pdo->quote($order))->fetchColumn(), 0, 10);
 

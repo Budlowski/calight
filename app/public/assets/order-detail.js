@@ -193,38 +193,43 @@
     }}]});
     if(done)location.reload();
   });
-  // Kaufmännischer Abschluss (Phase 5.1): Art wählen, offene Vorgänge werden gelistet und nur mit Begründung übergangen.
+  // Kaufmännischer Abschluss (Phase 5.5.5): der Dialog zeigt die Abschlussprüfung sofort – Sperren mit Weg zur Lösung,
+  // bestätigbare Vorgänge (dann mit Begründung) und Hinweise. Ohne offene Vorgänge genügt eine kurze Bestätigung.
   const billingUrl=`/api/orders/${encodeURIComponent(root.dataset.id)}/billing`;
   const formError=(form,message)=>{let n=form.querySelector('[data-error]');if(!n){n=document.createElement('div');n.dataset.error='';n.className='notice notice-error';n.setAttribute('role','alert');form.append(n);}n.textContent=message;n.hidden=false;};
-  root.querySelector('[data-billing-close]')?.addEventListener('click',async()=>{
+  const closureList=(entries,links)=>`<ul class="closure-list">${entries.map(entry=>`<li><span>${Calight.esc(entry.label)}</span>${links&&entry.target?`<button class="text-link" type="button" data-closure-target="${Calight.esc(entry.target)}">${Calight.esc(entry.action||'Öffnen')}</button>`:''}</li>`).join('')}</ul>`;
+  root.querySelector('[data-billing-close]')?.addEventListener('click',async event=>{
+    const button=event.currentTarget;
+    button.disabled=true;
+    let check;
+    try{check=await request(`/api/orders/${encodeURIComponent(root.dataset.id)}/closure-check`,{headers:{"X-CSRF-Token":root.dataset.csrf}});}
+    catch(error){button.disabled=false;await CalightModal.open({title:'Kaufmännisch abschließen',content:error.message,actions:[{label:'Schließen',primary:true}]});return;}
+    button.disabled=false;
+    const blocked=check.blockers.length>0,confirmOpen=check.confirm.length>0;
     const form=document.createElement('form');
-    form.className='form-stack';
-    form.innerHTML=`<p>Der kaufmännische Abschluss sperrt Rapportbewertungen, Korrekturen, Aufmaßabschlüsse und Nachträge. Einkauf, Lieferantenrechnungen, Gutschriften und Kostenkorrekturen bleiben möglich. Der Abschluss wird mit Benutzer und Zeitpunkt protokolliert.</p>
+    form.className='form-stack closure-check';
+    form.innerHTML=`${blocked?`<section class="closure-group is-blocking"><h3>Noch zu erledigen</h3>${closureList(check.blockers,true)}</section>`:''}
+      ${confirmOpen?`<section class="closure-group is-confirm"><h3>Offene Vorgänge</h3>${closureList(check.confirm,true)}<p class="muted">Sie werden nicht automatisch erledigt. Zum Abschließen bitte begründen.</p></section>`:''}
+      ${check.hints.length?`<section class="closure-group is-hint"><h3>Hinweise</h3>${closureList(check.hints,false)}</section>`:''}
+      ${blocked?'':`${!confirmOpen&&!check.hints.length?'<p>Alle Abrechnungsvorgänge sind erledigt.</p>':''}
       <fieldset class="form-stack"><legend class="field-label">Art des Abschlusses</legend>
         <label class="check-inline"><input type="radio" name="kind" value="complete" checked> Vollständig abgerechnet</label>
         <label class="check-inline"><input type="radio" name="kind" value="no_billing"> Keine Abrechnung erforderlich</label>
       </fieldset>
-      <div data-open-items hidden></div>
-      <label><span class="field-label">Begründung <span data-reason-required hidden aria-hidden="true">*</span></span><textarea name="reason" rows="3" maxlength="500"></textarea><small class="muted">Pflicht bei „Keine Abrechnung erforderlich“ und bei offenen Vorgängen.</small></label>`;
-    let confirmOpen=false,done=false;
-    const reasonRequired=()=>confirmOpen||form.elements.kind.value==='no_billing';
-    const sync=()=>{form.querySelector('[data-reason-required]').hidden=!reasonRequired();form.elements.reason.required=reasonRequired();};
+      <label><span class="field-label">Begründung <span data-reason-required hidden aria-hidden="true">*</span></span><textarea name="reason" rows="2" maxlength="500"></textarea></label>
+      <p class="muted">Danach sind Bewertungen, Aufmaßabschlüsse, Nachträge und neue Abrechnungen gesperrt; Rechnungen können weiter erfasst werden.</p>`}`;
+    const reasonRequired=()=>!blocked&&(confirmOpen||form.elements.kind.value==='no_billing');
+    const sync=()=>{if(blocked)return;form.querySelector('[data-reason-required]').hidden=!reasonRequired();form.elements.reason.required=reasonRequired();};
     form.addEventListener('change',sync);sync();
-    await CalightModal.open({title:'Kaufmännisch abschließen',content:form,actions:[{label:'Abbrechen',value:false},{label:'Abschließen',value:true,primary:true,validate:true,onClick:async()=>{
+    form.addEventListener('click',event=>{const link=event.target.closest('[data-closure-target]');if(link)CalightModal.close(`goto:${link.dataset.closureTarget}`);});
+    let done=false;
+    const result=await CalightModal.open({title:'Kaufmännisch abschließen',content:form,actions:blocked?[{label:'Schließen',value:false,primary:true}]:[{label:'Abbrechen',value:false},{label:'Abschließen',value:true,primary:true,validate:true,onClick:async()=>{
       const reason=form.elements.reason.value.trim();
       if(reasonRequired()&&reason===''){formError(form,'Bitte eine Begründung angeben.');form.elements.reason.focus();return false;}
       try{await request(`${billingUrl}/close`,{method:'POST',headers:jsonHeaders,body:JSON.stringify({kind:form.elements.kind.value,reason,confirmOpen})});done=true;return undefined;}
-      catch(error){
-        if(error.status===409&&error.result?.requiresConfirmation){
-          confirmOpen=true;sync();
-          const box=form.querySelector('[data-open-items]');
-          box.className='notice notice-warning';
-          box.innerHTML=`<p>Zu diesem Auftrag gibt es noch offene Vorgänge. Sie werden <strong>nicht</strong> automatisch abgeschlossen, ausgebucht oder storniert:</p><ul>${error.result.openItems.map(item=>`<li>${Calight.esc(item.count)} × ${Calight.esc(item.label)}</li>`).join('')}</ul><p>Zum Abschließen trotz offener Vorgänge bitte begründen und erneut bestätigen.</p>`;
-          box.hidden=false;form.querySelector('[data-error]')?.setAttribute('hidden','');form.elements.reason.focus();return false;
-        }
-        formError(form,error.message);return false;
-      }
+      catch(error){formError(form,error.message);return false;}
     }}]});
+    if(typeof result==='string'&&result.startsWith('goto:')){const target=result.slice(5);history.replaceState(null,'',`#${target.split(':')[0]}`);openTarget(target,true);return;}
     if(done)location.reload();
   });
   // Wiederöffnen: nur Administratoren (Server prüft), Begründung Pflicht, protokolliert.

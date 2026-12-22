@@ -247,6 +247,11 @@
    * Pflicht, Betrag Pflicht ohne ausgewählte Leistung. Die Prüfung erfolgt serverseitig.
    */
   function writeOffDialog(overview, { onDone }) {
+    // Phase 5.5.5: gemeinsame Leistungsauswahl – Aufmaß-, Vertrags- und Rapportleistungen sowie ein optionaler Betrag.
+    if (globalThis.CalightServices && overview.orderId) {
+      CalightServices.open({ orderId: overview.orderId, waive: { onDone } });
+      return;
+    }
     const items = (overview.workReportBilling?.reports || []).filter((report) => report.selectable)
       .flatMap((report) => report.items.filter((item) => Number(item.availableQuantity) > 0).map((item) => ({ ...item, reportNumber: report.number })));
     const remaining = overview.summary?.remainingContractNetTotal ?? null;

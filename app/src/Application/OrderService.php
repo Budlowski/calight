@@ -20,7 +20,11 @@ use PDOException;
 use Throwable;
 final readonly class OrderService
 {
- public function __construct(private PDO $pdo,private OrderRepository $orders,private OfferRepository $offers,private OfferService $offerService,private NumberRangeRepository $numbers,private ?MeasurementService $measurements=null){}
+ private OrderClosureCheck $closure;
+ public function __construct(private PDO $pdo,private OrderRepository $orders,private OfferRepository $offers,private OfferService $offerService,private NumberRangeRepository $numbers,private ?MeasurementService $measurements=null,?OrderClosureCheck $closure=null){
+  // Abschlussprüfung (Phase 5.5.5): eine Stelle für Statuswechsel, kaufmännischen Abschluss, Dialog und Handlungsbedarf.
+  $this->closure=$closure??new OrderClosureCheck($pdo,$measurements);
+ }
  /** @return list<array<string,mixed>> */ public function overview(bool $releasedOnly=false):array{$items=array_map($this->map(...),$this->orders->all());return$releasedOnly?array_values(array_filter($items,static fn(array $order):bool=>$order['status']!=='open')):$items;}
  /** @return array<string,list<array<string,mixed>>> */ public function referenceData():array{return['customers'=>$this->pdo->query("SELECT cu.id,cu.customer_number,k.display_name name FROM customers cu JOIN contacts k ON k.id=cu.contact_id WHERE ".BusinessPartnerInfo::activeRole('cu','k')." ORDER BY name")->fetchAll(),'projects'=>$this->pdo->query("SELECT id,project_number,name FROM projects WHERE status='active' ORDER BY name COLLATE NOCASE,id")->fetchAll()];}
  /**
@@ -252,7 +256,8 @@ final readonly class OrderService
   if((OrderWorkRules::FORWARD[$expected]??null)!==$next)throw new OrderValidationException(['Dieser Statuswechsel ist nicht zulässig.']);
   $this->pdo->exec('BEGIN IMMEDIATE');
   try{
-   $items=in_array($next,OrderWorkRules::CHECK_OPEN_ITEMS,true)?OrderWorkRules::openItems($this->pdo,$id):[];
+   // Operativer Abschluss: nur bestätigbare Vorgänge (Erfassung, Mengen, Restleistungen); kaufmännisch Offenes hindert nie.
+   $items=in_array($next,OrderWorkRules::CHECK_OPEN_ITEMS,true)?$this->closure->operative($id,$actor):[];
    if($items!==[]&&!$confirmOpen)throw new OrderOpenItemsException($items);
    if(!$this->orders->changeStatus($id,$expected,$next,Uuid::v4(),Clock::now(),isset($actor['id'])?(string)$actor['id']:null,'advance','',json_encode($items,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)))throw new OrderValidationException(['Der Auftragsstatus wurde zwischenzeitlich geändert.']);
    $this->pdo->commit();return$this->detail($id);
@@ -280,6 +285,23 @@ final readonly class OrderService
    $this->pdo->commit();return$this->detail($id);
   }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw$e;}
  }
+ /**
+  * Abschlussprüfung für Dialog und Handlungsbedarf (Phase 5.5.5): bei operativ abgeschlossenen, kaufmännisch offenen
+  * Aufträgen die kaufmännische Prüfung, sonst die Vorgänge vor dem operativen Abschluss (nur bestätigbar).
+  *
+  * @param array<string,mixed> $actor
+  * @return array{stage:string,blockers:list<array<string,mixed>>,confirm:list<array<string,mixed>>,hints:list<array<string,mixed>>}
+  */
+ public function closureCheck(string $id, array $actor): array
+ {
+  $order = $this->orders->find($id) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
+  if (OrderWorkRules::canCloseBilling($order)) {
+   $this->requireBillingClose($actor);
+   return ['stage' => 'commercial'] + $this->closure->commercial($id, $actor);
+  }
+  return ['stage' => 'operative', 'blockers' => [], 'confirm' => $this->closure->operative($id, $actor), 'hints' => []];
+ }
+
  /**
   * Kaufmännischer Abschluss (Phase 5.1, Basissystem, Recht billing.close): nur operativ
   * abgeschlossene, kaufmännisch offene Aufträge. Offene Vorgänge werden angezeigt (409 mit
@@ -312,7 +334,13 @@ final readonly class OrderService
     throw new OrderValidationException([OrderWorkRules::PREPARED_BILLINGS_MESSAGE]);
    }
    $this->assertQuantitiesDecided($id, $actor);
-   $items = OrderWorkRules::closureItems($this->pdo, $id);
+   // Phase 5.5.5: echte Abschlusshemmnisse sind nicht bestätigbar; bestätigbare Vorgänge verlangen eine Begründung,
+   // Hinweise (z. B. fehlendes Rechnungs-PDF) hindern nie.
+   $check = $this->closure->commercial($id, $actor);
+   if ($check['blockers'] !== []) {
+    throw new OrderValidationException(['Der Auftrag kann noch nicht kaufmännisch abgeschlossen werden. Bitte zuerst erledigen:', ...array_column($check['blockers'], 'label')]);
+   }
+   $items = array_map(static fn (array $item): array => ['key' => $item['key'], 'label' => $item['label'], 'count' => $item['count']], $check['confirm']);
    if ($items !== [] && !$confirmOpen) {
     throw new OrderOpenItemsException($items);
    }

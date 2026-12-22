@@ -70,6 +70,8 @@
     // Phase 5.5.4: dieselbe Auswahl ordnet Leistungen einer erfassten Rechnung nachträglich zu (kein neuer Beleg).
     const allocate = options.allocate || null;
     if (allocate && !allocate.billingId) allocate.billingId = allocate.invoices?.[0]?.id || "";
+    // Phase 5.5.5: dieselbe Auswahl bucht Leistungen bewusst als „nicht berechnet“ aus (Ausbuchung, kein Erlös).
+    const waive = options.waive || null;
     ui.kind = model.suggestKind();
     host.classList.add("services-dialog");
 
@@ -296,7 +298,7 @@
         helpers.push('<button type="button" data-services-helper="until">Bis einschließlich Aufmaß auswählen …</button>');
         helpers.push('<button type="button" data-services-helper="date">Bis Stichtag auswählen …</button>');
       }
-      if (!options.inline && isOffer && !model.editor && !allocate) helpers.push('<button type="button" data-services-mode="contract">Nach Vertrag abrechnen …</button>');
+      if (!options.inline && isOffer && !model.editor && !allocate && !waive) helpers.push('<button type="button" data-services-mode="contract">Nach Vertrag abrechnen …</button>');
       const close = '<button type="button" class="icon-button" data-services-helper="" data-icon="x" aria-label="Auswahlhilfe schließen" title="Schließen"></button>';
       const helper = ui.helper === "until"
         ? `<span class="services-helper"><select class="input" data-services-until aria-label="Bis einschließlich Aufmaß">${model.measurements.map((measurement) => `<option value="${esc(measurement.id)}"${measurement.id === ui.until ? " selected" : ""}>${esc(measurement.number)} · ${esc(format.date(measurement.serviceTo || measurement.date))}</option>`).join("")}</select>
@@ -320,9 +322,10 @@
 
     // --- Abschlussbereich ----------------------------------------------------------------------------
     const draftLabel = (draft) => [draft.title || "Entwurf", draft.kindLabel, format.count(draft.lineCount, "Position", "Positionen"), format.money(draft.netTotal), format.dateTime(draft.updatedAt || draft.createdAt)].join(" · ");
-    const primaryLabel = () => (allocate ? (ui.confirm ? "Trotzdem zuordnen" : "Zuordnen") : model.editor ? "Leistungen übernehmen" : model.state.target ? "In Entwurf übernehmen" : "Entwurf anlegen");
-    const disabled = (result) => ui.busy || !data.permissions?.create || result.lines === 0 || (model.state.contract.size > 0 && !model.state.confirmContract)
-      || (allocate && !allocate.billingId);
+    const primaryLabel = () => (waive ? "Nicht berechnen" : allocate ? (ui.confirm ? "Trotzdem zuordnen" : "Zuordnen") : model.editor ? "Leistungen übernehmen" : model.state.target ? "In Entwurf übernehmen" : "Entwurf anlegen");
+    const waiveAmount = () => (globalThis.CalightBilling?.amountInput(ui.amount || "") || "");
+    const disabled = (result) => ui.busy || !data.permissions?.create || (waive ? result.lines === 0 && !(Number(waiveAmount()) > 0) : result.lines === 0)
+      || (model.state.contract.size > 0 && !model.state.confirmContract) || (allocate && !allocate.billingId);
     const invoice = () => allocate?.invoices?.find((entry) => entry.id === allocate.billingId) ?? null;
     /** Zuordnungsmodus: Rechnungsbetrag, bereits zugeordnet, ausgewählt und offener Rest – der Rechnungsbetrag bleibt unverändert. */
     function allocationFooter(result) {
@@ -358,7 +361,22 @@
       return `<dl class="services-totals"><div><dt>Bisheriger Entwurf</dt><dd>${esc(euro(before))}</dd></div><div><dt>Ausgewählt</dt><dd>${esc(euro(result.total))}</dd></div>
         <div><dt>Neuer Gesamtbetrag</dt><dd><strong>${esc(euro(before + result.total))}</strong></dd></div></dl>`;
     };
+    /** Ausbuchung: Begründung (Pflicht), optional ein zusätzlicher Betrag ohne Leistungsbezug. */
+    function waiveFooter(result) {
+      const counts = [result.measurements ? format.count(result.measurements, "Aufmaß", "Aufmaße") : "", result.reports ? format.count(result.reports, "Rapport", "Rapporte") : "",
+        format.count(result.lines, "Position", "Positionen")].filter(Boolean).join(" · ");
+      return `<div class="services-footer">
+        <div class="services-footer-fields"><label class="services-field services-field-wide"><span>Begründung <span aria-hidden="true">*</span></span><input class="input" data-services-reason maxlength="500" required value="${esc(ui.reason || "")}" placeholder="z. B. Kulanz nach Abstimmung mit dem Kunden"></label>
+          <label class="services-field"><span>Zusätzlicher Betrag netto</span><input class="input" data-services-amount inputmode="decimal" value="${esc(ui.amount || "")}" placeholder="0,00"></label></div>
+        <div class="services-summary" aria-live="polite">
+          <span class="services-summary-counts">${result.lines ? esc(counts) : "Keine Leistungen ausgewählt"}</span>
+          <dl class="services-totals"><div><dt>Nicht berechnet</dt><dd><strong>${esc(euro(result.total))}</strong></dd></div></dl>
+        </div>
+        <div class="services-footer-notes"><p class="services-note">Nicht berechnete Leistungen erzeugen keinen Erlös und gelten nicht mehr als abrechenbar. Die Ausbuchung bleibt sichtbar und kann aufgehoben werden. Anerkannte Mehrmengen werden im Leistungsverzeichnis entschieden.</p></div>
+      </div>`;
+    }
     function footer(result) {
+      if (waive) return waiveFooter(result);
       if (allocate) return allocationFooter(result);
       const target = !model.editor && model.drafts.length
         ? `<label class="services-field"><span>Übernehmen in</span><select class="input" data-services-target><option value="">Neuer Entwurf</option>${model.drafts.map((draft) => `<option value="${esc(draft.id)}"${draft.id === model.state.target ? " selected" : ""}>${esc(draftLabel(draft))}</option>`).join("")}</select></label>` : "";
@@ -475,6 +493,7 @@
       else if (target.matches("[data-services-kind]")) { ui.kind = target.value; ui.kindTouched = true; }
       else if (target.matches("[data-services-invoice]")) { allocate.billingId = target.value; ui.confirm = null; }
       else if (target.matches("[data-services-reason]")) { ui.reason = target.value; return; }
+      else if (target.matches("[data-services-amount]")) { ui.amount = target.value; options.onState?.(null, { label: primaryLabel(), disabled: disabled(model.summary()) }); return; }
       else return;
       if (!ui.kindTouched) ui.kind = model.suggestKind();
       render();
@@ -488,6 +507,7 @@
       render();
       const body = model.payload(ui.kind || "partial");
       if (allocate) return submitAllocation(body);
+      if (waive) return submitWaive(body);
       if (!body.items.length) delete body.items;
       if (!body.reportIds.length) { delete body.reportIds; delete body.reportItems; }
       if (model.editor && options.version) body.version = Number(options.version);
@@ -506,6 +526,29 @@
         toast(error.message, { type: "error" });
         if (error.status === 409 && options.onConflict) options.onConflict();
         else render();
+        return false;
+      }
+    }
+
+    async function submitWaive(body) {
+      const reasonText = (ui.reason || "").trim();
+      if (!reasonText) {
+        ui.busy = false;
+        toast("Bitte begründen, warum nicht berechnet wird.", { type: "error" });
+        render();
+        host.querySelector("[data-services-reason]")?.focus();
+        return false;
+      }
+      const payload = { orderId: data.order.id, positions: body.items, reportIds: body.reportIds, reportItems: body.reportItems, reasonText };
+      if (Number(waiveAmount()) > 0) payload.amount = waiveAmount();
+      try {
+        const result = await api("/api/billings/write-off", { method: "POST", body: payload });
+        waive.onDone?.(result);
+        return true;
+      } catch (error) {
+        ui.busy = false;
+        toast(error.message, { type: "error" });
+        render();
         return false;
       }
     }
@@ -540,7 +583,7 @@
     // Phase 5.5.2.3: Einstiege aus Aufmaß, Rapport und Leistungsverzeichnis führen in den Abrechnungsreiter des
     // Auftrags (gleiche Auswahl, Nachweis vorausgewählt und aufgeklappt). Der Dialog bleibt nur für das Ergänzen
     // eines geöffneten Entwurfs und „Nach Vertrag“.
-    if (!options.billingId && options.mode !== "contract" && !options.allocate) {
+    if (!options.billingId && options.mode !== "contract" && !options.allocate && !options.waive) {
       const preset = options.measurement ? `m:${options.measurement}` : options.report ? `r:${options.report}` : options.position ? `p:${options.position}` : "";
       location.assign(`/orders/${encodeURIComponent(options.orderId)}${preset ? `?bill=${encodeURIComponent(preset)}` : ""}#billing`);
       return null;
@@ -562,15 +605,15 @@
     let controller = null;
     const reopen = () => { modal().close?.(null); open(options); };
     const promise = modal().open({
-      title: options.allocate ? "Leistungen zuordnen" : options.billingId ? "Leistungen übernehmen" : options.mode === "contract" ? "Nach Vertrag abrechnen" : "Leistungen abrechnen",
+      title: options.waive ? "Leistungen nicht berechnen" : options.allocate ? "Leistungen zuordnen" : options.billingId ? "Leistungen übernehmen" : options.mode === "contract" ? "Nach Vertrag abrechnen" : "Leistungen abrechnen",
       context: [data.order.number, data.order.customerName].filter(Boolean).join(" · "),
       content: root,
       size: "select",
       actions: [
-        ...(!options.billingId && !options.allocate && options.mode !== "contract" && globalThis.CalightBilling ? [{ label: "Abschlag oder freie Abrechnung …", value: "manual" }] : []),
+        ...(!options.billingId && !options.allocate && !options.waive && options.mode !== "contract" && globalThis.CalightBilling ? [{ label: "Abschlag oder freie Abrechnung …", value: "manual" }] : []),
         { label: "Abbrechen", value: null },
         // onClick liefert false, solange der Dialog offen bleiben soll (Fehler, Bestätigung, Zuordnung schließt selbst).
-        { label: options.allocate ? "Zuordnen" : "Entwurf anlegen", primary: true, value: true, onClick: () => controller.submit() },
+        { label: options.waive ? "Nicht berechnen" : options.allocate ? "Zuordnen" : "Entwurf anlegen", primary: true, value: true, onClick: () => controller.submit() },
       ],
     });
     controller = mount(root, { ...options, data, inline: false, onState: (_, state) => syncPrimary(state), onConflict: reopen });

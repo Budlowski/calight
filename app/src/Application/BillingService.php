@@ -358,6 +358,40 @@ final readonly class BillingService
     }
 
     /**
+     * Abrechnungsdaten für die Abschlussprüfung (Phase 5.5.5, OrderClosureCheck): dieselben Berechnungen wie
+     * Abrechnungsreiter und Handlungsbedarf, ohne Rechteprüfung des Lesers (der Abschluss prüft billing.close).
+     *
+     * @param array<string,mixed> $actor
+     * @return array{moduleEnabled:bool,reviewPending:bool,overbilledCount:int,measurementCount:int,measurementAvailable:string,
+     *     reportCount:int,reportAvailable:string,unassignedCount:int,unclassifiedCount:int,missingFileCount:int,openProgress:?string}
+     */
+    public function closureFacts(string $orderId, array $actor): array
+    {
+        $order = $this->billings->orderState($orderId) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
+        $rows = $this->billings->forOrder($orderId);
+        $summary = $this->summary($order, $rows);
+        $positions = $this->positions !== null && $order['order_type'] === 'offer' ? $this->positions->summary($orderId, $actor) : null;
+        $measurements = array_values(array_filter($positions['measurements'] ?? [], static fn (array $entry): bool => BigDecimal::of((string) $entry['availableValue'])->isPositive()));
+        $reports = $this->reportOverview($order, $actor);
+        $openReports = array_values(array_filter($reports['reports'] ?? [], static fn (array $report): bool => !$report['superseded'] && BigDecimal::of((string) ($report['availableAmount'] ?? '0'))->isPositive()));
+        $missingFiles = count(array_filter($rows, static fn (array $row): bool => $row['status'] === 'booked' && $row['kind'] !== 'write_off' && (int) ($row['file_count'] ?? 0) === 0));
+        $openProgress = BigDecimal::of((string) ($summary['openProgressNetTotal'] ?? '0'));
+        return [
+            'moduleEnabled' => $this->modules->isEnabled('billing'),
+            'reviewPending' => (int) $order['billing_review_required'] === 1 && $order['billing_reviewed_at'] === null,
+            'overbilledCount' => (int) ($positions['overbilledCount'] ?? 0),
+            'measurementCount' => count($measurements),
+            'measurementAvailable' => Decimal::money(array_reduce($measurements, static fn (BigDecimal $sum, array $entry): BigDecimal => $sum->plus((string) $entry['availableValue']), BigDecimal::zero())),
+            'reportCount' => count($openReports),
+            'reportAvailable' => ($reports['reports'] ?? []) !== [] ? Decimal::money(BigDecimal::of((string) ($reports['totals']['availableAmount'] ?? '0'))) : '0.00',
+            'unassignedCount' => (int) ($summary['counts']['unassigned'] ?? 0),
+            'unclassifiedCount' => (int) ($summary['counts']['unclassified'] ?? 0),
+            'missingFileCount' => $missingFiles,
+            'openProgress' => $openProgress->isPositive() ? Decimal::money($openProgress) : null,
+        ];
+    }
+
+    /**
      * Prognostizierter Gesamterlös (Phase 5.5.3, BILLING_MEASUREMENT_CONCEPT 22.5): erwarteter Leistungswert
      * aus Vertrag und Mengen (inkl. anerkannter Mehrmengen, abzgl. Entfall) plus zusätzlich abrechenbare
      * Rapportleistungen, abzüglich endgültiger kaufmännischer Abzüge (Nachlässe aus Korrekturen und
@@ -2310,22 +2344,27 @@ final readonly class BillingService
         if ($reason === '') {
             throw new OrderValidationException(['Bitte begründen, warum die Leistungen nicht berechnet werden.']);
         }
-        $entries = is_array($input['items'] ?? null) && array_is_list($input['items']) ? $input['items'] : [];
-        if (count($entries) > self::MAX_LINES) {
+        $list = static fn (mixed $value): array => is_array($value) && array_is_list($value) ? $value : [];
+        $entries = $list($input['items'] ?? null);
+        // Phase 5.5.5: Aufmaß- und Vertragsleistungen (gleiche Auswahl wie „Leistungen abrechnen“) sowie ganze Rapporte.
+        $positionItems = $list($input['positions'] ?? null);
+        $reportIds = $list($input['reportIds'] ?? null);
+        if (count($entries) + count($positionItems) > self::MAX_LINES || count($reportIds) > 50) {
             throw new OrderValidationException(['Es können höchstens ' . self::MAX_LINES . ' Leistungen auf einmal ausgebucht werden.']);
         }
         $amount = $this->money($input['amount'] ?? '', 'Betrag');
         if ($amount !== null && !BigDecimal::of($amount)->isPositive()) {
             throw new OrderValidationException(['Der Betrag muss größer als 0 € sein.']);
         }
-        if ($entries === [] && $amount === null) {
-            throw new OrderValidationException(['Bitte Rapportleistungen auswählen oder einen Betrag angeben, der nicht berechnet wird.']);
+        if ($entries === [] && $positionItems === [] && $reportIds === [] && $amount === null) {
+            throw new OrderValidationException(['Bitte Leistungen auswählen oder einen Betrag angeben, der nicht berechnet wird.']);
         }
         $id = Uuid::v4();
         $now = Clock::now();
         $impact = [];
-        $this->transaction(function () use ($input, $actor, $reason, $entries, $amount, $id, $now, &$impact): void {
+        $this->transaction(function () use ($input, $actor, $reason, $entries, $positionItems, $reportIds, $amount, $id, $now, &$impact): void {
             $order = $this->billings->orderState(trim((string) ($input['orderId'] ?? ''))) ?? throw new OrderValidationException(['Bitte einen Auftrag wählen.']);
+            $entries = [...$entries, ...$this->reportAllocationEntries((string) $order['id'], $reportIds, $input['reportItems'] ?? null)];
             if ($order['billing_closed_at'] !== null) {
                 throw new OrderValidationException(['Der Auftrag ist kaufmännisch abgeschlossen. Ausbuchen ist nur möglich, solange die Abrechnung offen ist. Bitte die Abrechnung bei Bedarf wieder öffnen.']);
             }
@@ -2340,11 +2379,17 @@ final readonly class BillingService
                         + $this->line($id, (string) $order['id'], ++$sort, 'work_report_item', (string) $item['description'], (string) $quantity->toScale(Decimal::QUANTITY_SCALE), (string) $item['unit'], (string) $item['unit_price'], $total, $now);
                 }
             }
+            $shares = [];
+            if ($positionItems !== []) {
+                [$positionLines, $shares] = $this->waivedPositions($order, $positionItems, $id, $sort, $actor, $now);
+                $lines = [...$lines, ...$positionLines];
+                $sort += count($positionLines);
+            }
             if ($amount !== null) {
                 $lines[] = ['effect' => 'not_charged'] + $this->line($id, (string) $order['id'], ++$sort, 'amount_correction', 'Nicht berechneter Betrag', null, '', null, $amount, $now);
             }
             $title = $this->text($input['title'] ?? '', 200, 'Bezeichnung');
-            $this->insertWriteOff($id, $order, null, $title !== '' ? $title : 'Ausbuchung – ' . $order['title'], $reason, $lines, $actor, $now);
+            $this->insertWriteOff($id, $order, null, $title !== '' ? $title : 'Ausbuchung – ' . $order['title'], $reason, $lines, $actor, $now, $shares);
             $after = $this->summary($this->billings->orderState((string) $order['id']) ?? $order);
             $impact = $this->impact($before, $after, [], false) + ['documents' => [['kind' => 'write_off', 'kindLabel' => self::KIND_LABELS['write_off'], 'amount' => $after['waivedNetTotal'], 'effect' => '0.00']]];
         }, $dryRun);
@@ -2388,6 +2433,7 @@ final readonly class BillingService
             $before = $this->summary($order);
             $total = BigDecimal::zero();
             $releases = [];
+            $shares = $this->positionRepository->sharesForBilling($id);
             foreach ($this->billings->lines($id) as $line) {
                 if ($line['effect'] !== 'not_charged') {
                     continue;
@@ -2396,6 +2442,16 @@ final readonly class BillingService
                 if ($line['line_kind'] === 'work_report_item') {
                     $releases[] = ['source_billing_id' => $id, 'work_report_id' => $line['work_report_id'], 'work_report_billing_item_id' => $line['work_report_billing_item_id'],
                         'direction' => 'release', 'quantity' => (string) $line['quantity'], 'unit_price' => (string) $line['unit_price'], 'amount' => (string) $line['line_total']];
+                }
+                // Phase 5.5.5: nicht berechnete Positionen (ohne Mengenentscheidung) werden mit ihren Aufmaßanteilen wieder frei.
+                if ($line['line_kind'] === 'position' && ($line['quantity_decision_id'] ?? null) === null) {
+                    $releases[] = ['target_kind' => 'position', 'source_billing_id' => $id, 'target_source_type' => $line['target_source_type'],
+                        'target_source_id' => $line['target_source_id'], 'target_node_id' => $line['target_node_id'], 'quantity_decision_id' => null,
+                        'direction' => 'release', 'quantity' => (string) $line['quantity'], 'unit_price' => (string) $line['unit_price'], 'amount' => (string) $line['line_total'],
+                        'discount_amount' => '0.00', 'shares' => array_map(static function (array $share): array {
+                            [$type, $source, $node] = explode(':', (string) $share['key'], 3);
+                            return ['measurement_id' => $share['root_id'], 'source_type' => $type, 'source_id' => $source, 'node_id' => $node, 'quantity' => (string) $share['quantity']];
+                        }, $shares[(string) $line['id']] ?? [])];
                 }
             }
             $decisions = $this->quantityDecisions->activeForWriteOff($id);
@@ -2470,8 +2526,33 @@ final readonly class BillingService
         $this->billings->addEvent($id, 'recorded', (string) $actor['id'], $now, mb_substr($note, 0, 1000), null, self::referenceValues($external));
     }
 
+    /**
+     * Nicht berechnete Aufmaß- bzw. Vertragsleistungen (Phase 5.5.5): dieselbe Auswahl und Mengenprüfung wie beim
+     * Abrechnen (take, Aufmaßanteile, Rundung, anteiliger Nachlass), jedoch mit Wirkung „nicht berechnet“. Nur die
+     * Vertragspreisgrundlage – anerkannte Mehrmengen werden über ihre Mengenentscheidung „Nicht berechnen“ behandelt.
+     *
+     * @param array<string,mixed> $order @param list<mixed> $items @param array<string,mixed> $actor
+     * @return array{0:list<array<string,mixed>>,1:list<array<string,mixed>>}
+     */
+    private function waivedPositions(array $order, array $items, string $billingId, int $sort, array $actor, string $now): array
+    {
+        if ($this->positions === null || ($order['order_type'] ?? '') !== 'offer') {
+            throw new OrderValidationException(['Aufmaßleistungen gibt es nur bei Angebotsaufträgen.']);
+        }
+        $this->assertReviewed($order);
+        $context = $this->positions->context((string) $order['id'], $actor);
+        $working = $this->positions->take($context, $items, [], false);
+        foreach ($working as $line) {
+            if (!str_ends_with((string) $line['pot'], '#contract')) {
+                throw new OrderValidationException([trim((string) $line['description']) . ': Anerkannte Mehrmengen bitte im Leistungsverzeichnis mit der Mengenentscheidung „Nicht berechnen“ ausbuchen.']);
+            }
+        }
+        ['lines' => $rows, 'shares' => $shares] = $this->positions->rows($context, $working, $billingId, (string) $order['id'], $sort, $now);
+        return [array_map(static fn (array $row): array => array_replace($row, ['effect' => 'not_charged']), $rows), $shares];
+    }
+
     /** @param array<string,mixed> $order @param list<array<string,mixed>> $lines @param array<string,mixed> $actor */
-    private function insertWriteOff(string $id, array $order, ?string $relatedId, string $title, string $reason, array $lines, array $actor, string $now): void
+    private function insertWriteOff(string $id, array $order, ?string $relatedId, string $title, string $reason, array $lines, array $actor, string $now, array $shares = []): void
     {
         $this->billings->insert([
             'id' => $id, 'kind' => 'write_off', 'status' => 'draft', 'origin' => 'recorded', 'title' => mb_substr($title, 0, 200),
@@ -2480,6 +2561,10 @@ final readonly class BillingService
             'created_by_user_id' => (string) $actor['id'], 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->billings->replaceLines($id, $lines);
+        // Aufmaßanteile nicht berechneter Positionen (Phase 5.5.5) – wie bei einer Abrechnung nur am Entwurf zulässig.
+        if ($shares !== []) {
+            $this->positionRepository->insertShares($shares);
+        }
         $number = $this->numberRanges->allocate('billing', 'billing', $id, Uuid::v4(), new DateTimeImmutable($now));
         if (!$this->billings->update($id, 1, ['status' => 'booked', 'billing_number' => $number, 'booked_by_user_id' => (string) $actor['id'], 'booked_at' => $now, 'updated_at' => $now])) {
             throw new BillingConflictException();

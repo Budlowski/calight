@@ -173,8 +173,15 @@ if($billingSummary!==null){
     // Entwürfe einzeln mit Umfang, damit erkennbar ist, was fertigzustellen ist.
     foreach($billingDrafts as $billingDraft)$add('info','badge-euro','Abrechnungsentwurf fertigstellen',$billingDraft['title'].' · '.$countLabel((int)($billingDraft['lineCount']??0),'Position','Positionen').' · '.$money($billingDraft['draftNetTotal']??'0.00').' netto'.(($billingOverview['effectiveRecipient']??null)===null?' · Rechnungsanschrift fehlt':''),'billing','Öffnen');
     if($billingDrafts===[]&&($counts['draft']??0)>0)$add('info','badge-euro','Abrechnungsentwürfe',$countLabel((int)$counts['draft'],'Entwurf','Entwürfe').' in Bearbeitung','billing','Öffnen');
-    if((float)$billingSummary['unassignedNetTotal']>0)$add('info','badge-euro','Rechnungsbeträge ohne Leistungszuordnung',$money($billingSummary['unassignedNetTotal']).' netto','billing','Zuordnen');
+    if((float)$billingSummary['unassignedNetTotal']>0)$add('info','badge-euro','Leistungszuordnung abschließen',$countLabel((int)($counts['unassigned']??0),'Rechnung','Rechnungen').' · '.$money($billingSummary['unassignedNetTotal']).' netto ohne Leistungszuordnung','billing','Zuordnen');
     if(($billingOverview['review']['pending']??false)===true)$add('warning','history','Abrechnungsstand ungeprüft','Übernommener Altbestand: bestehende Rechnungen erfassen und Stand prüfen','billing','Prüfen');
+}
+// Phase 5.5.5: nach dem operativen Abschluss ergänzt die Abschlussprüfung, was oben noch nicht steht – eingeordnete
+// Differenzen und Restleistungen – und meldet „Kaufmännischen Abschluss prüfen“, sobald nichts mehr sperrt.
+if(($closureCheck??null)!==null){
+    foreach($closureCheck['blockers'] as $entry)if($entry['key']==='difference')$add('warning','badge-euro','Rechnungsdifferenz einordnen',$entry['label'],$entry['target'],$entry['action']);
+    foreach($closureCheck['confirm'] as $entry)if($entry['key']==='open_remaining')$add('info','ruler','Restleistungen klären',$countLabel((int)$entry['count'],'Position','Positionen').' mit offener Restmenge ohne Mindermengenentscheidung',$entry['target'],$entry['action']);
+    if($closureCheck['blockers']===[])$add('info','clipboard-check','Kaufmännischen Abschluss prüfen','Keine offenen Abrechnungsvorgänge mehr','#billing-close','Abschließen');
 }
 if($totals!==null&&$totals['determinable']&&$totals['counts']['notStarted']===0&&$totals['counts']['partial']===0&&$order['status']==='in_progress')
     $add('info','clipboard-check','Alle Positionen aufgemessen','Operativen Abschluss des Auftrags prüfen','services:lv','Ansehen');
