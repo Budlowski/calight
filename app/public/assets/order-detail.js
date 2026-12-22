@@ -209,7 +209,7 @@
     const form=document.createElement('form');
     form.className='form-stack closure-check';
     form.innerHTML=`${blocked?`<section class="closure-group is-blocking"><h3>Noch zu erledigen</h3>${closureList(check.blockers,true)}</section>`:''}
-      ${confirmOpen?`<section class="closure-group is-confirm"><h3>Offene Vorgänge</h3>${closureList(check.confirm,true)}<p class="muted">Sie werden nicht automatisch erledigt. Zum Abschließen bitte begründen.</p></section>`:''}
+      ${confirmOpen?`<section class="closure-group is-confirm"><h3>Offene Vorgänge</h3>${closureList(check.confirm,true)}${blocked?'':'<p class="muted">Sie werden nicht automatisch erledigt. Zum Abschließen bitte begründen.</p>'}</section>`:''}
       ${check.hints.length?`<section class="closure-group is-hint"><h3>Hinweise</h3>${closureList(check.hints,false)}</section>`:''}
       ${blocked?'':`${!confirmOpen&&!check.hints.length?'<p>Alle Abrechnungsvorgänge sind erledigt.</p>':''}
       <fieldset class="form-stack"><legend class="field-label">Art des Abschlusses</legend>
