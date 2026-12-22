@@ -145,7 +145,7 @@ $attentionVisible = 5;
             <small><?= $week['isCurrent'] ? 'KW ' . (int) $week['isoWeek'] . ' · ' : '' ?><?= $escape($week['rangeLabel']) ?></small>
           </div>
           <nav class="step-section-actions dash-week-nav" aria-label="Woche wechseln">
-            <?php if (!$week['isCurrent']): ?><a class="button button-light button-small" href="/dashboard#woche" data-week-nav aria-label="Zur aktuellen Woche">Aktuelle Woche</a><?php endif; ?>
+            <?php if (!$week['isCurrent']): ?><a class="button button-light button-small" href="/dashboard#woche" data-week-nav data-icon="calendar-days" aria-label="Zur aktuellen Woche">Aktuelle Woche</a><?php endif; ?>
             <a class="icon-button dash-week-prev" href="/dashboard?week=<?= $escape($week['previous']) ?>#woche" data-week-nav data-icon="chevron-right" title="Vorherige Woche" aria-label="Vorherige Woche"></a>
             <a class="icon-button" href="/dashboard?week=<?= $escape($week['next']) ?>#woche" data-week-nav data-icon="chevron-right" title="Nächste Woche" aria-label="Nächste Woche"></a>
           </nav>

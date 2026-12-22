@@ -21,7 +21,7 @@ $contentClass = 'content-wide';
                 </div>
                 <div class="order-detail-actions">
                     <span class="measurement-dirty-hint" data-dirty-hint hidden>Ungespeicherte Änderungen</span>
-                    <a class="button button-light" href="/master-data#services">Zurück</a>
+                    <a class="button button-light" href="/master-data#services" data-icon="arrow-left">Zurück</a>
                     <button class="button" type="submit" data-shortcut-save data-icon="save" title="Speichern (Strg+S)">Speichern</button>
                 </div>
             </div>

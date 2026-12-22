@@ -157,6 +157,7 @@ textarea { min-height: 58px; resize: vertical; }
 .icon-copy { --icon-url: url('/assets/icons/lucide/copy.svg'); }
 .icon-trash { --icon-url: url('/assets/icons/lucide/trash.svg'); }
 .icon-arrow-up { --icon-url: url('/assets/icons/lucide/arrow-up.svg'); }
+.icon-arrow-left { --icon-url: url('/assets/icons/lucide/arrow-left.svg'); }
 .icon-arrow-down { --icon-url: url('/assets/icons/lucide/arrow-down.svg'); }
 .icon-grip-vertical { --icon-url: url('/assets/icons/lucide/grip-vertical.svg'); }
 .icon-chevrons-up { --icon-url: url('/assets/icons/lucide/chevrons-up.svg'); }
@@ -3369,4 +3370,12 @@ td:has(> .quantity-chips) { white-space: nowrap; }
     details.card > summary.section-heading > :not(h2):not(.order-summary-actions):not(.section-actions) { grid-column: 1 / -1; grid-row: 2; }
     details.card > summary.section-heading > :is(.order-summary-actions, .section-actions) { grid-column: 2; grid-row: 1; margin-left: 0; }
     details.card > summary.section-heading::after { grid-column: 3; grid-row: 1; }
+}
+/* Einheitliche Köpfe auf schmalen Bildschirmen (alle Varianten): Titelblock links, Aktionen rechts oben auf der Linie der Überschrift.
+ * Köpfe mit Eingabefeldern (Suche, Filter) dürfen weiterhin umbrechen. */
+@media (max-width: 800px) {
+    :is(.section-heading, .step-section-heading, .settings-section-heading):not(:has(input, select, textarea)) { flex-wrap: nowrap; align-items: flex-start; }
+    :is(.section-heading, .step-section-heading, .settings-section-heading):not(:has(input, select, textarea)) > :is(.section-actions, .step-section-actions, .order-detail-actions, .contact-section-actions, [data-billing-tools], a.button, button.button) { flex: 0 0 auto; flex-wrap: nowrap; width: auto; margin-left: auto; justify-content: flex-end; }
+    :is(.section-heading, .step-section-heading, .settings-section-heading) > .section-icon { flex: 0 0 auto; }
+    :is(.settings-section-heading, .contact-section-actions) :is(.button, a.button).has-ui-icon { width: var(--button-height); min-width: var(--button-height); padding: 0; gap: 0; justify-content: center; font-size: 0; }
 }

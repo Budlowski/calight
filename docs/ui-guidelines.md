@@ -343,3 +343,9 @@ Alle Werte stehen als Design-Tokens in `app.css` (`--button-*`, `--control-heigh
 **Zahlen:**
 - Beträge verwenden tabellarische Ziffern und stehen mit geschütztem Leerzeichen vor „€“.
 - Darstellungsfunktionen verändern nie interne Mengen: API-Format und deutsche Eingabe bleiben getrennt (siehe Abschnitt 20.1 im Konzept).
+
+### Köpfe mit Aktionen auf schmalen Bildschirmen
+
+- Seiten- und Abschnittsköpfe (`.page-heading`, `.section-heading`, `.step-section-heading`, `.settings-section-heading`, aufklappbare `summary.section-heading`) halten ihre Aktionen bis 800 px Breite rechts oben auf der Linie der Überschrift; Beschreibung und Kennzahlen stehen darunter.
+- Buttons in diesen Köpfen zeigen dort nur ihr Icon. Jeder Kopf-Button braucht deshalb ein `data-icon` (Lucide, unter `public/assets/icons/lucide/`); `ui.js` setzt den Buttontext als Tooltip, der Text bleibt für Screenreader im DOM.
+- Köpfe mit Eingabefeldern (Suche, Filter) dürfen umbrechen.

@@ -409,7 +409,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         <?php if ($supplier !== null && $canReadPurchases): ?>
             <section class="card">
                 <div class="section-heading"><div><h2><span class="section-icon" data-icon="shopping-cart" aria-hidden="true"></span>Bestellungen (<?= $escape((string) $purchaseOrderTotal) ?>)</h2></div>
-                    <?php if ($purchaseOrderTotal > count($purchaseOrders)): ?><a class="button button-light" href="/purchase-orders?supplier=<?= $escape(rawurlencode($supplier['id'])) ?>">Alle anzeigen</a><?php endif; ?></div>
+                    <?php if ($purchaseOrderTotal > count($purchaseOrders)): ?><a class="button button-light" data-icon="shopping-cart" href="/purchase-orders?supplier=<?= $escape(rawurlencode($supplier['id'])) ?>">Alle anzeigen</a><?php endif; ?></div>
                 <?php if ($purchaseOrders === []): ?><p class="empty-state contact-empty">Noch keine Bestellungen bei diesem Lieferanten.</p><?php else: ?>
                     <div class="offer-detail-list">
                         <?php foreach ($purchaseOrders as $item): ?>
