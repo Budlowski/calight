@@ -999,3 +999,59 @@ Verwendet wird die Prognose in der Auftragsübersicht (Kennzahl und Auswertung) 
 - Der Leistungszeitraum hat einen kompakten Sammelhinweis mit „Details“.
 - Die Nummerierung läuft je Gruppe: LV-Nummer für Vertragspositionen, 1…n je Rapport und für weitere Positionen. Das ist reine Anzeige.
 - Die Aufmaßliste im Auftrag nutzt ein festes Spaltenraster.
+
+## 22. Umsetzung Phase 5.5.3 – Rechnungskorrekturen und Mengenfreigaben
+
+### 22.1 Begriffe
+- **Berichtigung** (`correctReference`): Ein Erfassungsfehler wird behoben, z. B. eine falsche Rechnungsnummer, ein falsches Datum oder ein falscher Betrag. Es entsteht kein Korrekturbeleg; vorher und nachher stehen im Verlauf. Mengen ändern sich nicht.
+- **Rechnungskorrektur** (`kind = credit`): ein externer Korrekturbeleg über einen Teilbetrag, etwa Kulanz, Nachlass, Mängelabzug, Mengenfehler oder Teilstorno. Je Rechnung sind mehrere Korrekturen möglich, zusammen höchstens bis zum Restbetrag. Der Betrag und die Leistungsfreigabe sind getrennte Angaben.
+- **Storno** (`kind = cancellation`): umfasst immer den gesamten noch wirksamen Restbetrag. Frühere Teilkorrekturen werden berücksichtigt. Die Originalrechnung bleibt unverändert erhalten. Standardmäßig werden alle noch gebundenen Leistungen freigegeben.
+
+### 22.2 Leistungen erneut abrechnen?
+Der Korrekturdialog fragt nach dem Betrag, wie es mit den Leistungen weitergeht:
+- **„Nein, nur den Betrag korrigieren“:** Die Mengen bleiben gebunden; der Betrag wird ein endgültiger Nachlass.
+- **„Bestimmte Leistungen freigeben“:** Je Rapportleistung bzw. je Vertragsposition (getrennt nach Preisgrundlage, also Vertrag oder Mengenentscheidung) wird eine Teilmenge gewählt.
+- **„Alle zugeordneten Leistungen freigeben“:** Alle noch gebundenen Mengen werden frei.
+
+Vor dem Speichern zeigt eine Vorschau (`dryRun`) Wirkung, Freigabewert, Prognose und eine eventuelle Wiederaufhebung des Abschlusses. Weicht der Freigabewert vom Korrekturbetrag ab, erscheint ein Hinweis, der bestätigt werden muss. Der Unterschied ist ein Nachlass bzw. eine wieder abrechenbare Mehrleistung.
+
+### 22.3 Datenmodell (Migration 0075, additiv)
+- `billing_releases` hat zusätzlich die Spalte `discount_amount` (Vorzeichen wie die Nachlasszeile). Positionsfreigaben (`target_kind = position`) speichern den Positionswert und den anteiligen Nachlass. Bei vollständiger Freigabe ist der Nachlass exakt der Restnachlass des Belegs. So rechnet eine erneute Abrechnung kumulativ korrekt weiter (D10).
+- `billing_measurement_shares.release_id` ordnet die freigegebenen Mengen den Aufmaßanteilen zu. Freigegeben wird deterministisch vom jüngsten Aufmaß in der Abschlussreihenfolge (`completion_sequence DESC`) zum ältesten.
+- Ein Rest ohne Aufmaßanteil ist nur für die Grundlage „Nach Vertrag“ zulässig. Sonst wird die Freigabe abgewiesen („Zuordnung nicht eindeutig“); Mengen werden nie erfunden.
+- Trigger schützen die Grenzen: Eine Freigabe kann höchstens die abgerechnete Menge abzüglich früherer Freigaben umfassen, je Position und je Anteil. Eine erneute Belastung kann höchstens die freigegebene Menge umfassen und darf die Aufmaßkapazität nicht überschreiten. Verstöße werfen `calight_billing_overcorrected` bzw. `calight_position_overbilled`.
+- Bestehende Belege, Freigaben, Aufmaße und Rapporte werden nicht verändert.
+
+### 22.4 Abläufe
+- **Storno mit Neuabrechnung:** Bei Rechnungen mit Aufmaßleistungen gibt es kein „Stornieren und ersetzen“, weil die Leistungen noch keiner nacherfassten Ersatzrechnung zugeordnet werden können (Phase 5.5.4). Stattdessen: Storno mit Freigabe, danach „Freigegebene Leistungen abrechnen“. Das ist ein Entwurf aus den freigegebenen Mengen; er wird nur auf ausdrücklichen Wunsch angelegt, auch über die Rückfrage direkt nach dem Speichern. Rapport-only-Rechnungen behalten „Stornieren und ersetzen“.
+- **Korrektur einer Korrektur:** Eine Korrektur bzw. ein Storno kann vollständig storniert werden. Dabei werden die zuvor freigegebenen Mengen wieder gebunden. Das ist ausgeschlossen, wenn sie inzwischen erneut abgerechnet sind; dann gilt die Kapazitätsprüfung mit Fehlermeldung.
+- **Aufmaße und Rapporte bleiben unverändert;** nur ihr Abrechnungsstand ändert sich.
+
+### 22.5 Kennzahlen und Prognose
+- **Prognose** = Leistungsprognose (Vertrag plus anerkannte Mehrmengen) + Rapportprognose − (endgültige Nachlässe + abgeschlossene Differenzen).
+- Ein endgültiger Nachlass ist der Korrekturbetrag abzüglich der freigegebenen Leistungen. Eine Korrektur mit den Gründen Doppelte Berechnung, Falscher Empfänger oder Neuausstellung ist kein Nachlass, wenn sie Leistungen freigibt.
+- Storno oder Freigabe ohne Mehrbetrag lassen die Prognose unverändert. Kulanz ohne Freigabe senkt sie. Beispiel Praxisfall: 5.753,34 € → 5.653,34 € bei 100 € Kulanz.
+- Weicht der gebuchte externe Betrag vom vorbereiteten ab, bleiben die Mengen gebunden. Die Differenz ist am Beleg sichtbar (`difference_kind`) und geht als abgeschlossene Differenz in die Prognose ein; Kennzahlen rechnen mit dem Ist-Betrag.
+- Ausbuchungen (Abrechnungsverzicht) mindern die Prognose bewusst nicht. Grenze: Sie bleiben im eigenen Kennzahlenbereich.
+
+### 22.6 Weitere Regeln
+- **Abgeschlossene Aufträge:**
+  - Reine Betragskorrekturen sind ohne Wiedereröffnung möglich.
+  - Eine Freigabe hebt den kaufmännischen Abschluss im selben Schritt auf. Das dürfen nur Administratoren; es wird im Abschlussverlauf protokolliert und vorher angekündigt.
+  - Andere Rollen erhalten den Grund und den Ausweg „ohne Leistungsfreigabe erfassen“.
+- **Kumulative Fremdrechnungen (D11):** Korrekturen beziehen sich auf den erfassten Teilbetrag. Die kumulativen Angaben bleiben unverändert.
+- **Rechnungen ohne Zuordnung** (nacherfasst, Altbestand): Reine Betragskorrekturen und Stornos sind möglich. Es gibt nichts freizugeben.
+- **Nebenläufigkeit:**
+  - Transaktion mit `BEGIN IMMEDIATE` und `expectedRemaining` (409 bei veraltetem Stand).
+  - Eindeutige externe Nummern.
+  - Die Datenbank-Trigger begrenzen Freigaben und erneute Belastungen auch bei gleichzeitigen Zugriffen.
+- **Rechte:** `billing.write` für Korrekturen; Monteure haben keinen Zugriff. Werte wie `forecast`, `releasedValue` und `discountAmount` sind vertraulich (`ConfidentialDataFilter`).
+
+### 22.7 Grenzen und Voraussetzungen für 5.5.4
+- Keine nachträgliche Zuordnung von Leistungen zu nacherfassten Rechnungen und kein Übergang von Aufmaßleistungen auf Ersatzrechnungen (5.5.4).
+- Keine eigene Rechnungsstellung, kein DATEV und keine Schnittstellen.
+- Voraussetzungen für 5.5.4, die jetzt erfüllt sind:
+  - Positionsfreigaben mit Anteilen;
+  - erneute Belastung mit Kapazitätsschutz;
+  - Freigabewert getrennt vom Korrekturbetrag;
+  - die Entwurfserstellung aus Freigaben als Baustein für eine spätere Übernahme in Ersatzrechnungen.
