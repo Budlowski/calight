@@ -836,3 +836,62 @@ Stand: umgesetzt, PHP-Tests stehen auf OMV aus. Umfang: Mengenmodell und kaufmä
 - Kumulative Fremdrechnungen (D11): Spalten angelegt, Erfassung und Anzeige folgen mit 5.5.3.
 - Positionsfreigaben über Korrekturen (Spalte `quantity_decision_id`) und `billing_position_allocations` folgen mit 5.5.3 bzw. 5.5.4.
 - Die Kapazitätsprüfung in der Datenbank berücksichtigt Korrekturen erster Ebene; tiefere Ketten prüft der Service.
+
+## 19. Umsetzung Phase 5.5.2.1
+
+### 19.1 D6 – „Nach Vertrag“
+- Nach Vertrag ist eine Position nur abrechenbar, solange sie keinen abgeschlossenen Aufmaßbeitrag mit einer Menge ungleich null hat. Leere Aufmaßzeilen (Menge 0) zählen nicht als aufgemessen.
+- Die Vertragskapazität ist `max(vereinbarte Menge − ausgelassene Menge, 0)`; ausgelassene Mengen sind nie nach Vertrag abrechenbar.
+- Sind alle Vertragspositionen aufgemessen, zeigt die Auswahl: „Alle Vertragspositionen wurden bereits aufgemessen. Die Abrechnung erfolgt über die vorhandenen Aufmaße.“
+- Nach Vertrag verlangt eine ausdrückliche Bestätigung (`confirmContract`), legt kein Aufmaß an und kann die verfügbare Menge nicht überschreiten. Der Server prüft jede Übernahme erneut.
+- Wird eine nach Vertrag berechnete Position später aufgemessen, werden die verbrauchten Mengen ohne Aufmaßanteil (`unsharedRoom`) den ältesten Segmenten der Preisgrundlage zugerechnet. Dadurch wird nichts doppelt abgerechnet.
+
+### 19.2 Vertragsmenge und anerkannte Mehrmenge (13.1)
+- Innerhalb einer Vertragspreisgrundlage wird immer zuerst die Vertragsmenge und erst danach die anerkannte Mehrmenge verbraucht.
+- Jedes Segment führt dazu `withinQuantity`. Die Auswahl zeigt `withinAvailable`; die Zusammenfassung trennt Vertragsleistungen und anerkannte Mehrmengen.
+- Abweichende Preise (eigene Entscheidungen) bleiben eigene Preisgrundlagen.
+
+### 19.3 Eindeutigkeit der Anteile (13.2)
+- Ein Anteil ist durch (Abrechnungszeile, Segment) eindeutig.
+- Ein Segment gehört zu genau einem Ursprungsaufmaß, einer Position und einer Preisgrundlage.
+- Dieselbe Preisgrundlage aus verschiedenen Aufmaßen ergibt eine Zeile mit mehreren Anteilen. Verschiedene Preisgrundlagen ergeben immer eigene Zeilen.
+- Ein Entwurf kann ein Segment nicht zweimal übernehmen; `draftUsage` rechnet vorhandene Anteile an.
+- Parallele Entwürfe sind erlaubt, reservieren aber nichts. Beim Vorbereiten schützt der Kapazitätstrigger (409).
+
+### 19.4 Korrekturketten, Rundung, Restwert (13.3–13.5)
+- **Korrekturketten:** Korrekturen werden stets beim Ursprung (`COALESCE(correction_of_id, id)`) abgerechnet. Der Kapazitätstrigger prüft die erste Korrekturstufe; tiefere Ketten sichert die Serverprüfung bei jeder Übernahme und beim Vorbereiten. Ob Ketten tiefer als eine Stufe im Datenbestand vorkommen und der Trigger dafür erweitert werden muss, ist noch nicht durch einen Test abgesichert (offen, siehe 19.9).
+- **Rundung:** Es gilt weiter D10, kumulativ je Preisgrundlage, zum Beispiel 2 × 0,50 m × 3,29 € = 1,65 € + 1,64 € = 3,29 €. Verworfene Reservierungen geben Menge und Betrag gemeinsam frei.
+- **Restwert:** Der restliche Vertragswert wird für die Anzeige bei null begrenzt. Überabrechnungen und ungeklärte Beträge erscheinen trotzdem gesondert unter „Offene Punkte“.
+
+### 19.5 Leistungsauswahl
+- Für Angebots-, Regie- und Mischaufträge gibt es denselben Dialog (`order-services.js`) mit Aufmaßansicht, LV-Ansicht und Rapportansicht.
+- Die Auswahl bleibt beim Ansichtswechsel und bei Filtern erhalten.
+- Bestehende Entwürfe werden mit Art, Zeitpunkt, Bearbeiter, Anzahl, Betrag und Leistungsanteilen erkannt. Der Dialog bietet „Entwurf öffnen“, „In diesen Entwurf übernehmen“ oder einen neuen Entwurf an.
+- Belegart-Vorschlag: Ein vollständiger Auftrag ohne frühere Rechnungen wird als Rechnung vorgeschlagen, Teilmengen oder ein einzelnes Aufmaß als Teilrechnung. Ein bestehender Entwurf behält seine Art. Eine Schlussrechnung wird nie automatisch vorgeschlagen.
+- Globaler Einstieg: `GET /api/billings/orders?q=` liefert offene Aufträge (Nummer, Bezeichnung, Objekt, Kunde).
+
+### 19.6 Aufmaßliste
+- Der Filter `billing=available|not_billed|partial|prepared|billed|clarification` wird serverseitig vor der Seitenbildung angewendet, sodass Anzahl und Seiten stimmen.
+- Der Abrechnungsstand wird je Auftrag einmal je Anfrage berechnet und für die Zeilenanzeige wiederverwendet.
+
+### 19.7 Kumulierte Fremdrechnungen (D11)
+- Bei „Kumulierte Rechnung“ werden der Gesamtleistungsstand und die bereits berücksichtigten Rechnungen erfasst. Die Differenz muss exakt dem Nettobetrag entsprechen.
+- Als Umsatz zählt nur der Nettobetrag. Der Betrag wird in Erfassung, Detail, Verlauf und Berichtigung angezeigt.
+- Die Felder `cumulative_*` stammen aus Migration `0074`; es gibt keine neue Migration.
+
+### 19.8 Leistungsnachweise
+- Die Abrechnung zeigt je Aufmaß Nummer, Bezeichnung, Datum, Leistungszeitraum, Positionsanzahl und den dieser Abrechnung zugeordneten Betrag.
+- Ist das Aufmaß größer als dieser Betrag, erscheint der Hinweis „Teil von …“.
+- Links: Aufmaßnachweis-PDF und bewertetes Aufmaß.
+- Ein abrechnungsbezogenes Nachweis-PDF ist für Phase 5.7 vorgemerkt.
+
+### 19.9 Offen aus dem 5.5.2.1-Auftrag
+- Mitarbeiterzuordnung als Dialog (2.3).
+- Kundenauswahl-Aktionen inline (2.4).
+- Vereinheitlichte Abschnittsköpfe und doppelte Trennlinien (2.1/2.2).
+- Rapportauswertung als Tabelle mit Leseansicht (10).
+- Handlungsbedarf „Abrechnungsentwurf fertigstellen“ (14.2).
+- Sammelhinweis zum fehlenden Leistungszeitraum (14.4).
+- Ungespeicherte-Änderungen-Warnung über den Editor hinaus (14.6).
+- Test und gegebenenfalls Triggererweiterung für tiefe Korrekturketten (13.3).
+- Visuelle Prüfung aller Masken.

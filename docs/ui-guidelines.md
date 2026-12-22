@@ -263,3 +263,14 @@ Eigenständige Oberfläche für Monteure (`templates/layout/mobile.php`, `templa
 - **Angebotseditor:** Er ist ein bewusstes Speziallayout. Die dichte Positionstabelle konnte ohne PHP-Laufzeit nicht mit echten Daten geprüft werden.
 - **Mobiles Frontend:** Die Sichtprüfung von Startseite und Auftragsdetail lief nur über statische Nachbauten bei 390 und 1000 px; Verhalten auf echten Geräten (Safe Areas, Tastatur, Installation als App) ist noch manuell zu prüfen.
 - **Sichtprüfung:** Ohne PHP lief sie nur über statische Nachbauten der Vorlagen mit Testdaten. Serverseitig gerenderte Inhalte (Auftragsdetail, Dashboard, Angebotskopf) zeigen dabei alle Zweige zugleich bzw. keine echten Werte.
+
+## Abrechnungsdialoge und Positionseditoren (Phase 5.5.2.1)
+
+- **Modalgrößen:** `CalightModal.open({ size })` mit `sm` (460 px), `md` (Standard), `lg` (760 px, bisher `wide`) und `xl` (1280 px, für Leistungsauswahl). Nur der Inhaltsbereich scrollt; auf dem Desktop gibt es keinen horizontalen Scroll. Eine kurze Kontextzeile („AU… · Kunde“) steht über `context` neben dem Titel.
+- **Bestätigungen:** Wenige Kernwerte, ein kurzer Satz zur Wirkung, Details in „Weitere Informationen“ (`details`), Warnungen immer sichtbar.
+- **Kompakte Positionseditoren:** Spalten Pos. | Leistung | Menge | Einh. | EP | Gesamt netto | Aktionen. Gruppiert nach Grundlage und Titeln mit Titelsummen rechts und ein-/ausklappbaren Titeln. Geschützte Werte (Einheit, Preis) erscheinen als Text, Herkunft per Aufklapppfeil. Die Summe betrifft immer den ganzen Entwurf, auch bei Suche oder eingeklappten Titeln.
+- **Abrechnungsdaten** (Belegart, Bezeichnung, Zeitraum, Empfänger) stehen im Kopf und sind von den Positionen getrennt.
+- **Auto-Höhe:** `textarea[data-autogrow]` (optional `data-autogrow-max`) ist einzeilig und wächst mit dem Inhalt. Berechnet wird über `Calight.autosize(root)` nach dem Rendern, bei Eingabe, Größenänderung und beim Aufklappen. Nicht im Angebotseditor verwenden.
+- **Mengen:** `Calight.format.quantity(value, unit)` ohne nachgestellte Nullen, mit deutschem Dezimalkomma. Geldbeträge haben immer zwei Nachkommastellen. Eingabefelder behalten den eingegebenen Wert.
+- **Tabellen:** Zahlen rechtsbündig mit `tabular-nums`; Datum und Beträge ohne Umbruch; Spaltenbreiten über `colgroup`; Aktionen in der letzten Spalte.
+- **Bestehende Entwürfe:** Vor dem Anlegen prüfen, ob die Auswahl schon in einem Entwurf steht. Dann „Entwurf öffnen“ oder „In diesen Entwurf übernehmen“ anbieten, nie stillschweigend doppeln. Absendeknöpfe sind während der Anfrage gesperrt.
