@@ -28,7 +28,8 @@
     element.scrollIntoView({block:'start',behavior:'smooth'});
     if(focus)element.querySelector('summary')?.focus({preventScroll:true});
   };
-  root.querySelectorAll('[data-order-tab-link]').forEach(link=>link.addEventListener('click',()=>{const target=link.dataset.orderTabLink;history.replaceState(null,'',`#${target.split(':')[0]}`);openTarget(target,true);}));
+  // Delegiert, damit auch nachgeladene Bereiche (z. B. Abrechnungsreiter) Reiterlinks verwenden können.
+  root.addEventListener('click',event=>{const link=event.target.closest('[data-order-tab-link]');if(!link)return;const target=link.dataset.orderTabLink;history.replaceState(null,'',`#${target.split(':')[0]}`);openTarget(target,true);});
   // Handlungsbedarf mit Ziel in der Kopfzeile (z. B. Statuswechsel): nur fokussieren, nichts auslösen.
   root.querySelectorAll('[data-order-focus]').forEach(link=>link.addEventListener('click',()=>{const target=root.querySelector(`[data-${CSS.escape(link.dataset.orderFocus)}]`);if(target){target.scrollIntoView({block:'center',behavior:'smooth'});target.focus({preventScroll:true});}}));
   openTarget(decodeURIComponent(location.hash.slice(1))||'overview');

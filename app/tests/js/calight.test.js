@@ -10,7 +10,10 @@ assert(esc(null) === "" && esc(undefined) === "", "esc handles empty values");
 
 assert(format.date("2026-11-10") === "10.11.2026", `calendar dates stay on the same day: ${format.date("2026-11-10")}`);
 assert(format.date("") === "–", "empty date renders a dash");
-assert(format.hours("7.5") === "7,500 h", "hours use three decimals");
+assert(format.hours("7.5").replace(/\s/g, " ") === "7,5 h", `hours drop trailing zeros: ${format.hours("7.5")}`);
+assert(format.quantity("2.500").replace(/\s/g, " ") === "2,5", `quantity drops trailing zeros: ${format.quantity("2.500")}`);
+assert(format.quantity("350", "m").replace(/\s/g, " ") === "350 m", `quantity with unit: ${format.quantity("350", "m")}`);
+assert(format.quantity("1234.125").replace(/\s/g, " ") === "1.234,125", `quantity keeps significant decimals: ${format.quantity("1234.125")}`);
 assert(format.money("1234.5").replace(/\s/g, " ") === "1.234,50 €", `money uses German format: ${format.money("1234.5")}`);
 assert(format.number("1.23456", 4) === "1,2346", "number rounds to digits");
 

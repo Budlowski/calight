@@ -125,7 +125,7 @@
     const total = priced && list.some((item) => item.lineTotal)
       ? `<tfoot><tr><td colspan="6">Summe netto</td><td class="m-num">${format.money(exact.fromUnits(totalCents, 2))}</td></tr></tfoot>` : "";
     return `<div class="measurement-table-wrap"><table class="measurement-totals purchase-items-table"><thead><tr><th>Pos.</th><th class="m-num">Menge</th><th>Einheit</th><th>Artikel-Nr.</th><th>Bezeichnung</th>${priced ? '<th class="m-num">Einzelpreis</th><th class="m-num">Gesamt</th>' : ""}</tr></thead><tbody>${list.map((item) => `
-      <tr><td>${item.position}</td><td class="m-num">${item.quantity !== null && item.quantity !== "" ? format.number(item.quantity, 3) : "–"}</td><td>${esc(item.unit)}</td><td>${esc(item.articleNumber)}</td>
+      <tr><td>${item.position}</td><td class="m-num">${item.quantity !== null && item.quantity !== "" ? format.quantity(item.quantity) : "–"}</td><td>${esc(item.unit)}</td><td>${esc(item.articleNumber)}</td>
         <td>${esc(item.description)}${item.notes ? `<small class="muted"> · ${esc(item.notes)}</small>` : ""}</td>
         ${priced ? `<td class="m-num">${unitPrice(item.unitPrice)}</td><td class="m-num">${money(item.lineTotal)}</td>` : ""}</tr>`).join("")}</tbody>${total}</table></div>`;
   }

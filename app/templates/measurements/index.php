@@ -15,6 +15,17 @@
             <option value="draft">Entwurf</option>
             <option value="completed">Abgeschlossen</option>
         </select>
+        <?php if (!empty($canBilling)): ?>
+        <select data-billing-filter aria-label="Abrechnungsstand">
+            <option value="">Alle Abrechnungsstände</option>
+            <option value="available">Mit verfügbaren Leistungen</option>
+            <option value="not_billed">Nicht abgerechnet</option>
+            <option value="partial">Teilweise abgerechnet</option>
+            <option value="prepared">Vorbereitet</option>
+            <option value="billed">Vollständig abgerechnet</option>
+            <option value="clarification">Klärung erforderlich</option>
+        </select>
+        <?php endif; ?>
         <select data-order-filter aria-label="Auftrag"><option value="">Alle Aufträge</option></select>
         <select data-sort aria-label="Sortierung"></select>
         <span class="management-result-count" data-count></span>

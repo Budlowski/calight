@@ -94,7 +94,42 @@
   /** Ergänzende Angaben (aufklappbar). */
   const externalMore = (values = {}) => `
       ${field("Rechnungsbetrag brutto", `<input name="externalGrossTotal" inputmode="decimal" placeholder="0,00" value="${esc(values.externalGrossTotal ?? "")}">`)}
-      ${field("Externe Referenz", `<input name="externalReference" maxlength="200" autocomplete="off" value="${esc(values.externalReference ?? "")}">`, { hint: "z. B. Belegkennung in der Buchhaltungssoftware" })}`;
+      ${field("Externe Referenz", `<input name="externalReference" maxlength="200" autocomplete="off" value="${esc(values.externalReference ?? "")}">`, { hint: "z. B. Belegkennung in der Buchhaltungssoftware" })}
+      ${cumulativeFields(values)}`;
+  /**
+   * Kumulierte Fremdrechnung (D11): Gesamtleistungsstand und bereits berücksichtigte Rechnungen; als
+   * Rechnungsbetrag zählt nur die Differenz (zusätzlicher Erlös). Der Server prüft die Rechnung exakt.
+   */
+  const cumulativeFields = (values = {}) => {
+    const active = values.cumulativeNetTotal !== null && values.cumulativeNetTotal !== undefined && values.cumulativeNetTotal !== "";
+    const text = (value) => (value === null || value === undefined ? "" : String(value).replace(".", ","));
+    return `<div class="span-all billing-cumulative" data-cumulative>
+        <label class="check-inline"><input type="checkbox" name="cumulative"${active ? " checked" : ""}> Kumulierte Rechnung (weist den Gesamtleistungsstand aus)</label>
+        <div class="dialog-form-grid" data-cumulative-fields${active ? "" : " hidden"}>
+          ${field("Kumulierter Leistungsstand netto", `<input name="cumulativeNetTotal" inputmode="decimal" placeholder="0,00" value="${esc(text(values.cumulativeNetTotal))}">`)}
+          ${field("Davon bereits berücksichtigt netto", `<input name="cumulativePreviousNetTotal" inputmode="decimal" placeholder="0,00" value="${esc(text(values.cumulativePreviousNetTotal))}">`)}
+          <p class="span-all muted" data-cumulative-result></p>
+        </div>
+      </div>`;
+  };
+  /** Gesamtstand − bereits berücksichtigt = neu berechneter Betrag; übernimmt ihn als Rechnungsbetrag. */
+  if (typeof document !== "undefined") document.addEventListener("input", (event) => {
+    const box = event.target.closest?.("[data-cumulative]");
+    if (!box) return;
+    const form = box.closest("form");
+    const fields = box.querySelector("[data-cumulative-fields]");
+    fields.hidden = !form.elements.cumulative.checked;
+    const total = amountInput(form.elements.cumulativeNetTotal.value);
+    const previous = amountInput(form.elements.cumulativePreviousNetTotal.value);
+    const result = box.querySelector("[data-cumulative-result]");
+    if (!form.elements.cumulative.checked || !Calight.exact.DECIMAL_PATTERN.test(total) || !Calight.exact.DECIMAL_PATTERN.test(previous)) { result.textContent = ""; return; }
+    const current = Calight.exact.fromUnits(Calight.exact.toUnits(total, 2) - Calight.exact.toUnits(previous, 2), 2);
+    result.textContent = `Neu berechnet und als Rechnungsbetrag erfasst: ${money(current)}. Nur dieser Betrag zählt als zusätzlicher Erlös.`;
+    if (form.elements.externalNetTotal) form.elements.externalNetTotal.value = current.replace(".", ",");
+  });
+  if (typeof document !== "undefined") document.addEventListener("change", (event) => {
+    if (event.target.name === "cumulative" && event.target.closest("[data-cumulative]")) event.target.dispatchEvent(new Event("input", { bubbles: true }));
+  });
   const moreSection = (content, { open = false } = {}) =>
     `<details class="billing-more"${open ? " open" : ""}><summary>Weitere Angaben (optional)</summary><div class="dialog-form-grid">${content}</div></details>`;
 
@@ -104,6 +139,9 @@
     externalNetTotal: amountInput(form.elements.externalNetTotal.value),
     externalGrossTotal: amountInput(form.elements.externalGrossTotal.value),
     externalReference: form.elements.externalReference.value.trim(),
+    cumulative: form.elements.cumulative?.checked === true,
+    cumulativeNetTotal: form.elements.cumulative?.checked ? amountInput(form.elements.cumulativeNetTotal.value) : "",
+    cumulativePreviousNetTotal: form.elements.cumulative?.checked ? amountInput(form.elements.cumulativePreviousNetTotal.value) : "",
   });
   const fileOf = (form) => form.elements.file?.files?.[0] ?? null;
 
@@ -211,7 +249,7 @@
 
   // --- Rapportabrechnung (Phase 5.4) ----------------------------------------
   const workReportHref = (report, anchor = "") => `/work-reports/${encodeURIComponent(report.id)}${anchor}`;
-  const quantityText = (value) => format.number(value, 3).replace(/,?0+$/, "") || "0";
+  const quantityText = (value) => format.quantity(value);
   /** Abrechnungsstatus eines Rapports (getrennt vom Bearbeitungsstatus). */
   const reportBillingBadge = (report) => `<span class="status-badge status-report-billing-${esc(report.billingStatus)}">${esc(report.billingStatusLabel)}</span>`;
   const reportPeriod = (report) => (report.workDateTo && report.workDateTo !== report.workDate
@@ -342,7 +380,7 @@
    * aus dem Auftrag vorbelegt. Abrechenbare Rapporte werden angeboten (Phase 5.4); genau ein
    * vollständig verfügbarer Rapport eines geprüften Regieauftrags ist vorausgewählt.
    */
-  function newDraftDialog({ order = null, context = null, kinds, onDone }) {
+  function newDraftDialog({ order = null, context = null, kinds, onDone, manual = false }) {
     const form = document.createElement("form");
     form.className = "form-stack";
     form.noValidate = true;
@@ -364,7 +402,8 @@
     form.elements.title.addEventListener("input", () => (titleTouched = true));
     const sync = () => {
       form.querySelector("[data-amount]").hidden = form.elements.kind.value !== "progress";
-      reportBox.hidden = !overview || form.elements.kind.value === "progress" || !overview.reports.some((report) => report.selectable || report.status === "submitted");
+      // Leistungen (Rapporte, Aufmaße) wählt die gemeinsame Leistungsauswahl; hier nur Abschlag bzw. freie Abrechnung.
+      reportBox.hidden = manual || !!globalThis.CalightServices || !overview || form.elements.kind.value === "progress" || !overview.reports.some((report) => report.selectable || report.status === "submitted");
     };
     form.elements.kind.addEventListener("change", sync);
     sync();
@@ -634,7 +673,7 @@
     form.innerHTML = `<p class="muted">Nur für Übertragungsfehler. Fachliche Änderungen der Rechnung (z. B. Gutschrift, Storno) werden in der Buchhaltungssoftware als eigener Beleg erstellt. Die bisherigen Werte bleiben im Verlauf sichtbar.</p>
       <div class="dialog-form-grid">${externalMain(billing, { fileLabel: "Neues Rechnungs-PDF (optional, ersetzt das bisherige)" })}</div>
       ${billing.preparedNetTotal !== null ? differenceMarkup : '<input type="hidden" name="differenceReason">'}
-      ${moreSection(externalMore(billing), { open: Boolean(billing.externalGrossTotal || billing.externalReference) })}
+      ${moreSection(externalMore(billing), { open: Boolean(billing.externalGrossTotal || billing.externalReference || billing.cumulativeNetTotal) })}
       ${field("Begründung der Berichtigung", '<textarea name="reason" rows="2" maxlength="500" required></textarea>', { required: true })}
       <p class="field-error" data-dialog-error hidden></p>`;
     if (billing.preparedNetTotal !== null) differenceField(form, () => billing.preparedNetTotal, billing.roundingTolerance, billing.differenceReason, { currentKind: billing.differenceKind, kindOf: () => billing.kind });

@@ -19,12 +19,13 @@
             </div>
         </div>
         <dl class="project-facts" data-facts></dl>
+        <div class="billing-head-editor" data-head-editor hidden></div>
     </section>
     <div class="notice" data-message role="status" hidden></div>
     <section class="card form-stack" data-content-section>
         <div class="step-section-heading">
             <span class="section-icon" data-icon="badge-euro" aria-hidden="true"></span>
-            <div><h2>Positionen</h2><small data-content-hint></small></div>
+            <div><h2 data-content-heading>Positionen</h2><small data-content-hint></small></div>
             <div class="step-section-actions" data-content-actions></div>
         </div>
         <div data-content></div>
@@ -39,7 +40,7 @@
     <section class="card form-stack" data-sources-section hidden>
         <div class="step-section-heading">
             <span class="section-icon" data-icon="clipboard-check" aria-hidden="true"></span>
-            <div><h2>Leistungsnachweise</h2><small>Verknüpfte Rapporte und nachträglich zugeordnete Leistungen</small></div>
+            <div><h2>Leistungsnachweise</h2><small>Aufmaße, Rapporte und nachträglich zugeordnete Leistungen</small></div>
             <div class="step-section-actions" data-sources-actions></div>
         </div>
         <div data-sources></div>

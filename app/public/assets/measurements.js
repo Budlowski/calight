@@ -82,7 +82,7 @@
     endpoint: "/api/measurements",
     results: root.querySelector("[data-list]"),
     search: root.querySelector("[data-search]"),
-    filters: { status: root.querySelector("[data-status-filter]"), order: orderFilter },
+    filters: { status: root.querySelector("[data-status-filter]"), order: orderFilter, ...(root.querySelector("[data-billing-filter]") ? { billing: root.querySelector("[data-billing-filter]") } : {}) },
     sortSelect: root.querySelector("[data-sort]"),
     count: root.querySelector("[data-count]"),
     reset: root.querySelector("[data-reset]"),

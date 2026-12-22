@@ -102,6 +102,9 @@
         const reason = billing.differenceReason && billing.differenceReason !== billing.differenceKindLabel ? esc(billing.differenceReason) : "";
         facts.push(["Differenz zum vorbereiteten Betrag", `${esc(B.money(billing.difference))}<small>${[kind, reason].filter(Boolean).join(" · ")}</small>`]);
       }
+      if (billing.cumulativeNetTotal !== null && billing.cumulativeNetTotal !== undefined) {
+        facts.push(["Kumulierte Rechnung", `${esc(B.money(billing.cumulativeNetTotal))} Leistungsstand<small>abzüglich bereits berücksichtigt ${esc(B.money(billing.cumulativePreviousNetTotal))} = ${esc(B.money(billing.externalNetTotal))} neu berechnet</small>`]);
+      }
       if (billing.externalReference) facts.push(["Externe Referenz", esc(billing.externalReference)]);
     }
     if (billing.status === "discarded") facts.push(["Verworfen", `${esc(format.dateTime(billing.discardedAt))}<small>${esc(billing.discardReason)}</small>`]);
@@ -120,7 +123,7 @@
     const total = lines.reduce((sum, line) => sum + exact.toUnits(line.lineTotal, 2), 0n);
     return `<div class="measurement-table-wrap"><table class="measurement-totals billing-lines-table">${colgroup(false)}${head(false)}
       <tbody>${lines.map((line, index) => `<tr><td>${index + 1}</td><td>${sourceLabel(line)}</td><td class="billing-line-text">${esc(line.description)}</td>
-        <td class="m-num">${line.quantity !== null ? esc(format.number(line.quantity, 3)) : ""}</td><td>${esc(line.unit)}</td>
+        <td class="m-num">${line.quantity !== null ? esc(format.quantity(line.quantity)) : ""}</td><td>${esc(line.unit)}</td>
         <td class="m-num">${line.unitPrice !== null ? esc(B.money(line.unitPrice)) : ""}</td><td class="m-num">${esc(B.money(line.lineTotal))}</td></tr>`).join("")}</tbody>
       <tfoot><tr class="billing-total-row"><th colspan="6">Summe netto</th><th class="m-num">${esc(B.money(exact.fromUnits(total, 2)))}</th></tr></tfoot></table></div>`;
   }
@@ -139,74 +142,93 @@
     ? `<a href="/work-reports/${encodeURIComponent(line.workReportId)}">Rapport ${esc(line.workReportNumber || "")}</a>${line.stale ? '<small class="billing-hint">Bewertung geändert</small>' : ""}`
     : esc(line.kindLabel));
 
-  // --- Entwurf bearbeiten ---------------------------------------------------
+  // --- Entwurf bearbeiten (Phase 5.5.2.1: kompakter, gruppierter Positionseditor) ----------------------
   const decimalText = (value) => (value === null || value === undefined || value === "" ? "" : String(value).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "").replace(".", ","));
   const moneyText = (value) => (value === null || value === undefined || value === "" ? "" : String(value).replace(".", ","));
+  const removeButton = '<button class="icon-button billing-line-remove" type="button" data-remove-line data-icon="trash" title="Position entfernen" aria-label="Position entfernen"></button>';
+  const describe = (line, placeholder = "") => `<textarea name="description" rows="1" data-autogrow maxlength="500" aria-label="Beschreibung"${placeholder ? ` placeholder="${esc(placeholder)}"` : ""}>${esc(line.description ?? "")}</textarea>`;
 
+  /** Freie (manuelle) Position: Art, Text, Menge, Einheit und Preis frei bearbeitbar. */
   const lineRow = (line, kinds) => {
     if (line.kind === "work_report_item") return reportLineRow(line);
     if (line.kind === "position" && line.origin) return positionLineRow(line);
     if (line.system) return systemLineRow(line);
     const progress = line.kind === "progress_amount";
     // Rapportleistungen entstehen nur über „Rapporte übernehmen“, nie durch Umstellen der Art.
-    const entries = Object.entries(kinds).filter(([key]) => key !== "work_report_item");
+    const entries = Object.entries(kinds).filter(([key]) => key !== "work_report_item" && key !== "position");
     const kind = entries.length > 1
-      ? `<select name="kind" aria-label="Art">${entries.map(([key, label]) => `<option value="${esc(key)}"${key === line.kind ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>`
-      : `<input type="hidden" name="kind" value="${esc(entries[0]?.[0] ?? line.kind)}"><span class="muted">${esc(entries[0]?.[1] ?? "")}</span>`;
-    return `<tr data-line>
+      ? `<select name="kind" class="billing-kind-select" aria-label="Art">${entries.map(([key, label]) => `<option value="${esc(key)}"${key === line.kind ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>`
+      : `<input type="hidden" name="kind" value="${esc(entries[0]?.[0] ?? line.kind)}">`;
+    return `<tr data-line data-manual-line data-path="manual">
       <td class="billing-line-number" data-line-number></td>
-      <td>${kind}</td>
-      <td><textarea name="description" rows="2" maxlength="500" aria-label="Beschreibung"${progress ? ' placeholder="Abschlag"' : ""}>${esc(line.description ?? "")}</textarea></td>
+      <td class="billing-line-main"><div class="billing-line-text-edit">${kind}${describe(line, progress ? "Abschlag" : "Beschreibung")}</div></td>
       <td>${progress ? "" : `<input name="quantity" inputmode="decimal" value="${esc(decimalText(line.quantity))}" aria-label="Menge"${line.kind === "flat" ? ' placeholder="1"' : ""}>`}</td>
       <td>${progress ? "" : `<input name="unit" maxlength="20" value="${esc(line.unit ?? "")}" aria-label="Einheit"${line.kind === "flat" ? ' placeholder="psch"' : ""}>`}</td>
       <td>${progress ? "" : `<input name="unitPrice" inputmode="decimal" value="${esc(moneyText(line.unitPrice))}" aria-label="Einzelpreis" placeholder="0,00">`}</td>
       <td class="m-num">${progress ? `<input name="lineTotal" inputmode="decimal" value="${esc(moneyText(line.lineTotal))}" aria-label="Betrag" placeholder="0,00">` : '<span data-line-total></span>'}</td>
-      <td><button class="icon-button icon-button-danger" type="button" data-remove-line data-icon="trash" title="Position entfernen" aria-label="Position entfernen"></button></td>
+      <td>${removeButton}</td>
     </tr>`;
   };
   /** Rapportleistung: Herkunft fest, Einheit und Preis aus der Leistungsbewertung; Menge für Teilabrechnung änderbar. */
-  const reportLineRow = (line) => `<tr data-line data-report-line>
+  const reportLineRow = (line) => `<tr data-line data-report-line data-path="report|${esc(line.workReportId)}" data-search="${esc(`${line.workReportNumber || ""} ${line.description || ""}`)}">
       <td class="billing-line-number" data-line-number></td>
-      <td><input type="hidden" name="kind" value="work_report_item"><input type="hidden" name="workReportItemId" value="${esc(line.workReportItemId)}">
-        <a href="/work-reports/${encodeURIComponent(line.workReportId)}" target="_blank" rel="noopener">Rapport ${esc(line.workReportNumber || "")}</a>
-        ${line.stale ? '<small class="billing-hint">Bewertung geändert – bitte entfernen und neu übernehmen</small>' : ""}</td>
-      <td><textarea name="description" rows="2" maxlength="500" aria-label="Beschreibung">${esc(line.description ?? "")}</textarea></td>
-      <td><input name="quantity" inputmode="decimal" value="${esc(decimalText(line.quantity))}" aria-label="Menge">${line.availableQuantity !== null && line.availableQuantity !== undefined
-        ? `<small class="muted">verfügbar ${esc(B.quantityText(line.availableQuantity))}</small>` : ""}</td>
-      <td><input name="unit" value="${esc(line.unit ?? "")}" aria-label="Einheit" readonly tabindex="-1"></td>
-      <td><input name="unitPrice" value="${esc(moneyText(line.unitPrice))}" aria-label="Einzelpreis (aus der Leistungsbewertung)" readonly tabindex="-1"></td>
+      <td class="billing-line-main"><input type="hidden" name="kind" value="work_report_item"><input type="hidden" name="workReportItemId" value="${esc(line.workReportItemId)}">
+        ${describe(line)}${line.stale ? '<small class="billing-hint">Bewertung geändert – bitte entfernen und neu übernehmen</small>' : ""}</td>
+      <td><input name="quantity" inputmode="decimal" value="${esc(decimalText(line.quantity))}" aria-label="Menge"${line.availableQuantity !== null && line.availableQuantity !== undefined ? ` title="verfügbar ${esc(format.quantity(line.availableQuantity))}"` : ""}></td>
+      <td class="billing-fixed"><input type="hidden" name="unit" value="${esc(line.unit ?? "")}">${esc(line.unit ?? "")}</td>
+      <td class="m-num billing-fixed"><input type="hidden" name="unitPrice" value="${esc(moneyText(line.unitPrice))}">${line.unitPrice !== null && line.unitPrice !== undefined ? esc(B.money(line.unitPrice)) : ""}</td>
       <td class="m-num"><span data-line-total></span></td>
-      <td><button class="icon-button icon-button-danger" type="button" data-remove-line data-icon="trash" title="Position entfernen" aria-label="Position entfernen"></button></td>
+      <td>${removeButton}</td>
     </tr>`;
-  /** Vertragsposition aus Aufmaß bzw. Vertrag (Phase 5.5.2): Einheit und Preis geschützt, Menge und Text änderbar. */
-  const originText = (origin) => [
-    origin.titles?.length ? origin.titles.join(" › ") : "",
-    origin.sourceLabel, origin.potLabel, origin.basisLabel,
-  ].filter(Boolean).join(" · ");
-  const originDetails = (origin) => origin.measurements?.length
-    ? `<details class="billing-origin"><summary>Herkunft</summary><ul>${origin.measurements.map((entry) => `<li>${esc(entry.number)}${entry.title ? ` · ${esc(entry.title)}` : ""}: ${esc(B.quantityText(entry.quantity))}${entry.transferred ? " (übertragen)" : ""}</li>`).join("")}</ul></details>`
-    : "";
   const conflictFor = (line) => (billing.positionConflicts || []).find((conflict) => conflict.key === line.origin?.key);
+  const titlePath = (origin) => [origin.sourceLabel || "Auftragsgrundlage", ...(origin.titles ?? [])];
+  /** Übernommene Vertragsposition: Nummer, Text, Menge direkt; Einheit und EP geschützt; Herkunft per Aufklapppfeil. */
   const positionLineRow = (line) => {
     const conflict = conflictFor(line);
-    return `<tr data-line data-position-line${conflict ? ' class="has-conflict"' : ""}>
-      <td class="billing-line-number" data-line-number></td>
-      <td><input type="hidden" name="kind" value="position"><input type="hidden" name="lineId" value="${esc(line.id)}">
-        <strong>Pos. ${esc(line.origin.number)}</strong><small class="muted">${esc(originText(line.origin))}</small>${originDetails(line.origin)}</td>
-      <td><textarea name="description" rows="2" maxlength="500" aria-label="Beschreibung">${esc(line.description || line.origin.shortText || "")}</textarea></td>
-      <td><input name="quantity" inputmode="decimal" value="${esc(decimalText(line.quantity))}" aria-label="Menge"><small class="muted">verfügbar ${esc(B.quantityText(line.origin.available))}</small>
+    const origin = line.origin;
+    return `<tr data-line data-position-line data-path="${esc(titlePath(origin).join("|"))}" data-search="${esc(`${origin.number} ${origin.shortText} ${line.description}`)}"${conflict ? ' class="has-conflict"' : ""}>
+      <td class="billing-line-number"><button type="button" class="tree-toggle" data-line-details="${esc(line.id)}" aria-expanded="false" aria-label="Herkunft anzeigen"></button>${esc(origin.number)}</td>
+      <td class="billing-line-main"><input type="hidden" name="kind" value="position"><input type="hidden" name="lineId" value="${esc(line.id)}">
+        ${describe({ description: line.description || origin.shortText })}${origin.basis === "contract" ? '<span class="status-badge status-billing-muted">nach Vertrag</span>' : ""}${origin.decision ? `<span class="status-badge status-billing-flag">${esc(origin.potLabel)}</span>` : ""}
         ${conflict ? `<small class="billing-hint">${esc(conflict.message)}</small>` : ""}</td>
-      <td><input name="unit" value="${esc(line.unit ?? "")}" aria-label="Einheit" readonly tabindex="-1"></td>
-      <td><input name="unitPrice" value="${esc(moneyText(line.unitPrice))}" aria-label="Einzelpreis (aus dem Vertrag)" readonly tabindex="-1"></td>
+      <td><input name="quantity" inputmode="decimal" value="${esc(decimalText(line.quantity))}" aria-label="Menge ${esc(origin.number)}"></td>
+      <td class="billing-fixed">${esc(line.unit ?? "")}</td>
+      <td class="m-num billing-fixed"><input type="hidden" name="unitPrice" value="${esc(moneyText(line.unitPrice))}">${esc(B.money(line.unitPrice))}</td>
       <td class="m-num"><span data-line-total></span></td>
-      <td><button class="icon-button icon-button-danger" type="button" data-remove-line data-icon="trash" title="Position entfernen" aria-label="Position entfernen"></button></td>
-    </tr>`;
+      <td>${removeButton}</td>
+    </tr>
+    <tr class="billing-line-detail" data-detail-for="${esc(line.id)}" hidden><td></td><td colspan="6">${originDetail(line)}</td></tr>`;
+  };
+  /** Herkunft: Vertragsgrundlage, Preisgrundlage, Mengenstand und Aufmaßbeiträge getrennt nach Vertrags- und Mehrmenge. */
+  const originDetail = (line) => {
+    const origin = line.origin;
+    const unit = origin.unit || line.unit || "";
+    const price = line.unitPrice;
+    const parts = (origin.measurements ?? []).flatMap((entry) => [
+      Number(entry.withinQuantity) > 0 ? [entry, "Vertragsmenge", entry.withinQuantity] : null,
+      Number(entry.overrunQuantity) > 0 ? [entry, origin.decision ? "Mehrmenge" : "Mehrmenge anerkannt", entry.overrunQuantity] : null,
+      Number(entry.withinQuantity) <= 0 && Number(entry.overrunQuantity) <= 0 ? [entry, "Menge", entry.quantity] : null,
+    ].filter(Boolean));
+    const amount = (quantity) => B.money(exact.fromUnits(exact.lineCents(exact.toUnits(quantity, 3), price), 2));
+    return `<div class="billing-origin-detail">
+      <dl class="billing-origin-facts">
+        <div><dt>Vertragsposition</dt><dd>${esc(origin.number)} ${esc(origin.shortText)}</dd></div>
+        <div><dt>Grundlage</dt><dd>${esc([origin.sourceLabel, origin.potLabel, origin.basisLabel].filter(Boolean).join(" · "))}</dd></div>
+        ${origin.agreedQuantity !== null ? `<div><dt>Vereinbart</dt><dd>${esc(format.quantity(origin.agreedQuantity, unit))}</dd></div>` : ""}
+        <div><dt>Abgerechnet · reserviert</dt><dd>${esc(format.quantity(origin.billed, unit))} · ${esc(format.quantity(origin.reserved, unit))}</dd></div>
+        <div><dt>Noch verfügbar</dt><dd>${esc(format.quantity(origin.available, unit))}</dd></div>
+        ${origin.decision ? `<div><dt>Mehrmengenentscheidung</dt><dd>${esc(origin.decision.label)}${origin.decision.reason ? ` · ${esc(origin.decision.reason)}` : ""}</dd></div>` : ""}
+      </dl>
+      ${parts.length ? `<table class="billing-origin-table"><tbody>${parts.map(([entry, label, quantity]) => `<tr>
+          <td><a href="/measurements/${encodeURIComponent(entry.id)}" target="_blank" rel="noopener">${esc(entry.number)}</a>${entry.transferred ? ' <span class="muted">(Übertrag)</span>' : ""}</td>
+          <td>${esc(label)}</td><td class="m-num">${esc(format.quantity(quantity, unit))}</td><td class="m-num">${esc(amount(quantity))}</td></tr>`).join("")}</tbody>
+        <tfoot><tr><td colspan="2">Gesamt</td><td class="m-num">${esc(format.quantity(line.quantity, unit))}</td><td class="m-num">${esc(B.money(line.lineTotal))}</td></tr></tfoot></table>` : ""}
+    </div>`;
   };
   /** Nachlass bzw. Aufschlag laut Angebot: wird beim Speichern aus den Positionszeilen neu berechnet. */
-  const systemLineRow = (line) => `<tr data-line data-system-line>
+  const systemLineRow = (line) => `<tr data-line data-system-line data-path="system">
       <td class="billing-line-number" data-line-number></td>
-      <td><input type="hidden" name="kind" value="amount_correction"><span class="muted">Automatisch</span></td>
-      <td class="billing-line-text">${esc(line.description)}<small class="muted">wird aus den Positionen berechnet</small></td>
+      <td class="billing-line-main">${esc(line.description)} <small class="muted">automatisch aus den Positionen</small></td>
       <td></td><td></td><td></td>
       <td class="m-num"><span data-system-total data-value="${esc(line.lineTotal)}">${esc(B.money(line.lineTotal))}</span></td>
       <td></td>
@@ -225,104 +247,234 @@
   /** Vollständig leere Zeilen zählen nicht (der Server ignoriert sie ebenfalls). */
   const blank = (line) => !line.system && !line.description && !line.quantity && !line.unitPrice && !line.lineTotal;
 
-  /** Vorschau der Summen (exakt in Cent); maßgeblich bleibt die Serverberechnung. */
+  /**
+   * Gruppierung wie im Leistungsverzeichnis des Auftrags: Vertragsgrundlage, Titel und Untertitel als
+   * Gruppenzeilen mit Summe; Rapporte je Rapport; freie Positionen; zuletzt Nachlass bzw. Aufschlag.
+   */
+  function groupedRows(lines, kinds) {
+    const rows = [];
+    const positions = lines.filter((line) => line.kind === "position" && line.origin);
+    const reports = lines.filter((line) => line.kind === "work_report_item");
+    const system = lines.filter((line) => line.system);
+    const manual = lines.filter((line) => !positions.includes(line) && !reports.includes(line) && !system.includes(line));
+    let last = [];
+    for (const line of positions) {
+      const path = titlePath(line.origin);
+      path.forEach((title, depth) => {
+        if (last.slice(0, depth + 1).join("|") === path.slice(0, depth + 1).join("|")) return;
+        const id = path.slice(0, depth + 1).join("|");
+        rows.push(`<tr class="billing-group depth-${depth}${depth === 0 ? " is-source" : ""}" data-group="${esc(id)}">
+          <td>${depth > 0 ? `<button type="button" class="tree-toggle" data-group-toggle="${esc(id)}" aria-expanded="true" aria-label="${esc(title)} ein- oder ausklappen"></button>` : ""}</td>
+          <td colspan="4">${depth === 0 ? esc(title) : `<strong>${esc(title)}</strong>`}</td><td class="m-num" data-group-total="${esc(id)}"></td><td></td></tr>`);
+      });
+      last = path;
+      rows.push(positionLineRow(line));
+    }
+    const byReport = new Map();
+    for (const line of reports) byReport.set(line.workReportId, [...(byReport.get(line.workReportId) ?? []), line]);
+    for (const [reportId, list] of byReport) {
+      const id = `report|${reportId}`;
+      rows.push(`<tr class="billing-group depth-0 is-source" data-group="${esc(id)}"><td><button type="button" class="tree-toggle" data-group-toggle="${esc(id)}" aria-expanded="true" aria-label="Rapport ein- oder ausklappen"></button></td>
+        <td colspan="4"><a href="/work-reports/${encodeURIComponent(reportId)}" target="_blank" rel="noopener">Rapport ${esc(list[0].workReportNumber || "")}</a></td><td class="m-num" data-group-total="${esc(id)}"></td><td></td></tr>`);
+      rows.push(...list.map(reportLineRow));
+    }
+    rows.push(`<tr class="billing-group depth-0 is-source" data-group="manual" data-manual-head${manual.length ? "" : " hidden"}><td></td><td colspan="4">Weitere Positionen</td><td class="m-num" data-group-total="manual"></td><td></td></tr>`);
+    rows.push(`</tbody><tbody data-lines>${manual.map((line) => lineRow(line, kinds)).join("")}</tbody><tbody data-system-lines>${system.map(systemLineRow).join("")}`);
+    return rows.join("");
+  }
+
+  /** Vorschau der Summen (exakt in Cent) inkl. Titelsummen; maßgeblich bleibt die Serverberechnung. */
   function previewTotals(editor) {
     let total = 0n;
     let number = 0;
+    const groups = new Map();
     editor.querySelectorAll("[data-line]").forEach((row) => {
       const line = readLine(row);
+      const numberCell = row.querySelector("[data-line-number]");
+      let cents = 0n;
       if (line.system) {
-        row.querySelector("[data-line-number]").textContent = String(++number);
-        total += exact.toUnits(row.querySelector("[data-system-total]").dataset.value, 2);
-        return;
-      }
-      row.querySelector("[data-line-number]").textContent = blank(line) ? "" : String(++number);
-      if (row.querySelector("[name=lineTotal]")) {
-        if (validDecimal(line.lineTotal)) total += exact.toUnits(line.lineTotal, 2);
-        return;
-      }
-      const quantity = line.quantity || (line.kind === "flat" ? "1" : "");
-      const cell = row.querySelector("[data-line-total]");
-      if (validDecimal(quantity) && validDecimal(line.unitPrice)) {
-        const cents = exact.lineCents(exact.toUnits(quantity, 3), line.unitPrice);
-        total += cents;
-        cell.textContent = B.money(exact.fromUnits(cents, 2));
+        if (numberCell) numberCell.textContent = String(++number);
+        cents = exact.toUnits(row.querySelector("[data-system-total]").dataset.value, 2);
+      } else if (row.querySelector("[name=lineTotal]")) {
+        if (numberCell) numberCell.textContent = blank(line) ? "" : String(++number);
+        if (validDecimal(line.lineTotal)) cents = exact.toUnits(line.lineTotal, 2);
       } else {
-        cell.textContent = blank(line) ? "" : "–";
+        if (numberCell) numberCell.textContent = blank(line) ? "" : String(++number);
+        const quantity = line.quantity || (line.kind === "flat" ? "1" : "");
+        const cell = row.querySelector("[data-line-total]");
+        if (validDecimal(quantity) && validDecimal(line.unitPrice)) {
+          cents = exact.lineCents(exact.toUnits(quantity, 3), line.unitPrice);
+          cell.textContent = B.money(exact.fromUnits(cents, 2));
+        } else {
+          cell.textContent = blank(line) ? "" : "–";
+        }
+      }
+      if (!line.system && !numberCell) number += blank(line) ? 0 : 1;
+      total += cents;
+      const parts = (row.dataset.path || "").split("|");
+      for (let depth = 1; depth <= parts.length; depth++) {
+        const key = parts.slice(0, depth).join("|");
+        groups.set(key, (groups.get(key) ?? 0n) + cents);
       }
     });
+    editor.querySelectorAll("[data-group-total]").forEach((cell) => {
+      const value = groups.get(cell.dataset.groupTotal);
+      cell.textContent = value !== undefined ? B.money(exact.fromUnits(value, 2)) : "";
+    });
+    const head = editor.querySelector("[data-manual-head]");
+    if (head) head.hidden = !editor.querySelector("[data-lines] [data-line]");
     editor.querySelector("[data-draft-total]").textContent = number ? B.money(exact.fromUnits(total, 2)) : "Keine Positionen";
+    const count = editor.querySelector("[data-line-count]");
+    if (count) count.textContent = number ? `(${number})` : "";
     return { total: exact.fromUnits(total, 2), count: number };
+  }
+
+  /** Suche und Ein-/Ausklappen wirken nur auf die Anzeige; Summen betreffen immer den ganzen Entwurf. */
+  function applyVisibility(editor) {
+    const query = Calight.normalize(editor.querySelector("[data-line-search]")?.value.trim() ?? "");
+    const closed = [...editor.querySelectorAll('[data-group-toggle][aria-expanded="false"]')].map((button) => button.dataset.groupToggle);
+    const hiddenBy = (path) => closed.some((id) => path === id || path.startsWith(`${id}|`));
+    editor.querySelectorAll("[data-line]").forEach((row) => {
+      const match = !query || Calight.normalize(row.dataset.search || row.querySelector("[name=description]")?.value || "").includes(query);
+      row.hidden = !match || (!query && hiddenBy(row.dataset.path || ""));
+      const detail = row.nextElementSibling?.matches?.(".billing-line-detail") ? row.nextElementSibling : null;
+      if (detail) detail.hidden = row.hidden || row.querySelector("[data-line-details]")?.getAttribute("aria-expanded") !== "true";
+    });
+    editor.querySelectorAll("tr.billing-group[data-group]").forEach((row) => {
+      if (row.hasAttribute("data-manual-head")) return;
+      const id = row.dataset.group;
+      const parent = id.split("|").slice(0, -1).join("|");
+      row.hidden = (!query && parent !== "" && hiddenBy(parent))
+        || (query && ![...editor.querySelectorAll("[data-line]")].some((line) => !line.hidden && ((line.dataset.path || "") === id || (line.dataset.path || "").startsWith(`${id}|`))));
+    });
+    Calight.autosize(editor);
+  }
+
+  /** Abrechnungsdaten (Belegart, Bezeichnung, Zeitraum, Empfänger) im Kopf; gehören zum Formular „billing-draft“. */
+  function renderHeadEditor() {
+    const head = root.querySelector("[data-head-editor]");
+    const recipient = billing.recipient;
+    head.hidden = false;
+    head.innerHTML = `<div class="billing-head-grid">
+        <div class="billing-head-field"><span class="field-label">Belegart</span><span class="billing-head-value">${esc(billing.kindLabel)}</span></div>
+        <label class="billing-head-title"><span class="field-label">Bezeichnung <span aria-hidden="true">*</span></span><input name="title" form="billing-draft" maxlength="200" required value="${esc(billing.title)}"></label>
+        <div class="billing-period"><span class="field-label">Leistungszeitraum</span>
+          <div class="billing-period-fields">
+            <input name="periodFrom" form="billing-draft" type="date" aria-label="Leistungszeitraum von" value="${esc(billing.periodFrom ?? "")}">
+            <span aria-hidden="true">bis</span>
+            <input name="periodTo" form="billing-draft" type="date" aria-label="Leistungszeitraum bis" value="${esc(billing.periodTo ?? "")}">
+          </div>
+          <span data-period-hint></span>
+        </div>
+        <div class="billing-recipient-group">
+          <span class="field-label">Rechnungsempfänger und Anschrift</span>
+          <div class="billing-recipient-grid">
+            <label><span class="visually-hidden">Empfänger</span><select name="recipientCustomerId" form="billing-draft" required>${billing.recipientCustomerId
+              ? `<option value="${esc(billing.recipientCustomerId)}" selected>${esc(recipient ? (recipient.number ? `${recipient.number} · ${recipient.name}` : recipient.name) : "")}</option>` : ""}</select></label>
+            <label><span class="visually-hidden">Anschrift</span><select name="recipientAddressKey" form="billing-draft"><option value="${esc(billing.recipientAddressKey)}" selected>${esc(recipient?.addressLines?.join(", ") || "Anschrift")}</option></select></label>
+          </div>
+        </div>
+      </div>`;
+    const periodHint = sessionStorage.getItem("calight.billing.periodHint");
+    if (periodHint) {
+      sessionStorage.removeItem("calight.billing.periodHint");
+      head.querySelector("[data-period-hint]").innerHTML = `<small class="billing-hint">${esc(periodHint)}</small>`;
+    }
   }
 
   function renderEditor(container) {
     const kinds = billing.lineKinds;
-    const firstKind = Object.keys(kinds)[0];
+    const firstKind = Object.keys(kinds).find((key) => key !== "position" && key !== "work_report_item") ?? Object.keys(kinds)[0];
     const lines = billing.lines.length ? billing.lines : [{ kind: firstKind }];
-    const recipient = billing.recipient;
-    container.innerHTML = `<form class="form-stack billing-editor" data-draft novalidate>
-      <div class="billing-editor-grid">
-        ${B.field("Bezeichnung", `<input name="title" maxlength="200" required value="${esc(billing.title)}">`, { required: true })}
-        <div class="billing-period"><span class="field-label">Leistungszeitraum</span>
-          <div class="billing-period-fields">
-            <input name="periodFrom" type="date" aria-label="Leistungszeitraum von" value="${esc(billing.periodFrom ?? "")}">
-            <span aria-hidden="true">bis</span>
-            <input name="periodTo" type="date" aria-label="Leistungszeitraum bis" value="${esc(billing.periodTo ?? "")}">
-          </div>
-        </div>
-      </div>
-      <div class="billing-recipient-group">
-        <span class="field-label">Rechnungsempfänger</span>
-        <div class="billing-recipient-grid">
-          <label><span class="visually-hidden">Empfänger</span><select name="recipientCustomerId" required>${billing.recipientCustomerId
-            ? `<option value="${esc(billing.recipientCustomerId)}" selected>${esc(recipient ? (recipient.number ? `${recipient.number} · ${recipient.name}` : recipient.name) : "")}</option>` : ""}</select></label>
-          <label><span class="visually-hidden">Anschrift</span><select name="recipientAddressKey"><option value="${esc(billing.recipientAddressKey)}" selected>${esc(recipient?.addressLines?.join(", ") || "Anschrift")}</option></select></label>
-        </div>
-      </div>
-      <div class="measurement-table-wrap"><table class="measurement-totals billing-lines-table billing-lines-edit">${colgroup(true)}${head(true)}
-        <tbody data-lines>${lines.map((line) => lineRow(line, kinds)).join("")}</tbody>
-        <tfoot><tr class="billing-total-row"><th colspan="6">Summe netto</th><th class="m-num" data-draft-total></th><th></th></tr></tfoot></table></div>
-      <div class="form-actions billing-line-actions"><button class="button button-light button-small" type="button" data-add-line data-icon="plus">Position hinzufügen</button>
-        ${billing.permissions.addPositions ? `<button class="button button-light button-small" type="button" data-services-open data-services-order="${esc(billing.order.id)}" data-services-billing="${esc(id)}" data-services-version="${esc(billing.version)}" data-icon="badge-euro">Aufmaßleistungen übernehmen</button>` : ""}
-        ${billing.permissions.addWorkReports ? '<button class="button button-light button-small" type="button" data-add-reports data-icon="clipboard-check">Rapporte übernehmen</button>' : ""}</div>
-      ${B.field("Interne Bemerkung (optional)", `<textarea name="notes" rows="2" maxlength="2000">${esc(billing.notes)}</textarea>`)}
+    renderHeadEditor();
+    const p = billing.permissions;
+    root.querySelector("[data-content-actions]").innerHTML = `<div class="billing-line-tools">
+        <input type="search" data-line-search form="billing-line-search" placeholder="Position oder Leistung suchen" aria-label="Positionen durchsuchen">
+        <button class="icon-button" type="button" data-groups-expand data-icon="chevrons-down" title="Alle Titel ausklappen" aria-label="Alle Titel ausklappen"></button>
+        <button class="icon-button" type="button" data-groups-collapse data-icon="chevrons-up" title="Alle Titel einklappen" aria-label="Alle Titel einklappen"></button>
+        <button class="button button-light button-small" type="button" data-add-line data-icon="plus">Position hinzufügen</button>
+        ${p.addPositions ? `<button class="button button-light button-small" type="button" data-services-open data-services-order="${esc(billing.order.id)}" data-services-billing="${esc(id)}" data-services-version="${esc(billing.version)}" data-services-mode="measurements" data-icon="ruler">Aufmaßleistungen übernehmen</button>` : ""}
+        ${p.addWorkReports ? '<button class="button button-light button-small" type="button" data-add-reports data-icon="clipboard-check">Rapporte übernehmen</button>' : ""}
+      </div>`;
+    container.innerHTML = `<form class="form-stack billing-editor" id="billing-draft" data-draft novalidate>
+      <div class="measurement-table-wrap billing-lines-wrap"><table class="measurement-totals billing-lines-table billing-lines-edit">
+        <colgroup><col class="billing-col-pos"><col><col class="billing-col-qty"><col class="billing-col-unit"><col class="billing-col-money"><col class="billing-col-money"><col class="billing-col-remove"></colgroup>
+        <thead><tr><th class="m-num">Pos.</th><th>Leistung</th><th class="m-num">Menge</th><th>Einh.</th><th class="m-num">Einzelpreis</th><th class="m-num">Gesamt netto</th><th><span class="visually-hidden">Aktionen</span></th></tr></thead>
+        <tbody>${groupedRows(lines, kinds)}</tbody>
+        <tfoot><tr class="billing-total-row"><th colspan="5">Summe netto <span class="muted" data-line-count></span></th><th class="m-num" data-draft-total></th><th></th></tr></tfoot></table></div>
+      <details class="billing-notes"${billing.notes ? " open" : ""}><summary>Interne Bemerkung${billing.notes ? "" : " (optional)"}</summary>
+        <textarea name="notes" rows="2" maxlength="2000" aria-label="Interne Bemerkung">${esc(billing.notes)}</textarea></details>
       <p class="field-error" data-draft-error hidden></p>
     </form>`;
     if ((billing.positionConflicts || []).length) {
       container.querySelector("[data-draft]").insertAdjacentHTML("afterbegin", `<div class="notice notice-warning" data-position-conflicts><p><strong>Verfügbare Mengen haben sich geändert.</strong> ${esc(billing.positionConflicts.map((conflict) => conflict.message).join(" "))}</p>
         <button class="button button-light button-small" type="button" data-trim-positions data-icon="circle-alert">Auf verfügbare Mengen kürzen</button></div>`);
     }
-    const periodHint = sessionStorage.getItem("calight.billing.periodHint");
-    if (periodHint) {
-      sessionStorage.removeItem("calight.billing.periodHint");
-      container.querySelector(".billing-period").insertAdjacentHTML("beforeend", `<small class="billing-hint">${esc(periodHint)}</small>`);
-    }
     const editor = form();
     CalightPartnerPicker.attach(editor.elements.recipientCustomerId, { purpose: "billings" });
     CalightPartnerPicker.details(editor.elements.recipientCustomerId, { purpose: "billings", address: editor.elements.recipientAddressKey });
-    editor.addEventListener("input", () => { setDirty(true); previewTotals(editor); });
-    editor.addEventListener("change", (event) => {
+    previewTotals(editor);
+    requestAnimationFrame(() => Calight.autosize(editor));
+    checkReports(editor);
+  }
+
+  /** Ereignisse des Editors (Kopf, Werkzeugleiste und Tabelle gehören zusammen); einmalig gebunden. */
+  function bindEditorEvents() {
+    const kinds = () => billing.lineKinds;
+    const firstKind = () => Object.keys(kinds()).find((key) => key !== "position" && key !== "work_report_item") ?? Object.keys(kinds())[0];
+    const inEditor = (target) => target.closest("[data-head-editor], [data-content-section]") && form();
+    root.addEventListener("input", (event) => {
+      if (!inEditor(event.target)) return;
+      if (event.target.matches("[data-line-search]")) { applyVisibility(form()); return; }
       setDirty(true);
-      if (event.target.name === "kind") {
-        const row = event.target.closest("[data-line]");
-        row.outerHTML = lineRow({ ...readLine(row), kind: event.target.value }, kinds);
-      }
-      previewTotals(editor);
+      previewTotals(form());
     });
-    editor.addEventListener("click", (event) => {
-      if (event.target.closest("[data-services-open]") && dirty) {
-        // Übernahme arbeitet auf dem gespeicherten Stand: zuerst speichern.
+    root.addEventListener("change", (event) => {
+      if (!inEditor(event.target) || event.target.matches("[data-line-search]")) return;
+      setDirty(true);
+      if (event.target.name === "kind" && event.target.closest("[data-manual-line]")) {
+        const row = event.target.closest("[data-line]");
+        row.outerHTML = lineRow({ ...readLine(row), kind: event.target.value }, kinds());
+        Calight.autosize(form());
+      }
+      previewTotals(form());
+    });
+    root.addEventListener("click", (event) => {
+      const editor = inEditor(event.target);
+      if (!editor) return;
+      const target = event.target;
+      if (target.closest("[data-services-open]") && dirty) {
+        // Übernahme arbeitet auf dem gespeicherten Stand: zuerst speichern (Eingaben bleiben erhalten).
         event.stopPropagation();
-        save({ quiet: true }).then(() => form().querySelector("[data-services-open]")?.click()).catch(showDraftError);
+        save({ quiet: true }).then(() => root.querySelector("[data-services-open]")?.click()).catch(showDraftError);
         return;
       }
-      if (event.target.closest("[data-trim-positions]")) {
+      if (target.closest("[data-line-details]")) {
+        const button = target.closest("[data-line-details]");
+        const open = button.getAttribute("aria-expanded") !== "true";
+        button.setAttribute("aria-expanded", String(open));
+        editor.querySelector(`[data-detail-for="${CSS.escape(button.dataset.lineDetails)}"]`).hidden = !open;
+        return;
+      }
+      if (target.closest("[data-group-toggle]")) {
+        const button = target.closest("[data-group-toggle]");
+        button.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true"));
+        applyVisibility(editor);
+        return;
+      }
+      if (target.closest("[data-groups-expand], [data-groups-collapse]")) {
+        const open = !!target.closest("[data-groups-expand]");
+        editor.querySelectorAll("[data-group-toggle]").forEach((button) => button.setAttribute("aria-expanded", String(open)));
+        applyVisibility(editor);
+        return;
+      }
+      if (target.closest("[data-trim-positions]")) {
         for (const conflict of billing.positionConflicts || []) {
           editor.querySelectorAll("[data-position-line]").forEach((row) => {
             const line = billing.lines.find((entry) => entry.id === row.querySelector("[name=lineId]").value);
             if (line?.origin?.key !== conflict.key) return;
             if (Number(conflict.available) > 0) row.querySelector("[name=quantity]").value = decimalText(conflict.available);
-            else row.remove();
+            else { row.nextElementSibling?.matches(".billing-line-detail") && row.nextElementSibling.remove(); row.remove(); }
           });
         }
         setDirty(true);
@@ -330,26 +482,27 @@
         save().catch(showDraftError);
         return;
       }
-      if (event.target.closest("[data-add-reports]")) addReports(editor).catch(showDraftError);
-      if (event.target.closest("[data-add-line]")) {
-        editor.querySelector("[data-lines]").insertAdjacentHTML("beforeend", lineRow({ kind: firstKind }, kinds));
-        editor.querySelector("[data-lines] [data-line]:last-child [name=description]").focus();
+      if (target.closest("[data-add-reports]")) addReports(editor).catch(showDraftError);
+      if (target.closest("[data-add-line]")) {
+        editor.querySelector("[data-lines]").insertAdjacentHTML("beforeend", lineRow({ kind: firstKind() }, kinds()));
         previewTotals(editor);
+        Calight.autosize(editor);
+        editor.querySelector("[data-lines] [data-line]:last-child [name=description]").focus();
       }
-      const remove = event.target.closest("[data-remove-line]");
+      const remove = target.closest("[data-remove-line]");
       if (remove) {
-        remove.closest("[data-line]").remove();
+        const row = remove.closest("[data-line]");
+        if (row.nextElementSibling?.matches(".billing-line-detail")) row.nextElementSibling.remove();
+        row.remove();
         setDirty(true);
-        if (!editor.querySelector("[data-line]")) editor.querySelector("[data-lines]").insertAdjacentHTML("beforeend", lineRow({ kind: firstKind }, kinds));
         previewTotals(editor);
       }
     });
-    editor.addEventListener("submit", (event) => {
+    root.addEventListener("submit", (event) => {
+      if (!event.target.matches("[data-draft]")) return;
       event.preventDefault();
       save().catch(showDraftError);
     });
-    previewTotals(editor);
-    checkReports(editor);
   }
 
   /** „Rapporte übernehmen“ nur aktiv, wenn übernehmbare Rapportleistungen vorliegen (gleiche Auswahl wie addReports). */
@@ -445,20 +598,19 @@
   /** Auswirkungen des Vorbereitens verständlich zusammenfassen. */
   function prepareSummary() {
     const content = document.createElement("div");
-    content.className = "form-stack";
+    content.className = "form-stack billing-prepare-summary";
+    const warnings = (billing.positionConflicts || []).map((conflict) => conflict.message);
+    if (!billing.periodFrom && !billing.periodTo) warnings.push("Es ist kein Leistungszeitraum angegeben.");
     content.innerHTML = `${B.facts([
-        ["Bezeichnung", esc(billing.title)],
         ["Rechnungsempfänger", B.recipientHtml(billing.recipient)],
         ["Leistungszeitraum", esc(B.period(billing.periodFrom, billing.periodTo) || "nicht angegeben")],
-        ["Summe netto", `<strong>${B.amountHtml(billing)}</strong><small>${esc(format.count(billing.lines.length, "Position", "Positionen"))}</small>`],
+        ["Positionen", esc(String(billing.lines.filter((line) => !line.system).length))],
+        ["Summe netto", `<strong>${B.amountHtml(billing)}</strong>`],
       ])}
-      <p>Mit dem Vorbereiten</p>
-      <ul>
-        <li>erhält die Abrechnung ihre interne Abrechnungsnummer,</li>
-        <li>werden Positionen, Beträge, Leistungszeitraum und Rechnungsempfänger unveränderlich festgehalten,</li>
-        <li>gilt der Betrag als „zur Abrechnung vorbereitet“, bis die Rechnung erfasst oder die Abrechnung begründet verworfen wird.</li>
-      </ul>
-      <p class="muted">Anschließend die Rechnung in der Buchhaltungssoftware erstellen und hier mit „Rechnung erfassen“ zuordnen. Der Auftrag kann erst danach kaufmännisch abgeschlossen werden.</p>`;
+      ${warnings.length ? `<div class="notice notice-warning"><p>${warnings.map(esc).join("<br>")}</p></div>` : ""}
+      <p>Die Abrechnung erhält eine interne Nummer. Positionen, Beträge und Empfängerdaten werden festgeschrieben. Die enthaltenen Leistungen werden reserviert.</p>
+      <details class="billing-more"><summary>Weitere Informationen</summary>
+        <p class="muted">Der Betrag gilt als „zur Abrechnung vorbereitet“, bis die Rechnung erfasst oder die Abrechnung begründet verworfen wird. Anschließend die Rechnung in der Buchhaltungssoftware erstellen und hier mit „Rechnung erfassen“ zuordnen. Der Auftrag kann erst danach kaufmännisch abgeschlossen werden.</p></details>`;
     return content;
   }
 
@@ -472,7 +624,7 @@
         return;
       }
     }
-    if (!await CalightModal.confirm({ title: "Abrechnung vorbereiten", content: prepareSummary(), confirmLabel: "Vorbereiten" })) return;
+    if (!await CalightModal.confirm({ title: "Abrechnung vorbereiten", size: "md", context: [billing.order?.number, billing.recipient?.name].filter(Boolean).join(" · "), content: prepareSummary(), confirmLabel: "Vorbereiten" })) return;
     try {
       await B.withConfirmation((confirm) => api(`/api/billings/${encodeURIComponent(id)}/prepare`, { method: "POST", body: { version: billing.version, confirm } }));
     } catch (exception) {
@@ -488,8 +640,12 @@
     if (billing.permissions.edit) {
       hint.textContent = "";
       renderEditor(container);
+      root.querySelector("[data-content-heading]").textContent = "Positionen";
       return;
     }
+    root.querySelector("[data-head-editor]").hidden = true;
+    root.querySelector("[data-head-editor]").innerHTML = "";
+    root.querySelector("[data-content-actions]").innerHTML = "";
     hint.textContent = billing.status === "draft"
       ? (billing.order?.billingClosed ? "Nicht bearbeitbar: Auftrag kaufmännisch abgeschlossen." : "Nicht bearbeitbar.")
       : "Unveränderlicher Stand";
@@ -504,7 +660,8 @@
   function renderSources() {
     const section = root.querySelector("[data-sources-section]");
     const p = billing.permissions;
-    section.hidden = !billing.evidence.length && !p.allocate;
+    const measurements = billing.measurementEvidence ?? [];
+    section.hidden = !billing.evidence.length && !measurements.length && !p.allocate;
     if (section.hidden) return;
     const allocation = billing.allocation ?? { available: false, hint: "" };
     root.querySelector("[data-sources-actions]").innerHTML = p.allocate
@@ -543,7 +700,20 @@
       </section>`).join("");
     const closedHint = billing.evidence.some((report) => report.entries.some((entry) => entry.source === "allocation" && !entry.reversed)) && p.allocate && !p.reverseAllocation
       ? '<p class="muted">Zuordnungen können nicht aufgehoben werden, solange der Auftrag kaufmännisch abgeschlossen ist; dafür die Abrechnung des Auftrags wieder öffnen.</p>' : "";
-    root.querySelector("[data-sources]").innerHTML = summaryHtml + (reports || '<p class="empty-state">Noch keine Leistungsnachweise zugeordnet.</p>') + closedHint;
+    const measured = measurements.map((entry) => `<details class="billing-evidence billing-evidence-measurement">
+        <summary class="billing-evidence-head">
+          <a href="/measurements/${encodeURIComponent(entry.id)}"><strong>Aufmaß ${esc(entry.number)}</strong></a>
+          <span class="muted">${esc([entry.title, entry.date ? format.date(entry.date) : "", B.period(entry.serviceFrom, entry.serviceTo) ? `Leistung ${B.period(entry.serviceFrom, entry.serviceTo)}` : "", format.count(entry.positionCount, "Position", "Positionen")].filter(Boolean).join(" · "))}</span>
+          <span class="billing-evidence-total">${esc(B.money(entry.amount))}${entry.partial ? `<small class="muted">Teil von ${esc(B.money(entry.fullNetTotal))}</small>` : ""}</span>
+          <a class="table-action" data-icon="file-down" href="/api/measurements/${encodeURIComponent(entry.id)}/proof-pdf" target="_blank" rel="noopener">Aufmaßnachweis</a>
+          <a class="table-action" data-icon="file-down" href="/api/measurements/${encodeURIComponent(entry.id)}/pdf" target="_blank" rel="noopener">Bewertetes Aufmaß</a>
+        </summary>
+        <div class="measurement-table-wrap"><table class="measurement-totals billing-evidence-table">
+          <thead><tr><th>Pos.</th><th>Leistung</th><th class="m-num">Menge</th><th class="m-num">Netto</th></tr></thead>
+          <tbody>${(entry.positions ?? []).map((position) => `<tr><td>${esc(position.number ?? "")}</td><td class="billing-line-text">${esc(position.shortText ?? position.description ?? "")}</td>
+            <td class="m-num">${esc(format.quantity(position.quantity, position.unit))}</td><td class="m-num">${esc(B.money(position.amount))}</td></tr>`).join("")}</tbody></table></div>
+      </details>`).join("");
+    root.querySelector("[data-sources]").innerHTML = measured + summaryHtml + (reports || measured ? reports : '<p class="empty-state">Noch keine Leistungsnachweise zugeordnet.</p>') + closedHint;
   }
 
   function renderFiles() {
@@ -587,6 +757,8 @@
         ${historyChanges(event)}
       </li>`).join("")}</ol>` : '<p class="empty-state">Noch keine Einträge.</p>';
   }
+
+  bindEditorEvents();
 
   function render() {
     renderHeader();

@@ -29,7 +29,7 @@
 
     panel.innerHTML = `
       ${message.join("")}
-      <section class="order-value-summary billing-summary" aria-label="Abrechnungsstand">${metrics(s).join("")}</section>
+      ${data.positionBilling ? offerSummary(s, data.positionBilling) : `<section class="order-value-summary billing-summary" aria-label="Abrechnungsstand">${metrics(s).join("")}</section>`}
       ${reportSection()}
       <section class="card">
         <div class="section-heading">
@@ -56,6 +56,48 @@
         <div class="billing-recipient-view">${B.recipientHtml(data.effectiveRecipient)}${data.recipient && !data.recipient.active ? '<small class="billing-hint">Empfänger nicht mehr aktiv</small>' : ""}</div>
       </section>
       ${data.review.reviewedAt ? `<p class="muted">Abrechnungsstand geprüft am ${esc(format.dateTime(data.review.reviewedAt))}${data.review.reviewedByName ? ` von ${esc(data.review.reviewedByName)}` : ""}.</p>` : ""}`;
+  }
+
+  /**
+   * Angebotsaufträge (Phase 5.5.2.1): kompakte kaufmännische Übersicht in drei Gruppen – Leistung,
+   * Abrechnung, offene Punkte. Werte stammen aus denselben Berechnungen wie Auftragsübersicht,
+   * Leistungsauswahl und Aufmaßstände (OrderProgress, PositionBillingState, BillingCalculator).
+   */
+  function offerSummary(s, pb) {
+    const t = pb.progress || {};
+    const money = (value) => esc(B.money(value));
+    const nonZero = (value) => value !== null && value !== undefined && Number(value) !== 0;
+    const row = (label, value, note = "", cls = "") => `<div class="billing-fact${cls ? ` ${cls}` : ""}"><dt>${esc(label)}</dt><dd>${value}${note ? `<small>${note}</small>` : ""}</dd></div>`;
+    const adjusted = nonZero(t.omittedValue) ? row("Bereinigter Vertragswert", money(t.adjustedContractValue), `${money(t.omittedValue)} entfallen`) : "";
+    const canBill = data.permissions.create && !data.review.pending;
+    const open = [
+      nonZero(t.unclarifiedOverrunValue) ? `<li>${money(t.unclarifiedOverrunValue)} Mehrmengen ungeklärt · <button class="text-link" type="button" data-order-tab-link="services:lv">Mengen klären</button></li>` : "",
+      nonZero(pb.overbilledValue) ? `<li class="is-warning">Überabrechnung ${money(pb.overbilledValue)} (${esc(format.count(pb.overbilledCount, "Position", "Positionen"))})</li>` : "",
+      nonZero(s.progressNetTotal) ? `<li>Abschläge ${money(s.progressNetTotal)} – Verrechnung mit der Schlussrechnung</li>` : "",
+      nonZero(s.unassignedNetTotal) ? `<li>${money(s.unassignedNetTotal)} erfasste Rechnungsbeträge ohne Leistungszuordnung</li>` : "",
+      nonZero(pb.byContractAvailableValue) ? `<li>${money(pb.byContractAvailableValue)} Vertragsleistungen ohne Aufmaß (nur mit Bestätigung nach Vertrag abrechenbar)</li>` : "",
+    ].filter(Boolean);
+    const remaining = s.remainingContractNetTotal === null ? '<span class="muted">ungeprüft</span>' : money(s.remainingContractNetTotal);
+    return `<section class="card billing-overview" aria-label="Abrechnungsstand">
+      <div class="billing-overview-now">
+        <span>Jetzt abrechenbar</span><strong>${money(pb.availableValue)}</strong>
+        <small>ausgeführt, nicht reserviert oder berechnet</small>
+        ${canBill && Number(pb.availableValue) > 0 ? '<button class="button button-small" type="button" data-services-open data-icon="badge-euro">Leistungen abrechnen</button>' : ""}
+      </div>
+      <dl class="billing-overview-group"><div class="billing-overview-title">Leistung</div>
+        ${row("Vertragswert", money(t.contractValue ?? s.currentContractNetTotal), nonZero(s.acceptedAddendaNetTotal) ? `inkl. Nachträge ${money(s.acceptedAddendaNetTotal)}` : "")}
+        ${adjusted}
+        ${row("Aufgemessen", money(t.measuredValue ?? "0"))}
+        ${nonZero(t.recognizedOverrunValue) ? row("Anerkannte Mehrmengen", money(t.recognizedOverrunValue)) : ""}
+        ${nonZero(t.unclarifiedOverrunValue) ? row("Ungeklärte Mehrmengen", money(t.unclarifiedOverrunValue), "", "is-warning") : ""}
+      </dl>
+      <dl class="billing-overview-group"><div class="billing-overview-title">Abrechnung</div>
+        ${row("Vorbereitet (reserviert)", money(s.preparedNetTotal))}
+        ${row("Berechnet", money(s.invoicedNetTotal), esc(format.count(s.counts.invoices ?? s.counts.booked, "erfasste Rechnung", "erfasste Rechnungen")))}
+        ${row("Restlicher Vertragswert", remaining, nonZero(s.contractOverrunNetTotal) ? `${money(s.contractOverrunNetTotal)} über dem Vertragswert berechnet` : "", "is-total")}
+      </dl>
+      ${open.length ? `<div class="billing-overview-group billing-overview-open"><div class="billing-overview-title">Offene Punkte</div><ul>${open.join("")}</ul></div>` : ""}
+    </section>`;
   }
 
   /** Abrechenbare Leistungen aus Rapporten (Phase 5.4): Auswahl, Bewertung, Zuordnung. */
@@ -183,7 +225,8 @@
       if (button.matches("[data-allocate-report]")) {
         await B.allocationDialog({ orderId, reportId: button.dataset.allocateReport, onDone: () => { Calight.toast("Leistungen zugeordnet."); load().catch(fail); } });
       }
-      if (button.matches("[data-new]")) B.newDraftDialog({ order: order(), context: data, kinds: data.kinds, onDone: (billing) => location.assign(B.href(billing)) });
+      if (button.matches("[data-new]") && globalThis.CalightServices) CalightServices.open({ orderId });
+      else if (button.matches("[data-new]")) B.newDraftDialog({ order: order(), context: data, kinds: data.kinds, onDone: (billing) => location.assign(B.href(billing)) });
       if (button.matches("[data-write-off]")) CalightBillingCorrections.writeOffDialog(data, { onDone: () => { Calight.toast("Ausbuchung erfasst."); load().catch(fail); } });
       if (button.matches("[data-record]")) B.recordDialog({ order: order(), context: data, kinds: data.recordKinds || data.kinds, onDone: () => { Calight.toast("Rechnung erfasst."); load().catch(fail); } });
       if (button.matches("[data-recipient]")) recipientDialog();

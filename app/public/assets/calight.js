@@ -52,7 +52,13 @@
 
   const format = Object.freeze({
     number: decimal,
-    hours: (value) => `${decimal(value, 3)} h`,
+    // Mengen zentral: überflüssige Nullen entfallen (1 psch, 12,5 m, 2,75 h), vorhandene Stellen bleiben (max. 3).
+    quantity: (value, unit = "") => {
+      if (value === null || value === undefined || value === "") return "–";
+      const text = decimal(String(value).replace(",", "."), 3).replace(/,?0+$/, "").replace(/^-0$/, "0") || "0";
+      return unit ? `${text}\u00a0${unit}` : text;
+    },
+    hours: (value) => `${decimal(value, 3).replace(/,?0+$/, "") || "0"}\u00a0h`,
     money: (value) => moneyFormat.format(Number(value || 0)),
     date: (value) => (value ? dateFormat.format(toDate(value)) : "–"),
     dateTime: (value) => (value ? dateTimeFormat.format(toDate(value)) : "–"),
@@ -641,6 +647,27 @@
       + "</div></li>";
   }
 
-  globalThis.Calight = Object.freeze({ ui, paths, partnerLink, contactCard, moduleReadOnly, readOnly, esc, api, format, exact, collator, normalize, matches, notify, createDialog, suggest, searchableSelect, suggestPlacement,
+  // Dynamische Textareas (Phase 5.5.2.1): textarea[data-autogrow] beginnt einzeilig in Höhe benachbarter
+  // Eingabefelder, wächst mit dem Inhalt bis zur Maximalhöhe (data-autogrow-max, Standard 240 px) und
+  // schrumpft beim Löschen. Neuberechnung bei Eingabe, Fenstergröße, aufgeklappten Bereichen und autosize(root).
+  function autosizeOne(element) {
+    if (!(element instanceof HTMLTextAreaElement) || !element.isConnected || element.offsetParent === null) return;
+    const max = Number(element.dataset.autogrowMax || 240);
+    element.style.height = "auto";
+    const style = getComputedStyle(element);
+    const border = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+    const height = Math.min(element.scrollHeight + border, max);
+    element.style.height = `${height}px`;
+    element.style.overflowY = element.scrollHeight + border > max ? "auto" : "hidden";
+  }
+  const autosize = (root = document) => root.querySelectorAll?.("textarea[data-autogrow]").forEach(autosizeOne);
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("input", (event) => { if (event.target.matches?.("textarea[data-autogrow]")) autosizeOne(event.target); });
+    document.addEventListener("toggle", (event) => autosize(event.target), true);
+    let resizeFrame = 0;
+    window.addEventListener("resize", () => { cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(() => autosize()); });
+  }
+
+  globalThis.Calight = Object.freeze({ ui, paths, autosize, partnerLink, contactCard, moduleReadOnly, readOnly, esc, api, format, exact, collator, normalize, matches, notify, createDialog, suggest, searchableSelect, suggestPlacement,
     costTargetOptions, costTargetSelect, parseCostTarget, workLocationFields, readWorkLocation, syncContactsDue, copyText, toast });
 })();

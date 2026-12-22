@@ -94,7 +94,9 @@
       notify(message, exception.message);
     }
   });
-  root.querySelector("[data-new]")?.addEventListener("click", () => B.newDraftDialog({ kinds: reference.kinds, onDone: (billing) => location.assign(B.href(billing)) }));
+  root.querySelector("[data-new]")?.addEventListener("click", () => (globalThis.CalightServices
+    ? CalightServices.chooseOrder()
+    : B.newDraftDialog({ kinds: reference.kinds, onDone: (billing) => location.assign(B.href(billing)) })));
   root.querySelector("[data-record]")?.addEventListener("click", () => B.recordDialog({ kinds: reference.recordKinds || reference.kinds, onDone: (billing) => location.assign(B.href(billing)) }));
 
   (async () => {

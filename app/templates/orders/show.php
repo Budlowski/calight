@@ -283,7 +283,7 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
                 <?php if($reportBilling!==null&&$hasReportBilling): ?><div class="offer-analysis-metric<?= $current===null?' is-total':'' ?>"><span>Rapportleistungen noch abrechenbar</span><strong><?= $escape($money($reportBilling['availableAmount'])) ?></strong></div><?php endif; ?>
                 <?php if((float)$billingSummary['unassignedNetTotal']>0): ?><div class="offer-analysis-metric is-warning"><span>Ohne Leistungszuordnung</span><strong><?= $escape($money($billingSummary['unassignedNetTotal'])) ?></strong></div><?php endif; ?>
             </div>
-            <?php if($isOffer&&$totals!==null): ?><p class="muted order-analysis-note">Der restliche Auftragswert ist kein abrechenbarer Betrag. Aufgemessene Leistungen (<?= $escape($money($totals['measuredValue'])) ?>) sind noch keiner Abrechnung zugeordnet.</p><?php endif; ?>
+            <?php if($isOffer&&$totals!==null): ?><p class="muted order-analysis-note">Der restliche Auftragswert ist kein abrechenbarer Betrag; abrechenbar ist der ausgeführte, noch nicht reservierte Leistungsanteil.</p><?php endif; ?>
         </section>
         <?php endif; ?>
 
@@ -680,9 +680,6 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
 <?php endif; ?>
 <?php if($showBilling): ?>
     <div class="tab-panel order-panel" id="order-panel-billing" role="tabpanel" data-order-panel="billing" hidden>
-        <?php if($isOffer&&$totals!==null&&$commercial): ?>
-        <p class="notice order-billing-measured" role="note"><strong>Aufgemessen: <?= $escape($money($totals['measuredValue'])) ?> netto</strong> aus <?= $escape($countLabel($mo!==null?count(array_filter($mo['measurements'],static fn(array $m):bool=>$m['status']==='completed')):0,'abgeschlossenem Aufmaß','abgeschlossenen Aufmaßen')) ?><?= (float)$totals['overrunValue']>0?', davon Mehrmengen '.$escape($money($totals['overrunValue'])):'' ?>. Nur zur Information; aufgemessene Leistungen sind noch keiner Abrechnung zugeordnet. <button class="text-link" type="button" data-order-tab-link="services:lv">Leistungsverzeichnis</button></p>
-        <?php endif; ?>
         <div class="form-stack" data-order-billing data-order-id="<?= $escape($order['id']) ?>" data-billing-order-number="<?= $escape((string)$order['orderNumber']) ?>" data-billing-order-title="<?= $escape((string)$order['title']) ?>"><p class="muted">Abrechnungsstand wird geladen …</p></div>
     </div>
 <?php endif; ?>
@@ -698,6 +695,6 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
 <?php if($showBilling): ?><script src="/assets/billing-ui.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/billing-ui.js')) ?>" defer></script>
 <script src="/assets/billing-corrections.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/billing-corrections.js')) ?>" defer></script>
 <script src="/assets/order-billing.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-billing.js')) ?>" defer></script><?php endif; ?>
-<?php if($canBillServices): ?><script src="/assets/order-services.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-services.js')) ?>" defer></script><?php endif; ?>
+<?php if($showBilling): ?><script src="/assets/order-services.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-services.js')) ?>" defer></script><?php endif; ?>
 <?php if($qc): ?><script src="/assets/order-quantities.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-quantities.js')) ?>" defer></script><?php endif; ?>
 <script src="/assets/order-detail.js?v=<?= $escape((string)filemtime(dirname(__DIR__,2).'/public/assets/order-detail.js')) ?>" defer></script>

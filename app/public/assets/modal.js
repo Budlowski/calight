@@ -73,14 +73,30 @@
     confirmClose = null,
     initialFocus = null,
     wide = false,
+    // Größenvarianten (Phase 5.5.2.1): sm Bestätigung, md Formular (Standard), lg umfangreiche Formulare
+    // (bisher „wide“), xl tabellarische Auswahl. Nur der Inhaltsbereich scrollt; Kopf und Fuß bleiben sichtbar.
+    size = null,
+    context = "",
   }) {
     if (dialog.open) close(null);
     // Breitere Variante für Verwaltungsformulare mit zweispaltigem Raster.
-    dialog.classList.toggle("is-wide", wide);
+    const variant = size ?? (wide ? "lg" : "md");
+    dialog.classList.toggle("is-wide", variant === "lg");
+    for (const name of ["sm", "lg", "xl"]) dialog.classList.toggle(`is-size-${name}`, variant === name);
     previousFocus = document.activeElement;
     outsideCloses = closeOnOutside;
     closeGuard = confirmClose;
     title.textContent = heading;
+    // Kompakte Kontextzeile (z. B. „AU202612001 · Kunde“) statt wiederholter Informationsboxen.
+    let contextLine = dialog.querySelector("[data-modal-context]");
+    if (!contextLine) {
+      contextLine = document.createElement("span");
+      contextLine.className = "global-modal-context";
+      contextLine.dataset.modalContext = "";
+      title.after(contextLine);
+    }
+    contextLine.textContent = context;
+    contextLine.hidden = !context;
     content.replaceChildren();
     if (body instanceof Node) content.append(body);
     else {
