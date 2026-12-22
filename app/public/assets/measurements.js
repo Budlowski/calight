@@ -41,9 +41,11 @@
     const state = measurement.billing;
     if (!state) return "";
     const title = [state.atOrigin ? "Abrechnung beim Ursprungsaufmaß" : "", ...state.hints].filter(Boolean).join(" · ");
-    return `<span class="status-badge status-measurement-billing-${esc(state.state)}"${title ? ` title="${esc(title)}"` : ""}>${esc(state.label)}</span>${state.hasAvailable && !state.atOrigin
-      ? ` <button class="text-link" type="button" data-services-open data-services-order="${esc(measurement.orderId)}" data-services-measurement="${esc(measurement.id)}">Abrechnen</button>` : ""}`;
+    return `<span class="status-badge status-measurement-billing-${esc(state.state)}"${title ? ` title="${esc(title)}"` : ""}>${esc(state.label)}</span>`;
   };
+  // Aktion „Abrechnen“ als eigene Schaltfläche ganz rechts (nur bei abrechenbaren Leistungen).
+  const billingAction = (measurement) => (measurement.billing?.hasAvailable && !measurement.billing.atOrigin
+    ? `<button class="button button-light button-small" type="button" data-icon="badge-euro" data-services-open data-services-order="${esc(measurement.orderId)}" data-services-measurement="${esc(measurement.id)}">Abrechnen</button>` : "");
   const renderCard = (measurement) => `
     <article class="overview-card" tabindex="0" data-href="${href(measurement)}">
       <div class="management-card-head"><span class="service-number">${esc(number(measurement))}</span>${badge(measurement)}</div>
@@ -61,7 +63,7 @@
     <thead><tr>
       ${header("number", "Nummer", "cell-number")}<th class="cell-title">Bezeichnung</th>${header("order", "Auftrag", "cell-number")}
       ${header("customer", "Kunde", "cell-text")}${header("date", "Datum", "cell-date")}<th class="cell-count">Positionen</th>
-      ${header("status", "Status", "cell-status")}${billingColumn ? '<th class="cell-status">Abrechnungsstand</th>' : ""}${header("total", "Netto", "cell-money")}
+      ${header("status", "Status", "cell-status")}${billingColumn ? '<th class="cell-status">Abrechnungsstand</th>' : ""}${header("total", "Netto", "cell-money")}${billingColumn ? '<th class="cell-action"><span class="visually-hidden">Aktion</span></th>' : ""}
     </tr></thead>
     <tbody>${items.map((measurement) => `
       <tr tabindex="0" data-href="${href(measurement)}">
@@ -74,6 +76,7 @@
         <td class="cell-status">${badge(measurement)}</td>
         ${billingColumn ? `<td class="cell-status">${billingCell(measurement)}</td>` : ""}
         <td class="cell-money">${total(measurement)}</td>
+        ${billingColumn ? `<td class="cell-action">${billingAction(measurement)}</td>` : ""}
       </tr>`).join("")}</tbody>`;
 
   const list = CalightListView.createListPage({
