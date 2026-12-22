@@ -1183,7 +1183,7 @@ Vor dem Speichern zeigt eine Vorschau (`dryRun`) Wirkung, Freigabewert, Prognose
   5. Rechnungsnummer, Datum und Nettobetrag in Calight erfassen (PDF optional).
   6. Korrekturen und Gutschriften ebenso.
   7. Kaufmännischer Abschluss in Calight.
-- Calight erzeugt keine eigenen Rechnungen und bindet keine Lexware-API an (spätere optionale Schnittstelle: Roadmap 9.1).
+- Im Standardablauf erzeugt Calight keine eigenen Rechnungen und bindet keine Lexware-API an (spätere optionale Schnittstelle: Roadmap 9.1). Eine optionale, standardmäßig deaktivierte einfache Rechnungserstellung ist für 5.7.3 vorgesehen (26.3).
 
 ### 25.2 Abschlussprüfung (`OrderClosureCheck`)
 Eine Stelle für den operativen Abschluss, den kaufmännischen Abschluss, den Abschlussdialog und den Handlungsbedarf (`GET /api/orders/{id}/closure-check`). Es gibt drei Stufen:
@@ -1209,7 +1209,7 @@ Der operative Abschluss kennt nur bestätigbare Vorgänge; kaufmännisch Offenes
 - Gemessene Vertragspositionen werden als Verbrauch „verzichtet“ gebunden: Sie sind danach nicht mehr verfügbar, der Verzicht mindert die Prognose.
 - Anerkannte Mehrmengen bleiben bei der Mengenentscheidung „Nicht berechnen“.
 - Das Aufheben gibt die Mengen wieder frei. Die Datenbankgrenze dafür liefert Migration 0077, eine additive Neuerstellung des Triggers aus 0076.
-- Bekannte Vereinfachung: Der Abrechnungsstand je Aufmaß zählt verzichtete Mengen als verbraucht („Abgerechnet“).
+- Abrechnungsstand (seit 25.10): Nicht berechnete Mengen sind ein eigener Verbrauch („nicht berechnet“), getrennt von „abgerechnet“; sie sind erledigt, aber kein Umsatz.
 
 ### 25.4 Abschlussdialog, Handlungsbedarf, Wiedereröffnung
 - **Abschlussdialog:** Ist nichts offen, genügt eine kurze Bestätigung. Sonst zeigt er eine gruppierte Liste („Noch zu erledigen“, „Offene Vorgänge“, „Hinweise“) mit Direktlinks und ohne technische Codes. Bei Sperren bietet der Dialog nur „Schließen“ an.
@@ -1224,7 +1224,7 @@ Der operative Abschluss kennt nur bestätigbare Vorgänge; kaufmännisch Offenes
   - Der operative Abschluss bleibt bestehen.
   - Reine Betragskorrekturen öffnen nicht wieder.
   - Mengenfreigaben an abgeschlossenen Aufträgen sind nur Administratoren erlaubt und heben den kaufmännischen Abschluss mit Verlauf auf.
-  - Die manuelle Wiedereröffnung verlangt `billing.close` und eine Begründung.
+  - Die manuelle Wiedereröffnung ist Administratoren vorbehalten und verlangt eine Begründung (in 5.5.5 zunächst falsch als `billing.close` dokumentiert).
 
 ### 25.5 D13
 Die fünf Kacheln bleiben, eine sechste Kachel gibt es nicht. Die Berechnungsdetails enthalten bereits Auftragswert, Leistungsfortschritt, Restwert und Herleitung der Prognose (24.2); es fehlt keine Information.
@@ -1260,3 +1260,103 @@ Die fünf Kacheln bleiben, eine sechste Kachel gibt es nicht. Die Berechnungsdet
   - kopierbarer Rechnungstext und eine sinnvolle Zusammenfassung.
 - **Archivierung:** archivierte Dokumente bleiben unverändert.
 - **Ausgeschlossen:** eigene Rechnungsnummer, Umsatzsteuer, Zahlungsaufforderung, eigene E-Rechnung, Lexware-Anbindung.
+- Präzisiert und erweitert durch Abschnitt 26 (5.7.1–5.7.4); die optionale Rechnungserstellung (26.3) ist eine eigene, abschaltbare Funktion und ändert die Leistungsaufstellung nicht.
+
+### 25.10 Nacharbeit: Abrechnungsstand nicht berechneter Leistungen
+Bisher zählte der Abrechnungsstand je Aufmaß nicht berechnete Mengen als „Abgerechnet“. Jetzt gilt:
+
+- **Ermittlung:** `PositionBillingState` führt je Aufmaßbeitrag neben „reserviert“ und „abgerechnet“ den Verbrauch „nicht berechnet“. Er wirkt auf die Verfügbarkeit wie ein Verbrauch, zählt aber nicht als abgerechnet.
+- **Status:** `BillingStage` (PHP) und `CalightServicesModel.billingStage` (JS) erhalten den Wert „nicht berechnet“. Für die globale Liste und ihren Filter liefert `PositionBillingService::measurementStates` dieselben Zustände.
+
+| Lage | Status |
+|---|---|
+| nichts verbraucht | Abrechenbar bzw. Nicht abgerechnet (Liste) |
+| teilweise abgerechnet, Rest offen | Teilweise abgerechnet |
+| teilweise nicht berechnet, Rest offen oder vorbereitet | Abrechenbar bzw. Vorbereitet (Detail nennt „nicht berechnet …“) |
+| vollständig abgerechnet | Abgerechnet |
+| vollständig nicht berechnet | **Nicht berechnet** |
+| vollständig erledigt aus Abrechnung und Verzicht | **Erledigt** |
+
+- **Details:** Die Aufschlüsselung (abgerechnet · nicht berechnet · vorbereitet · verfügbar) steht im Tooltip.
+- **Filter:** Der Filter „Erledigt“ der Aufmaßliste umfasst Abgerechnet, Nicht berechnet und Erledigt.
+- **Aufheben:** Eine aufgehobene Ausbuchung gibt die Mengen wieder frei, der Status kehrt zurück.
+- **Prognose und Umsatz:** unverändert, sie rechnen weiter auf der Ebene der Preisgrundlagen. Nicht berechnete Mengen bleiben als eigener Wert (`waivedValue`) für die Nachkalkulation erhalten.
+
+### 25.11 Nacharbeit: Abschlussregeln geprüft
+Das Ergebnis der Prüfung:
+
+- **Ungeklärte Mengen und Restmengen sind getrennt:**
+  - Ungeklärte Mengen (Mehrmengen ohne Entscheidung, Klärung, Übertrag offen, Konflikte) verlangen eine Entscheidung und sperren nur den kaufmännischen Abschluss.
+  - Restmengen ohne Mindermengenentscheidung sind „noch auszuführen“ und nur zu bestätigen (operativ ohne, kaufmännisch mit Begründung).
+- **Lösungswege:** Jede Sperre führt per Direktlink zur Lösung (Leistungsverzeichnis mit Filter oder Reiter „Abrechnung“).
+- **Keine unnötigen Sperren:** Fehlendes PDF, Abschläge sowie entschiedene und nicht berechnete Leistungen sperren nicht.
+- **Dialog:** Bei Sperren zeigt der Abschlussdialog keine Aufforderung zur Begründung mehr.
+- Die fünf Kennzahlen bleiben, es gibt keinen Assistenten.
+
+### 25.12 Nacharbeit: Tests, Migration, Performance
+- **Tests:**
+  - `PositionBillingStateTest` (Unit): Tabellenfälle für Verfügbarkeit je Verbrauchsart (Entwurf, vorbereitet, abgerechnet, nicht berechnet, gemischt, aufgehoben, nach Vertrag ohne Anteil), ungeklärte Mehrmenge, kumulativen Nachlass ohne nicht berechnete Mengen und Statusbezeichnungen.
+  - `BillingClosureTest`: Status „Nicht berechnet“ und „Erledigt“, Aufheben, Umsatz nur aus Abgerechnetem, abgeschlossener und wieder geöffneter Auftrag (Wiedereröffnen nur Administratoren, operativer Abschluss bleibt), deaktiviertes Modul und Rollen.
+- **Abdeckung A–O und 10.5:**
+  - Bereits vorhanden sind konkurrierende Entwürfe und Reservierungen (`MeasurementBillingTest`, `BillingAllocationTest`: „Im Entwurf“, Konflikte, veraltete Stände), Bestandsdaten vor 0074–0076 (`FoundationTest`, Migrationsprüfungen 23/24) und Monteursicht (`BillingPositionCorrectionTest` M–O).
+  - Es wurde nichts doppelt angelegt.
+- **Migration 0077:** auf einer isolierten Datenbank geprüft. Konsistente Bestandsdaten (Benutzer, Kontakt, Kunde, Auftrag, abgeschlossenes Aufmaß, gebuchte Rechnung mit Aufmaßanteil, Ausbuchung einer Positionsmenge) wurden bis 0076 aufgebaut. Ergebnis:
+  - vor 0077 wird die Freigabe der Ausbuchung abgewiesen, danach erlaubt;
+  - Überfreigaben werden weiter abgewiesen;
+  - `integrity_check` ist ok, `foreign_key_check` leer, der Bestand unverändert.
+- **Performance:**
+  - Die globale Aufmaßliste berechnet den Abrechnungsstand einmal je Auftrag der angezeigten Seite. Der Filter berechnet ihn einmal je Angebotsauftrag mit abgeschlossenen Aufmaßen, also linear in der Zahl der Aufträge.
+  - Die Auftragsseite berechnet die Abrechnungsübersicht und die Abschlussprüfung getrennt (doppelte Berechnung je Seitenaufruf, ein Auftrag).
+  - Optimiert wurde nichts, da lokal keine Messung möglich ist.
+  - Schreibgeschützte Messung auf OMV: `php bin/billing-performance-check.php` (öffnet die Datenbank mit OPEN_READONLY; gibt Datenumfang, Laufzeit und ab PHP 8.5 die Zahl der SQL-Anweisungen je Auftrag aus).
+
+## 26. Entscheidungen für Phase 5.7 (nur dokumentiert, nicht umgesetzt)
+
+### 26.1 (5.7.1) Gemeinsame PDF-Seitenvorlagen
+Zwei Vorlagen mit gemeinsamen Gestaltungsgrundlagen:
+
+- **Klassisch:**
+  - bisheriges Brieflayout, geeignet für Fensterbriefumschläge;
+  - die Empfängerposition bleibt erhalten.
+- **Kompakt:**
+  - platzsparender Kopf mit kleinerem Logo;
+  - Empfänger und Dokumentangaben nebeneinander;
+  - Inhalte beginnen deutlich früher; für digitalen Versand und Anlagen.
+
+Standardvorlage je Dokumentart unter Einstellungen:
+
+| Klassisch | Kompakt |
+|---|---|
+| Angebot, Auftragsbestätigung, Nachtrag, Rechnung | Aufmaß, Gesamtaufmaß, Rapport, Tagesbericht, Leistungsaufstellung |
+
+- **Export:** Ein normaler Klick auf „PDF“ verwendet die Standardvorlage. Das Überschreiben beim Export ist optional; es gibt keinen Pflichtdialog und keinen Vorlageneditor.
+- **Systemweite Typografie:**
+  - mehr Abstand über Abschnittsüberschriften und einheitliche Abstände;
+  - Überschriften bleiben mit dem folgenden Inhalt zusammen;
+  - Tabellenköpfe wiederholen sich bei Seitenumbrüchen;
+  - kompakte Folgeseiten und bessere Flächennutzung;
+  - kein doppelter Firmenname bei vorhandenem Logo.
+
+### 26.2 (5.7.2) Leistungsaufstellung und Rechnungsanlage
+Der Standardablauf bleibt die externe Rechnung (z. B. Lexware Office: Rechnung, Nummer, Umsatzsteuer, E-Rechnung, Versand, Buchhaltung). Calight erzeugt dazu eine Leistungsaufstellung als Anlage:
+
+- verfügbar ab dem Status „Vorbereitet“ und eindeutig über die ABR-Nummer referenziert;
+- vollständig, gegliedert nach Leistungsgrundlagen und Titeln;
+- mit Mengen, Einheiten, Einzel- und Gesamtpreisen, Nachlässen und Nettosummen;
+- mit Bezug zu Auftrag und Leistungszeitraum;
+- ergänzende Leistungsnachweise optional;
+- mit einem kopierbaren Vorschlag für die Leistungsbeschreibung der externen Rechnung;
+- mit nachvollziehbarer Archivierung.
+
+Sämtliche Einzelpositionen müssen in Lexware nicht doppelt erfasst werden. Die Inhalte aus 25.9 gelten weiter.
+
+### 26.3 (5.7.3) Optionale einfache Rechnungserstellung
+- **Aktivierung:** für Anwender ohne externe Rechnungssoftware; über die Einstellungen, standardmäßig deaktiviert.
+- **Grundlage:** dieselbe Dokumentgrundlage wie die Leistungsaufstellung; Nummernkreisverwaltung und Abrechnungslogik werden wiederverwendet.
+- **Bei der späteren Konzeption zu klären:** Rechnungsnummer, Rechnungsdatum, steuerliche Angaben, Zahlungsbedingungen, Pflichtangaben, unveränderliche Ablage und Korrekturen.
+- **Ausgeschlossen in dieser Phase:** E-Rechnung, ZUGFeRD, XRechnung (später möglich), Buchhaltung, Zahlungsverwaltung, Bankanbindung, Mahnwesen und steuerliche Auswertungen.
+
+### 26.4 (5.7.4) Bestehende PDF-Dokumente
+- Die bestehenden PDF-Dokumente werden auf die gemeinsame Gestaltung überführt.
+- Gesamtaufmaß und abrechnungsbezogene Leistungsnachweise werden überarbeitet (Vormerkungen aus 5.3.1 und 5.5.2.1).
+- Archivierte Dokumente bleiben unverändert.
