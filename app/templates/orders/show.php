@@ -118,8 +118,11 @@ if((float)$reportAvailable>0)$nowParts[]='Rapporte '.$money($reportAvailable);
 // Auftragsprognose (Phase 5.5.2.3): Vertrags-/Mengenprognose plus erwarteter Erlös aus zusätzlich abrechenbaren
 // Rapportleistungen; unabhängig von Entwurf, Vorbereitung und Rechnungserfassung (siehe BILLING_MEASUREMENT_CONCEPT 21.2).
 $reportForecast=$hasReportBilling?(string)($reportBilling['forecastAmount']??'0.00'):'0.00';
-$orderForecast=$totals!==null?(string)\Brick\Math\BigDecimal::of((string)$totals['forecastValue'])->plus($reportForecast)->toScale(2):null;
-$forecastLabel=static function(bool $overrun,bool $reports,bool $omitted):string{$parts=array_filter([$overrun?'Mehrmengen':'',$reports?'Rapporten':'']);$text=$parts!==[]?'Inkl. '.implode(' und ',$parts):'Entspricht dem Auftragswert';return $omitted?$text.', abzgl. Entfall':$text;};
+// Phase 5.5.3: zentrale Erlösprognose (BillingService::forecast) – zusätzlich abzüglich endgültiger Nachlässe aus Korrekturen.
+$forecastData=$billingOverview['forecast']??null;
+$forecastDeduction=$forecastData!==null?(string)$forecastData['deductionValue']:'0.00';
+$orderForecast=$forecastData!==null?(string)$forecastData['total']:($totals!==null?(string)\Brick\Math\BigDecimal::of((string)$totals['forecastValue'])->plus($reportForecast)->toScale(2):null);
+$forecastLabel=static function(bool $overrun,bool $reports,bool $omitted)use($forecastDeduction):string{$parts=array_filter([$overrun?'Mehrmengen':'',$reports?'Rapporten':'']);$text=$parts!==[]?'Inkl. '.implode(' und ',$parts):'Entspricht dem Auftragswert';$minus=array_filter([$omitted?'Entfall':'',(float)$forecastDeduction>0?'Nachlässe':'']);return $minus!==[]?($parts!==[]?$text.', abzgl. ':'Abzgl. ').implode(' und ',$minus):$text;};
 $canBillNow=($billingOverview['permissions']['create']??false)===true&&!($billingOverview['review']['pending']??false);
 $invoiceCount=(int)($billingSummary['counts']['invoices']??$billingSummary['counts']['booked']??0);
 $invoicedHint=$billingSummary===null?'':(!$billingSummary['invoicedComplete']?'bekannte Teilsumme':($invoiceCount>0?$countLabel($invoiceCount,'erfasste Rechnung','erfasste Rechnungen'):'noch keine Rechnung'));
@@ -210,6 +213,7 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
             if((float)$totals['omittedValue']>0)$hint[]='Entfall −'.$money($totals['omittedValue']);
             if((float)$totals['possibleAdditionalValue']>0)$hint[]='möglich +'.$money($totals['possibleAdditionalValue']);
             if((float)$reportForecast>0)$hint[]='Rapporte +'.$money($reportForecast);
+            if((float)$forecastDeduction>0)$hint[]='Nachlässe −'.$money($forecastDeduction);
             $kpis[]=['Prognostizierter Auftragswert',$money($orderForecast),$forecastLabel((float)$totals['recognizedOverrunValue']>0,(float)$reportForecast>0,(float)$totals['omittedValue']>0),'services:lv:overrun',$hint!==[]?implode(' · ',$hint):'Entspricht dem Auftragswert'];
         }elseif($determinable)$kpis[]=['Prognostizierter Auftragswert',$money($orderForecast),$forecastLabel((float)$totals['overrunValue']>0,(float)$reportForecast>0,false),'services:lv:overrun',implode(' · ',array_filter([(float)$totals['overrunValue']>0?'Mehrmengen +'.$money($totals['overrunValue']):'',(float)$reportForecast>0?'Rapporte +'.$money($reportForecast):'']))?:'Entspricht dem Auftragswert'];
     }elseif($commercial){

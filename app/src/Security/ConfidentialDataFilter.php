@@ -29,6 +29,8 @@ final class ConfidentialDataFilter
         'contractUnitPrice', 'overrunWaivedNetTotal',
         // Auftragsprognose inkl. Rapporten (Phase 5.5.2.3).
         'forecastAmount', 'orderForecastValue',
+        // Erlösprognose und Freigabewerte (Phase 5.5.3).
+        'forecast', 'deductionValue', 'performanceValue', 'reportValue', 'releasedValue', 'discountAmount',
     ];
 
     /** @param array<string,mixed> $data @return array<string,mixed> */

@@ -63,6 +63,8 @@ final readonly class BillingController
         $router->add('POST', '/api/billings/{id}/correct', fn (Request $request, array $parameters): Response => $this->event($request, fn (array $data, ?array $upload): array => $this->service->correctReference($parameters['id'], $data, $upload, $this->actor())));
         // Phase 5.3: Rechnungskorrektur, Storno, Storno mit Ersatzrechnung (optional mit Beleg-PDF) und Aufhebung einer Ausbuchung.
         $router->add('POST', '/api/billings/{id}/corrections', fn (Request $request, array $parameters): Response => $this->event($request, fn (array $data, ?array $upload): array => $this->service->correct($parameters['id'], $data, $upload, $this->actor())));
+        // Phase 5.5.3: neuer Entwurf aus den durch eine Korrektur bzw. ein Storno freigegebenen Leistungen.
+        $router->add('POST', '/api/billings/{id}/rebill-draft', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->draftFromReleases($parameters['id'], $this->actor()), 201));
         $router->add('POST', '/api/billings/{id}/difference', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->classifyDifference($parameters['id'], $data, $this->actor())));
         $router->add('POST', '/api/billings/{id}/reverse-write-off', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->reverseWriteOff($parameters['id'], $data, $this->actor())));
         // Nachträgliche Leistungszuordnung zu einer erfassten Rechnung und begründete Aufhebung (Gegenbuchung).

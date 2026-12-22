@@ -160,7 +160,7 @@ final readonly class BillingService
             $allocated = $allocation['direction'] === 'reverse' ? $allocated->minus((string) $allocation['amount']) : $allocated->plus((string) $allocation['amount']);
         }
         $reportNumbers = array_column($sources['reports'], 'number', 'id');
-        $correction = $this->correctionView($row, $lines, $order, $writable);
+        $correction = $this->correctionView($row, $lines, $order, $writable, ($actor['role'] ?? '') === 'admin');
         $mayAllocate = $writable && $row['status'] === 'booked' && in_array($row['kind'], BillingCalculator::BASE_KINDS, true) && $row['order_id'] !== null
             && $correction['state']['key'] !== 'cancelled';
         // Phase 5.5.2: Herkunft der Positionszeilen (Vertragsposition, Aufmaße, Preisgrundlage) und Konflikte im Entwurf.
@@ -296,9 +296,13 @@ final readonly class BillingService
         } catch (OrderValidationException) {
             $effectiveRecipient = null;
         }
+        $reportOverview = $this->reportOverview($order, $actor);
+        $positionBilling = $this->positions !== null && $order['order_type'] === 'offer' ? $this->positions->summary($orderId, $actor) + ['legacyInvoices' => $this->legacyInvoices($orderId)] : null;
         return [
             'orderId' => $orderId,
             'orderType' => $order['order_type'],
+            // Phase 5.5.3: einzige Berechnung der Erlösprognose (Auftragsseite und Abrechnungsreiter).
+            'forecast' => self::forecast($positionBilling['progress'] ?? null, $reportOverview, $summary),
             // Kompakter Auftragskontext für die Dialoge „Abrechnung vorbereiten“ und „Bestehende Rechnung erfassen“.
             'order' => [
                 'id' => $orderId, 'number' => $order['order_number'], 'title' => (string) $order['title'],
@@ -311,9 +315,9 @@ final readonly class BillingService
             'summary' => $summary,
             'workReports' => $this->workReportEvaluation($orderId, $actor),
             // Phase 5.4: abrechenbare Leistungen aus Rapporten (Stand je Rapport, Kennzahlen).
-            'workReportBilling' => $this->reportOverview($order, $actor),
+            'workReportBilling' => $reportOverview,
             // Phase 5.5.2: Abrechnung aus Aufmaßen (nur Angebotsaufträge).
-            'positionBilling' => $this->positions !== null && $order['order_type'] === 'offer' ? $this->positions->summary($orderId, $actor) + ['legacyInvoices' => $this->legacyInvoices($orderId)] : null,
+            'positionBilling' => $positionBilling,
             'effectiveRecipient' => $effectiveRecipient,
             'billings' => array_map($this->listItem(...), $rows),
             'review' => [
@@ -344,6 +348,31 @@ final readonly class BillingService
             'kinds' => array_intersect_key(self::KIND_LABELS, array_flip(self::KINDS)),
             'recordKinds' => array_intersect_key(self::KIND_LABELS, array_flip(['invoice', 'partial', 'progress', 'client_credit'])),
             'roundingTolerance' => self::ROUNDING_TOLERANCE,
+        ];
+    }
+
+    /**
+     * Prognostizierter Gesamterlös (Phase 5.5.3, BILLING_MEASUREMENT_CONCEPT 22.5): erwarteter Leistungswert
+     * aus Vertrag und Mengen (inkl. anerkannter Mehrmengen, abzgl. Entfall) plus zusätzlich abrechenbare
+     * Rapportleistungen, abzüglich endgültiger kaufmännischer Abzüge (Nachlässe aus Korrekturen und
+     * eingeordneten Rechnungsdifferenzen, erledigte Differenzen). Stornos und Freigaben ändern sie nicht:
+     * freigegebene Leistungen bleiben Teil des erwarteten Erlöses.
+     *
+     * @param array<string,mixed>|null $progress @param array<string,mixed> $reports @param array<string,mixed> $summary
+     * @return array<string,string>|null
+     */
+    private static function forecast(?array $progress, array $reports, array $summary): ?array
+    {
+        if ($progress === null || !isset($progress['forecastValue'])) {
+            return null;
+        }
+        $reportValue = ($reports['reports'] ?? []) !== [] ? (string) ($reports['totals']['forecastAmount'] ?? '0.00') : '0.00';
+        $deductions = BigDecimal::of((string) $summary['reductionNetTotal'])->plus((string) $summary['settledDifferenceNetTotal']);
+        return [
+            'performanceValue' => Decimal::money(BigDecimal::of((string) $progress['forecastValue'])),
+            'reportValue' => Decimal::money(BigDecimal::of($reportValue)),
+            'deductionValue' => Decimal::money($deductions),
+            'total' => Decimal::money(BigDecimal::of((string) $progress['forecastValue'])->plus($reportValue)->minus($deductions)),
         ];
     }
 
@@ -971,6 +1000,79 @@ final readonly class BillingService
             $result['periodHint'] = trim($summary . ' ' . (string) ($result['periodHint'] ?? ''));
         }
         return $result;
+    }
+
+    /**
+     * „Freigegebene Leistungen abrechnen“ (Phase 5.5.3): neuer Entwurf über den normalen Ablauf mit genau
+     * den durch eine Korrektur bzw. ein Storno wieder abrechenbar gewordenen Leistungen, soweit sie noch
+     * verfügbar sind. Keine automatische Ersatzrechnung – nur auf ausdrückliche Anwenderaktion.
+     *
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function draftFromReleases(string $correctionId, array $actor): array
+    {
+        $this->requireWrite($actor);
+        $row = $this->billings->find($correctionId) ?? throw new OrderValidationException(['Abrechnung wurde nicht gefunden.']);
+        if ($row['status'] !== 'booked' || !in_array($row['kind'], BillingCalculator::CORRECTION_KINDS, true) || $row['order_id'] === null) {
+            throw new OrderValidationException(['Nur zu einer erfassten Rechnungskorrektur bzw. einem Storno mit freigegebenen Leistungen möglich.']);
+        }
+        $order = $this->billings->orderState((string) $row['order_id']) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
+        if ($order['billing_closed_at'] !== null) {
+            throw new OrderValidationException(['Der Auftrag ist kaufmännisch abgeschlossen. Bitte die Abrechnung zuerst wieder öffnen.']);
+        }
+        if ((new BillingChain($this->billings->forOrder((string) $order['id'])))->state($correctionId)['key'] === 'cancelled') {
+            throw new OrderValidationException(['Diese Korrektur ist storniert; ihre Leistungen gelten wieder als abgerechnet.']);
+        }
+        $released = $this->rebillRows($correctionId);
+        $items = [];
+        $reportIds = [];
+        $reportItems = [];
+        $state = $this->positions !== null && array_filter($released, static fn (array $entry): bool => $entry['target_kind'] === 'position') !== []
+            ? $this->positions->context((string) $order['id'], null)['state'] : null;
+        foreach ($released as $entry) {
+            if ($entry['target_kind'] === 'position' && $state !== null) {
+                $key = $entry['target_source_type'] . ':' . $entry['target_source_id'] . ':' . $entry['target_node_id'];
+                $pot = $key . ($entry['quantity_decision_id'] === null ? '#contract' : '#d:' . $entry['quantity_decision_id']);
+                $shared = BigDecimal::zero();
+                foreach ($entry['shares'] as $share) {
+                    $segment = $share['measurement_id'] . '|' . $key . '|' . $pot;
+                    $quantity = BigDecimal::min(BigDecimal::of((string) $share['quantity']), $state->segmentAvailable($segment));
+                    $shared = $shared->plus((string) $share['quantity']);
+                    if ($quantity->isPositive()) {
+                        $items[] = ['segment' => $segment, 'quantity' => (string) $quantity->toScale(Decimal::QUANTITY_SCALE)];
+                    }
+                }
+                $contract = BigDecimal::min(BigDecimal::of((string) $entry['quantity'])->minus($shared), $state->potAvailable($pot));
+                if ($contract->isPositive() && ($state->pot($pot)['byContract'] ?? false)) {
+                    $items[] = ['basis' => 'contract', 'pot' => $pot, 'quantity' => (string) $contract->toScale(Decimal::QUANTITY_SCALE)];
+                }
+                continue;
+            }
+            if ($entry['target_kind'] === 'work_report_item') {
+                $item = $this->reportBilling->item((string) $entry['work_report_billing_item_id']);
+                if ($item === null) {
+                    continue;
+                }
+                $usage = $this->reportBilling->usage([(string) $entry['work_report_billing_item_id']]);
+                $available = WorkReportBillingState::item($item, (string) $item['report_billing_mode'], $usage[(string) $entry['work_report_billing_item_id']] ?? [])['availableQuantity'];
+                $quantity = BigDecimal::min(BigDecimal::of((string) $entry['quantity']), BigDecimal::of((string) $available));
+                if ($quantity->isPositive()) {
+                    $reportIds[(string) $entry['work_report_id']] = true;
+                    $reportItems[] = ['itemId' => (string) $entry['work_report_billing_item_id'], 'quantity' => (string) $quantity->toScale(Decimal::QUANTITY_SCALE)];
+                }
+            }
+        }
+        if ($items === [] && $reportItems === []) {
+            throw new OrderValidationException(['Die freigegebenen Leistungen sind bereits wieder abgerechnet, reserviert oder ausgebucht. Es gibt nichts mehr abzurechnen.']);
+        }
+        $origin = $row['related_billing_id'] !== null ? $this->billings->find((string) $row['related_billing_id']) : null;
+        $kind = in_array($origin['kind'] ?? '', ['invoice', 'partial'], true) ? (string) $origin['kind'] : 'invoice';
+        $input = ['orderId' => (string) $order['id'], 'items' => $items, 'reportIds' => array_keys($reportIds), 'kind' => $kind, 'confirmContract' => true];
+        if ($reportItems !== []) {
+            $input['reportItems'] = $reportItems;
+        }
+        return $this->fromSelection($input, $actor);
     }
 
     private static function germanDate(string $date): string
@@ -1762,17 +1864,26 @@ final readonly class BillingService
                 }
 
                 // Leistungsmengen: Storno einer Korrektur belastet deren Freigaben erneut; sonst nur ausdrücklich gewählte Freigaben.
+                if ($mode === 'cancel_replace' && $this->hasPositionConsumption($id)) {
+                    // Positionsleistungen (Aufmaße) können nicht unmittelbar auf eine nacherfasste Ersatzrechnung übergehen
+                    // (Zuordnung erst ab Phase 5.5.4): Storno mit Freigabe, danach normale Abrechnung der Leistungen.
+                    throw new OrderValidationException(['Mit diesem Beleg sind Leistungen aus Aufmaßen abgerechnet. Bitte „Stornieren“ mit Freigabe der Leistungen wählen '
+                        . 'und die Leistungen danach über „Freigegebene Leistungen abrechnen“ neu abrechnen.']);
+                }
                 [$releaseMode, $releases] = $isCorrection
                     ? ['none', $this->rebillRows($id)]
                     : $this->releaseRows($id, $mode === 'cancel_replace' ? 'full' : (string) ($input['releaseMode'] ?? ''), $input['releases'] ?? []);
                 if ($isCorrection) {
-                    $this->assertRebillCapacity($releases);
+                    $this->assertRebillCapacity($releases, (string) $order['id']);
                 }
                 $closed = $order['billing_closed_at'] !== null;
                 $releasing = array_filter($releases, static fn (array $release): bool => $release['direction'] === 'release') !== [];
-                if ($closed && $releasing && $mode !== 'cancel_replace') {
-                    throw new OrderValidationException(['Der Auftrag ist kaufmännisch abgeschlossen. Eine Korrektur, die Leistungen wieder abrechenbar macht, erfordert die Wiedereröffnung der Abrechnung. '
-                        . 'Alternativ die Korrektur ohne Leistungsfreigabe erfassen oder den Beleg stornieren und die Ersatzrechnung im selben Schritt erfassen.']);
+                // Phase 5.5.3: Werden Leistungen wieder abrechenbar, gilt der kaufmännische Abschluss nicht mehr. Er wird im
+                // selben Schritt aufgehoben (Verlauf am Auftrag); wie jede Wiedereröffnung nur durch Administratoren.
+                $reopen = $closed && $releasing && $mode !== 'cancel_replace';
+                if ($reopen && ($actor['role'] ?? '') !== 'admin') {
+                    throw new OrderValidationException(['Der Auftrag ist kaufmännisch abgeschlossen. Werden Leistungen wieder abrechenbar, muss der Abschluss aufgehoben werden; das dürfen nur Administratoren. '
+                        . 'Alternativ die Korrektur ohne Leistungsfreigabe erfassen.']);
                 }
 
                 $root = $chain->root($row) ?? $row;
@@ -1781,7 +1892,7 @@ final readonly class BillingService
                 $warnings = $this->externalWarnings($external, null, (string) $order['id']);
                 $releaseValue = BigDecimal::zero();
                 foreach ($releases as $release) {
-                    $releaseValue = $release['direction'] === 'release' ? $releaseValue->plus($release['amount']) : $releaseValue;
+                    $releaseValue = $release['direction'] === 'release' ? $releaseValue->plus($release['amount'])->plus((string) ($release['discount_amount'] ?? '0')) : $releaseValue;
                 }
                 if ($mode === 'correct' && $releaseValue->isGreaterThan($amount)) {
                     $warnings[] = ['key' => 'release_value', 'message' => 'Die wieder abrechenbaren Leistungen (' . self::euro($releaseValue) . ') übersteigen den Korrekturbetrag (' . self::euro($amount)
@@ -1798,9 +1909,9 @@ final readonly class BillingService
                     $this->billings->addFile($file);
                     $this->billings->addEvent($createdId, 'file_added', (string) $actor['id'], $now);
                 }
-                foreach ($releases as $release) {
-                    $this->reportBilling->insertRelease($release + ['id' => Uuid::v4(), 'billing_id' => $createdId, 'order_id' => $order['id'], 'target_kind' => 'work_report_item',
-                        'user_id' => (string) $actor['id'], 'created_at' => $now]);
+                $this->insertReleases($releases, $createdId, (string) $order['id'], $actor, $now);
+                if ($reopen) {
+                    $this->reopenForReleases($order, $createdId, $actor, $now);
                 }
 
                 if ($replacement !== null && $replacementId !== null) {
@@ -1827,7 +1938,8 @@ final readonly class BillingService
                         . self::euro(self::remainingIncrease($before, $after)) . '. Der Abschluss bleibt bestehen. Trotzdem erfassen?'];
                 }
                 $this->confirmWarnings($warnings, self::flag($input['confirm'] ?? false));
-                $impact = $this->impact($before, $after, $releases, $closed) + [
+                $impact = $this->impact($before, $after, $releases, $closed && !$reopen) + [
+                    'reopensBilling' => $reopen,
                     // Stornieren und ersetzen: Leistungen werden auf die Ersatzrechnung übertragen, nie zwischenzeitlich frei.
                     'transfer' => $replacement !== null,
                     'remainingCorrectable' => Decimal::money((new BillingChain($this->billings->forOrder((string) $order['id'])))->remaining($id)),
@@ -1964,10 +2076,7 @@ final readonly class BillingService
                     'user_id' => (string) $actor['id'], 'created_at' => $now,
                 ]));
             }
-            foreach ($releases as $release) {
-                $this->reportBilling->insertRelease($release + ['id' => Uuid::v4(), 'billing_id' => $reversalId, 'order_id' => $order['id'], 'target_kind' => 'work_report_item',
-                    'user_id' => (string) $actor['id'], 'created_at' => $now]);
-            }
+            $this->insertReleases(array_map(static fn (array $release): array => $release + ['target_kind' => 'work_report_item'], $releases), $reversalId, (string) $order['id'], $actor, $now);
             $after = $this->summary($this->billings->orderState((string) $order['id']) ?? $order);
             $impact = $this->impact($before, $after, $releases, false) + ['documents' => [['kind' => 'write_off', 'kindLabel' => 'Aufhebung der Ausbuchung', 'amount' => Decimal::money($total), 'effect' => '0.00']]];
         }, $dryRun);
@@ -2046,8 +2155,10 @@ final readonly class BillingService
     }
 
     /**
-     * Freigaben eines Basisbelegs je Rapportposition: keine (none), alle noch nicht freigegebenen
-     * Mengen (full) oder ausdrücklich gewählte Mengen (partial). Nie mehr als verbraucht.
+     * Freigaben eines Basisbelegs: keine (none), alle noch gebundenen Leistungen (full) oder ausdrücklich
+     * gewählte Mengen (partial). Rapportleistungen je Rapportposition, Vertragspositionen (Phase 5.5.3) je
+     * Position und Preisgrundlage (Auswahl-ID „p:…“). Nie mehr als mit dem Beleg abgerechnet und noch
+     * nicht freigegeben.
      *
      * @return array{0:string,1:list<array<string,mixed>>}
      */
@@ -2066,10 +2177,15 @@ final readonly class BillingService
                 $items[$entry['itemId']] = $entry + ['releasable' => $releasable];
             }
         }
+        $groups = $this->positionGroups($billingId);
         $quantities = [];
+        $positionQuantities = [];
         if ($mode === 'full') {
             foreach ($items as $itemId => $entry) {
                 $quantities[$itemId] = $entry['releasable'];
+            }
+            foreach ($groups as $groupId => $group) {
+                $positionQuantities[$groupId] = $group['releasable'];
             }
         } else {
             $requested = self::nested($requested, true);
@@ -2079,12 +2195,16 @@ final readonly class BillingService
                 if ($quantity === null || BigDecimal::of($quantity)->isZero()) {
                     continue;
                 }
+                if (isset($groups[$itemId])) {
+                    $positionQuantities[$itemId] = ($positionQuantities[$itemId] ?? BigDecimal::zero())->plus($quantity);
+                    continue;
+                }
                 if (!isset($items[$itemId])) {
                     throw new OrderValidationException(['Freigabe ' . ($index + 1) . ': Diese Leistung ist mit dem Beleg nicht (mehr) abgerechnet.']);
                 }
                 $quantities[$itemId] = ($quantities[$itemId] ?? BigDecimal::zero())->plus($quantity);
             }
-            if ($quantities === []) {
+            if ($quantities === [] && $positionQuantities === []) {
                 throw new OrderValidationException(['Bitte mindestens eine Leistung und Menge wählen, die wieder abrechenbar wird.']);
             }
         }
@@ -2099,51 +2219,307 @@ final readonly class BillingService
             $amount = $quantity->isEqualTo($entry['releasable'])
                 ? BigDecimal::of($entry['consumedAmount'])->minus($entry['releasedAmount'])
                 : WorkReportBillingState::amount($quantity, $entry['unitPrice']);
-            $rows[] = ['source_billing_id' => $billingId, 'work_report_id' => $entry['reportId'], 'work_report_billing_item_id' => $itemId, 'direction' => 'release',
+            $rows[] = ['target_kind' => 'work_report_item', 'source_billing_id' => $billingId, 'work_report_id' => $entry['reportId'], 'work_report_billing_item_id' => $itemId, 'direction' => 'release',
                 'quantity' => (string) $quantity->toScale(Decimal::QUANTITY_SCALE), 'unit_price' => $entry['unitPrice'], 'amount' => Decimal::money($amount->isNegative() ? BigDecimal::zero() : $amount),
-                'description' => $entry['description'], 'unit' => $entry['unit'], 'reportNumber' => $entry['reportNumber']];
+                'display' => ['source' => 'Rapport ' . $entry['reportNumber'], 'description' => $entry['description'], 'unit' => $entry['unit']]];
         }
-        return [$rows === [] ? 'none' : $mode, array_map(static fn (array $row): array => array_diff_key($row, ['description' => 1, 'unit' => 1, 'reportNumber' => 1]), $rows)];
+        $rows = [...$rows, ...$this->positionReleaseRows($billingId, $groups, $positionQuantities)];
+        return [$rows === [] ? 'none' : $mode, $rows];
+    }
+
+    /**
+     * Noch gebundener Positionsverbrauch eines Belegs je Position und Preisgrundlage (Phase 5.5.3).
+     * Auswahl-ID: „p:“ + Positionsschlüssel + „|“ + Mengenentscheidung (leer = Vertragspreis).
+     *
+     * @return array<string,array<string,mixed>>
+     */
+    private function positionGroups(string $billingId): array
+    {
+        $groups = [];
+        foreach ($this->positionRepository->positionConsumption($billingId) as $row) {
+            $key = $row['source_type'] . ':' . $row['source_id'] . ':' . $row['node_id'];
+            $id = 'p:' . $key . '|' . (string) ($row['decision_id'] ?? '');
+            $zero = BigDecimal::zero();
+            $group = $groups[$id] ?? ['id' => $id, 'key' => $key, 'sourceType' => (string) $row['source_type'], 'sourceId' => (string) $row['source_id'], 'nodeId' => (string) $row['node_id'],
+                'decisionId' => $row['decision_id'] !== null ? (string) $row['decision_id'] : null, 'unitPrice' => (string) $row['unit_price'], 'unit' => '', 'description' => '',
+                'consumedQuantity' => $zero, 'consumedAmount' => $zero, 'releasedQuantity' => $zero, 'releasedAmount' => $zero, 'releasedDiscount' => $zero];
+            if ($row['kind'] === 'consumed') {
+                $group['consumedQuantity'] = $group['consumedQuantity']->plus((string) $row['quantity']);
+                $group['consumedAmount'] = $group['consumedAmount']->plus((string) $row['amount']);
+                $group['unit'] = $group['unit'] !== '' ? $group['unit'] : (string) $row['unit'];
+                $group['description'] = $group['description'] !== '' ? $group['description'] : (string) $row['description'];
+            } else {
+                $group['releasedQuantity'] = $group['releasedQuantity']->plus((string) $row['quantity']);
+                $group['releasedAmount'] = $group['releasedAmount']->plus((string) $row['amount']);
+                $group['releasedDiscount'] = $group['releasedDiscount']->plus((string) $row['discount_amount']);
+            }
+            $groups[$id] = $group;
+        }
+        $shares = [];
+        foreach ($this->positionRepository->boundShares($billingId) as $share) {
+            $shares['p:' . $share['key'] . '|' . (string) ($share['decision_id'] ?? '')][] = $share;
+        }
+        $result = [];
+        foreach ($groups as $id => $group) {
+            $group['releasable'] = $group['consumedQuantity']->minus($group['releasedQuantity']);
+            $group['releasableAmount'] = $group['consumedAmount']->minus($group['releasedAmount']);
+            $group['shares'] = $shares[$id] ?? [];
+            if ($group['releasable']->isGreaterThan('0.0005')) {
+                $result[$id] = $group;
+            }
+        }
+        return $result;
+    }
+
+    private function hasPositionConsumption(string $billingId): bool
+    {
+        return $this->positionGroups($billingId) !== [];
+    }
+
+    /**
+     * Positionsfreigaben mit Aufmaßanteilen (jüngste Aufmaße zuerst) und anteiligem Nachlass der Quelle.
+     * Ohne eindeutige Aufmaßanteile wird keine Menge erfunden: Anteile werden nur aus den mit dem Beleg
+     * tatsächlich abgerechneten Anteilen genommen; ein Rest ist nur bei Abrechnung „nach Vertrag“ zulässig.
+     *
+     * @param array<string,array<string,mixed>> $groups @param array<string,BigDecimal> $quantities
+     * @return list<array<string,mixed>>
+     */
+    private function positionReleaseRows(string $billingId, array $groups, array $quantities): array
+    {
+        if ($quantities === []) {
+            return [];
+        }
+        $discounts = $this->positionRepository->boundDiscounts($billingId);
+        $left = [];
+        foreach ($discounts as $sourceKey => $entry) {
+            $left[$sourceKey] = ['discount' => BigDecimal::of($entry['discount']), 'value' => BigDecimal::of($entry['value'])];
+        }
+        $rows = [];
+        foreach ($quantities as $groupId => $quantity) {
+            $group = $groups[$groupId];
+            $label = trim($group['description']) !== '' ? $group['description'] : 'Position';
+            if (!$quantity->isPositive() || $quantity->isGreaterThan($group['releasable']->plus('0.0005'))) {
+                throw new OrderValidationException(['„' . $label . '“: höchstens ' . self::formatQuantity((string) $group['releasable']->toScale(Decimal::QUANTITY_SCALE)) . ' ' . $group['unit']
+                    . ' können freigegeben werden. Bereits freigegebene Leistungen werden nicht erneut freigegeben.']);
+            }
+            $full = $quantity->isGreaterThanOrEqualTo($group['releasable']);
+            $quantity = $full ? $group['releasable'] : $quantity;
+            // Betrag kumulativ zum Preis der Abrechnung (D10); vollständige Freigabe exakt zum gebundenen Restbetrag.
+            $amount = $full ? $group['releasableAmount']
+                : $group['releasedQuantity']->plus($quantity)->multipliedBy($group['unitPrice'])->toScale(Decimal::MONEY_SCALE, RoundingMode::HalfUp)->minus($group['releasedAmount']);
+            $amount = BigDecimal::min(BigDecimal::max($amount, BigDecimal::zero()), $group['releasableAmount']);
+            // Anteiliger Nachlass der Quelle, bezogen auf den mit diesem Beleg noch gebundenen Positionswert der Quelle.
+            $sourceKey = $group['sourceType'] . ':' . $group['sourceId'];
+            $discount = BigDecimal::zero();
+            if (isset($left[$sourceKey]) && $left[$sourceKey]['value']->isPositive() && !$left[$sourceKey]['discount']->isZero()) {
+                $discount = $amount->isGreaterThanOrEqualTo($left[$sourceKey]['value']) ? $left[$sourceKey]['discount']
+                    : $left[$sourceKey]['discount']->multipliedBy($amount)->dividedBy($left[$sourceKey]['value'], Decimal::MONEY_SCALE, RoundingMode::HalfUp);
+                $left[$sourceKey]['discount'] = $left[$sourceKey]['discount']->minus($discount);
+                $left[$sourceKey]['value'] = $left[$sourceKey]['value']->minus($amount);
+            }
+            // Aufmaßanteile: jüngste zuerst (dokumentierte Regel, wie beim Kürzen im Editor).
+            $need = $quantity;
+            $shares = [];
+            $sharedTotal = BigDecimal::zero();
+            foreach ($group['shares'] as $share) {
+                $sharedTotal = $sharedTotal->plus(BigDecimal::of((string) $share['quantity'])->toScale(Decimal::QUANTITY_SCALE, RoundingMode::HalfUp));
+            }
+            foreach ($group['shares'] as $share) {
+                if (!$need->isPositive()) {
+                    break;
+                }
+                $bound = BigDecimal::of((string) $share['quantity'])->toScale(Decimal::QUANTITY_SCALE, RoundingMode::HalfUp);
+                $take = BigDecimal::min($bound, $need);
+                if ($take->isPositive()) {
+                    [$type, $sourceId, $node] = explode(':', (string) $share['key'], 3);
+                    $shares[] = ['measurement_id' => (string) $share['measurement_id'], 'source_type' => $type, 'source_id' => $sourceId, 'node_id' => $node,
+                        'quantity' => (string) $take->toScale(Decimal::QUANTITY_SCALE), 'number' => (string) $share['measurement_number']];
+                    $need = $need->minus($take);
+                }
+            }
+            $unshared = $group['releasable']->minus($sharedTotal);
+            if ($need->isGreaterThan($unshared->plus('0.0005'))) {
+                throw new OrderValidationException(['„' . $label . '“: Die Zuordnung zu den Aufmaßen ist nicht eindeutig nachvollziehbar. Es wird keine Menge freigegeben, die keinem Aufmaß zugeordnet ist.']);
+            }
+            $rows[] = ['target_kind' => 'position', 'source_billing_id' => $billingId, 'target_source_type' => $group['sourceType'], 'target_source_id' => $group['sourceId'],
+                'target_node_id' => $group['nodeId'], 'quantity_decision_id' => $group['decisionId'], 'direction' => 'release',
+                'quantity' => (string) $quantity->toScale(Decimal::QUANTITY_SCALE), 'unit_price' => $group['unitPrice'], 'amount' => Decimal::money($amount), 'discount_amount' => Decimal::money($discount),
+                'shares' => $shares,
+                'display' => ['source' => implode(', ', array_map(static fn (array $share): string => $share['number'], $shares)) ?: 'Nach Vertrag', 'description' => $label, 'unit' => $group['unit']]];
+        }
+        return $rows;
+    }
+
+    /**
+     * Freigaben bzw. Wiederbelastungen speichern; Positionsfreigaben mit ihren Aufmaßanteilen.
+     *
+     * @param list<array<string,mixed>> $releases @param array<string,mixed> $actor
+     */
+    private function insertReleases(array $releases, string $billingId, string $orderId, array $actor, string $now): void
+    {
+        $columns = ['target_kind', 'source_billing_id', 'work_report_id', 'work_report_billing_item_id', 'target_source_type', 'target_source_id', 'target_node_id',
+            'quantity_decision_id', 'direction', 'quantity', 'unit_price', 'amount', 'discount_amount'];
+        foreach ($releases as $release) {
+            $id = Uuid::v4();
+            $this->reportBilling->insertRelease(array_intersect_key($release, array_flip($columns)) + ['id' => $id, 'billing_id' => $billingId, 'order_id' => $orderId,
+                'user_id' => (string) $actor['id'], 'created_at' => $now]);
+            $shares = [];
+            foreach ($release['shares'] ?? [] as $share) {
+                $shares[] = ['id' => Uuid::v4(), 'billing_line_id' => null, 'release_id' => $id, 'order_id' => $orderId, 'measurement_id' => $share['measurement_id'],
+                    'source_type' => $share['source_type'], 'source_id' => $share['source_id'], 'node_id' => $share['node_id'], 'quantity' => $share['quantity'], 'created_at' => $now];
+            }
+            if ($shares !== []) {
+                $this->positionRepository->insertShares($shares);
+            }
+        }
+    }
+
+    /**
+     * Kaufmännischen Abschluss aufheben, weil eine Korrektur Leistungen wieder abrechenbar macht
+     * (Phase 5.5.3): im selben Vorgang, mit Verlauf am Auftrag; der operative Status bleibt.
+     *
+     * @param array<string,mixed> $order @param array<string,mixed> $actor
+     */
+    private function reopenForReleases(array $order, string $correctionId, array $actor, string $now): void
+    {
+        $orders = new \App\Infrastructure\Persistence\OrderRepository($this->pdo);
+        $kind = (string) $order['billing_closure_kind'];
+        if (!$orders->reopenBilling((string) $order['id'], $kind, $now)) {
+            throw new BillingConflictException();
+        }
+        $correction = $this->billings->find($correctionId);
+        $orders->addBillingHistory((string) $order['id'], 'reopen', $kind, 'Leistungen durch ' . ($correction !== null ? self::documentName($correction) : 'eine Rechnungskorrektur')
+            . ' wieder abrechenbar.', '[]', (string) $actor['id'], $now);
     }
 
     /** Storno einer freigebenden Korrektur: deren Freigaben erneut belasten (Kapazität prüft die Datenbank). @return list<array<string,mixed>> */
     private function rebillRows(string $correctionId): array
     {
         $net = [];
-        foreach ($this->reportBilling->releasesForBilling($correctionId) as $release) {
-            $key = $release['source_billing_id'] . '|' . $release['work_report_billing_item_id'];
+        $releases = $this->reportBilling->releasesForBilling($correctionId);
+        $shares = $this->positionRepository->releaseShares(array_map(static fn (array $release): string => (string) $release['id'], $releases));
+        foreach ($releases as $release) {
+            $position = $release['target_kind'] === 'position';
+            $key = $release['source_billing_id'] . '|' . ($position
+                ? 'p:' . $release['target_source_type'] . ':' . $release['target_source_id'] . ':' . $release['target_node_id'] . '|' . (string) ($release['quantity_decision_id'] ?? '')
+                : (string) $release['work_report_billing_item_id']);
             $sign = $release['direction'] === 'release' ? 1 : -1;
-            $entry = $net[$key] ?? ['source_billing_id' => $release['source_billing_id'], 'work_report_id' => $release['work_report_id'],
-                'work_report_billing_item_id' => $release['work_report_billing_item_id'], 'direction' => 'rebill', 'quantity' => BigDecimal::zero(),
-                'unit_price' => (string) $release['unit_price'], 'amount' => BigDecimal::zero()];
+            $zero = BigDecimal::zero();
+            $entry = $net[$key] ?? ['target_kind' => (string) $release['target_kind'], 'source_billing_id' => $release['source_billing_id'], 'work_report_id' => $release['work_report_id'],
+                'work_report_billing_item_id' => $release['work_report_billing_item_id'], 'target_source_type' => $release['target_source_type'], 'target_source_id' => $release['target_source_id'],
+                'target_node_id' => $release['target_node_id'], 'quantity_decision_id' => $release['quantity_decision_id'], 'direction' => 'rebill', 'quantity' => $zero,
+                'unit_price' => (string) $release['unit_price'], 'amount' => $zero, 'discount_amount' => $zero, 'shareNet' => [],
+                'display' => ['source' => $position ? '' : 'Rapport ' . $release['report_number'], 'description' => (string) ($release['item_description'] ?? ''), 'unit' => (string) ($release['unit'] ?? '')]];
             $entry['quantity'] = $entry['quantity']->plus(BigDecimal::of((string) $release['quantity'])->multipliedBy($sign));
             $entry['amount'] = $entry['amount']->plus(BigDecimal::of((string) $release['amount'])->multipliedBy($sign));
+            $entry['discount_amount'] = $entry['discount_amount']->plus(BigDecimal::of((string) ($release['discount_amount'] ?? '0'))->multipliedBy($sign));
+            foreach ($shares[(string) $release['id']] ?? [] as $share) {
+                $shareKey = $share['measurement_id'] . '|' . $share['source_type'] . ':' . $share['source_id'] . ':' . $share['node_id'];
+                $current = $entry['shareNet'][$shareKey] ?? ['measurement_id' => $share['measurement_id'], 'source_type' => $share['source_type'], 'source_id' => $share['source_id'],
+                    'node_id' => $share['node_id'], 'number' => $share['measurement_number'], 'quantity' => $zero];
+                $current['quantity'] = $current['quantity']->plus(BigDecimal::of((string) $share['quantity'])->multipliedBy($sign));
+                $entry['shareNet'][$shareKey] = $current;
+            }
             $net[$key] = $entry;
         }
+        $positionLabels = $this->positionLabels($net);
         $rows = [];
         foreach ($net as $entry) {
-            if ($entry['quantity']->isPositive()) {
-                $rows[] = ['quantity' => (string) $entry['quantity']->toScale(Decimal::QUANTITY_SCALE), 'amount' => Decimal::money($entry['amount'])] + $entry;
+            if (!$entry['quantity']->isPositive()) {
+                continue;
             }
+            $entry['shares'] = [];
+            foreach ($entry['shareNet'] as $share) {
+                if ($share['quantity']->isPositive()) {
+                    $entry['shares'][] = ['quantity' => (string) $share['quantity']->toScale(Decimal::QUANTITY_SCALE)] + $share;
+                }
+            }
+            if ($entry['target_kind'] === 'position') {
+                $entry['display'] = ['source' => implode(', ', array_map(static fn (array $share): string => (string) $share['number'], $entry['shares'])) ?: 'Nach Vertrag']
+                    + ($positionLabels[$entry['source_billing_id'] . '|' . $entry['target_source_type'] . ':' . $entry['target_source_id'] . ':' . $entry['target_node_id']] ?? ['description' => 'Position', 'unit' => '']);
+            }
+            unset($entry['shareNet']);
+            $rows[] = ['quantity' => (string) $entry['quantity']->toScale(Decimal::QUANTITY_SCALE), 'amount' => Decimal::money($entry['amount']),
+                'discount_amount' => Decimal::money($entry['discount_amount'])] + $entry;
         }
         return $rows;
     }
 
+    /** Bezeichnung einer freigegebenen Vertragsposition aus der Zeile des Ursprungsbelegs. @param array<string,mixed> $release */
+    private function releasePositionLabel(array $release): string
+    {
+        foreach ($this->positionRepository->positionConsumption((string) $release['source_billing_id']) as $row) {
+            if ($row['kind'] === 'consumed' && $row['source_type'] === $release['target_source_type'] && $row['source_id'] === $release['target_source_id'] && $row['node_id'] === $release['target_node_id']) {
+                return (string) $row['description'];
+            }
+        }
+        return 'Vertragsposition';
+    }
+
+    /** Bezeichnung und Einheit freigegebener Positionen aus den Zeilen ihres Ursprungsbelegs. @param array<string,array<string,mixed>> $entries @return array<string,array{description:string,unit:string}> */
+    private function positionLabels(array $entries): array
+    {
+        $labels = [];
+        foreach ($entries as $entry) {
+            if ($entry['target_kind'] !== 'position' || isset($labels[(string) $entry['source_billing_id']])) {
+                continue;
+            }
+            foreach ($this->positionRepository->positionConsumption((string) $entry['source_billing_id']) as $row) {
+                if ($row['kind'] === 'consumed') {
+                    $labels[$entry['source_billing_id'] . '|' . $row['source_type'] . ':' . $row['source_id'] . ':' . $row['node_id']] ??= ['description' => (string) $row['description'], 'unit' => (string) $row['unit']];
+                }
+            }
+            $labels[(string) $entry['source_billing_id']] = ['description' => '', 'unit' => ''];
+        }
+        return $labels;
+    }
+
     /**
-     * Storno einer freigebenden Korrektur (Phase 5.3.1): Die freigegebenen Mengen werden wieder als
-     * abgerechnet belastet. Das ist nur möglich, soweit sie noch verfügbar sind – nicht, wenn sie
-     * inzwischen erneut abgerechnet, in einer vorbereiteten Abrechnung reserviert oder ausgebucht wurden.
-     * Exakt innerhalb der Transaktion; die Datenbankregel billing_releases_rebill_capacity sichert zusätzlich ab.
+     * Storno einer freigebenden Korrektur (Phase 5.3.1, für Positionen 5.5.3): Die freigegebenen Mengen
+     * werden wieder als abgerechnet belastet. Das ist nur möglich, soweit sie noch verfügbar sind – nicht,
+     * wenn sie inzwischen erneut abgerechnet, in einer vorbereiteten Abrechnung reserviert oder ausgebucht
+     * wurden. Exakt innerhalb der Transaktion; Datenbankregeln sichern zusätzlich ab.
      *
      * @param list<array<string,mixed>> $rows
      */
-    private function assertRebillCapacity(array $rows): void
+    private function assertRebillCapacity(array $rows, string $orderId): void
     {
         $needed = [];
+        $pots = [];
+        $segments = [];
         foreach ($rows as $row) {
-            if ($row['direction'] === 'rebill') {
-                $key = (string) $row['work_report_billing_item_id'];
-                $needed[$key] = ($needed[$key] ?? BigDecimal::zero())->plus((string) $row['quantity']);
+            if ($row['direction'] !== 'rebill') {
+                continue;
+            }
+            if ($row['target_kind'] === 'position') {
+                $key = $row['target_source_type'] . ':' . $row['target_source_id'] . ':' . $row['target_node_id'];
+                $pot = $key . ($row['quantity_decision_id'] === null ? '#contract' : '#d:' . $row['quantity_decision_id']);
+                $pots[$pot] = ['quantity' => ($pots[$pot]['quantity'] ?? BigDecimal::zero())->plus((string) $row['quantity']), 'label' => (string) ($row['display']['description'] ?? '')];
+                foreach ($row['shares'] ?? [] as $share) {
+                    $segment = $share['measurement_id'] . '|' . $key . '|' . $pot;
+                    $segments[$segment] = ['quantity' => ($segments[$segment]['quantity'] ?? BigDecimal::zero())->plus((string) $share['quantity']), 'label' => (string) ($row['display']['description'] ?? '')];
+                }
+                continue;
+            }
+            $key = (string) $row['work_report_billing_item_id'];
+            $needed[$key] = ($needed[$key] ?? BigDecimal::zero())->plus((string) $row['quantity']);
+        }
+        $message = static fn (string $what): string => 'Die Korrektur kann nicht storniert werden: Die damit freigegebene Leistung (' . $what . ') wurde inzwischen erneut abgerechnet, '
+            . 'in einer vorbereiteten Abrechnung reserviert oder ausgebucht. Sie würde sonst mehrfach belastet. Bitte zuerst den späteren Vorgang korrigieren bzw. stornieren oder die Ausbuchung aufheben.';
+        if ($pots !== [] && $this->positions !== null) {
+            /** @var \App\Domain\Billing\PositionBillingState $state */
+            $state = $this->positions->context($orderId, null)['state'];
+            foreach ($pots as $pot => $entry) {
+                if ($entry['quantity']->isGreaterThan($state->potAvailable($pot)->plus('0.0005'))) {
+                    throw new OrderValidationException([$message($entry['label'])]);
+                }
+            }
+            $all = $state->segments();
+            foreach ($segments as $segment => $entry) {
+                $free = isset($all[$segment]) ? self::max($all[$segment]['quantity']->minus($all[$segment]['reserved'])->minus($all[$segment]['billed']), BigDecimal::zero()) : BigDecimal::zero();
+                if ($entry['quantity']->isGreaterThan($free->plus('0.0005'))) {
+                    throw new OrderValidationException([$message($entry['label'])]);
+                }
             }
         }
         if ($needed === []) {
@@ -2157,11 +2533,14 @@ final readonly class BillingService
             }
             $state = WorkReportBillingState::item($item, (string) $item['report_billing_mode'], $usage[$itemId] ?? []);
             if ($quantity->isGreaterThan($state['availableQuantity'])) {
-                throw new OrderValidationException(['Die Korrektur kann nicht storniert werden: Die damit freigegebene Leistung (Rapport ' . $item['report_number'] . ', '
-                    . $item['description'] . ') wurde inzwischen erneut abgerechnet, in einer vorbereiteten Abrechnung reserviert oder ausgebucht. '
-                    . 'Sie würde sonst mehrfach belastet. Bitte zuerst den späteren Vorgang korrigieren bzw. stornieren oder die Ausbuchung aufheben.']);
+                throw new OrderValidationException([$message('Rapport ' . $item['report_number'] . ', ' . $item['description'])]);
             }
         }
+    }
+
+    private static function max(BigDecimal $a, BigDecimal $b): BigDecimal
+    {
+        return $a->isGreaterThan($b) ? $a : $b;
     }
 
     /**
@@ -2177,21 +2556,28 @@ final readonly class BillingService
             'remainingContractNetTotal', 'currentContractNetTotal'];
         $pick = static fn (array $summary): array => array_intersect_key($summary, array_flip($keys));
         $items = [];
-        $itemIds = array_values(array_unique(array_map(static fn (array $release): string => (string) $release['work_report_billing_item_id'], $releases)));
-        $details = [];
-        foreach ($itemIds as $itemId) {
-            $details[$itemId] = $this->reportBilling->item($itemId);
-        }
+        $value = BigDecimal::zero();
         foreach ($releases as $release) {
-            $item = $details[(string) $release['work_report_billing_item_id']] ?? null;
+            $display = $release['display'] ?? null;
+            if ($display === null && ($release['work_report_billing_item_id'] ?? null) !== null) {
+                $item = $this->reportBilling->item((string) $release['work_report_billing_item_id']);
+                $display = ['source' => 'Rapport ' . ($item['report_number'] ?? ''), 'description' => $item['description'] ?? '', 'unit' => $item['unit'] ?? ''];
+            }
+            // Leistungswert inkl. anteiligem Nachlass der Quelle (Positionen).
+            $net = BigDecimal::of((string) $release['amount'])->plus((string) ($release['discount_amount'] ?? '0'));
+            $value = $release['direction'] === 'release' ? $value->plus($net) : $value;
             $items[] = [
-                'direction' => $release['direction'], 'quantity' => $release['quantity'], 'amount' => $release['amount'],
-                'description' => $item['description'] ?? '', 'unit' => $item['unit'] ?? '', 'reportNumber' => $item['report_number'] ?? '',
+                'direction' => $release['direction'], 'kind' => ($release['target_kind'] ?? 'work_report_item') === 'position' ? 'position' : 'work_report_item',
+                'quantity' => $release['quantity'], 'amount' => Decimal::money($net),
+                'description' => (string) ($display['description'] ?? ''), 'unit' => (string) ($display['unit'] ?? ''), 'source' => (string) ($display['source'] ?? ''),
+                // Bisheriges Feld (Rapportnummer) für bestehende Oberflächen.
+                'reportNumber' => str_starts_with((string) ($display['source'] ?? ''), 'Rapport ') ? substr((string) $display['source'], 8) : '',
             ];
         }
         return [
             'revenueEffect' => Decimal::money(BigDecimal::of($after['invoicedNetTotal'])->minus($before['invoicedNetTotal'])),
             'releasedItems' => $items,
+            'releasedValue' => Decimal::money($value),
             'before' => $pick($before),
             'after' => $pick($after),
             'closed' => $closed,
@@ -2252,7 +2638,7 @@ final readonly class BillingService
      * @param array<string,mixed> $row @param list<array<string,mixed>> $lines @param array<string,mixed>|null $order
      * @return array<string,mixed>
      */
-    private function correctionView(array $row, array $lines, ?array $order, bool $writable): array
+    private function correctionView(array $row, array $lines, ?array $order, bool $writable, bool $admin = false): array
     {
         $chain = new BillingChain($row['order_id'] !== null ? $this->billings->forOrder((string) $row['order_id']) : [$row]);
         $id = (string) $row['id'];
@@ -2278,16 +2664,34 @@ final readonly class BillingService
         if ($booked && ($base || $row['kind'] === 'write_off')) {
             foreach ($this->reportBilling->consumption($id) as $entry) {
                 $releasable = BigDecimal::of($entry['consumedQuantity'])->minus($entry['releasedQuantity']);
-                $items[] = $entry + ['releasableQuantity' => (string) ($releasable->isNegative() ? BigDecimal::zero() : $releasable)->toScale(Decimal::QUANTITY_SCALE),
+                $items[] = $entry + ['kind' => 'work_report_item', 'source' => 'Rapport ' . $entry['reportNumber'],
+                    'releasableQuantity' => (string) ($releasable->isNegative() ? BigDecimal::zero() : $releasable)->toScale(Decimal::QUANTITY_SCALE),
                     'releasableAmount' => Decimal::money(BigDecimal::of($entry['consumedAmount'])->minus($entry['releasedAmount']))];
             }
+            // Phase 5.5.3: Vertragspositionen (Aufmaße bzw. nach Vertrag) mit noch gebundener Menge, Aufmaßen und Wert.
+            if ($base) {
+                foreach ($this->positionGroups($id) as $group) {
+                    $items[] = ['itemId' => $group['id'], 'kind' => 'position', 'description' => $group['description'], 'unit' => $group['unit'], 'unitPrice' => $group['unitPrice'],
+                        'source' => implode(', ', array_map(static fn (array $share): string => (string) $share['measurement_number'], $group['shares'])) ?: 'Nach Vertrag',
+                        'reportNumber' => '', 'releasableQuantity' => (string) $group['releasable']->toScale(Decimal::QUANTITY_SCALE),
+                        'releasableAmount' => Decimal::money($group['releasableAmount'])];
+                }
+            }
         }
-        $releases = array_map(static fn (array $release): array => [
+        $positionConsumption = array_filter($items, static fn (array $item): bool => $item['kind'] === 'position') !== [];
+        $releaseRows = $this->reportBilling->releasesForBilling($id);
+        $releaseShares = $this->positionRepository->releaseShares(array_map(static fn (array $release): string => (string) $release['id'], $releaseRows));
+        $releases = array_map(fn (array $release): array => [
+            // Herkunft: Rapport bzw. Aufmaße der freigegebenen Anteile (Positionen ohne Aufmaß: nach Vertrag).
+            'source' => $release['target_kind'] === 'position'
+                ? (implode(', ', array_unique(array_map(static fn (array $share): string => (string) $share['measurement_number'], $releaseShares[(string) $release['id']] ?? []))) ?: 'Nach Vertrag')
+                : 'Rapport ' . $release['report_number'],
             'direction' => $release['direction'], 'directionLabel' => $release['direction'] === 'release' ? 'Wieder abrechenbar' : 'Erneut abgerechnet',
             'sourceId' => $release['source_billing_id'], 'sourceNumber' => $release['source_number'], 'workReportId' => $release['work_report_id'], 'workReportNumber' => $release['report_number'],
-            'description' => $release['item_description'], 'quantity' => $release['quantity'], 'unit' => $release['unit'], 'amount' => $release['amount'],
+            'description' => $release['item_description'] ?? $this->releasePositionLabel($release), 'quantity' => $release['quantity'], 'unit' => $release['unit'] ?? '',
+            'amount' => Decimal::money(BigDecimal::of((string) $release['amount'])->plus((string) ($release['discount_amount'] ?? '0'))), 'kind' => $release['target_kind'],
             'userName' => $release['user_name'], 'at' => $release['created_at'],
-        ], $this->reportBilling->releasesForBilling($id));
+        ], $releaseRows);
         $replacements = array_values(array_filter($children, static fn (array $child): bool => $child['kind'] === 'replacement'));
         $hasConsumption = array_filter($items, static fn (array $item): bool => BigDecimal::of($item['releasableQuantity'])->isPositive()) !== [];
         $effect = $booked && $row['kind'] !== 'write_off' && $row['external_net_total'] !== null ? BillingCalculator::effect($row, $chain->byId(), $lines) : null;
@@ -2312,12 +2716,17 @@ final readonly class BillingService
             'permissions' => [
                 'correct' => $writable && $booked && $base && $remaining->isPositive(),
                 'cancel' => $writable && $booked && ($base || $isCorrection) && $remaining->isPositive(),
-                'replace' => $writable && $booked && $base && $row['kind'] !== 'progress' && $remaining->isPositive(),
+                // Leistungen aus Aufmaßen gehen nicht unmittelbar auf eine Ersatzrechnung über (Zuordnung erst 5.5.4): Storno mit Freigabe.
+                'replace' => $writable && $booked && $base && $row['kind'] !== 'progress' && $remaining->isPositive() && !$positionConsumption,
                 // Ersatzrechnung zu einem bereits stornierten Beleg nachträglich erfassen.
                 'recordReplacement' => $writable && $booked && $base && $row['kind'] !== 'progress' && $state['key'] === 'cancelled' && $replacements === [],
                 'reverseWriteOff' => $writable && $booked && $row['kind'] === 'write_off' && $row['related_billing_id'] === null && !$reversed && !$closed,
-                // Freigebende Korrekturen an abgeschlossenen Aufträgen nur mit atomarer Ersatzrechnung [E14].
-                'release' => !$closed,
+                // Freigebende Korrekturen an abgeschlossenen Aufträgen heben den Abschluss auf (5.5.3) – nur Administratoren.
+                'release' => !$closed || $admin,
+                'reopensOnRelease' => $closed && $admin,
+                // „Freigegebene Leistungen abrechnen“: Korrektur bzw. Storno mit (netto) freigegebenen Leistungen, offener Auftrag.
+                'rebillReleased' => $writable && $booked && $isCorrection && !$closed && array_filter($releases, static fn (array $release): bool => $release['direction'] === 'release') !== []
+                    && $state['key'] !== 'cancelled',
             ],
         ];
     }

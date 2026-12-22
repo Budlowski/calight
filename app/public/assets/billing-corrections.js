@@ -30,8 +30,9 @@
     ].filter(([, key]) => key in impact.before && (impact.before[key] !== impact.after[key] || key === "invoicedNetTotal"));
     const documents = (impact.documents || []).map((doc) => `<li><strong>${esc(doc.kindLabel)}</strong> über ${esc(money(doc.amount))} netto · Wirkung auf den Erlös ${esc(signed(doc.effect))}</li>`).join("");
     const label = (item) => (impact.transfer ? "Auf die Ersatzrechnung übertragen" : item.direction === "release" ? "Wieder abrechenbar" : "Erneut als abgerechnet belastet");
+    const origin = (item) => item.source || (item.reportNumber ? `Rapport ${item.reportNumber}` : "");
     const items = impact.releasedItems?.length
-      ? `<h3>Leistungen</h3><ul>${impact.releasedItems.map((item) => `<li>${label(item)}: Rapport ${esc(item.reportNumber)} – ${esc(item.description)}, ${esc(B.quantityText(item.quantity))} ${esc(item.unit)} (${esc(money(item.amount))})</li>`).join("")}</ul>
+      ? `<h3>Leistungen</h3><ul>${impact.releasedItems.map((item) => `<li>${label(item)}: ${esc(item.description)}${origin(item) ? ` <span class="muted">(${esc(origin(item))})</span>` : ""}, ${esc(B.quantityText(item.quantity))} ${esc(item.unit)} · ${esc(money(item.amount))}</li>`).join("")}</ul>
         ${impact.transfer ? '<p class="muted">Die Leistungen sind zu keinem Zeitpunkt doppelt zugeordnet oder zwischenzeitlich wieder abrechenbar.</p>' : ""}`
       : '<p class="muted">Leistungsmengen bleiben unverändert abgerechnet; es wird nichts wieder abrechenbar.</p>';
     return `<div class="form-stack billing-impact">
@@ -40,6 +41,7 @@
         <tbody>${rows.map(([text, key]) => `<tr><td>${esc(text)}</td><td class="m-num">${esc(money(impact.before[key]))}</td><td class="m-num">${esc(money(impact.after[key]))}</td></tr>`).join("")}</tbody></table>
       ${impact.remainingCorrectable !== undefined ? `<p>Danach noch korrigierbar: <strong>${esc(money(impact.remainingCorrectable))}</strong></p>` : ""}
       ${items}
+      ${impact.reopensBilling ? '<p class="notice notice-warning">Leistungen werden wieder abrechenbar: Der kaufmännische Abschluss des Auftrags wird aufgehoben. Der operative Status bleibt „Abgeschlossen“.</p>' : ""}
       ${impact.closed ? '<p class="notice notice-warning">Der Auftrag ist kaufmännisch abgeschlossen. Der Abschluss und der Auftragsstatus bleiben unverändert; der Beleg wird als „nach Abschluss erfasst“ gekennzeichnet.</p>' : ""}
     </div>`;
   }
@@ -67,12 +69,13 @@
       number: "Belegnummer des Stornos", date: "Datum des Stornos", amount: "Stornobetrag netto" },
   };
 
+  /** Mit dem Beleg abgerechnete Leistungen (Aufmaßpositionen und Rapportleistungen) mit Eingabe der Freigabemenge. */
   function itemsTable(items) {
     const rows = items.filter((item) => Number(item.releasableQuantity) > 0);
-    if (!rows.length) return '<p class="muted">Mit diesem Beleg sind keine Rapportleistungen abgerechnet.</p>';
-    return `<div class="measurement-table-wrap"><table class="measurement-totals"><thead><tr><th>Rapport</th><th>Leistung</th><th class="m-num">Abgerechnet</th><th class="m-num">Freigeben</th></tr></thead>
-      <tbody>${rows.map((item) => `<tr><td>${esc(item.reportNumber)}</td><td>${esc(item.description)}</td>
-        <td class="m-num">${esc(B.quantityText(item.releasableQuantity))} ${esc(item.unit)}</td>
+    if (!rows.length) return '<p class="muted">Mit diesem Beleg sind keine Leistungen abgerechnet.</p>';
+    return `<div class="measurement-table-wrap"><table class="measurement-totals billing-release-table"><thead><tr><th>Leistung</th><th>Herkunft</th><th class="m-num">Abgerechnet</th><th class="m-num">Freigeben</th></tr></thead>
+      <tbody>${rows.map((item) => `<tr><td>${esc(item.description)}</td><td class="muted">${esc(item.source || (item.reportNumber ? `Rapport ${item.reportNumber}` : ""))}</td>
+        <td class="m-num">${esc(B.quantityText(item.releasableQuantity))} ${esc(item.unit)}<small class="muted">${esc(money(item.releasableAmount))}</small></td>
         <td class="m-num"><input class="billing-release-input" name="release" data-item="${esc(item.itemId)}" data-max="${esc(item.releasableQuantity)}" inputmode="decimal" placeholder="0" aria-label="Menge freigeben"> ${esc(item.unit)}</td></tr>`).join("")}</tbody></table></div>`;
   }
 
@@ -95,7 +98,7 @@
     form.noValidate = true;
     const releaseOption = (value, title, text, disabledReason) => `<label class="check-inline billing-choice-option" data-release-option="${value}">
         <input type="radio" name="releaseMode" value="${value}"${disabledReason ? " disabled" : ""}><span><strong>${title}</strong><small class="muted">${disabledReason ? esc(disabledReason) : text}</small></span></label>`;
-    const noRelease = !consumption ? "Mit diesem Beleg sind keine Rapportleistungen abgerechnet." : !releaseAllowed ? "Nicht möglich: Auftrag kaufmännisch abgeschlossen." : "";
+    const noRelease = !consumption ? "Mit diesem Beleg sind keine Leistungen abgerechnet." : !releaseAllowed ? "Nicht möglich: Auftrag kaufmännisch abgeschlossen (Aufheben nur durch Administratoren)." : "";
     form.innerHTML = `${B.facts([
         ["Ursprungsbeleg", `${esc(billing.kindLabel)} ${esc(billing.externalNumber || billing.number)}<small>vom ${esc(format.date(billing.externalDate))} · ${esc(info.issuerLabel)}</small>`],
         ["Betrag", esc(money(billing.externalNetTotal))],
@@ -112,11 +115,12 @@
         <label><span class="field-label" data-label-amount></span><input name="externalNetTotal" inputmode="decimal" required placeholder="0,00"><small class="muted">Positiv erfassen; die Wirkung ergibt sich aus dem Ursprungsbeleg.</small></label>
         ${B.field("Beleg-PDF (optional)", '<input name="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp">')}
       </div>
-      <fieldset class="billing-choice" data-release-section${isCorrection ? " hidden" : ""}><legend>Leistungen</legend>
-        ${releaseOption("none", "Leistungen bleiben abgerechnet", "z. B. Nachlass, Kulanz, Mängelabzug – nichts wird wieder abrechenbar", "")}
-        ${releaseOption("partial", "Teilmengen freigeben", "z. B. Mengenfehler – Mengen unten wählen; sie werden wieder abrechenbar", noRelease)}
-        ${releaseOption("full", "Alle Leistungen freigeben", "Alle mit diesem Beleg abgerechneten Leistungen werden wieder abrechenbar", noRelease)}
-        ${consumption && !releaseAllowed ? '<p class="notice notice-warning">Der Auftrag ist kaufmännisch abgeschlossen. Leistungen können nur mit „Stornieren und Ersatzrechnung erfassen“ übertragen werden; zum Freigeben bitte die Abrechnung wieder öffnen.</p>' : ""}
+      <fieldset class="billing-choice" data-release-section${isCorrection ? " hidden" : ""}><legend>Leistungen erneut abrechnen?</legend>
+        ${releaseOption("none", "Nein, nur den Betrag korrigieren", "z. B. Kulanz, Nachlass, Mängelabzug – Leistungen bleiben abgerechnet", "")}
+        ${releaseOption("partial", "Bestimmte Leistungen freigeben", "Mengen unten wählen; sie werden wieder abrechenbar", noRelease)}
+        ${releaseOption("full", "Alle zugeordneten Leistungen freigeben", "Alle noch mit diesem Beleg abgerechneten Leistungen werden wieder abrechenbar", noRelease)}
+        ${consumption && !releaseAllowed ? '<p class="notice notice-warning">Der Auftrag ist kaufmännisch abgeschlossen. Leistungen freigeben kann nur ein Administrator (der Abschluss wird dabei aufgehoben). Ein reiner Betragsabzug ist möglich.</p>' : ""}
+        ${consumption && info.permissions.reopensOnRelease ? '<p class="muted" data-reopen-note hidden>Werden Leistungen freigegeben, wird der kaufmännische Abschluss aufgehoben.</p>' : ""}
         <div data-release-items hidden>${itemsTable(info.items)}</div>
       </fieldset>
       <p class="notice" data-transfer-note hidden>${consumption ? "Die bisherigen Leistungszuordnungen werden auf die Ersatzrechnung übertragen." : "Mit diesem Beleg sind keine Rapportleistungen abgerechnet; die Ersatzrechnung wird ohne Leistungszuordnung erfasst."}</p>
@@ -149,8 +153,17 @@
       if (enabled.length === 1) enabled[0].checked = true;
       const release = form.querySelector("[name=releaseMode]:checked")?.value;
       form.querySelector("[data-release-items]").hidden = release !== "partial";
+      const reopenNote = form.querySelector("[data-reopen-note]");
+      if (reopenNote) reopenNote.hidden = !release || release === "none";
+    };
+    // Storno: standardmäßig werden alle noch gebundenen Leistungen wieder abrechenbar (bewusst änderbar).
+    const presetForMode = () => {
+      if (isCorrection || currentMode() !== "cancel") return;
+      const full = form.querySelector("[name=releaseMode][value=full]");
+      if (full && !full.disabled && !form.querySelector("[name=releaseMode]:checked")) full.checked = true;
     };
     form.addEventListener("change", (event) => {
+      if (event.target.name === "mode") presetForMode();
       if (event.target.name === "reasonCode") {
         const preset = info.reasons[event.target.value]?.releaseMode;
         const radio = preset ? form.querySelector(`[name=releaseMode][value=${preset}]`) : null;
@@ -159,6 +172,7 @@
       }
       apply();
     });
+    presetForMode();
     apply();
     Calight.createDialog({
       title: isCorrection ? "Korrektur stornieren" : "Rechnungskorrektur",
@@ -309,8 +323,8 @@
         ${child.state?.label ? `<span class="status-badge status-billing-muted">${esc(child.state.label)}</span>` : ""}<span class="m-num">${esc(money(child.amount))}</span></div>`).join("")}</div>`);
     }
     if (info.releases.length) {
-      parts.push(`<h3>Leistungsmengen</h3><div class="measurement-table-wrap"><table class="measurement-totals"><thead><tr><th>Wirkung</th><th>Rapport</th><th>Leistung</th><th class="m-num">Menge</th><th class="m-num">Betrag</th></tr></thead>
-        <tbody>${info.releases.map((release) => `<tr><td>${esc(release.directionLabel)}</td><td><a href="/work-reports/${encodeURIComponent(release.workReportId)}">${esc(release.workReportNumber)}</a></td>
+      parts.push(`<h3>Leistungsmengen</h3><div class="measurement-table-wrap"><table class="measurement-totals"><thead><tr><th>Wirkung</th><th>Herkunft</th><th>Leistung</th><th class="m-num">Menge</th><th class="m-num">Betrag</th></tr></thead>
+        <tbody>${info.releases.map((release) => `<tr><td>${esc(release.directionLabel)}</td><td>${release.workReportId ? `<a href="/work-reports/${encodeURIComponent(release.workReportId)}">${esc(release.workReportNumber)}</a>` : esc(release.source || "")}</td>
           <td>${esc(release.description || "")}</td><td class="m-num">${esc(B.quantityText(release.quantity))} ${esc(release.unit || "")}</td><td class="m-num">${esc(money(release.amount))}</td></tr>`).join("")}</tbody></table></div>`);
     } else if (["credit", "cancellation"].includes(billing.kind)) {
       parts.push('<p class="muted">Keine Leistungsmengen freigegeben – die Leistungen bleiben abgerechnet.</p>');

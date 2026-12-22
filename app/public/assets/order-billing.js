@@ -91,8 +91,10 @@
   /** Erwarteter Erlös aus Rapporten (Server, unabhängig von Entwurf/Vorbereitung/Rechnung). */
   const reportForecast = () => (data.workReportBilling?.reports?.length ? data.workReportBilling.totals.forecastAmount ?? "0.00" : "0.00");
   /** Auftragsprognose = Vertrags-/Mengenprognose + zusätzliche Rapportleistungen (gleiche Rechnung wie Auftragsübersicht). */
-  const forecast = (t) => ((cents(t.forecastValue) + cents(reportForecast())) / 100).toFixed(2);
-  const forecastNote = (t) => ["Vertrag", nonZero(t.recognizedOverrunValue ?? t.overrunValue) ? "Mehrmengen" : "", nonZero(reportForecast()) ? "Rapporte" : ""].filter(Boolean).join(" + ");
+  // Phase 5.5.3: zentrale Erlösprognose des Servers (abzüglich endgültiger Nachlässe aus Korrekturen).
+  const forecast = (t) => data.forecast?.total ?? ((cents(t.forecastValue) + cents(reportForecast())) / 100).toFixed(2);
+  const forecastNote = (t) => ["Vertrag", nonZero(t.recognizedOverrunValue ?? t.overrunValue) ? "Mehrmengen" : "", nonZero(reportForecast()) ? "Rapporte" : ""].filter(Boolean).join(" + ")
+    + (nonZero(data.forecast?.deductionValue) ? ` − Nachlässe ${money(data.forecast.deductionValue)}` : "");
 
   /** Kaufmännische Aufschlüsselung (Vertragswert, Mehrmengen, Restwert, offene Punkte) – bei Bedarf aufklappbar. */
   function details(s) {
@@ -117,6 +119,8 @@
           ${fact("Aufgemessen", money(t.measuredValue ?? "0"))}
           ${nonZero(t.recognizedOverrunValue) ? fact("Anerkannte Mehrmengen", money(t.recognizedOverrunValue), "im Aufgemessenen enthalten") : ""}
           ${nonZero(t.unclarifiedOverrunValue) ? fact("Ungeklärte Mehrmengen", money(t.unclarifiedOverrunValue), "", "is-warning") : ""}
+          ${s.counts.corrections ? fact("Korrekturen bzw. Stornos", money(s.correctionsNetTotal), [esc(format.count(s.counts.corrections, "Beleg", "Belege")),
+            nonZero(s.reductionNetTotal) ? `davon endgültige Nachlässe ${money(s.reductionNetTotal)}` : "", nonZero(s.releasedNetTotal) ? `wieder abrechenbar ${money(s.releasedNetTotal)}` : ""].filter(Boolean).join(" · ")) : ""}
           ${fact("Restlicher Vertragswert", remaining, nonZero(s.contractOverrunNetTotal) ? `${money(s.contractOverrunNetTotal)} über dem Vertragswert berechnet` : "kein abrechenbarer Betrag")}
         </dl>${open.length ? `<ul class="billing-open-points">${open.join("")}</ul>` : ""}`;
     } else {

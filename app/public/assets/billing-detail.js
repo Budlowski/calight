@@ -31,6 +31,25 @@
   const form = () => root.querySelector("[data-draft]");
 
   // --- Korrekturen (Kontextaktionen am erfassten Beleg) ------------------------
+  /** Neuer Entwurf aus den freigegebenen Leistungen eines Korrekturbelegs; danach zum Entwurf wechseln. */
+  async function rebillDraft(correctionId) {
+    const draft = await B.send(`/api/billings/${encodeURIComponent(correctionId)}/rebill-draft`, {});
+    location.assign(`/billings/${encodeURIComponent(draft.id)}`);
+  }
+  /** Nach einer Korrektur mit Freigabe: auf Wunsch sofort einen Entwurf mit den freigegebenen Leistungen anlegen. */
+  async function afterCorrection(result) {
+    const released = (result?.impact?.releasedItems || []).some((item) => item.direction === "release") && !result.impact.transfer;
+    const correctionId = result?.createdIds?.[0];
+    if (released && correctionId && !billing.order?.billingClosed && await CalightModal.confirm({
+      title: "Freigegebene Leistungen abrechnen?",
+      content: "Die freigegebenen Leistungen sind wieder abrechenbar. Jetzt einen neuen Abrechnungsentwurf mit genau diesen Leistungen anlegen?",
+      confirmLabel: "Entwurf anlegen", cancelLabel: "Später",
+    })) {
+      await rebillDraft(correctionId);
+      return;
+    }
+    await reload("Beleg erfasst.");
+  }
   // Phase 5.3.1: eine Aktion „Rechnungskorrektur“ (Vorgang wird im Dialog gewählt); die Berichtigung von
   // Erfassungsfehlern und seltene Aktionen stehen unter „Weitere Aktionen“.
   function correctionActions() {
@@ -41,6 +60,8 @@
       start ? `<button class="button button-light" type="button" data-correction="${start}" data-icon="${isCorrection ? "x" : "square-pen"}">${isCorrection ? "Korrektur stornieren" : "Rechnungskorrektur"}</button>` : "",
       c.recordReplacement ? '<button class="button button-light" type="button" data-replacement data-icon="file-plus">Ersatzrechnung erfassen</button>' : "",
       c.reverseWriteOff ? '<button class="button button-light" type="button" data-reverse-write-off data-icon="undo-2">Ausbuchung aufheben</button>' : "",
+      // Phase 5.5.3: freigegebene Leistungen über den normalen Ablauf neu abrechnen (neuer Entwurf, nur auf Wunsch).
+      c.rebillReleased ? '<button class="button" type="button" data-rebill-draft data-icon="plus">Freigegebene Leistungen abrechnen</button>' : "",
     ];
   }
   function moreActions() {
@@ -812,7 +833,9 @@
       } else if (target.matches("[data-discard]")) {
         B.discardDialog(billing, { onDone: () => reload("Abrechnung verworfen.").catch(fail) });
       } else if (target.matches("[data-correction]")) {
-        CalightBillingCorrections.correctionDialog(billing, target.dataset.correction, { onDone: () => reload("Beleg erfasst.").catch(fail) });
+        CalightBillingCorrections.correctionDialog(billing, target.dataset.correction, { onDone: (result) => afterCorrection(result).catch(fail) });
+      } else if (target.matches("[data-rebill-draft]")) {
+        await rebillDraft(billing.id);
       } else if (target.matches("[data-replacement]")) {
         CalightBillingCorrections.replacementDialog(billing, { onDone: (result) => location.assign(`/billings/${encodeURIComponent(result.id)}`) });
       } else if (target.matches("[data-reverse-write-off]")) {
