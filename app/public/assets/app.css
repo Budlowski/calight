@@ -3066,7 +3066,7 @@ textarea[data-autogrow] { min-height: var(--control-height); resize: none; overf
 .services-table .col-check, .services-sub .col-check { width: 34px; }
 .services-table .col-date { width: 190px; } .services-table .col-state { width: 210px; }
 .services-table .col-money { width: 118px; } .services-table .col-available { width: 132px; }
-.services-sub .col-pos { width: 96px; } .services-sub .col-qty { width: 110px; } .services-sub .col-input { width: 150px; }
+.services-sub .col-pos { width: 124px; } .services-sub .col-qty { width: 110px; } .services-sub .col-input { width: 150px; }
 .services-sub .col-price { width: 96px; } .services-sub .col-money { width: 108px; }
 .services-group > td { background: var(--status-neutral-bg); }
 .services-proof .services-proof-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -3192,3 +3192,140 @@ textarea[data-autogrow] { min-height: var(--control-height); resize: none; overf
 .assign-picker-list > li + li { border-top: 1px solid var(--hairline); }
 .assign-picker-list label { display: flex; align-items: center; gap: var(--space-2); padding: 8px 10px; cursor: pointer; }
 .assign-picker-list label:hover { background: #edf4f8; }
+
+/* ==========================================================================================================
+   Phase 5.5.2.3: verbindliche Bedienelement-Standards (siehe docs/ui-guidelines.md „Bedienelemente“).
+   Standard: Seiten-/Abschnittsköpfe, Formulare, Such-/Filter-/Werkzeugleisten, Modal-Fuß.
+   Kompakt: ausschließlich Aktionen in Tabellenzeilen und Listeneinträgen.
+   ========================================================================================================== */
+:root {
+    --button-height: var(--control-height);          /* 34 px */
+    --button-font: 14px;
+    --button-padding-x: 12px;
+    --button-gap: 6px;
+    --button-icon: 16px;
+    --button-compact-height: 28px;
+    --button-compact-font: 13px;
+    --button-compact-padding-x: 9px;
+    --button-compact-gap: 5px;
+    --button-compact-icon: 14px;
+    --action-gap: 6px;
+    --chevron-url: url('/assets/icons/lucide/chevron-right.svg');
+}
+/* Standardgröße – gilt auch für Links mit Buttonoptik und für „button-small“ außerhalb von Zeilen. */
+.button, .button-small, a.button {
+    box-sizing: border-box; height: var(--button-height); min-height: var(--button-height); gap: var(--button-gap);
+    padding: 0 var(--button-padding-x); border: 1px solid transparent; border-radius: 4px;
+    font-size: var(--button-font); font-weight: 600; line-height: 1; white-space: nowrap; vertical-align: middle;
+}
+.button-light { border-color: #aeb7c0; }
+.button-danger-light { border-color: #d9aaa5; }
+.button .ui-icon, .button-small .ui-icon { width: var(--button-icon); height: var(--button-icon); flex-basis: var(--button-icon); }
+.button.has-ui-icon { gap: var(--button-gap); }
+/* Kompaktgröße: Zeilen- und Listenaktionen. */
+:is(td, th, li, .offer-detail-row, .billing-row, .measurement-list-row) :is(.button-small, .button),
+.table-action, .button-compact {
+    box-sizing: border-box; height: var(--button-compact-height); min-height: var(--button-compact-height); gap: var(--button-compact-gap);
+    padding: 0 var(--button-compact-padding-x); border-width: 1px; border-radius: 4px;
+    font-size: var(--button-compact-font); font-weight: 600; line-height: 1; white-space: nowrap;
+}
+:is(td, th, li, .offer-detail-row, .billing-row, .measurement-list-row) :is(.button-small, .button) .ui-icon,
+.table-action .ui-icon, .button-compact .ui-icon { width: var(--button-compact-icon); height: var(--button-compact-icon); flex-basis: var(--button-compact-icon); }
+/* Reine Icon-Buttons: 34 × 34 bzw. 28 × 28 in Zeilen; größere Trefferfläche auf Touch-Geräten. */
+.icon-button { box-sizing: border-box; width: var(--button-height); height: var(--button-height); flex: 0 0 var(--button-height); line-height: 1; }
+.icon-button .ui-icon { width: var(--button-icon); height: var(--button-icon); flex-basis: var(--button-icon); }
+:is(td, li, .offer-detail-row) .icon-button { width: var(--button-compact-height); height: var(--button-compact-height); flex-basis: var(--button-compact-height); }
+:is(td, li, .offer-detail-row) .icon-button .ui-icon { width: var(--button-compact-icon); height: var(--button-compact-icon); flex-basis: var(--button-compact-icon); }
+@media (pointer: coarse) { .icon-button, .table-action { position: relative; } .icon-button::after, .table-action::after { position: absolute; inset: -6px; content: ""; } }
+/* Abstände in Aktionsgruppen. */
+:is(.section-actions, .step-section-actions, .order-detail-actions, .billing-line-tools, .measurement-actions, .global-modal footer) { gap: var(--action-gap); }
+/* Eingabefelder: einheitlich 34 px (Textareas behalten die dynamische Höhe). */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([role="switch"]), select {
+    box-sizing: border-box; height: var(--control-height); min-height: var(--control-height); padding-top: 0; padding-bottom: 0; line-height: normal;
+}
+:is(td, li) :is(input:not([type="checkbox"]):not([type="radio"]):not([role="switch"]), select) { height: 30px; min-height: 30px; }
+.billing-lines-edit :is(input:not([type="checkbox"]):not([type="radio"]), select), .services-sub input { height: var(--control-height); min-height: var(--control-height); }
+/* Einheitliche Aufklapp-Chevrons (Iconsystem): geschlossen nach rechts, geöffnet nach unten, eigene Bedienfläche. */
+:is(details.card > summary.section-heading, .purchase-archive > summary, .dash-todo-more > summary)::after {
+    display: inline-block; flex: 0 0 auto; width: 28px; height: 28px; margin-left: auto; content: "";
+    background: var(--muted); -webkit-mask: var(--chevron-url) center / 16px no-repeat; mask: var(--chevron-url) center / 16px no-repeat;
+    transition: transform var(--duration, .15s);
+}
+.dash-todo-more > summary::after { width: 16px; height: 16px; margin-left: 4px; }
+:is(details.card[open] > summary.section-heading, .purchase-archive[open] > summary, .dash-todo-more[open] > summary)::after { content: ""; transform: rotate(90deg); }
+.order-lv-caret::before { width: 16px; height: 16px; vertical-align: -3px; content: ""; background: var(--muted); -webkit-mask: var(--chevron-url) center / 14px no-repeat; mask: var(--chevron-url) center / 14px no-repeat; transform: rotate(90deg); }
+.order-lv-toggle[aria-expanded="false"] .order-lv-caret::before { content: ""; transform: none; }
+details.card > summary.section-heading .section-actions { margin-left: auto; }
+details.card > summary.section-heading:has(.section-actions)::after { margin-left: 0; }
+/* Aktionsmenüs: eine Darstellung für Weitere Aktionen, Auswahloptionen, Kundenaktionen. */
+.context-menu-panel { min-width: 220px; padding: 4px 0; border: 1px solid var(--border); border-radius: 6px; background: #fff; box-shadow: var(--shadow-overlay); }
+.context-menu-panel > a, .context-menu-panel > button { min-height: 34px; gap: 8px; padding: 0 12px; border-bottom: 0; font-size: 14px; font-weight: 500; line-height: 1.3; white-space: nowrap; }
+.context-menu-panel > hr { height: 1px; margin: 4px 0; border: 0; background: var(--hairline); }
+.context-menu-panel .ui-icon { width: 16px; height: 16px; flex-basis: 16px; color: var(--muted); }
+/* Boxen: 16 px Abstand und Innenabstand, auch im Abrechnungsreiter. */
+[data-order-billing] { display: flex; flex-direction: column; gap: var(--section-gap); }
+[data-order-billing] > * { margin: 0; }
+/* Beträge und Zahlen. */
+.m-num, .order-kpi-value, .billing-evidence-total, [data-draft-total] { font-variant-numeric: tabular-nums; }
+.m-num { white-space: nowrap; }
+.order-kpi-hint { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+/* Abrechnungsreiter: Kennzahlen mit aufklappbarer Fußzeile „Berechnungsdetails“ (eine Box). */
+.billing-kpi-box { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel, #fff); }
+.billing-kpi-box > .billing-kpis { border: 0; border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.billing-kpi-details { border-top: 1px solid var(--hairline); }
+.billing-kpi-details > summary { display: flex; align-items: center; gap: var(--space-3); min-height: 34px; padding: 0 var(--space-5); cursor: pointer; list-style: none; font-weight: 600; color: var(--primary); }
+.billing-kpi-details > summary::-webkit-details-marker { display: none; }
+.billing-kpi-details > summary::before { width: 16px; height: 16px; content: ""; background: currentColor; -webkit-mask: var(--chevron-url) center / 14px no-repeat; mask: var(--chevron-url) center / 14px no-repeat; transition: transform var(--duration, .15s); }
+.billing-kpi-details[open] > summary::before { transform: rotate(90deg); }
+.billing-kpi-details-hint { color: var(--muted); font-size: var(--font-small); font-weight: 400; }
+.billing-kpi-details > :not(summary) { margin: 0; padding: var(--space-3) var(--space-5) var(--space-5); }
+.services-sub td:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Gemeinsamer Abrechnungsstand (Aufmaße und Rapporte, Phase 5.5.2.3) – Farben aus den Status-Tokens. */
+:root { --status-orange-bg: #fde9d7; --status-orange-fg: #7a3d0c; }
+.status-stage-pending, .status-stage-none { background-color: var(--status-muted-bg); color: var(--status-muted-fg); }
+.status-stage-billable { background-color: var(--status-info-bg); color: var(--status-info-fg); }
+.status-stage-partly-prepared, .status-stage-prepared { background-color: var(--status-special-bg); color: var(--status-special-fg); }
+.status-stage-partly-billed { background-color: var(--status-orange-bg); color: var(--status-orange-fg); }
+.status-stage-billed { background-color: var(--status-success-bg); color: var(--status-success-fg); }
+/* Gemeinsames Listenraster im Auftrag (Phase 5.5.2.3): Nummer/Bezeichnung · Status · Abrechnungsstand · Netto · Datum · Aktionen. */
+.order-grid-list { display: grid; }
+.order-grid-row { display: grid; grid-template-columns: minmax(0, 1fr) 118px 190px 118px 84px 196px; align-items: center; gap: var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--hairline); }
+.order-grid-row:last-child { border-bottom: 0; }
+.order-grid-row > .offer-detail-main { min-width: 0; }
+.order-grid-row > .offer-detail-main strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order-grid-cell { min-width: 0; }
+.order-grid-row .measurement-billing-state { display: grid; gap: 2px; justify-items: start; }
+.order-grid-row time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.order-grid-actions { display: flex; justify-content: flex-end; gap: var(--action-gap); }
+@media (max-width: 1100px) {
+    .order-grid-row { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: none; }
+    .order-grid-row > .offer-detail-main { grid-column: 1 / -1; }
+    .order-grid-row .m-num { text-align: right; }
+    .order-grid-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
+/* Destruktive Hauptaktion mit etwas größerem Abstand absetzen. */
+.order-detail-actions > .button-danger-light { margin-left: var(--space-4); }
+.billing-period-notice { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
+.billing-period-details > summary { display: inline; color: var(--primary); font-size: var(--font-small); font-weight: 600; cursor: pointer; }
+.billing-period-details[open] { flex-basis: 100%; }
+.billing-period-details ul { margin: 4px 0; padding-left: 18px; font-size: var(--font-small); }
+/* Globale Listen (Phase 5.5.2.3): Bezeichnung flexibel, feste Spalten passend zu Inhalt und Sortiersymbol. */
+.overview-table .cell-title { width: auto; }
+.overview-table .cell-customer { width: 200px; }
+.overview-table .cell-number { width: 150px; }
+.overview-table .cell-date { width: 136px; }
+.overview-table .cell-status { width: 156px; }
+.overview-table .cell-money { width: 136px; }
+.overview-table .status-badge { max-width: none; }
+.overview-table th { overflow: visible; }
+@media (max-width: 1400px) { .overview-table .cell-customer { width: 170px; } .overview-table .cell-date { width: 124px; } }
+.billing-lines-edit td { vertical-align: middle; }
+.billing-notes > summary { display: flex; align-items: center; gap: var(--space-2); list-style: none; cursor: pointer; }
+.billing-notes > summary::-webkit-details-marker { display: none; }
+.billing-notes > summary::before { width: 16px; height: 16px; content: ""; background: var(--muted); -webkit-mask: var(--chevron-url) center / 14px no-repeat; mask: var(--chevron-url) center / 14px no-repeat; transition: transform var(--duration, .15s); }
+.billing-notes[open] > summary::before { transform: rotate(90deg); }
+@media (max-width: 900px) {
+    .services-sub td, .services-table td { overflow-wrap: normal; word-break: normal; hyphens: auto; }
+    .services-sub .services-text, .services-table .services-proof { min-width: 150px; }
+    .services-sub td:nth-child(2) { white-space: normal; }
+}
