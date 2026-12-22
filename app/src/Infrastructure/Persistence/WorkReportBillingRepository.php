@@ -151,7 +151,7 @@ final readonly class WorkReportBillingRepository
     public function openDrafts(string $orderId): array
     {
         $statement = $this->pdo->prepare("SELECT b.id, b.title, b.kind, b.created_at, b.updated_at, (SELECT COUNT(*) FROM billing_lines l WHERE l.billing_id = b.id) AS line_count
-            FROM billings b WHERE b.order_id = :order AND b.status = 'draft' AND b.origin = 'prepared' AND b.kind IN ('invoice', 'partial') ORDER BY b.updated_at DESC");
+            FROM billings b WHERE b.order_id = :order AND b.status = 'draft' AND b.origin = 'prepared' AND b.kind IN ('invoice', 'partial', 'final') ORDER BY b.updated_at DESC");
         $statement->execute(['order' => $orderId]);
         return $statement->fetchAll(PDO::FETCH_ASSOC);
     }

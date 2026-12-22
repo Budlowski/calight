@@ -39,6 +39,7 @@ final readonly class BillingController
             $router->add('GET', '/api/billings/order/{orderId}/quantities', fn (Request $request, array $parameters): Response => Response::json(['data' => $quantities->overview($parameters['orderId'], $this->actor())]));
             $router->add('POST', '/api/billings/order/{orderId}/quantity-decisions', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $quantities->decide($parameters['orderId'], $data, $this->actor()), 201));
             $router->add('POST', '/api/billings/order/{orderId}/quantity-decisions/recognize', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $quantities->recognizeAll($parameters['orderId'], $data, $this->actor()), 201));
+            $router->add('POST', '/api/billings/order/{orderId}/quantity-decisions/omit-remaining', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $quantities->omitRemaining($parameters['orderId'], $data, $this->actor()), 201));
         }
         // Abrechnung aus Aufmaßen (Phase 5.5.2): Dialog „Leistungen abrechnen“ und Übernahme in einen Entwurf.
         $router->add('GET', '/api/billings/order/{orderId}/services', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->service->positionSelection(

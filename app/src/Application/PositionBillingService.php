@@ -7,6 +7,7 @@ namespace App\Application;
 use App\Domain\Billing\PositionBillingState;
 use App\Domain\Calculation\Decimal;
 use App\Domain\Order\OrderValidationException;
+use App\Domain\Order\QuantityLedger;
 use App\Infrastructure\Persistence\PositionBillingRepository;
 use App\Support\Uuid;
 use Brick\Math\BigDecimal;
@@ -66,6 +67,43 @@ final class PositionBillingService
             $progress = [];
         }
         return $context['state']->totals() + ['measurements' => $this->measurementStates($context), 'positions' => $positions, 'progress' => $progress];
+    }
+
+    /**
+     * Offene Restmengen ohne Mindermengenentscheidung (Phase 5.6, Schlussrechnung): Positionen mit noch nicht
+     * ausgeführter Vertragsmenge, ohne Entscheidung oder mit zurückgestellter Entscheidung – gleiche Grundlage wie
+     * die Abschlussprüfung (Kennzeichen „open_undecided“ bzw. „shortfall_pending“). Nur Anzeige; entschieden wird
+     * ausschließlich über die bestehende Mindermengenentscheidung.
+     *
+     * @param array<string,mixed> $actor
+     * @return array{count:int,value:string,positions:list<array<string,mixed>>}
+     */
+    public function remainders(string $orderId, array $actor): array
+    {
+        $state = $this->measurements->quantityState($orderId, $actor);
+        $positions = [];
+        $value = BigDecimal::zero();
+        foreach ($state['progress']['positions'] as $key => $position) {
+            $flags = $position['commercial']['flags'] ?? [];
+            $pending = in_array('shortfall_pending', $flags, true);
+            if (!in_array('open_undecided', $flags, true) && !$pending) {
+                continue;
+            }
+            $open = BigDecimal::of((string) $position['openQuantity']);
+            if (!$open->isPositive()) {
+                continue;
+            }
+            $amount = $open->multipliedBy((string) $position['unitPrice'])->toScale(Decimal::MONEY_SCALE, RoundingMode::HalfUp);
+            $value = $value->plus($amount);
+            $positions[] = [
+                'key' => (string) $key, 'number' => $position['number'], 'shortText' => $position['shortText'], 'unit' => $position['unit'],
+                'unitPrice' => $position['unitPrice'], 'agreedQuantity' => $position['agreedQuantity'],
+                'measuredQuantity' => (string) ($position['commercial']['effectiveQuantity'] ?? $position['measuredQuantity']),
+                'openQuantity' => self::quantity($open), 'value' => Decimal::money($amount), 'pending' => $pending,
+                'token' => QuantityLedger::token($state['ledger'][$key] ?? null, $state['lastMeasurementId']),
+            ];
+        }
+        return ['count' => count($positions), 'value' => Decimal::money($value), 'positions' => $positions];
     }
 
     /**

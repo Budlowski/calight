@@ -185,6 +185,70 @@ final readonly class QuantityDecisionService
         return ['dryRun' => $dryRun] + ($dryRun ? ['impact' => $result['impact']] : $result);
     }
 
+    /**
+     * Sammelaktion „Restmengen als entfallen bestätigen“ (Phase 5.6, aus der Schlussrechnung): je Position die
+     * ganze offene Restmenge über die bestehende Mindermengenentscheidung – „Rest entfällt“ bei teilweise
+     * ausgeführten, „Position entfällt“ bei nicht ausgeführten Positionen. Begründung Pflicht, Prüfwert je
+     * Position. Die Entscheidung wird mit der ausdrücklichen Bestätigung sofort wirksam und ist unabhängig von
+     * Entwürfen (Vorschau, Entwurf oder dessen Löschung legen nichts fest); sie bleibt über „Wird noch
+     * ausgeführt“ jederzeit aufhebbar.
+     *
+     * @param array<string,mixed> $input items [{key, token}], reasonText, dryRun
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function omitRemaining(string $orderId, array $input, array $actor): array
+    {
+        $this->requireWrite($actor);
+        $dryRun = filter_var($input['dryRun'] ?? false, FILTER_VALIDATE_BOOL);
+        $items = is_array($input['items'] ?? null) && array_is_list($input['items']) ? $input['items'] : [];
+        if ($items === []) {
+            throw new OrderValidationException(['Bitte mindestens eine Position mit offener Restmenge auswählen.']);
+        }
+        if (count($items) > self::MAX_BULK) {
+            throw new OrderValidationException(['Es können höchstens ' . self::MAX_BULK . ' Positionen auf einmal entschieden werden.']);
+        }
+        $reason = $this->text($input['reasonText'] ?? '', 500);
+        if ($reason === '') {
+            throw new OrderValidationException(['Bitte begründen, warum die Restmengen entfallen.']);
+        }
+        $result = [];
+        $this->transaction(function () use ($orderId, $items, $reason, $actor, &$result): void {
+            $before = $this->measurements->quantityState($orderId, $actor);
+            $billingBefore = $this->positionBilling?->context($orderId, $actor)['state']->totals();
+            $state = $before;
+            $now = Clock::now();
+            $keys = [];
+            $rows = [];
+            $ids = [];
+            foreach ($items as $index => $item) {
+                $key = is_array($item) ? trim((string) ($item['key'] ?? '')) : '';
+                if ($key === '' || isset($keys[$key])) {
+                    throw new OrderValidationException(['Auswahl ' . ($index + 1) . ': Position fehlt oder ist doppelt ausgewählt.']);
+                }
+                $keys[$key] = true;
+                $position = $state['positions'][$key] ?? null;
+                $entry = $state['ledger'][$key] ?? null;
+                // Noch nicht entschiedene Restmenge (offen abzüglich bereits entfallener Menge).
+                $open = BigDecimal::of((string) ($entry['remainingQuantity'] ?? $this->positive((string) ($position['agreedQuantity'] ?? '0'))));
+                if ($position !== null && !$open->isPositive()) {
+                    throw new OrderValidationException(['Pos. ' . $position['number'] . ' hat keine offene Restmenge (mehr). Bitte neu laden.']);
+                }
+                $measured = BigDecimal::of((string) ($entry['effectiveQuantity'] ?? '0'));
+                $decision = $measured->isPositive() ? 'omitted' : 'position_omitted';
+                $rows[] = ['key' => $key, 'number' => $position['number'] ?? '', 'shortText' => $position['shortText'] ?? '', 'unit' => $position['unit'] ?? '',
+                    'quantity' => $this->quantityText($open), 'decision' => $decision,
+                    'amount' => Decimal::money($open->multipliedBy((string) ($position['unitPrice'] ?? '0')))];
+                $ids[] = $this->apply($state, ['key' => $key, 'kind' => 'shortfall', 'decision' => $decision, 'quantity' => $this->quantityText($open),
+                    'reasonText' => $reason, 'token' => is_array($item) ? ($item['token'] ?? null) : null], $actor, $now, true);
+                $state = $this->measurements->quantityState($orderId, $actor);
+            }
+            $this->guardConsumption($orderId, $actor, $billingBefore);
+            $result = ['impact' => $this->impact($before, $state, array_keys($keys)) + ['rows' => $rows], 'createdIds' => $ids];
+        }, $dryRun);
+        return ['dryRun' => $dryRun] + ($dryRun ? ['impact' => $result['impact']] : $result);
+    }
+
     // -------------------------------------------------------------------------
 
     /**

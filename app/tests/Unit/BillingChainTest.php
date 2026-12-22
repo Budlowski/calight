@@ -131,4 +131,32 @@ final class BillingChainTest extends TestCase
         $this->assertSame(['0.000', '6.000'], [$state['availableQuantity'], $state['waivedQuantity']]);
         $this->assertSame('waived', WorkReportBillingState::report('processed', [$state])['status']);
     }
+
+    /**
+     * Phase 5.6: Schlussrechnung im Modus „remaining“ – 10.000 € Leistung, 4.000 € Abschlag, 6.000 € Schlussrechnung:
+     * abgerechnet 10.000 €, Leistung 10.000 €, kein offener Abschlag; die Verrechnung ist weder Nachlass noch Verzicht.
+     * Storno der Schlussrechnung gibt den Abschlag wieder zur Verrechnung frei.
+     */
+    public function testFinalInvoiceDeductsProgressOnce(): void
+    {
+        $contract = ['original' => '10000.00', 'addenda' => []];
+        $progress = self::billing('p', 'progress', '4000.00');
+        $final = ['final_mode' => 'remaining'] + self::billing('f', 'final', '6000.00');
+        $lines = [self::line('p', 'progress_amount', '4000.00'), self::line('f', 'position', '10000.00'), self::line('f', 'progress_deduction', '-4000.00')];
+        $before = BillingCalculator::orderSummary($contract, [$progress], [$lines[0]], self::STATE);
+        $this->assertSame(['4000.00', '4000.00', '0.00', '6000.00'], [$before['invoicedNetTotal'], $before['openProgressNetTotal'], $before['billedPerformanceNetTotal'], $before['remainingContractNetTotal']],
+            'Abschlag: Erlös ohne Leistung; der Restwert sinkt, die abgerechnete Leistung nicht.');
+        $summary = BillingCalculator::orderSummary($contract, [$progress, $final], $lines, self::STATE);
+        $this->assertSame(['10000.00', '10000.00', '4000.00', '0.00', '0.00', '0.00', '0.00'], [$summary['invoicedNetTotal'], $summary['billedPerformanceNetTotal'], $summary['progressNetTotal'],
+            $summary['openProgressNetTotal'], $summary['reductionNetTotal'], $summary['waivedNetTotal'], $summary['remainingContractNetTotal']]);
+        $this->assertSame(0, $summary['counts']['unassigned'] + $summary['counts']['difference'], 'Verrechnung ist keine Differenz und keine fehlende Zuordnung.');
+        // Storno der Schlussrechnung: Abschlag wieder offen, Erlös nur noch der Abschlag.
+        $cancel = self::billing('s', 'cancellation', '6000.00', 'f');
+        $cancelled = BillingCalculator::orderSummary($contract, [$progress, $final, $cancel], [...$lines, self::line('s', 'amount_correction', '6000.00')], self::STATE);
+        $this->assertSame(['4000.00', '4000.00'], [$cancelled['invoicedNetTotal'], $cancelled['openProgressNetTotal']]);
+        // Altbestand im Modus „total“: Rechnungsbetrag enthält den Abschlag, er zählt nur einmal.
+        $total = ['final_mode' => 'total', 'external_net_total' => '10000.00'] + $final;
+        $legacy = BillingCalculator::orderSummary($contract, [$progress, $total], $lines, self::STATE);
+        $this->assertSame(['10000.00', '0.00'], [$legacy['invoicedNetTotal'], $legacy['openProgressNetTotal']]);
+    }
 }

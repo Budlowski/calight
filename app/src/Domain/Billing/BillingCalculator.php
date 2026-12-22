@@ -249,7 +249,8 @@ final class BillingCalculator
                 if (in_array($line['line_kind'], self::PERFORMANCE_LINES, true)
                     || ($line['line_kind'] === 'amount_correction' && ($line['target_source_type'] ?? null) !== null)) {
                     $performance = $performance->plus((string) $line['line_total']);
-                } elseif ($line['line_kind'] === 'progress_deduction') {
+                } elseif ($line['line_kind'] === 'progress_deduction' && !$cancelled) {
+                    // Phase 5.6: Abzüge einer stornierten Schlussrechnung geben den Abschlag wieder zur Verrechnung frei.
                     $deducted = $deducted->plus(BigDecimal::of((string) $line['line_total'])->abs());
                 }
             }
