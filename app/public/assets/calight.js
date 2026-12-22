@@ -223,7 +223,7 @@
 
   // Standardablauf für Neuanlage-Dialoge: Validierung, Doppelklickschutz,
   // Fehlermeldung im Dialog und Warnung bei ungespeicherten Eingaben.
-  function createDialog({ title, form, submitLabel, discardMessage, initialFocus, submit, extraActions = [], wide = false }) {
+  function createDialog({ title, form, submitLabel, discardMessage, initialFocus, submit, extraActions = [], wide = false, size = null }) {
     const error = form.querySelector("[data-dialog-error]");
     let dirty = false;
     let saving = false;
@@ -255,6 +255,7 @@
       confirmClose: { isDirty: () => dirty, message: discardMessage },
       initialFocus,
       wide,
+      size,
       actions: [
         { label: "Abbrechen", value: null },
         ...extraActions.map((action) => ({ ...action, onClick: () => action.onClick(run) })),
@@ -664,6 +665,12 @@
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     document.addEventListener("input", (event) => { if (event.target.matches?.("textarea[data-autogrow]")) autosizeOne(event.target); });
     document.addEventListener("toggle", (event) => autosize(event.target), true);
+    // Einheitliche Bereichsköpfe (Phase 5.5.2.2): Klicks in den Aktionsbereich eines aufklappbaren Kopfes
+    // (auch zwischen den Schaltflächen) klappen den Bereich nicht auf oder zu.
+    document.addEventListener("click", (event) => {
+      const area = event.target.closest?.("summary :is(.section-actions, .step-section-actions)");
+      if (area && !event.target.closest("a, button, input, select, textarea, label, summary:not(:has(.section-actions, .step-section-actions))")) event.preventDefault();
+    });
     let resizeFrame = 0;
     window.addEventListener("resize", () => { cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(() => autosize()); });
   }

@@ -418,9 +418,12 @@
     box.className = "suggest-select partner-picker";
     box.innerHTML = `<input type="search" autocomplete="off" placeholder="${Calight.esc(placeholder || `${noun.numberLabel}, Name, Ort, E-Mail oder Telefon …`)}">`
       + '<button class="suggest-clear" type="button" aria-label="Auswahl leeren" title="Auswahl leeren" hidden>×</button><div class="suggest-results" hidden></div>';
-    const actions = document.createElement("div");
-    actions.className = "partner-picker-actions";
+    // Kundenaktionen (anlegen, zuordnen) als „+“-Menü direkt neben dem Feld.
+    const actions = document.createElement("details");
+    actions.className = "context-menu partner-picker-actions";
     actions.hidden = true;
+    const row = document.createElement("div");
+    row.className = "partner-picker-row";
     const input = box.querySelector("input");
     const clear = box.querySelector(".suggest-clear");
     const required = select.required;
@@ -429,7 +432,8 @@
     select.classList.add("visually-hidden");
     select.tabIndex = -1;
     select.setAttribute("aria-hidden", "true");
-    select.after(box, actions);
+    row.append(box, actions);
+    select.after(row);
     const fieldLabel = select.closest("label");
     if (fieldLabel) {
       input.id = `partner-picker-${Math.random().toString(36).slice(2)}`;
@@ -480,10 +484,11 @@
     };
     capabilities(purpose).then((caps) => {
       const buttons = [];
-      if (caps.create) buttons.push(`<button class="button button-light button-small" type="button" data-partner-create data-icon="plus">${noun.one} anlegen</button>`);
-      if (caps.assign) buttons.push(`<button class="button button-light button-small" type="button" data-partner-assign data-icon="user-check">Vorhandenen Kontakt als ${noun.one} führen</button>`);
-      actions.innerHTML = buttons.join("");
+      if (caps.create) buttons.push(`<button type="button" data-partner-create data-icon="plus">${noun.one} anlegen</button>`);
+      if (caps.assign) buttons.push(`<button type="button" data-partner-assign data-icon="user-check">Vorhandenen Kontakt als ${noun.one} führen</button>`);
+      actions.innerHTML = buttons.length ? `<summary class="icon-button" data-icon="plus" title="${noun.one} anlegen oder zuordnen" aria-label="${noun.one} anlegen oder zuordnen"></summary><div class="context-menu-panel">${buttons.join("")}</div>` : "";
       actions.hidden = buttons.length === 0 || select.disabled;
+      actions.addEventListener("click", (event) => { if (event.target.closest(".context-menu-panel button")) actions.open = false; });
       actions.querySelector("[data-partner-create]")?.addEventListener("click", () => run(() => createPartnerDialog(type, select.value ? "" : input.value.trim(), caps)));
       actions.querySelector("[data-partner-assign]")?.addEventListener("click", () => run(() => assignRoleDialog(type)));
     });
