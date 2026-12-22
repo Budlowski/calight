@@ -40,6 +40,11 @@
             icon.setAttribute('aria-hidden', 'true');
             element.prepend(icon);
             element.classList.add('has-ui-icon');
+            // Auf schmalen Bildschirmen zeigen Kopf-Buttons nur das Icon; der Tooltip nennt die Aktion.
+            if (element.classList.contains('button') && !element.title) {
+                const label = element.textContent.trim().replace(/\s+/g, ' ');
+                if (label) element.title = label;
+            }
         });
     };
 
