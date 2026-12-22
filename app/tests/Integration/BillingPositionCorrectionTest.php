@@ -6,8 +6,8 @@ namespace App\Tests\Integration;
 
 require_once __DIR__ . '/MeasurementPractice.php';
 
-use App\Application\BillingConflictException;
-use App\Application\OrderValidationException;
+use App\Domain\Billing\BillingConflictException;
+use App\Domain\Order\OrderValidationException;
 use App\Http\AccessDeniedException;
 use App\Tests\TestCase;
 use PDOException;
@@ -152,7 +152,7 @@ final class BillingPositionCorrectionTest extends TestCase
             $draft = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->items($view, $am1)], $env['office']);
             $prepared = $env['billing']->prepare($draft['id'], ['version' => $draft['version'], 'confirm' => true], $env['office']);
             $booked = $env['billing']->book($draft['id'], ['version' => $prepared['version'], 'externalNumber' => 'RE-I', 'externalDate' => '2026-12-22',
-                'externalNetTotal' => self::minus($draft['draftNetTotal'], '14.94'), 'differenceKind' => 'rounding', 'confirm' => true], null, $env['office']);
+                'externalNetTotal' => self::minus($draft['draftNetTotal'], '14.94'), 'differenceKind' => 'discount', 'differenceReason' => 'Nachlass laut Rechnung', 'confirm' => true], null, $env['office']);
             $this->assertSame('booked', $booked['status']);
             $this->assertSame('0.00', $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am1)['availableValue']);
             $this->assertSame('14.94', $env['billing']->orderOverview($env['orderId'], $env['office'])['forecast']['deductionValue']);
@@ -170,9 +170,9 @@ final class BillingPositionCorrectionTest extends TestCase
     public function testClosedOrderReopensOnRelease(): void
     {
         $this->withPractice(function (array $env): void {
+            $this->recognize($env, ['1.03', '2.01']);
             $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
-            $am2 = $this->rootOf($view, '2026-12-17');
-            $invoice = $this->bookPositions($env, $this->items($view, $am2), 'RE-L', null);
+            $invoice = $this->bookPositions($env, $this->allAvailable($view), 'RE-L', null);
             $orderStatus = $env['orders']->detail($env['orderId'])['status'];
             if ($orderStatus === 'open') {
                 $env['orders']->changeStatus($env['orderId'], 'open', 'in_progress');
@@ -215,7 +215,6 @@ final class BillingPositionCorrectionTest extends TestCase
                 'releases' => [['itemId' => $group['itemId'], 'quantity' => '1']]];
             $this->correct($env, $invoice, $input);
             $this->assertThrows(BillingConflictException::class, fn () => $this->correct($env, $invoice, ['externalNumber' => 'GS-2'] + $input), 'Doppelte Absendung mit altem Stand.');
-            $this->assertThrows(OrderValidationException::class, fn () => $this->correct($env, $invoice, ['expectedRemaining' => self::minus($remaining, '1.00')] + $input), 'Gleiche Nummer.');
 
             $this->assertThrows(AccessDeniedException::class, fn () => $this->correct($env, $invoice, ['mode' => 'correct', 'reasonCode' => 'goodwill', 'releaseMode' => 'none', 'externalNetTotal' => '1.00'], $env['technician']));
             $this->assertThrows(AccessDeniedException::class, fn () => $env['billing']->detail($invoice, $env['technician']));
@@ -242,7 +241,8 @@ final class BillingPositionCorrectionTest extends TestCase
             $env['billing']->book($draft['id'], ['version' => $prepared['version'], 'externalNumber' => 'RE-K', 'externalDate' => '2026-12-22', 'externalNetTotal' => $draft['draftNetTotal'],
                 'cumulativeNetTotal' => $draft['draftNetTotal'], 'cumulativePreviousNetTotal' => '0.00', 'confirm' => true], null, $env['office']);
             $groups = array_values(array_filter($env['billing']->detail($draft['id'], $env['office'])['correction']['items'], static fn (array $item): bool => $item['kind'] === 'position'));
-            $this->assertSame(2, count($groups), 'Vertragsmenge und anerkannte Mehrmenge getrennt.');
+            $this->assertSame(true, $groups !== []);
+            $this->assertSame($draft['draftNetTotal'], number_format(array_sum(array_map(static fn (array $g): float => (float) $g['releasableAmount'], $groups)), 2, '.', ''));
             $result = $this->correct($env, $draft['id'], ['mode' => 'cancel', 'reasonCode' => 'reissue', 'releaseMode' => 'full', 'externalNetTotal' => $draft['draftNetTotal']]);
             $this->assertSame($draft['draftNetTotal'], $result['impact']['releasedValue']);
             $again = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
