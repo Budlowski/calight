@@ -3453,3 +3453,22 @@ label.button { display: inline-flex; flex-wrap: nowrap; align-items: center; jus
 label.button > input[type=file] { display: none; }
 /* Aktionsspalte in Listen (z. B. „Abrechnen“ in der Aufmaßübersicht) */
 td.cell-action, th.cell-action { width: 1%; white-space: nowrap; text-align: right; }
+/* Übernahme in einen bestehenden Entwurf (Phase 5.5.4): eigener Stand „Im Entwurf“, ruhige Abschlusssummen. */
+.status-stage-in-draft { background-color: var(--status-neutral-bg); color: var(--ink-soft); }
+.global-modal.is-size-select .services-search { width: min(440px, 100%); }
+.services-footer-fields:empty { display: none; }
+.services-footer-fields:empty + .services-summary { grid-column: 1 / -1; }
+.services-summary { justify-content: space-between; }
+.services-summary-counts { margin-right: auto; }
+.services-totals { gap: 0; }
+.services-totals > div { padding: 0 var(--space-4); }
+.services-totals > div + div { border-left: 1px solid var(--hairline); }
+.services-totals > div:last-child { padding-right: 0; }
+.services-totals > div:last-child dd { color: var(--primary); }
+/* Herleitung der Erlösprognose (Phase 5.5.4): kompakte Rechenliste in den Berechnungsdetails. */
+.billing-forecast { width: min(560px, 100%); margin-top: var(--space-4); border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.billing-forecast caption { text-align: left; font-weight: 600; padding-bottom: var(--space-2); }
+.billing-forecast th { text-align: left; font-weight: 400; padding: 3px var(--space-3) 3px 0; }
+.billing-forecast th small { display: block; color: var(--muted); font-size: var(--font-small); }
+.billing-forecast td { padding: 3px 0; white-space: nowrap; vertical-align: top; }
+.billing-forecast tfoot th, .billing-forecast tfoot td { font-weight: 700; border-top: 1px solid var(--border); padding-top: var(--space-2); }

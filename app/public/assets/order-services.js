@@ -64,6 +64,7 @@
       busy: false,
       position: options.position || "",
       query: "",
+      showOwn: false,
       confirm: null,
     };
     // Phase 5.5.4: dieselbe Auswahl ordnet Leistungen einer erfassten Rechnung nachträglich zu (kein neuer Beleg).
@@ -86,23 +87,37 @@
     const matches = (...texts) => !ui.query || texts.join(" ").toLocaleLowerCase("de").includes(ui.query.toLocaleLowerCase("de"));
     const measurementFound = (measurement) => matches(measurement.number, measurement.title || "", ...measurement.segments.map((segment) => model.positions.get(segment.key)?.description || ""));
     const reportFound = (report) => matches(report.number, report.title || "", ...report.items.map((item) => item.description || ""));
-    const measurementVisible = (measurement) => measurementFound(measurement) && (ui.showDone || measurementOpen(measurement) || measurementClarify(measurement) || inOwnMeasurement(measurement));
+    const measurementVisible = (measurement) => measurementFound(measurement) && (ownState(measurement) === "full" ? ui.showOwn : ui.showDone || measurementOpen(measurement) || measurementClarify(measurement));
     const reportOpen = (report) => report.items.some((item) => model.itemFree(item) > 0n);
-    const reportVisible = (report) => reportFound(report) && (ui.showDone || reportOpen(report) || report.status !== "processed" || inOwnReport(report));
-    const hiddenCount = () => model.measurements.filter((entry) => measurementFound(entry) && !measurementVisible(entry)).length
-      + model.reports.filter((entry) => reportFound(entry) && !reportVisible(entry)).length;
+    const reportVisible = (report) => reportFound(report) && (ownState(report) === "full" ? ui.showOwn : ui.showDone || reportOpen(report) || report.status !== "processed");
+    const hiddenCount = () => model.measurements.filter((entry) => measurementFound(entry) && ownState(entry) !== "full" && !measurementVisible(entry)).length
+      + model.reports.filter((entry) => reportFound(entry) && ownState(entry) !== "full" && !reportVisible(entry)).length;
+    const ownCount = () => [...model.measurements, ...model.reports].filter((entry) => ownState(entry) === "full").length;
 
     // --- Hinweise je Nachweis ------------------------------------------------------------------------
     const draftLinks = (drafts) => drafts.map((draft) => `<a class="services-in-draft" href="/billings/${encodeURIComponent(draft.id)}" title="${esc(`${draft.title || "Entwurf"} · ${draft.kindLabel} · ${format.dateTime(draft.updatedAt || draft.createdAt)}`)}">In Entwurf enthalten</a>`).join(" ");
     const stageBadge = (stage) => `<span class="status-badge status-stage-${esc(stage.key)}"${stage.detail ? ` title="${esc(stage.detail)}"` : ""}>${esc(stage.label)}</span>`;
-    const measurementState = (measurement) => `${stageBadge(M.billingStage({ billable: measurement.billableValue ?? measurement.netTotal, billed: measurement.billedValue, reserved: measurement.reservedValue, available: measurement.availableValue }))}${(measurement.hints ?? [])
-      .filter((hint) => hint.key === "clarification" || hint.key === "overbilled").map((hint) => `<small class="measurement-billing-hint is-${esc(hint.key)}">${esc(hint.label)}</small>`).join("")}${draftLinks(model.draftsWithMeasurement(measurement))}${ownMark(inOwnMeasurement(measurement))}`;
+    const measurementState = (measurement) => ownState(measurement) === "full" ? ownBadge : `${stageBadge(M.billingStage({ billable: measurement.billableValue ?? measurement.netTotal, billed: measurement.billedValue, reserved: measurement.reservedValue, available: measurement.availableValue }))}${(measurement.hints ?? [])
+      .filter((hint) => hint.key === "clarification" || hint.key === "overbilled").map((hint) => `<small class="measurement-billing-hint is-${esc(hint.key)}">${esc(hint.label)}</small>`).join("")}${draftLinks(model.draftsWithMeasurement(measurement))}${ownMark(ownState(measurement))}`;
     // Inhalt des geöffneten Entwurfs (Editor): eigene Kennzeichnung, nicht „abgerechnet“ oder „reserviert“ (21).
     const ownDraft = () => (model.editor ? model.drafts.find((draft) => draft.id === options.billingId) : null);
-    const inOwnMeasurement = (measurement) => model.editor && measurement.segments.some((segment) => Number(segment.inDraft || 0) > 0);
-    const inOwnReport = (report) => model.editor && report.items.some((item) => item.id in (ownDraft()?.reportItems ?? {}));
-    const ownMark = (flag) => (flag ? '<small class="services-own-draft">Im Entwurf enthalten</small>' : "");
-    const reportState = (report) => `${stageBadge(M.billingStage({ ready: report.status === "processed", billable: report.billableAmount ?? report.evaluatedAmount, billed: report.billedAmount, reserved: report.reservedAmount, available: report.availableAmount }))}${report.status === "processed" ? "" : '<small class="muted">Bewertung ausstehend</small>'}${draftLinks(model.draftsWithReport(report))}${ownMark(inOwnReport(report))}`;
+    // Phase 5.5.4: Übernahme in genau diesen Entwurf. „Im Entwurf“ und „Noch verfügbar“ werden aus denselben
+    // Segment- und Positionswerten berechnet wie die aufgeklappten Zeilen (Hauptzeile = Summe der Positionen).
+    // Die globale Verfügbarkeit bleibt unverändert; Entwürfe reservieren nichts.
+    const editorCols = model.editor && !allocate;
+    const span = editorCols ? 8 : 7;
+    const ownItemUnits = (item) => M.qty(String(ownDraft()?.reportItems?.[item.id] ?? item.availableQuantity ?? "0"));
+    const draftValue = (entry) => (entry.items
+      ? entry.items.filter((item) => item.id in (ownDraft()?.reportItems ?? {})).reduce((total, item) => total + model.itemValue(item, ownItemUnits(item)), 0n)
+      : entry.segments.reduce((total, segment) => total + model.segmentValue(segment, M.qty(segment.inDraft ?? "0")), 0n));
+    const freeValue = (entry) => (entry.items ? model.reportAvailableValue(entry) : model.segmentAvailableValue(entry));
+    const ownState = (entry) => {
+      const inDraft = editorCols ? draftValue(entry) : 0n;
+      return inDraft <= 0n ? "" : freeValue(entry) > 0n ? "partial" : "full";
+    };
+    const ownMark = (state) => (state === "partial" ? '<small class="services-own-draft">Teilweise im Entwurf</small>' : "");
+    const ownBadge = '<span class="status-badge status-stage-in-draft">Im Entwurf</span>';
+    const reportState = (report) => ownState(report) === "full" ? ownBadge : `${stageBadge(M.billingStage({ ready: report.status === "processed", billable: report.billableAmount ?? report.evaluatedAmount, billed: report.billedAmount, reserved: report.reservedAmount, available: report.availableAmount }))}${report.status === "processed" ? "" : '<small class="muted">Bewertung ausstehend</small>'}${draftLinks(model.draftsWithReport(report))}${ownMark(ownState(report))}`;
     const selectedNote = (selectedCents, tri) => (tri.state === "some" ? `<small class="services-selected">ausgewählt ${esc(euro(selectedCents))}</small>` : "");
 
     // --- Untertabellen (Positionen eines Nachweises) -------------------------------------------------
@@ -160,6 +175,7 @@
         <td class="m-num col-opt">${esc(format.money(totals[0]))}</td>
         <td class="m-num col-opt">${esc(moneyOrDash(totals[1]))}</td>
         <td class="m-num col-opt">${esc(moneyOrDash(totals[2]))}</td>
+        ${editorCols ? `<td class="m-num col-opt">${esc(moneyOrDash(totals[4]))}</td>` : ""}
         <td class="m-num"><strong>${esc(format.money(totals[3]))}</strong>${selectedNote(selected, tri)}</td>
       </tr>`;
     };
@@ -167,25 +183,31 @@
       const hasRows = measurement.segments.length > 0 || measurement.notes.length > 0;
       const rows = [proofRow({ id: measurement.id, kind: "measurement", number: measurement.number, title: measurement.title, href: `/measurements/${encodeURIComponent(measurement.id)}`,
         dates: period(measurement.serviceFrom, measurement.serviceTo) || format.date(measurement.date), state: measurementState(measurement),
-        totals: [measurement.netTotal, measurement.billedValue, measurement.reservedValue, measurement.availableValue], tri: model.measurementCheck(measurement),
+        totals: rowTotals(measurement), tri: model.measurementCheck(measurement),
         selected: model.measurementSelected(measurement), hasRows })];
-      if (hasRows && ui.open.has(measurement.id)) rows.push(`<tr class="services-detail"><td></td><td colspan="7">${subtable("Pos.", measurement.segments.map(segmentRow).join("") + measurement.notes.map(noteRow).join(""))}</td></tr>`);
+      if (hasRows && ui.open.has(measurement.id)) rows.push(`<tr class="services-detail"><td></td><td colspan="${span}">${subtable("Pos.", measurement.segments.map(segmentRow).join("") + measurement.notes.map(noteRow).join(""))}</td></tr>`);
       return rows.join("");
     };
     const reportRows = (report) => {
       const rows = [proofRow({ id: report.id, kind: "report", number: report.number, title: report.title, href: `/work-reports/${encodeURIComponent(report.id)}`,
         dates: period(report.workDate, report.workDateTo), state: reportState(report),
-        totals: [report.evaluatedAmount, report.billedAmount, report.reservedAmount, report.availableAmount], tri: model.reportCheck(report),
+        totals: rowTotals(report), tri: model.reportCheck(report),
         selected: model.reportSelected(report), hasRows: report.items.length > 0 })];
-      if (report.items.length && ui.open.has(report.id)) rows.push(`<tr class="services-detail"><td></td><td colspan="7">${subtable("Abrechnung", report.items.map(itemRow).join(""))}</td></tr>`);
+      if (report.items.length && ui.open.has(report.id)) rows.push(`<tr class="services-detail"><td></td><td colspan="${span}">${subtable("Abrechnung", report.items.map(itemRow).join(""))}</td></tr>`);
       return rows.join("");
     };
-    const totalsOf = (list, keys) => keys.map((key) => M.moneyText(list.reduce((total, entry) => total + M.cents(entry[key] ?? "0"), 0n)));
+    /** [Gesamt, Abgerechnet, Reserviert, Verfügbar, Im Entwurf] – im Entwurfseditor „Verfügbar“ = noch in diesen Entwurf übernehmbar. */
+    const rowTotals = (entry) => {
+      const base = entry.items ? [entry.evaluatedAmount, entry.billedAmount, entry.reservedAmount, entry.availableAmount] : [entry.netTotal, entry.billedValue, entry.reservedValue, entry.availableValue];
+      if (!editorCols) return [...base, "0.00"];
+      return [base[0], base[1], base[2], M.moneyText(freeValue(entry)), M.moneyText(draftValue(entry))];
+    };
+    const totalsOf = (list) => [0, 1, 2, 3, 4].map((index) => M.moneyText(list.reduce((total, entry) => total + M.cents(rowTotals(entry)[index] ?? "0"), 0n)));
     const groupRow = (id, label, list, totals) => `<tr class="services-group">
         <td>${check(`data-services-group="${id}"`, model.groupCheck(id), `Alle verfügbaren ${label} auswählen`)}</td>
         <td colspan="3">${toggle(`group:${id}`, !ui.closed.has(id), `${label} ein- oder ausklappen`)}<strong>${esc(label)} (${list.length})</strong></td>
         <td class="m-num col-opt">${esc(format.money(totals[0]))}</td><td class="m-num col-opt">${esc(moneyOrDash(totals[1]))}</td><td class="m-num col-opt">${esc(moneyOrDash(totals[2]))}</td>
-        <td class="m-num"><strong>${esc(format.money(totals[3]))}</strong></td></tr>`;
+        ${editorCols ? `<td class="m-num col-opt">${esc(moneyOrDash(totals[4]))}</td>` : ""}<td class="m-num"><strong>${esc(format.money(totals[3]))}</strong></td></tr>`;
 
     /** Auswahlhilfe „nach Leistungsverzeichnis“: Positionen je Preisgrundlage, ältere Aufmaßanteile zuerst. */
     const allSegments = () => model.measurements.flatMap((measurement) => measurement.segments);
@@ -242,24 +264,24 @@
       }
       const rows = [];
       if (model.measurements.length) {
-        rows.push(groupRow("measurements", "Aufmaße", measurements, totalsOf(measurements, ["netTotal", "billedValue", "reservedValue", "availableValue"])));
+        rows.push(groupRow("measurements", "Aufmaße", measurements, totalsOf(measurements)));
         if (!ui.closed.has("measurements")) {
-          if (ui.lv) rows.push(`<tr class="services-detail"><td></td><td colspan="7">${subtable("Pos.", lvRows())}</td></tr>`);
+          if (ui.lv) rows.push(`<tr class="services-detail"><td></td><td colspan="${span}">${subtable("Pos.", lvRows())}</td></tr>`);
           else if (measurements.length) rows.push(...measurements.map(measurementRows));
-          else rows.push('<tr class="is-muted"><td></td><td colspan="7">Alle Aufmaße sind abgerechnet bzw. reserviert.</td></tr>');
+          else rows.push(`<tr class="is-muted"><td></td><td colspan="${span}">${ownCount() ? "Alle Aufmaße sind abgerechnet, reserviert oder bereits im Entwurf." : "Alle Aufmaße sind abgerechnet bzw. reserviert."}</td></tr>`);
         }
       }
       if (model.reports.length) {
-        rows.push(groupRow("reports", "Rapporte", reports, totalsOf(reports, ["evaluatedAmount", "billedAmount", "reservedAmount", "availableAmount"])));
+        rows.push(groupRow("reports", "Rapporte", reports, totalsOf(reports)));
         if (!ui.closed.has("reports")) {
           if (reports.length) rows.push(...reports.map(reportRows));
-          else rows.push('<tr class="is-muted"><td></td><td colspan="7">Alle Rapporte sind abgerechnet bzw. reserviert.</td></tr>');
+          else rows.push(`<tr class="is-muted"><td></td><td colspan="${span}">${ownCount() ? "Alle Rapporte sind abgerechnet, reserviert oder bereits im Entwurf." : "Alle Rapporte sind abgerechnet bzw. reserviert."}</td></tr>`);
         }
       }
       return `<div class="services-scroll"><table class="services-table services-select">
-        <colgroup><col class="col-check"><col><col class="col-date col-opt"><col class="col-state"><col class="col-money col-opt"><col class="col-money col-opt"><col class="col-money col-opt"><col class="col-money col-available"></colgroup>
+        <colgroup><col class="col-check"><col><col class="col-date col-opt"><col class="col-state"><col class="col-money col-opt"><col class="col-money col-opt"><col class="col-money col-opt">${editorCols ? '<col class="col-money col-opt">' : ""}<col class="col-money col-available"></colgroup>
         <thead><tr><th>${check("data-services-all", model.tableCheck(), "Alle verfügbaren Leistungen auswählen")}</th><th>Leistungsnachweis</th><th class="col-opt">Datum</th><th>Abrechnungsstand</th>
-          <th class="m-num col-opt">Gesamt netto</th><th class="m-num col-opt">Abgerechnet</th><th class="m-num col-opt">Reserviert</th><th class="m-num">Verfügbar</th></tr></thead>
+          <th class="m-num col-opt">Gesamt netto</th><th class="m-num col-opt">Abgerechnet</th><th class="m-num col-opt">Reserviert</th>${editorCols ? '<th class="m-num col-opt">Im Entwurf</th><th class="m-num">Noch verfügbar</th>' : '<th class="m-num">Verfügbar</th>'}</tr></thead>
         <tbody>${rows.join("")}</tbody></table></div>`;
     }
 
@@ -283,12 +305,13 @@
             <button type="button" class="button button-light button-small" data-services-apply="date">Auswählen</button>${close}</span>` : "";
       if (options.menuHost) options.menuHost.innerHTML = helpers.length ? menu(helpers) : "";
       const search = options.inline ? "" : `<input type="search" class="input services-search" data-services-search value="${esc(ui.query)}" placeholder="Nachweis oder Leistung suchen" aria-label="Leistungsnachweise durchsuchen">`;
-      if (!search && !hidden && !ui.showDone && !ui.position && !helper && (!helpers.length || options.menuHost)) return "";
+      if (!search && !ownCount() && !hidden && !ui.showDone && !ui.position && !helper && (!helpers.length || options.menuHost)) return "";
       return `<div class="services-tools">
         ${search}
         ${ui.position ? `<span class="services-filter-hint">Position ${esc(model.positions.get(ui.position)?.number || "")} · <button type="button" class="text-link" data-services-unfilter>Alle Positionen</button></span>` : ""}
         ${helper}
         <span class="services-tools-actions">
+          ${ownCount() || ui.showOwn ? `<label class="check-inline"><input type="checkbox" data-services-own${ui.showOwn ? " checked" : ""}> Bereits enthaltene anzeigen (${ownCount()})</label>` : ""}
           ${hidden || ui.showDone ? `<label class="check-inline"><input type="checkbox" data-services-done${ui.showDone ? " checked" : ""}> Vollständig abgerechnete anzeigen${hidden ? ` (${hidden})` : ""}</label>` : ""}
           ${helpers.length && !options.menuHost ? menu(helpers) : ""}
         </span>
@@ -445,6 +468,7 @@
       else if (target.matches("[data-services-contract]")) { const units = parse(target); if (units !== null) limited(model.setContract(model.pots.get(set.servicesContract), units)); }
       else if (target.matches("[data-services-confirm]")) model.state.confirmContract = target.checked;
       else if (target.matches("[data-services-done]")) ui.showDone = target.checked;
+      else if (target.matches("[data-services-own]")) ui.showOwn = target.checked;
       else if (target.matches("[data-services-until]")) { ui.until = target.value; return; }
       else if (target.matches("[data-services-date]")) { ui.date = target.value; return; }
       else if (target.matches("[data-services-target]")) model.setTarget(target.value);

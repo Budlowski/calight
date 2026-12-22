@@ -96,6 +96,41 @@
   const forecastNote = (t) => ["Vertrag", nonZero(t.recognizedOverrunValue ?? t.overrunValue) ? "Mehrmengen" : "", nonZero(reportForecast()) ? "Rapporte" : ""].filter(Boolean).join(" + ")
     + (nonZero(data.forecast?.deductionValue) ? ` − Nachlässe ${money(data.forecast.deductionValue)}` : "");
 
+  /**
+   * Herleitung der Erlösprognose (Phase 5.5.4) aus den Serverwerten: jede Zeile ist ein Summand, die Summe ergibt
+   * exakt den angezeigten Gesamterlös (Server: Leistungsprognose + Rapporte − endgültige Abzüge + zusätzlicher Erlös).
+   * Nur Bestandteile ungleich 0; abgeleitete Zeilen (Ursprungswert, weitere Leistungen, Differenzen) schließen die
+   * Rechnung, sodass nichts doppelt gezählt wird.
+   */
+  function forecastBreakdown(t, s) {
+    const f = data.forecast;
+    if (!f) return "";
+    const rows = [];
+    const add = (label, value, note = "") => { if (value !== 0) rows.push([label, value, note]); };
+    const contract = cents(t.contractValue);
+    const addenda = cents(s.acceptedAddendaNetTotal);
+    const omitted = cents(t.omittedValue);
+    const recognized = cents(t.recognizedContractPriceValue ?? t.recognizedOverrunValue);
+    const deviating = cents(t.recognizedDeviatingValue);
+    const reduction = cents(s.reductionNetTotal);
+    const waived = cents(f.waivedValue);
+    add("Ursprünglicher Vertragswert", contract - addenda);
+    add("Angenommene Nachträge", addenda);
+    add("Entfallene Leistungen", -omitted);
+    add("Anerkannte Mehrmengen", recognized, "zum Vertragspreis");
+    add("Abweichende Preisvereinbarungen", deviating, "anerkannte Mehrmengen zu vereinbartem Preis");
+    add("Weitere ausgeführte Leistungen", cents(f.performanceValue) - (contract - omitted + recognized + deviating), "Bedarfs- und bestätigte Alternativpositionen");
+    add("Zusätzliche Rapportleistungen", cents(f.reportValue));
+    add("Preisnachlässe und Kulanz", -reduction);
+    add("Endgültige Rechnungsdifferenzen", -(cents(f.deductionValue) - reduction - waived), "Rundung bzw. sonstige erledigte Differenzen");
+    add("Endgültige Ausbuchungen", -waived);
+    add("Zusätzlicher Erlös", cents(f.additionalValue), "bestätigter Mehrbetrag erfasster Rechnungen");
+    const amount = (value, index) => `${index === 0 ? "" : value < 0 ? "− " : "+ "}${money((Math.abs(value) / 100).toFixed(2))}`;
+    return `<table class="billing-forecast"><caption>Herleitung der Erlösprognose</caption><tbody>${rows.map(([label, value, note], index) => `<tr><th scope="row">${esc(label)}${note ? `<small>${esc(note)}</small>` : ""}</th>
+        <td class="m-num">${amount(value, index)}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><th scope="row">Prognostizierter Gesamterlös</th><td class="m-num">${money(f.total)}</td></tr></tfoot></table>`;
+  }
+
   /** Kaufmännische Aufschlüsselung (Vertragswert, Mehrmengen, Restwert, offene Punkte) – bei Bedarf aufklappbar. */
   function details(s) {
     const pb = data.positionBilling;
@@ -114,15 +149,15 @@
       body = `<dl class="billing-facts">
           ${fact("Vertragswert", money(t.contractValue ?? s.currentContractNetTotal), nonZero(s.acceptedAddendaNetTotal) ? `inkl. Nachträge ${money(s.acceptedAddendaNetTotal)}` : "")}
           ${nonZero(t.adjustmentValue) ? fact("Bereinigung", money(t.adjustmentValue), "entfallene bzw. geänderte Mengen") : ""}
-          ${nonZero(t.forecastValue) ? fact("Prognostizierter Auftragswert", money(forecast(t)), forecastNote(t)) : ""}
-          ${nonZero(reportForecast()) ? fact("Zusätzliche Rapportleistungen", money(reportForecast()), "abrechenbar bewertet, unabhängig vom Abrechnungsstand") : ""}
+          ${nonZero(t.forecastValue) && !data.forecast ? fact("Prognostizierter Auftragswert", money(forecast(t)), forecastNote(t)) : ""}
+          ${nonZero(reportForecast()) && !data.forecast ? fact("Zusätzliche Rapportleistungen", money(reportForecast()), "abrechenbar bewertet, unabhängig vom Abrechnungsstand") : ""}
           ${fact("Aufgemessen", money(t.measuredValue ?? "0"))}
           ${nonZero(t.recognizedOverrunValue) ? fact("Anerkannte Mehrmengen", money(t.recognizedOverrunValue), "im Aufgemessenen enthalten") : ""}
           ${nonZero(t.unclarifiedOverrunValue) ? fact("Ungeklärte Mehrmengen", money(t.unclarifiedOverrunValue), "", "is-warning") : ""}
           ${s.counts.corrections ? fact("Korrekturen bzw. Stornos", money(s.correctionsNetTotal), [esc(format.count(s.counts.corrections, "Beleg", "Belege")),
             nonZero(s.reductionNetTotal) ? `davon endgültige Nachlässe ${money(s.reductionNetTotal)}` : "", nonZero(s.releasedNetTotal) ? `wieder abrechenbar ${money(s.releasedNetTotal)}` : ""].filter(Boolean).join(" · ")) : ""}
           ${fact("Restlicher Vertragswert", remaining, nonZero(s.contractOverrunNetTotal) ? `${money(s.contractOverrunNetTotal)} über dem Vertragswert berechnet` : "kein abrechenbarer Betrag")}
-        </dl>${open.length ? `<ul class="billing-open-points">${open.join("")}</ul>` : ""}`;
+        </dl>${forecastBreakdown(t, s)}${open.length ? `<ul class="billing-open-points">${open.join("")}</ul>` : ""}`;
     } else {
       body = `<dl class="billing-facts">${metrics(s).join("")}</dl>`;
     }
