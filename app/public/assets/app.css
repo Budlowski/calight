@@ -3345,3 +3345,6 @@ details.card > summary.section-heading:has(.section-actions)::after { margin-lef
 td .quantity-chips { display: inline-flex; flex-wrap: nowrap; gap: 3px; margin: 0 0 0 4px; vertical-align: middle; }
 td .quantity-chip { padding: 0 5px; font-size: 10.5px; line-height: 15px; }
 td:has(> .quantity-chips) { white-space: nowrap; }
+/* Anerkannte Mehrmenge nur als kleiner Haken; Menge im Tooltip. */
+.quantity-chip.is-icon { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; padding: 0; }
+.quantity-chip.is-icon .ui-icon { width: 11px; height: 11px; flex-basis: 11px; }

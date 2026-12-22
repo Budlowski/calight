@@ -471,7 +471,7 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
                 if((float)$q['deferredQuantity']>0)$chips.=$chip('pending',$number($q['deferredQuantity']).' in Klärung');
                 $recognized=(float)$q['recognizedContractQuantity'];
                 foreach($q['recognizedDeviating'] as $part)$recognized+=(float)$part['quantity'];
-                if($recognized>0)$chips.=$chip('recognized',$number((string)$recognized).' anerkannt');
+                if($recognized>0){$label=$number((string)$recognized).' anerkannt';$chips.='<span class="quantity-chip is-recognized is-icon" title="'.$escape($label).'" aria-label="'.$escape($label).'" role="img"><span class="ui-icon icon-check" aria-hidden="true"></span></span>';}
                 if((float)$q['notChargedQuantity']>0)$chips.=$chip('waived',$number($q['notChargedQuantity']).' nicht berechnet');
                 if((float)$q['transferPendingQuantity']>0)$chips.=$chip('transfer',$number($q['transferPendingQuantity']).' Übertrag offen');
                 if((float)$q['transferredOutQuantity']>0)$chips.=$chip('transfer',$number($q['transferredOutQuantity']).' im Nachtrag');
