@@ -2883,6 +2883,8 @@ details.card[open].order-history-card > summary.section-heading { margin-bottom:
 .measurement-title-row .measurement-remainder { margin-left: var(--space-3); font-weight: 400; }
 .measurement-overrun.is-confirmed { color: #6b5a3a; font-weight: 600; }
 .measurement-overrun-note { display: block; color: var(--muted); font-size: 11px; }
+@media (min-width: 761px) { .billing-row { grid-template-columns: minmax(220px, 1fr) minmax(90px, auto) minmax(110px, auto) minmax(82px, max-content) auto; } }
+.billing-row time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .billing-row .purchase-status-stack { flex-wrap: wrap; min-width: 0; }
 .billing-row .order-list-amount .muted { font-weight: 400; }
 
