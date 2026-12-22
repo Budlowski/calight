@@ -138,13 +138,60 @@ final class BillingClosureTest extends TestCase
             $waived = $env['billing']->writeOff(['orderId' => $env['orderId'], 'positions' => $this->items($view, $am2), 'reasonText' => 'Kulanz für Nacharbeit'], $env['office']);
             $after = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
             $this->assertSame('0.00', $this->measurementState($after, $am2)['availableValue']);
+            // Status: vollständig nicht berechnet ist erledigt, aber nicht „Abgerechnet“ und kein Umsatz.
+            $this->assertSame(['waived', 'Nicht berechnet', '0.00', $value], [$this->measurementState($after, $am2)['billingState'], $this->measurementState($after, $am2)['billingStateLabel'],
+                $this->measurementState($after, $am2)['billedValue'], $this->measurementState($after, $am2)['waivedValue']]);
+            $this->assertSame('0.00', $env['billing']->orderOverview($env['orderId'], $env['office'])['summary']['invoicedNetTotal']);
             $this->assertSame((string) round((float) $before - (float) $value, 2), (string) round((float) $this->forecast($env), 2), 'Verzicht mindert die Prognose.');
             $this->assertSame(false, in_array('billing_drafts', $this->keys($env, 'blockers'), true));
 
             $env['billing']->reverseWriteOff($waived['createdIds'][0], ['reasonText' => 'Doch berechnen'], $env['office']);
             $this->assertSame($value, $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am2)['availableValue']);
+            $this->assertSame('not_billed', $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am2)['billingState'], 'Nach dem Aufheben wieder abrechenbar.');
             $this->assertSame($before, $this->forecast($env));
             $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->reverseWriteOff($waived['createdIds'][0], ['reasonText' => 'Doppelt'], $env['office']));
+        });
+    }
+
+    /** Gemischter Stand je Aufmaß: teilweise abgerechnet und Rest nicht berechnet = „Erledigt“; Umsatz nur aus dem abgerechneten Teil. */
+    public function testMixedBilledAndWaivedIsSettled(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $am1 = $this->rootOf($view, '2026-12-10');
+            $items = $this->items($view, $am1);
+            $this->book($env, $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => [$items[0]]], $env['office']), 'RE-M');
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $this->assertSame('partial', $this->measurementState($view, $am1)['billingState']);
+            $billed = $this->measurementState($view, $am1)['billedValue'];
+            $env['billing']->writeOff(['orderId' => $env['orderId'], 'positions' => $this->items($view, $am1), 'reasonText' => 'Rest entfällt kulanzhalber'], $env['office']);
+            $state = $this->measurementState($env['billing']->positionSelection($env['orderId'], null, $env['office']), $am1);
+            $this->assertSame(['settled', 'Erledigt', $billed, '0.00'], [$state['billingState'], $state['billingStateLabel'], $state['billedValue'], $state['availableValue']]);
+            $this->assertSame($billed, $env['billing']->orderOverview($env['orderId'], $env['office'])['summary']['invoicedNetTotal'], 'Nicht berechnet erzeugt keinen Umsatz.');
+        });
+    }
+
+    /** Abgeschlossen und wieder geöffnet: „Nicht berechnen“ nur bei offener Abrechnung; nach Wiedereröffnung gilt die Abschlussprüfung erneut. */
+    public function testClosedAndReopenedOrder(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $this->recognize($env, ['1.03', '2.01']);
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $this->book($env, $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->allAvailable($view)], $env['office']), 'RE-R');
+            $this->operativelyComplete($env);
+            $env['orders']->closeBilling($env['orderId'], 'complete', '', false, $env['office']);
+            $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->writeOff(['orderId' => $env['orderId'], 'amount' => '10.00', 'reasonText' => 'Test'], $env['office']));
+            // Wiedereröffnen nur Administratoren (Büro und Monteur nicht).
+            $this->assertThrows(AccessDeniedException::class, fn () => $env['orders']->reopenBilling($env['orderId'], 'complete', 'Nachtrag', $env['technician']));
+            $this->assertThrows(AccessDeniedException::class, fn () => $env['orders']->reopenBilling($env['orderId'], 'complete', 'Nachtrag', $env['office']));
+            $env['orders']->reopenBilling($env['orderId'], 'complete', 'Nachtrag prüfen', $this->user($env['pdo'], 'admin', '2026-12-01T08:00:00Z'));
+            $this->assertSame(null, $this->closedAt($env));
+            $this->assertSame('completed', $env['orders']->detail($env['orderId'])['status'], 'Operativer Abschluss bleibt bestehen.');
+            $draft = $env['billing']->createDraft(['orderId' => $env['orderId'], 'kind' => 'invoice', 'title' => 'Nachtrag'], $env['office']);
+            $this->assertSame(['billing_drafts'], $this->keys($env, 'blockers'));
+            $env['billing']->deleteDraft($draft['id'], ['version' => $draft['version']], $env['office']);
+            $env['orders']->closeBilling($env['orderId'], 'complete', '', false, $env['office']);
+            $this->assertSame(true, $this->closedAt($env) !== null);
         });
     }
 

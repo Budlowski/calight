@@ -103,7 +103,7 @@ final class PositionBillingService
                 'id' => $id, 'rootId' => $segment['rootId'], 'key' => $segment['key'], 'pot' => $segment['pot'], 'reason' => $segment['reason'],
                 'reasonLabel' => $segment['reason'] !== null ? PositionBillingState::REASON_LABELS[$segment['reason']] : null,
                 'unitPrice' => $price, 'quantity' => self::quantity($segment['quantity']), 'reserved' => self::quantity($segment['reserved']),
-                'billed' => self::quantity($segment['billed']), 'available' => self::quantity($state->segmentAvailable($id)),
+                'billed' => self::quantity($segment['billed']), 'waived' => self::quantity($segment['waived']), 'available' => self::quantity($state->segmentAvailable($id)),
                 'inDraft' => self::quantity($inDraft['segments'][$id] ?? BigDecimal::zero()),
                 // Vertragsmenge und anerkannte Mehrmenge getrennt (Verbrauch belastet zuerst die Vertragsmenge).
                 'withinQuantity' => self::quantity($segment['withinQuantity']),
@@ -465,6 +465,10 @@ final class PositionBillingService
         ];
     }
 
+    /** Abrechnungsstand je Aufmaß (globale Liste und Filter). */
+    public const STATE_LABELS = ['not_billed' => 'Nicht abgerechnet', 'partial' => 'Teilweise abgerechnet', 'billed' => 'Abgerechnet',
+        'waived' => 'Nicht berechnet', 'settled' => 'Erledigt'];
+
     /**
      * Abrechnungsstand je abgeschlossenem Aufmaß (Ursprungsaufmaße; Korrekturen erscheinen beim Ursprung).
      *
@@ -496,8 +500,8 @@ final class PositionBillingService
         $values = [];
         foreach ($state->segments() as $id => $segment) {
             $root = $segment['rootId'];
-            $entry = $values[$root] ?? ['billable' => $zero, 'billed' => $zero, 'reserved' => $zero, 'available' => $zero, 'unclarified' => $zero, 'overbilled' => false,
-                'billableValue' => $zero, 'billedValue' => $zero, 'reservedValue' => $zero, 'availableValue' => $zero, 'unclarifiedValue' => $zero, 'other' => $zero];
+            $entry = $values[$root] ?? ['billable' => $zero, 'billed' => $zero, 'reserved' => $zero, 'waived' => $zero, 'available' => $zero, 'unclarified' => $zero, 'overbilled' => false,
+                'billableValue' => $zero, 'billedValue' => $zero, 'reservedValue' => $zero, 'waivedValue' => $zero, 'availableValue' => $zero, 'unclarifiedValue' => $zero, 'other' => $zero];
             $price = $segment['pot'] !== null ? (string) $state->pot($segment['pot'])['unitPrice'] : (string) ($context['positions'][$segment['key']]['unitPrice'] ?? '0');
             $value = static fn (BigDecimal $quantity): BigDecimal => $quantity->multipliedBy($price)->toScale(Decimal::MONEY_SCALE, RoundingMode::HalfUp);
             if ($segment['pot'] === null) {
@@ -512,12 +516,14 @@ final class PositionBillingService
                 $entry['billable'] = $entry['billable']->plus($segment['quantity']);
                 $entry['billed'] = $entry['billed']->plus($segment['billed']);
                 $entry['reserved'] = $entry['reserved']->plus($segment['reserved']);
+                $entry['waived'] = $entry['waived']->plus($segment['waived']);
+                $entry['waivedValue'] = $entry['waivedValue']->plus($value($segment['waived']));
                 $entry['available'] = $entry['available']->plus($available);
                 $entry['billableValue'] = $entry['billableValue']->plus($value($segment['quantity']));
                 $entry['billedValue'] = $entry['billedValue']->plus($value($segment['billed']));
                 $entry['reservedValue'] = $entry['reservedValue']->plus($value($segment['reserved']));
                 $entry['availableValue'] = $entry['availableValue']->plus($value($available));
-                $entry['overbilled'] = $entry['overbilled'] || $segment['billed']->plus($segment['reserved'])->isGreaterThan($segment['quantity']);
+                $entry['overbilled'] = $entry['overbilled'] || $segment['billed']->plus($segment['reserved'])->plus($segment['waived'])->isGreaterThan($segment['quantity']);
             }
             $values[$root] = $entry;
         }
@@ -526,7 +532,16 @@ final class PositionBillingService
             $entry = $values[$root] ?? null;
             $billed = $entry['billed'] ?? $zero;
             $billable = $entry['billable'] ?? $zero;
-            $stateKey = !$billed->isPositive() ? 'not_billed' : ($billed->isLessThan($billable) ? 'partial' : 'billed');
+            // Phase 5.5.5: bewusst nicht berechnete Mengen sind erledigt, aber kein Umsatz (BillingStage).
+            $waived = $entry['waived'] ?? $zero;
+            $done = $billed->plus($waived);
+            $stateKey = match (true) {
+                !$done->isPositive() => 'not_billed',
+                $done->isLessThan($billable) => 'partial',
+                $waived->isZero() => 'billed',
+                $billed->isZero() => 'waived',
+                default => 'settled',
+            };
             $hints = [];
             if ($entry !== null && $entry['reserved']->isPositive()) {
                 $hints[] = ['key' => 'prepared', 'label' => 'vorbereitet: ' . self::euro($entry['reservedValue'])];
@@ -547,8 +562,9 @@ final class PositionBillingService
                 'reservedValue' => Decimal::money($entry['reservedValue'] ?? $zero),
                 'availableValue' => Decimal::money($entry['availableValue'] ?? $zero),
                 'unclarifiedValue' => Decimal::money($entry['unclarifiedValue'] ?? $zero),
+                'waivedValue' => Decimal::money($entry['waivedValue'] ?? $zero),
                 'billingState' => $stateKey,
-                'billingStateLabel' => ['not_billed' => 'Nicht abgerechnet', 'partial' => 'Teilweise abgerechnet', 'billed' => 'Abgerechnet'][$stateKey],
+                'billingStateLabel' => self::STATE_LABELS[$stateKey],
                 'hints' => $hints,
                 'hasAvailable' => ($entry['available'] ?? $zero)->isPositive(),
             ];

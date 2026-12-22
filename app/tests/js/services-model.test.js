@@ -179,5 +179,14 @@ console.log("services-model: alle Prüfungen bestanden");
   same(S({ billable: "100.00", billed: "30.00", reserved: "20.00", available: "50.00" }).detail, "abgerechnet 30,00\u00a0€ · vorbereitet 20,00\u00a0€ · verfügbar 50,00\u00a0€", "gemischt Detail");
   same(S({ billable: "100.00", billed: "100.00" }).key, "billed", "abgerechnet");
   same(S({ billable: "0.00" }).key, "none", "nicht abrechenbar");
+  // Phase 5.5.5: bewusst nicht berechnete Leistungen.
+  same(S({ billable: "100.00", waived: "100.00" }).key, "waived", "vollständig nicht berechnet");
+  same(S({ billable: "100.00", waived: "100.00" }).label, "Nicht berechnet", "Bezeichnung nicht berechnet");
+  same(S({ billable: "100.00", billed: "60.00", waived: "40.00" }).key, "settled", "gemischt erledigt");
+  same(S({ billable: "100.00", billed: "60.00", waived: "40.00" }).detail, "abgerechnet 60,00\u00a0€ · nicht berechnet 40,00\u00a0€", "gemischt erledigt Detail");
+  same(S({ billable: "100.00", billed: "30.00", waived: "40.00", available: "30.00" }).key, "partly-billed", "teilweise abgerechnet, teilweise nicht berechnet");
+  same(S({ billable: "100.00", waived: "40.00", available: "60.00" }).key, "billable", "teilweise nicht berechnet, Rest abrechenbar");
+  same(S({ billable: "100.00", waived: "40.00", reserved: "60.00" }).key, "prepared", "teilweise nicht berechnet, Rest vorbereitet");
+  same(S({ billable: "100.00", billed: "60.00", waived: "40.00", reserved: "0.00" }).label, "Erledigt", "Bezeichnung erledigt");
   console.log("services-model: Abrechnungsstand bestanden");
 }

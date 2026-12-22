@@ -360,7 +360,7 @@
     const action = own && data.permissions.create && state.hasAvailable
       ? `<div class="section-actions"><button class="button" type="button" data-services-open data-services-order="${esc(measurement.orderId)}" data-services-measurement="${esc(rootId)}" data-icon="badge-euro">Abrechnen</button></div>` : "";
     const S = globalThis.CalightServicesModel?.billingStage;
-    const stage = S ? S({ billable: state.billableValue ?? state.netTotal, billed: state.billedValue, reserved: state.reservedValue, available: state.availableValue })
+    const stage = S ? S({ billable: state.billableValue ?? state.netTotal, billed: state.billedValue, reserved: state.reservedValue, available: state.availableValue, waived: state.waivedValue })
       : { key: "none", label: state.billingStateLabel, detail: "" };
     const kpi = (label, value, total = false) => `<div class="order-kpi${total ? " is-total" : ""}"><span class="order-kpi-label">${esc(label)}</span><strong class="order-kpi-value">${esc(format.money(value))}</strong></div>`;
     const body = own

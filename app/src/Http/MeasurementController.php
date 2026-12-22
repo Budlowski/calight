@@ -130,7 +130,8 @@ final readonly class MeasurementController
                     'available' => (bool) $state['hasAvailable'],
                     'prepared' => in_array('prepared', $hints, true),
                     'clarification' => in_array('clarification', $hints, true),
-                    'billed' => $state['billingState'] === 'billed' && !in_array('prepared', $hints, true),
+                    // Erledigt: vollständig abgerechnet, nicht berechnet oder beides (Phase 5.5.5).
+                    'billed' => in_array($state['billingState'], ['billed', 'waived', 'settled'], true) && !in_array('prepared', $hints, true),
                     default => $state['billingState'] === $filter,
                 };
                 if ($match) {

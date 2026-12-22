@@ -22,7 +22,7 @@
             <option value="not_billed">Nicht abgerechnet</option>
             <option value="partial">Teilweise abgerechnet</option>
             <option value="prepared">Vorbereitet</option>
-            <option value="billed">Vollständig abgerechnet</option>
+            <option value="billed">Erledigt (abgerechnet oder nicht berechnet)</option>
             <option value="clarification">Klärung erforderlich</option>
         </select>
         <?php endif; ?>

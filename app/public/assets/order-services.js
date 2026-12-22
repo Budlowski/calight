@@ -99,7 +99,7 @@
     // --- Hinweise je Nachweis ------------------------------------------------------------------------
     const draftLinks = (drafts) => drafts.map((draft) => `<a class="services-in-draft" href="/billings/${encodeURIComponent(draft.id)}" title="${esc(`${draft.title || "Entwurf"} · ${draft.kindLabel} · ${format.dateTime(draft.updatedAt || draft.createdAt)}`)}">In Entwurf enthalten</a>`).join(" ");
     const stageBadge = (stage) => `<span class="status-badge status-stage-${esc(stage.key)}"${stage.detail ? ` title="${esc(stage.detail)}"` : ""}>${esc(stage.label)}</span>`;
-    const measurementState = (measurement) => ownState(measurement) === "full" ? ownBadge : `${stageBadge(M.billingStage({ billable: measurement.billableValue ?? measurement.netTotal, billed: measurement.billedValue, reserved: measurement.reservedValue, available: measurement.availableValue }))}${(measurement.hints ?? [])
+    const measurementState = (measurement) => ownState(measurement) === "full" ? ownBadge : `${stageBadge(M.billingStage({ billable: measurement.billableValue ?? measurement.netTotal, billed: measurement.billedValue, reserved: measurement.reservedValue, available: measurement.availableValue, waived: measurement.waivedValue }))}${(measurement.hints ?? [])
       .filter((hint) => hint.key === "clarification" || hint.key === "overbilled").map((hint) => `<small class="measurement-billing-hint is-${esc(hint.key)}">${esc(hint.label)}</small>`).join("")}${draftLinks(model.draftsWithMeasurement(measurement))}${ownMark(ownState(measurement))}`;
     // Inhalt des geöffneten Entwurfs (Editor): eigene Kennzeichnung, nicht „abgerechnet“ oder „reserviert“ (21).
     const ownDraft = () => (model.editor ? model.drafts.find((draft) => draft.id === options.billingId) : null);
@@ -119,7 +119,7 @@
     };
     const ownMark = (state) => (state === "partial" ? '<small class="services-own-draft">Teilweise im Entwurf</small>' : "");
     const ownBadge = '<span class="status-badge status-stage-in-draft">Im Entwurf</span>';
-    const reportState = (report) => ownState(report) === "full" ? ownBadge : `${stageBadge(M.billingStage({ ready: report.status === "processed", billable: report.billableAmount ?? report.evaluatedAmount, billed: report.billedAmount, reserved: report.reservedAmount, available: report.availableAmount }))}${report.status === "processed" ? "" : '<small class="muted">Bewertung ausstehend</small>'}${draftLinks(model.draftsWithReport(report))}${ownMark(ownState(report))}`;
+    const reportState = (report) => ownState(report) === "full" ? ownBadge : `${stageBadge(M.billingStage({ ready: report.status === "processed", billable: report.billableAmount ?? report.evaluatedAmount, billed: report.billedAmount, reserved: report.reservedAmount, available: report.availableAmount, waived: report.waivedAmount }))}${report.status === "processed" ? "" : '<small class="muted">Bewertung ausstehend</small>'}${draftLinks(model.draftsWithReport(report))}${ownMark(ownState(report))}`;
     const selectedNote = (selectedCents, tri) => (tri.state === "some" ? `<small class="services-selected">ausgewählt ${esc(euro(selectedCents))}</small>` : "");
 
     // --- Untertabellen (Positionen eines Nachweises) -------------------------------------------------

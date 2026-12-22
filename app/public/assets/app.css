@@ -2813,7 +2813,8 @@ details.card[open].order-history-card > summary.section-heading { margin-bottom:
 .measurement-billing-hint.is-clarification, .measurement-billing-hint.is-overbilled { color: var(--warning); }
 .status-measurement-billing-not_billed { background: #f4f5f6; color: #59636e; }
 .status-measurement-billing-partial { background: #fff7e6; color: var(--warning); }
-.status-measurement-billing-billed { background: #eef7f1; color: var(--success); }
+.status-measurement-billing-billed, .status-measurement-billing-settled { background: #eef7f1; color: var(--success); }
+.status-measurement-billing-waived { background: #f4f5f6; color: #59636e; }
 .order-list-row .offer-detail-main strong, .order-list-row .offer-detail-main small { display: block; overflow-wrap: anywhere; }
 .order-list-row .order-list-amount { justify-self: end; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .order-list-row time { justify-self: end; }
@@ -3338,11 +3339,11 @@ details.card > summary.section-heading:has(.section-actions)::after { margin-lef
 .services-sub td:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Gemeinsamer Abrechnungsstand (Aufmaße und Rapporte, Phase 5.5.2.3) – Farben aus den Status-Tokens. */
 :root { --status-orange-bg: #fde9d7; --status-orange-fg: #7a3d0c; }
-.status-stage-pending, .status-stage-none { background-color: var(--status-muted-bg); color: var(--status-muted-fg); }
+.status-stage-pending, .status-stage-none, .status-stage-waived { background-color: var(--status-muted-bg); color: var(--status-muted-fg); }
 .status-stage-billable { background-color: var(--status-info-bg); color: var(--status-info-fg); }
 .status-stage-partly-prepared, .status-stage-prepared { background-color: var(--status-special-bg); color: var(--status-special-fg); }
 .status-stage-partly-billed { background-color: var(--status-orange-bg); color: var(--status-orange-fg); }
-.status-stage-billed { background-color: var(--status-success-bg); color: var(--status-success-fg); }
+.status-stage-billed, .status-stage-settled { background-color: var(--status-success-bg); color: var(--status-success-fg); }
 /* Gemeinsames Listenraster im Auftrag (Phase 5.5.2.3): Nummer/Bezeichnung · Status · Abrechnungsstand · Netto · Datum · Aktionen. */
 .order-grid-list { display: grid; }
 .order-grid-row { display: grid; grid-template-columns: minmax(0, 1fr) 118px 190px 118px 84px 196px; align-items: center; gap: var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--hairline); }

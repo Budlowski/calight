@@ -234,7 +234,7 @@ final class PositionBillingState
         }
         $id = $root . '|' . $key . '|' . ($pot ?? 'x:' . $reason);
         $segment = $this->segments[$id] ?? ['id' => $id, 'rootId' => $root, 'key' => $key, 'pot' => $pot, 'reason' => $reason,
-            'quantity' => BigDecimal::zero(), 'withinQuantity' => BigDecimal::zero(), 'reserved' => BigDecimal::zero(), 'billed' => BigDecimal::zero()];
+            'quantity' => BigDecimal::zero(), 'withinQuantity' => BigDecimal::zero(), 'reserved' => BigDecimal::zero(), 'billed' => BigDecimal::zero(), 'waived' => BigDecimal::zero()];
         $segment['quantity'] = $segment['quantity']->plus($quantity);
         if ($within) {
             $segment['withinQuantity'] = $segment['withinQuantity']->plus($quantity);
@@ -330,9 +330,10 @@ final class PositionBillingState
             if (!isset($this->segments[$id])) {
                 // Anteil ohne (noch) passenden Beitrag, z. B. nach einer Korrektur: Beitrag mit Menge 0.
                 $this->segments[$id] = ['id' => $id, 'rootId' => (string) $share['root_id'], 'key' => (string) $share['key'], 'pot' => $pot, 'reason' => null,
-                    'quantity' => BigDecimal::zero(), 'withinQuantity' => BigDecimal::zero(), 'reserved' => BigDecimal::zero(), 'billed' => BigDecimal::zero()];
+                    'quantity' => BigDecimal::zero(), 'withinQuantity' => BigDecimal::zero(), 'reserved' => BigDecimal::zero(), 'billed' => BigDecimal::zero(), 'waived' => BigDecimal::zero()];
             }
-            $bucket = $line['status'] === 'prepared' ? 'reserved' : 'billed';
+            // Nicht berechnete Anteile (Ausbuchung, Phase 5.5.5) verbrauchen den Beitrag, sind aber kein Umsatz.
+            $bucket = ($line['effect'] ?? 'billed') === 'not_charged' ? 'waived' : ($line['status'] === 'prepared' ? 'reserved' : 'billed');
             $quantity = BigDecimal::of((string) $share['quantity']);
             $released = ($share['release_id'] ?? null) !== null && ($share['direction'] ?? 'release') === 'release';
             $this->segments[$id][$bucket] = $this->segments[$id][$bucket]->plus($released ? $quantity->negated() : $quantity);
@@ -360,7 +361,7 @@ final class PositionBillingState
         if ($segment === null || $segment['pot'] === null) {
             return BigDecimal::zero();
         }
-        $own = self::max($segment['quantity']->minus($segment['reserved'])->minus($segment['billed']), BigDecimal::zero());
+        $own = self::max($segment['quantity']->minus($segment['reserved'])->minus($segment['billed'])->minus($segment['waived']), BigDecimal::zero());
         // Ohne Aufmaßanteil verbrauchte Mengen (nach Vertrag abgerechnet, D6) belasten die ältesten Beiträge zuerst.
         return self::min($own, $this->unsharedRoom($segmentId));
     }
@@ -384,11 +385,11 @@ final class PositionBillingState
                 $pot = $this->pots[$potKey] ?? null;
                 $shared = $zero;
                 foreach ($segments as $segment) {
-                    $shared = $shared->plus($segment['reserved'])->plus($segment['billed']);
+                    $shared = $shared->plus($segment['reserved'])->plus($segment['billed'])->plus($segment['waived']);
                 }
                 $unshared = $pot === null ? $zero : self::max(self::consumed($pot)->minus($shared), $zero);
                 foreach ($segments as $id => $segment) {
-                    $own = self::max($segment['quantity']->minus($segment['reserved'])->minus($segment['billed']), $zero);
+                    $own = self::max($segment['quantity']->minus($segment['reserved'])->minus($segment['billed'])->minus($segment['waived']), $zero);
                     $take = self::min($own, $unshared);
                     $unshared = $unshared->minus($take);
                     $this->unsharedRooms[$id] = $own->minus($take);

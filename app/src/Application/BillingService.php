@@ -2995,7 +2995,7 @@ final readonly class BillingService
             }
             $all = $state->segments();
             foreach ($segments as $segment => $entry) {
-                $free = isset($all[$segment]) ? self::max($all[$segment]['quantity']->minus($all[$segment]['reserved'])->minus($all[$segment]['billed']), BigDecimal::zero()) : BigDecimal::zero();
+                $free = isset($all[$segment]) ? self::max($all[$segment]['quantity']->minus($all[$segment]['reserved'])->minus($all[$segment]['billed'])->minus($all[$segment]['waived']), BigDecimal::zero()) : BigDecimal::zero();
                 if ($entry['quantity']->isGreaterThan($free->plus('0.0005'))) {
                     throw new OrderValidationException([$message($entry['label'])]);
                 }

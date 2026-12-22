@@ -354,14 +354,20 @@
    * @param {{ready:boolean, billable:string, billed:string, reserved:string, available:string}} amounts API-Beträge
    * @returns {{key:string, label:string, detail:string}}
    */
-  function billingStage({ ready = true, billable = "0", billed = "0", reserved = "0", available = "0" } = {}) {
-    const [b, r, a, total] = [cents(billed), cents(reserved), cents(available), cents(billable)];
+  // Bewusst nicht berechnete Leistungen (waived) sind erledigt, aber kein Umsatz (gleiche Regeln wie BillingStage.php).
+  function billingStage({ ready = true, billable = "0", billed = "0", reserved = "0", available = "0", waived = "0" } = {}) {
+    const [b, r, a, total, w] = [cents(billed), cents(reserved), cents(available), cents(billable), cents(waived)];
     // Nur Anzeige: deutsches Format, geschütztes Leerzeichen vor dem Eurozeichen.
     const euro = (value) => `${Number(moneyText(value)).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00a0€`;
-    const parts = [b > 0n ? `abgerechnet ${euro(b)}` : "", r > 0n ? `vorbereitet ${euro(r)}` : "", a > 0n ? `verfügbar ${euro(a)}` : ""].filter(Boolean);
+    const parts = [b > 0n ? `abgerechnet ${euro(b)}` : "", w > 0n ? `nicht berechnet ${euro(w)}` : "", r > 0n ? `vorbereitet ${euro(r)}` : "", a > 0n ? `verfügbar ${euro(a)}` : ""].filter(Boolean);
     const detail = parts.join(" · ");
     if (!ready) return { key: "pending", label: "Noch nicht abrechenbar", detail };
-    if (b > 0n) return b >= total && r === 0n && a === 0n ? { key: "billed", label: "Abgerechnet", detail } : { key: "partly-billed", label: "Teilweise abgerechnet", detail };
+    const done = b + w;
+    if (done > 0n && done >= total && r === 0n && a === 0n) {
+      if (w === 0n) return { key: "billed", label: "Abgerechnet", detail };
+      return b === 0n ? { key: "waived", label: "Nicht berechnet", detail } : { key: "settled", label: "Erledigt", detail };
+    }
+    if (b > 0n) return { key: "partly-billed", label: "Teilweise abgerechnet", detail };
     if (r > 0n) return a === 0n ? { key: "prepared", label: "Vorbereitet", detail } : { key: "partly-prepared", label: "Teilweise vorbereitet", detail };
     if (a > 0n) return { key: "billable", label: "Abrechenbar", detail };
     return { key: total > 0n ? "pending" : "none", label: total > 0n ? "Noch nicht abrechenbar" : "Nicht abrechenbar", detail };
