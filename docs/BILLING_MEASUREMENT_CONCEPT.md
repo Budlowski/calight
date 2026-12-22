@@ -807,3 +807,32 @@ Stand: umgesetzt, PHP-Tests stehen auf OMV aus. Umfang: Mengenmodell und kaufmä
 - D16: Die Vorbelegung einer Nachtragsposition ist nicht umgesetzt; manuelle Anlage und Verknüpfung genügen (siehe 17.3).
 - Bestandsaufträge mit technisch bestätigten Mehrmengen sind bis zur Entscheidung „ungeklärt“. Der kaufmännische Abschluss solcher offenen Aufträge ist dadurch gesperrt, bis entschieden wurde; die Sammelanerkennung hilft dabei.
 - Der verbleibende Vertragswert der Abrechnung wird wie bisher nicht negativ dargestellt. Die zweistufigen Restwerte aus 4.3 folgen mit 5.5.2.
+
+## 18. Umsetzung Phase 5.5.2
+
+### 18.1 Zuordnungsmodell
+
+- **Preisgrundlage (Topf):** je Position ein Vertragstopf (`<key>#contract`) und je abweichender Preisentscheidung ein eigener Topf (`<key>#d:<Entscheidung>`). Zum Vertragspreis anerkannte Mehrmengen gehören zum Vertragstopf (gleicher Preis, gemeinsame Rundung nach D10). Überträge zählen auf den Vertragstopf der Nachtragsposition.
+- **Kapazität:** Normalposition mit Aufmaß = innerhalb des Vertrags + zum Vertragspreis anerkannte Mehrmenge; ohne Aufmaß = vereinbarte Menge („nach Vertrag“, nur mit Bestätigung); Bedarfs- und beauftragte Alternativpositionen = aufgemessene Menge; abweichender Preis = Entscheidungsmenge.
+- **Segmente:** Aufmaßbeiträge werden in der festen Abschlussreihenfolge (`measurements.completion_sequence`) zugeordnet: zuerst „innerhalb“, danach anerkannt zum Vertragspreis, abweichende Preise, Überträge, nicht berechnet, Übertrag offen, in Klärung, Rest ungeklärt. Nur Segmente mit Topf sind abrechenbar.
+- **Verbrauch:** vorbereitete Positionszeilen reservieren, erfasste rechnen ab, „nicht berechnet“ verzichtet; Freigaben aus Korrekturen erhöhen die Verfügbarkeit wieder. Entwürfe reservieren nichts.
+- **Anteile:** `billing_measurement_shares` verankert jede Positionszeile auf (Ursprungsaufmaß, Position). Korrekturaufmaße werden beim Ursprung abgerechnet.
+- **Rundung (D10):** Betrag je Zeile = round((bisher + neu) × Preis) − bisheriger Betrag desselben Topfs; Nachlass je Quelle kumulativ als systemverwaltete Zeile `amount_correction` mit Bezug auf die Quelle.
+
+### 18.2 Datenbankschutz (Migration 0074)
+
+`completion_sequence` (Backfill in alter Reihenfolge, unveränderlich), `billing_lines.pricing_basis`, `billing_releases.quantity_decision_id`, `billings.cumulative_net_total`/`cumulative_previous_net_total` (D11, noch ohne Oberfläche), Tabelle `billing_measurement_shares` mit Triggern: gültige Anteile, keine Änderung, Löschen nur im Entwurf bzw. per Kaskade, Kapazitätsprüfung beim Wechsel Entwurf → vorbereitet/erfasst (`calight_position_overbilled`, HTTP 409). Alle Trigger respektieren `system_purge_guard`; die Tabelle ist im Bereich „Abrechnungen“ des SystemPurgePlanners registriert.
+
+### 18.3 Oberfläche
+
+- Dialog „Leistungen abrechnen“ (`order-services.js`): Umfang alle / bestimmte Aufmaße / bis Aufmaß / bis Stichtag / nach Vertrag, Ansichten Aufmaße und Leistungsverzeichnis mit gemeinsamer Auswahl, exakte Live-Summe, Ziel „Neuer Entwurf“ oder bestehender Entwurf. Ein Entwurf entsteht erst beim Bestätigen.
+- Einstiege: Kennzahl „Jetzt abrechenbar“ und Handlungsbedarf, Aufmaßbereich (gesamt und je Aufmaß), Leistungsverzeichnis (Werkzeugleiste und Position), Aufmaßseite (kompakter Abrechnungsstand + „Abrechnung vorbereiten“), globale Aufmaßliste (Spalte „Abrechnungsstand“ mit „Abrechnen“), Abrechnungseditor („Aufmaßleistungen übernehmen“).
+- Editor: Positionszeilen mit Herkunft (Titel, Quelle, Preisgrundlage, Aufmaße), Einheit und Preis geschützt, Menge und Text änderbar (Umverteilung der Anteile: kürzen von neu nach alt, erweitern von alt nach neu); Nachlasszeilen automatisch; Konflikte mit „Auf verfügbare Mengen kürzen“. Leistungszeitraum nur aus tatsächlichen Leistungszeiträumen, sonst Hinweis.
+- Altrechnungen ohne Leistungszuordnung (D15) erzeugen beim Auswählen und Vorbereiten eine Warnung.
+
+### 18.4 Bewusste Abweichungen und offene Punkte
+
+- Filter nach Abrechnungsstand in der globalen Aufmaßliste und die Auftragsauswahl im globalen Abrechnungsbereich sind noch nicht umgesetzt; die Spalte und die Direktaktion sind vorhanden.
+- Kumulative Fremdrechnungen (D11): Spalten angelegt, Erfassung und Anzeige folgen mit 5.5.3.
+- Positionsfreigaben über Korrekturen (Spalte `quantity_decision_id`) und `billing_position_allocations` folgen mit 5.5.3 bzw. 5.5.4.
+- Die Kapazitätsprüfung in der Datenbank berücksichtigt Korrekturen erster Ebene; tiefere Ketten prüft der Service.

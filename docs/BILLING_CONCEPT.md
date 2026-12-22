@@ -1579,3 +1579,7 @@ Details siehe `BILLING_MEASUREMENT_CONCEPT.md` Abschnitt 17. Für die Abrechnung
 - **Kaufmännischer Abschluss:** zusätzlich gesperrt bei ungeklärten oder zurückgestellten Mengen, offenen Überträgen und Mengenkonflikten. Die Sperre ist nicht bestätigbar.
 - **Rechte:** wie Abrechnungen (`billing.write` + `commercial.read`, aktives Modul). Monteure entscheiden nicht und sehen keine Werte.
 
+
+## 27. Phase 5.5.2 – Abrechnung aus Aufmaßen
+
+Positionszeilen (`line_kind = position`) entstehen ausschließlich über „Leistungen abrechnen“ bzw. „Aufmaßleistungen übernehmen“ und tragen dauerhaft ihre Preisgrundlage (`pricing_basis`, ggf. Mengenentscheidung) sowie ihre Aufmaßanteile (`billing_measurement_shares`). Einheit und Einzelpreis sind geschützt; Menge und Beschreibung bleiben im Entwurf änderbar. Entwürfe reservieren nichts; beim Vorbereiten werden Verfügbarkeit und Rundung neu berechnet, Konflikte führen zu HTTP 409 mit Hinweis im Editor. Der verbleibende Vertragswert berücksichtigt abgerechnete anerkannte Mehrmengen (`billedOverrunNetTotal`), sodass eine vollständig abgerechnete Leistung einschließlich Mehrmengen einen Restwert von 0,00 € ergibt. Details: `BILLING_MEASUREMENT_CONCEPT.md` Abschnitt 18.
