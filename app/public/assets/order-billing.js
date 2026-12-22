@@ -36,10 +36,9 @@
 
     panel.innerHTML = `
       ${message.join("")}
-      ${kpis(s)}
-      ${details(s)}
+      <section class="billing-kpi-box" aria-label="Abrechnungskennzahlen">${kpis(s)}${details(s)}</section>
       <section class="card billing-services" aria-labelledby="billing-services-title">
-        <div class="section-heading"><h2 id="billing-services-title"><span class="section-icon" data-icon="clipboard-check" aria-hidden="true"></span>Abrechenbare Leistungen</h2></div>
+        <div class="section-heading"><h2 id="billing-services-title"><span class="section-icon" data-icon="clipboard-check" aria-hidden="true"></span>Abrechenbare Leistungen</h2><div class="section-actions" data-services-menu></div></div>
         <div data-services-host>${servicesError ? `<p class="notice notice-warning">${esc(servicesError)}</p>` : ""}</div>
       </section>
       <section class="card">
@@ -59,7 +58,7 @@
       </section>
       ${data.review.reviewedAt ? `<p class="muted">Abrechnungsstand geprüft am ${esc(format.dateTime(data.review.reviewedAt))}${data.review.reviewedByName ? ` von ${esc(data.review.reviewedByName)}` : ""}.</p>` : ""}`;
     if (services && globalThis.CalightServices) {
-      CalightServices.mount(panel.querySelector("[data-services-host]"), { orderId, data: services, inline: true, onConflict: () => load().catch(fail) });
+      CalightServices.mount(panel.querySelector("[data-services-host]"), { orderId, data: services, inline: true, menuHost: panel.querySelector("[data-services-menu]"), onConflict: () => load().catch(fail) });
     }
   }
 
@@ -79,9 +78,15 @@
       const total = (cents(fromMeasurements) + cents(fromReports)) / 100;
       tiles.push(["Jetzt abrechenbar", money(total.toFixed(2)), "netto"]);
     }
-    return `<section class="order-ledger kpis-${tiles.length} billing-kpis" aria-label="Abrechnungskennzahlen">${tiles.map(([label, value, hint], index) => `
-      <div class="order-kpi${index === tiles.length - 1 && services ? " is-total" : ""}"><span class="order-kpi-label">${esc(label)}</span><strong class="order-kpi-value">${value}</strong><span class="order-kpi-hint">${esc(hint)}</span></div>`).join("")}</section>`;
+    return `<div class="order-ledger kpis-${tiles.length} billing-kpis">${tiles.map(([label, value, hint], index) => `
+      <div class="order-kpi${index === tiles.length - 1 && services ? " is-total" : ""}"><span class="order-kpi-label">${esc(label)}</span><strong class="order-kpi-value">${value}</strong><span class="order-kpi-hint">${esc(hint)}</span></div>`).join("")}</div>`;
   }
+
+  /** Erwarteter Erlös aus Rapporten (Server, unabhängig von Entwurf/Vorbereitung/Rechnung). */
+  const reportForecast = () => (data.workReportBilling?.reports?.length ? data.workReportBilling.totals.forecastAmount ?? "0.00" : "0.00");
+  /** Auftragsprognose = Vertrags-/Mengenprognose + zusätzliche Rapportleistungen (gleiche Rechnung wie Auftragsübersicht). */
+  const forecast = (t) => ((cents(t.forecastValue) + cents(reportForecast())) / 100).toFixed(2);
+  const forecastNote = (t) => ["Vertrag", nonZero(t.recognizedOverrunValue ?? t.overrunValue) ? "Mehrmengen" : "", nonZero(reportForecast()) ? "Rapporte" : ""].filter(Boolean).join(" + ");
 
   /** Kaufmännische Aufschlüsselung (Vertragswert, Mehrmengen, Restwert, offene Punkte) – bei Bedarf aufklappbar. */
   function details(s) {
@@ -101,7 +106,8 @@
       body = `<dl class="billing-facts">
           ${fact("Vertragswert", money(t.contractValue ?? s.currentContractNetTotal), nonZero(s.acceptedAddendaNetTotal) ? `inkl. Nachträge ${money(s.acceptedAddendaNetTotal)}` : "")}
           ${nonZero(t.adjustmentValue) ? fact("Bereinigung", money(t.adjustmentValue), "entfallene bzw. geänderte Mengen") : ""}
-          ${nonZero(t.forecastValue) ? fact("Prognostizierter Auftragswert", money(t.forecastValue), "Vertrag + Mehrmengen") : ""}
+          ${nonZero(t.forecastValue) ? fact("Prognostizierter Auftragswert", money(forecast(t)), forecastNote(t)) : ""}
+          ${nonZero(reportForecast()) ? fact("Zusätzliche Rapportleistungen", money(reportForecast()), "abrechenbar bewertet, unabhängig vom Abrechnungsstand") : ""}
           ${fact("Aufgemessen", money(t.measuredValue ?? "0"))}
           ${nonZero(t.recognizedOverrunValue) ? fact("Anerkannte Mehrmengen", money(t.recognizedOverrunValue), "im Aufgemessenen enthalten") : ""}
           ${nonZero(t.unclarifiedOverrunValue) ? fact("Ungeklärte Mehrmengen", money(t.unclarifiedOverrunValue), "", "is-warning") : ""}
@@ -110,7 +116,7 @@
     } else {
       body = `<dl class="billing-facts">${metrics(s).join("")}</dl>`;
     }
-    return `<details class="card billing-details"><summary class="section-heading"><h2><span class="section-icon" data-icon="chart-no-axes-column-increasing" aria-hidden="true"></span>Berechnungsdetails</h2></summary>${body}</details>`;
+    return `<details class="billing-kpi-details"><summary><span>Berechnungsdetails</span><span class="billing-kpi-details-hint">Vertragswert, Prognose, Restwert</span></summary>${body}</details>`;
   }
 
   /** Regie- und Altaufträge: bewertete Leistungen, Berechnetes, Vorbereitetes und ggf. Restwert. */

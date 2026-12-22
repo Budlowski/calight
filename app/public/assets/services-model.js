@@ -346,5 +346,26 @@
     };
   }
 
-  globalThis.CalightServicesModel = Object.freeze({ create, apiUnits, inputUnits, qtyText, inputText, moneyText, qty, cents, lineCents });
+  /**
+   * Gemeinsamer Abrechnungsstand für Aufmaße und Rapporte (Phase 5.5.2.3) – reine Darstellung aus den
+   * maßgeblichen Beträgen; die interne Zustandslogik bleibt unverändert. Entwürfe reservieren nichts und
+   * verändern den Stand daher nicht. Farben: grau / blau / violett / orange / grün.
+   *
+   * @param {{ready:boolean, billable:string, billed:string, reserved:string, available:string}} amounts API-Beträge
+   * @returns {{key:string, label:string, detail:string}}
+   */
+  function billingStage({ ready = true, billable = "0", billed = "0", reserved = "0", available = "0" } = {}) {
+    const [b, r, a, total] = [cents(billed), cents(reserved), cents(available), cents(billable)];
+    // Nur Anzeige: deutsches Format, geschütztes Leerzeichen vor dem Eurozeichen.
+    const euro = (value) => `${Number(moneyText(value)).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00a0€`;
+    const parts = [b > 0n ? `abgerechnet ${euro(b)}` : "", r > 0n ? `vorbereitet ${euro(r)}` : "", a > 0n ? `verfügbar ${euro(a)}` : ""].filter(Boolean);
+    const detail = parts.join(" · ");
+    if (!ready) return { key: "pending", label: "Noch nicht abrechenbar", detail };
+    if (b > 0n) return b >= total && r === 0n && a === 0n ? { key: "billed", label: "Abgerechnet", detail } : { key: "partly-billed", label: "Teilweise abgerechnet", detail };
+    if (r > 0n) return a === 0n ? { key: "prepared", label: "Vorbereitet", detail } : { key: "partly-prepared", label: "Teilweise vorbereitet", detail };
+    if (a > 0n) return { key: "billable", label: "Abrechenbar", detail };
+    return { key: total > 0n ? "pending" : "none", label: total > 0n ? "Noch nicht abrechenbar" : "Nicht abrechenbar", detail };
+  }
+
+  globalThis.CalightServicesModel = Object.freeze({ create, apiUnits, inputUnits, qtyText, inputText, moneyText, qty, cents, lineCents, billingStage });
 })();

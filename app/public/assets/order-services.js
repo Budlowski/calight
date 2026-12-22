@@ -84,9 +84,10 @@
 
     // --- Hinweise je Nachweis ------------------------------------------------------------------------
     const draftLinks = (drafts) => drafts.map((draft) => `<a class="services-in-draft" href="/billings/${encodeURIComponent(draft.id)}" title="${esc(`${draft.title || "Entwurf"} · ${draft.kindLabel} · ${format.dateTime(draft.updatedAt || draft.createdAt)}`)}">In Entwurf enthalten</a>`).join(" ");
-    const measurementState = (measurement) => `<span class="status-badge status-measurement-billing-${esc(measurement.billingState)}">${esc(measurement.billingStateLabel)}</span>${(measurement.hints ?? [])
+    const stageBadge = (stage) => `<span class="status-badge status-stage-${esc(stage.key)}"${stage.detail ? ` title="${esc(stage.detail)}"` : ""}>${esc(stage.label)}</span>`;
+    const measurementState = (measurement) => `${stageBadge(M.billingStage({ billable: measurement.billableValue ?? measurement.netTotal, billed: measurement.billedValue, reserved: measurement.reservedValue, available: measurement.availableValue }))}${(measurement.hints ?? [])
       .filter((hint) => hint.key === "clarification" || hint.key === "overbilled").map((hint) => `<small class="measurement-billing-hint is-${esc(hint.key)}">${esc(hint.label)}</small>`).join("")}${draftLinks(model.draftsWithMeasurement(measurement))}`;
-    const reportState = (report) => `<span class="status-badge status-billing-muted">${esc(report.status === "processed" ? report.billingStatusLabel : "Bewertung ausstehend")}</span>${draftLinks(model.draftsWithReport(report))}`;
+    const reportState = (report) => `${stageBadge(M.billingStage({ ready: report.status === "processed", billable: report.billableAmount ?? report.evaluatedAmount, billed: report.billedAmount, reserved: report.reservedAmount, available: report.availableAmount }))}${report.status === "processed" ? "" : '<small class="muted">Bewertung ausstehend</small>'}${draftLinks(model.draftsWithReport(report))}`;
     const selectedNote = (selectedCents, tri) => (tri.state === "some" ? `<small class="services-selected">ausgewählt ${esc(euro(selectedCents))}</small>` : "");
 
     // --- Untertabellen (Positionen eines Nachweises) -------------------------------------------------
@@ -247,6 +248,7 @@
         <tbody>${rows.join("")}</tbody></table></div>`;
     }
 
+    const menu = (helpers) => `<details class="context-menu services-more"><summary class="button button-light" data-icon="sliders-horizontal">Auswahloptionen</summary><div class="context-menu-panel">${helpers.join("")}</div></details>`;
     // --- Werkzeugzeile: „Vollständig abgerechnete anzeigen“ und „Weitere Optionen“ ---------------------
     function tools() {
       if (ui.contract) return options.inline ? "" : '<div class="services-tools"><button type="button" class="text-link" data-services-mode="select">Zurück zur Leistungsauswahl</button></div>';
@@ -264,13 +266,14 @@
             <button type="button" class="button button-light button-small" data-services-apply="until">Auswählen</button>${close}</span>`
         : ui.helper === "date" ? `<span class="services-helper"><input class="input" type="date" data-services-date value="${esc(ui.date)}" aria-label="Leistungen bis">
             <button type="button" class="button button-light button-small" data-services-apply="date">Auswählen</button>${close}</span>` : "";
-      if (!hidden && !ui.showDone && !helpers.length && !ui.position) return "";
+      if (options.menuHost) options.menuHost.innerHTML = helpers.length ? menu(helpers) : "";
+      if (!hidden && !ui.showDone && !ui.position && !helper && (!helpers.length || options.menuHost)) return "";
       return `<div class="services-tools">
         ${ui.position ? `<span class="services-filter-hint">Position ${esc(model.positions.get(ui.position)?.number || "")} · <button type="button" class="text-link" data-services-unfilter>Alle Positionen</button></span>` : ""}
         ${helper}
         <span class="services-tools-actions">
           ${hidden || ui.showDone ? `<label class="check-inline"><input type="checkbox" data-services-done${ui.showDone ? " checked" : ""}> Vollständig abgerechnete anzeigen${hidden ? ` (${hidden})` : ""}</label>` : ""}
-          ${helpers.length ? `<details class="context-menu services-more"><summary class="button button-light button-small" data-icon="menu">Weitere Optionen</summary><div class="context-menu-panel">${helpers.join("")}</div></details>` : ""}
+          ${helpers.length && !options.menuHost ? menu(helpers) : ""}
         </span>
       </div>`;
     }
@@ -331,7 +334,7 @@
     };
     const limited = (rest) => { if (rest > 0n) toast("Die Menge wurde auf die verfügbare Menge begrenzt.", { type: "info" }); };
 
-    host.addEventListener("click", (event) => {
+    const onClick = (event) => {
       const target = event.target;
       const toggleButton = target.closest("[data-services-toggle]");
       if (toggleButton) {
@@ -362,7 +365,10 @@
       } else return;
       target.closest("details.context-menu")?.removeAttribute("open");
       render();
-    });
+    };
+    host.addEventListener("click", onClick);
+    // „Auswahloptionen“ im Abschnittskopf (Phase 5.5.2.3): eigener Ort außerhalb der Komponente, gleiche Ereignisse.
+    options.menuHost?.addEventListener("click", onClick);
     host.addEventListener("change", (event) => {
       const target = event.target;
       const set = target.dataset;

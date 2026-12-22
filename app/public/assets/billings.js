@@ -33,14 +33,14 @@
 
   const renderTable = (items, header) => `
     <thead><tr>
-      ${header("number", "Nummer", "cell-number")}<th class="cell-text cell-title">Bezeichnung</th>${header("customer", "Kunde", "cell-text")}${header("order", "Auftrag", "cell-number")}
+      ${header("number", "Nummer", "cell-number")}<th class="cell-text cell-title">Bezeichnung</th>${header("customer", "Kunde", "cell-text cell-customer")}${header("order", "Auftrag", "cell-number")}
       <th class="cell-text">Rechnung</th>${header("date", "Rechnungsdatum", "cell-date")}${header("updated", "Geändert", "cell-date")}<th class="cell-status">Status</th>${header("amount", "Netto", "cell-money")}<th class="cell-actions"></th>
     </tr></thead>
     <tbody>${items.map((billing) => `
       <tr tabindex="0" data-href="${B.href(billing)}"${billing.status === "discarded" ? ' class="billing-discarded"' : ""}>
         <td class="cell-number">${esc(B.numberLabel(billing))}</td>
         <td class="cell-text cell-title" title="${esc(billing.title)}"><span>${esc(billing.title)}</span><small class="muted">${esc(billing.kindLabel)}</small></td>
-        <td class="cell-text" title="${esc(billing.customerName)}">${esc(billing.customerName)}</td>
+        <td class="cell-text cell-customer" title="${esc(billing.customerName)}">${esc(billing.customerName)}</td>
         <td class="cell-number" title="${esc(orderLabel(billing))}">${billing.orderId ? esc(billing.orderNumber) : "–"}</td>
         <td class="cell-text">${billing.externalNumber ? esc(billing.externalNumber) : '<span class="muted">–</span>'}</td>
         <td class="cell-date">${invoiceDate(billing)}</td>

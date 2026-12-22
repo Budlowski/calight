@@ -115,6 +115,11 @@ $nowAvailable=(string)\Brick\Math\BigDecimal::of($measurementAvailable)->plus($r
 $nowParts=[];
 if((float)$measurementAvailable>0)$nowParts[]='Aufmaße '.$money($measurementAvailable);
 if((float)$reportAvailable>0)$nowParts[]='Rapporte '.$money($reportAvailable);
+// Auftragsprognose (Phase 5.5.2.3): Vertrags-/Mengenprognose plus erwarteter Erlös aus zusätzlich abrechenbaren
+// Rapportleistungen; unabhängig von Entwurf, Vorbereitung und Rechnungserfassung (siehe BILLING_MEASUREMENT_CONCEPT 21.2).
+$reportForecast=$hasReportBilling?(string)($reportBilling['forecastAmount']??'0.00'):'0.00';
+$orderForecast=$totals!==null?(string)\Brick\Math\BigDecimal::of((string)$totals['forecastValue'])->plus($reportForecast)->toScale(2):null;
+$forecastLabel=static function(bool $overrun,bool $reports,bool $omitted):string{$parts=array_filter([$overrun?'Mehrmengen':'',$reports?'Rapporten':'']);$text=$parts!==[]?'Inkl. '.implode(' und ',$parts):'Entspricht dem Auftragswert';return $omitted?$text.', abzgl. Entfall':$text;};
 $canBillNow=($billingOverview['permissions']['create']??false)===true&&!($billingOverview['review']['pending']??false);
 $invoiceCount=(int)($billingSummary['counts']['invoices']??$billingSummary['counts']['booked']??0);
 $invoicedHint=$billingSummary===null?'':(!$billingSummary['invoicedComplete']?'bekannte Teilsumme':($invoiceCount>0?$countLabel($invoiceCount,'erfasste Rechnung','erfasste Rechnungen'):'noch keine Rechnung'));
@@ -186,8 +191,8 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
         $addendaText=(float)$order['acceptedAddendaNetTotal']!==0.0?'Ursprünglich '.$money($order['originalNetTotal']).' + Nachträge '.$money($order['acceptedAddendaNetTotal']):'ohne Nachträge';
         $kpis[]=['Auftragswert netto',$order['currentContractNetTotal']===null?'–':$money($order['currentContractNetTotal']),$addendaText,'services:addenda'];
         if($totals!==null){
-            $kpis[]=['Aufgemessen',$money($totals['measuredValue']),$determinable?$percent($totals['measuredShare']).' des Vertragswerts':'aus abgeschlossenen Aufmaßen','services:lv'];
-            $kpis[]=['Leistungsfortschritt',$determinable?$percent($totals['valueProgress']):'–',$determinable?($qc&&(float)$totals['omittedValue']>0&&$totals['adjustedValueProgress']!==null?'bereinigt um Entfall '.$percent($totals['adjustedValueProgress']):'innerhalb des Vertrags, ohne Mehrmengen'):'nicht bestimmbar','services:lv'];
+            $kpis[]=['Aufgemessen',$money($totals['measuredValue']),$determinable?$percent($totals['measuredShare']).' des Vertragswerts':'Aus abgeschlossenen Aufmaßen','services:lv'];
+            $kpis[]=['Leistungsfortschritt',$determinable?$percent($totals['valueProgress']):'–',$determinable?($qc&&(float)$totals['omittedValue']>0&&$totals['adjustedValueProgress']!==null?'Bereinigt um Entfall '.$percent($totals['adjustedValueProgress']):'Ohne Mehrmengen'):'Nicht bestimmbar','services:lv','Anteil der innerhalb des Vertrags ausgeführten Leistung am Vertragswert, ohne Mehrmengen'];
         }
         if($positionBilling!==null){
             // „Jetzt abrechenbar“ öffnet die Auswahl; offene Abschläge und Rechnungen ohne Zuordnung werden genannt (nicht verrechnet).
@@ -195,16 +200,18 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
             if((float)($billingSummary['openProgressNetTotal']??0)>0)$nowHint[]='offene Abschläge '.$money($billingSummary['openProgressNetTotal']);
             if((float)($billingSummary['unassignedNetTotal']??0)>0)$nowHint[]='ohne Zuordnung '.$money($billingSummary['unassignedNetTotal']);
             if((float)$totals['unclarifiedOverrunValue']>0)$nowHint[]='ungeklärt '.$money($totals['unclarifiedOverrunValue']);
-            $kpis[]=['Jetzt abrechenbar',$money($nowAvailable),implode(' · ',[...$nowParts,...$nowHint])?:'keine offenen Leistungen','billing'];
+            $nowLabel=(float)$measurementAvailable>0&&(float)$reportAvailable>0?'Aufmaße und Rapporte':((float)$measurementAvailable>0?'Aus Aufmaßen':((float)$reportAvailable>0?'Aus Rapporten':'Keine offenen Leistungen'));
+            $kpis[]=['Jetzt abrechenbar',$money($nowAvailable),implode(' · ',[$nowLabel,...$nowHint]),'billing',implode(' · ',[...$nowParts,...$nowHint])?:$nowLabel];
         }
         if($billingSummary!==null)$kpis[]=['Bereits abgerechnet',$money($billingSummary['invoicedNetTotal']),$invoicedHint,'billing'];
         if($determinable&&$qc){
             $hint=[];
-            if((float)$totals['recognizedOverrunValue']>0)$hint[]='inkl. anerkannter Mehrmengen +'.$money($totals['recognizedOverrunValue']);
+            if((float)$totals['recognizedOverrunValue']>0)$hint[]='Anerkannte Mehrmengen +'.$money($totals['recognizedOverrunValue']);
             if((float)$totals['omittedValue']>0)$hint[]='Entfall −'.$money($totals['omittedValue']);
             if((float)$totals['possibleAdditionalValue']>0)$hint[]='möglich +'.$money($totals['possibleAdditionalValue']);
-            $kpis[]=['Prognostizierter Auftragswert',$money($totals['forecastValue']),$hint!==[]?implode(' · ',$hint):'entspricht dem Auftragswert','services:lv:overrun'];
-        }elseif($determinable)$kpis[]=['Prognostizierter Auftragswert',$money($totals['forecastValue']),(float)$totals['overrunValue']>0?'inkl. Mehrmengen +'.$money($totals['overrunValue']):'entspricht dem Auftragswert','services:lv:overrun'];
+            if((float)$reportForecast>0)$hint[]='Rapporte +'.$money($reportForecast);
+            $kpis[]=['Prognostizierter Auftragswert',$money($orderForecast),$forecastLabel((float)$totals['recognizedOverrunValue']>0,(float)$reportForecast>0,(float)$totals['omittedValue']>0),'services:lv:overrun',$hint!==[]?implode(' · ',$hint):'Entspricht dem Auftragswert'];
+        }elseif($determinable)$kpis[]=['Prognostizierter Auftragswert',$money($orderForecast),$forecastLabel((float)$totals['overrunValue']>0,(float)$reportForecast>0,false),'services:lv:overrun',implode(' · ',array_filter([(float)$totals['overrunValue']>0?'Mehrmengen +'.$money($totals['overrunValue']):'',(float)$reportForecast>0?'Rapporte +'.$money($reportForecast):'']))?:'Entspricht dem Auftragswert'];
     }elseif($commercial){
         if($reportBilling!==null&&$hasReportBilling){
             $kpis[]=['Bewertete Rapporte',$money($reportBilling['evaluatedAmount']),'davon abrechenbar '.$money($reportBilling['billableAmount']),'execution:work-reports'];
@@ -217,8 +224,8 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
     ?>
     <?php if($kpis!==[]): ?>
     <section class="order-ledger kpis-<?= count($kpis) ?>" aria-label="Kennzahlen">
-        <?php foreach($kpis as [$label,$value,$hint,$target]): ?>
-        <button class="order-kpi" type="button" <?= $target==='!services'?'data-services-open':'data-order-tab-link="'.$escape($target).'"' ?>><span class="order-kpi-label"><?= $escape($label) ?></span><strong class="order-kpi-value"><?= $escape($value) ?></strong><span class="order-kpi-hint" title="<?= $escape($hint) ?>"><?= $escape($hint) ?></span></button>
+        <?php foreach($kpis as $kpi): [$label,$value,$hint,$target]=$kpi; $title=$kpi[4]??$hint; ?>
+        <button class="order-kpi" type="button" <?= $target==='!services'?'data-services-open':'data-order-tab-link="'.$escape($target).'"' ?>><span class="order-kpi-label"><?= $escape($label) ?></span><strong class="order-kpi-value"><?= $escape($value) ?></strong><span class="order-kpi-hint" title="<?= $escape($title) ?>"><?= $escape($hint) ?></span></button>
         <?php endforeach; ?>
     </section>
     <?php endif; ?>
@@ -255,7 +262,8 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
                 <?php if((float)$totals['possibleAdditionalValue']>0): ?><div class="offer-analysis-metric is-warning"><span>Ungeklärt / in Klärung (möglich)</span><strong>+<?= $escape($money($totals['possibleAdditionalValue'])) ?></strong></div><?php endif; ?>
                 <?php if((float)$totals['notChargedOverrunValue']>0): ?><div class="offer-analysis-metric"><span>Mehrmengen nicht berechnet</span><strong><?= $escape($money($totals['notChargedOverrunValue'])) ?></strong></div><?php endif; ?>
                 <?php if((float)$totals['omittedValue']>0): ?><div class="offer-analysis-metric"><span>Entfallen / Mindermengen</span><strong>−<?= $escape($money($totals['omittedValue'])) ?></strong></div><div class="offer-analysis-metric"><span>Bereinigter Auftragswert</span><strong><?= $escape($money($totals['adjustedContractValue'])) ?></strong></div><?php endif; ?>
-                <div class="offer-analysis-metric"><span>Prognose (nur anerkannte Mehrmengen)</span><strong><?= $escape($money($totals['forecastValue'])) ?></strong></div>
+                <?php if((float)$reportForecast>0): ?><div class="offer-analysis-metric"><span>Zusätzliche Rapportleistungen</span><strong>+<?= $escape($money($reportForecast)) ?></strong></div><?php endif; ?>
+                <div class="offer-analysis-metric"><span>Prognostizierter Auftragswert<?= (float)$reportForecast>0?' (inkl. Rapporte)':'' ?></span><strong><?= $escape($money($orderForecast)) ?></strong></div>
                 <?php endif; ?>
                 <?php if((float)$totals['optionalValue']!==0.0): ?><div class="offer-analysis-metric"><span>Bedarfs-/Alternativpositionen</span><strong><?= $escape($money($totals['optionalValue'])) ?></strong></div><?php endif; ?>
                 <div class="offer-analysis-metric is-total"><span>Aufgemessen gesamt</span><strong><?= $escape($money($totals['measuredValue'])) ?></strong></div>
@@ -570,18 +578,19 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
             </span></summary>
         <div class="notice" data-measurement-message role="status" hidden></div>
         <?php if($mo['measurements']===[]): ?><p class="empty-state">Noch keine Aufmaße vorhanden.</p><?php else: ?>
-        <div class="offer-detail-list"><?php foreach($mo['measurements'] as $measurement): ?>
-            <div class="offer-detail-row order-list-row order-measurement-row">
-                <a class="offer-detail-main" href="/measurements/<?= $escape(rawurlencode((string)$measurement['id'])) ?>"><strong><?= $escape($measurement['measurementNumber']?:'Entwurf ohne Nummer') ?> · <?= $escape($measurement['title']) ?></strong><small><?= $measurement['correctedNumber']?'Korrektur zu '.$escape((string)$measurement['correctedNumber']).' · ':'' ?><?= $escape($countLabel((int)$measurement['itemCount'],'Position','Positionen')) ?><?= $measurement['serviceFrom']??null?' · Leistung '.$escape((new DateTimeImmutable($measurement['serviceFrom']))->format('d.m.Y')).(($measurement['serviceTo']??null)&&$measurement['serviceTo']!==$measurement['serviceFrom']?' – '.$escape((new DateTimeImmutable($measurement['serviceTo']))->format('d.m.Y')):''):'' ?></small></a>
-                <span class="status-badge status-measurement-<?= $escape($measurement['status']) ?>"><?= $escape($measurementLabels[$measurement['status']]??$measurement['status']) ?></span>
-                <?php $mb=$measurementBilling[$measurement['id']]??null; if($mb!==null): // Abrechnungsstand, getrennt vom operativen Status ?>
-                <span class="measurement-billing-state"><span class="status-badge status-measurement-billing-<?= $escape($mb['billingState']) ?>"><?= $escape($mb['billingStateLabel']) ?></span><?php foreach($mb['hints'] as $hint): ?><small class="measurement-billing-hint is-<?= $escape($hint['key']) ?>"><?= $escape($hint['label']) ?></small><?php endforeach; ?></span>
-                <?php if($canBillServices): ?><button class="button button-light button-small" type="button" data-services-open data-services-measurement="<?= $escape($measurement['id']) ?>" data-icon="badge-euro"<?= $mb['hasAvailable']?'':' disabled title="'.$escape((float)$mb['unclarifiedValue']>0?'Nichts verfügbar: Mehrmengen zuerst klären.':'Nichts verfügbar: bereits abgerechnet oder zur Abrechnung vorbereitet.').'"' ?>>Abrechnen</button><?php endif; ?>
-                <?php elseif($positionBilling!==null&&$measurement['status']==='completed'&&$measurement['correctedNumber']): ?><span class="measurement-billing-state"><small class="muted">Abrechnung beim Ursprung <?= $escape((string)$measurement['correctedNumber']) ?></small></span>
-                <?php endif; ?>
-                <strong class="order-list-amount"><?= $commercial&&$measurement['netTotal']!==null?$escape($money($measurement['netTotal'])):'' ?></strong>
-                <time datetime="<?= $escape($measurement['measurementDate']) ?>"><?= $escape((new DateTimeImmutable($measurement['measurementDate']))->format('d.m.Y')) ?></time>
-                <a class="table-action" data-icon="eye" href="/measurements/<?= $escape(rawurlencode((string)$measurement['id'])) ?>">Öffnen</a>
+        <div class="offer-detail-list order-grid-list"><?php foreach($mo['measurements'] as $measurement): ?>
+            <?php $mb=$measurementBilling[$measurement['id']]??null; $stage=$mb!==null?\App\Domain\Billing\BillingStage::of(true,(string)$mb['billableValue'],(string)$mb['billedValue'],(string)$mb['reservedValue'],(string)$mb['availableValue']):null; ?>
+            <div class="order-grid-row order-measurement-row">
+                <a class="offer-detail-main" href="/measurements/<?= $escape(rawurlencode((string)$measurement['id'])) ?>"><strong><?= $escape($measurement['measurementNumber']?:'Entwurf') ?> · <?= $escape($measurement['title']) ?></strong><small><?= $measurement['correctedNumber']?'Korrektur zu '.$escape((string)$measurement['correctedNumber']).' · ':'' ?><?= $escape($countLabel((int)$measurement['itemCount'],'Position','Positionen')) ?><?= $measurement['serviceFrom']??null?' · Leistung '.$escape((new DateTimeImmutable($measurement['serviceFrom']))->format('d.m.Y')).(($measurement['serviceTo']??null)&&$measurement['serviceTo']!==$measurement['serviceFrom']?' – '.$escape((new DateTimeImmutable($measurement['serviceTo']))->format('d.m.Y')):''):'' ?></small></a>
+                <span class="order-grid-cell"><span class="status-badge status-measurement-<?= $escape($measurement['status']) ?>"><?= $escape($measurementLabels[$measurement['status']]??$measurement['status']) ?></span></span>
+                <span class="order-grid-cell measurement-billing-state"><?php if($stage!==null): // Abrechnungsstand, getrennt vom operativen Status ?><span class="status-badge status-stage-<?= $escape($stage['key']) ?>"<?= $stage['detail']!==''?' title="'.$escape($stage['detail']).'"':'' ?>><?= $escape($stage['label']) ?></span><?php foreach($mb['hints'] as $hint): ?><small class="measurement-billing-hint is-<?= $escape($hint['key']) ?>"><?= $escape($hint['label']) ?></small><?php endforeach; ?>
+                <?php elseif($positionBilling!==null&&$measurement['status']==='completed'&&$measurement['correctedNumber']): ?><small class="muted">Abrechnung beim Ursprung <?= $escape((string)$measurement['correctedNumber']) ?></small><?php endif; ?></span>
+                <strong class="order-grid-cell m-num"><?= $commercial&&$measurement['netTotal']!==null?$escape($money($measurement['netTotal'])):'' ?></strong>
+                <time class="order-grid-cell" datetime="<?= $escape($measurement['measurementDate']) ?>"><?= $escape((new DateTimeImmutable($measurement['measurementDate']))->format('d.m.Y')) ?></time>
+                <span class="order-grid-actions">
+                    <?php if($mb!==null&&$canBillServices): ?><button class="button button-light button-compact" type="button" data-services-open data-services-measurement="<?= $escape($measurement['id']) ?>" data-icon="badge-euro"<?= $mb['hasAvailable']?'':' disabled title="'.$escape((float)$mb['unclarifiedValue']>0?'Nichts verfügbar: Mehrmengen zuerst klären.':'Nichts verfügbar: bereits abgerechnet oder zur Abrechnung vorbereitet.').'"' ?>>Abrechnen</button><?php endif; ?>
+                    <a class="table-action" data-icon="eye" href="/measurements/<?= $escape(rawurlencode((string)$measurement['id'])) ?>">Öffnen</a>
+                </span>
             </div>
         <?php endforeach; ?></div>
         <?php endif; ?>
