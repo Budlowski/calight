@@ -113,7 +113,11 @@ final class BillingChain
     public function cancelledBy(string $id): ?array
     {
         foreach ($this->corrections($id) as $correction) {
-            if ($correction['kind'] === 'cancellation' && $this->effective((string) $correction['id'])->isPositive()) {
+            // Phase 5.6.1: Ein Beleg über 0,00 € (Schlussrechnung nach vollständiger Abschlagsverrechnung) wird durch ein
+            // Storno über 0,00 € storniert, solange dieses Storno nicht selbst storniert ist.
+            $zero = self::amount($correction)->isZero() && self::amount($this->byId[$id] ?? [])->isZero()
+                && array_filter($this->corrections((string) $correction['id']), static fn (array $child): bool => $child['kind'] === 'cancellation') === [];
+            if ($correction['kind'] === 'cancellation' && ($this->effective((string) $correction['id'])->isPositive() || $zero)) {
                 return $correction;
             }
         }

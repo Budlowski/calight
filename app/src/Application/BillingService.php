@@ -59,7 +59,7 @@ final readonly class BillingService
     /** Belegarten, die Leistungen (Aufmaßpositionen, Rapportleistungen) endgültig abrechnen. */
     public const SERVICE_KINDS = ['invoice', 'partial', 'final'];
     /** Nacherfassbare Belegarten (Phase 5.3: zusätzlich Gutschrift des Auftraggebers und Ersatzrechnung zu einem stornierten Beleg). */
-    public const RECORD_KINDS = ['invoice', 'partial', 'progress', 'client_credit', 'replacement'];
+    public const RECORD_KINDS = ['invoice', 'partial', 'progress', 'final', 'client_credit', 'replacement'];
     /**
      * Gründe einer Korrektur bzw. eines Stornos mit vorgeschlagener Leistungswirkung (9.2). Die Vorgabe
      * ist nur Vorbelegung; bei „Sonstiges“ ist die Auswahl Pflicht.
@@ -134,7 +134,7 @@ final readonly class BillingService
         $this->requireRead($actor);
         return [
             'kinds' => array_intersect_key(self::KIND_LABELS, array_flip(self::KINDS)),
-            'recordKinds' => array_intersect_key(self::KIND_LABELS, array_flip(['invoice', 'partial', 'progress', 'client_credit'])),
+            'recordKinds' => array_intersect_key(self::KIND_LABELS, array_flip(['invoice', 'partial', 'progress', 'final', 'client_credit'])),
             // Filter der Abrechnungsliste: alle Belegarten (Phase 5.3).
             'allKinds' => self::KIND_LABELS,
             'statuses' => self::STATUS_LABELS,
@@ -361,8 +361,13 @@ final readonly class BillingService
                 'recipient' => $writable,
             ],
             'kinds' => array_intersect_key(self::KIND_LABELS, array_flip(self::KINDS)),
-            'recordKinds' => array_intersect_key(self::KIND_LABELS, array_flip(['invoice', 'partial', 'progress', 'client_credit'])),
+            'recordKinds' => array_intersect_key(self::KIND_LABELS, array_flip(['invoice', 'partial', 'progress', 'final', 'client_credit'])),
             'roundingTolerance' => self::ROUNDING_TOLERANCE,
+            // Phase 5.6.1: wirksame Schlussrechnung (vorbereitet bzw. erfasst und nicht storniert) – keine zweite [E9];
+            // später hinzugekommene Leistungen werden als Rechnung abgerechnet.
+            'effectiveFinal' => $this->effectiveFinal($rows),
+            // Phase 5.6.1: verrechenbare Abschläge für die Nacherfassung einer extern erstellten Schlussrechnung.
+            'progressOffsets' => array_values(array_filter($this->progressOffsetRows($orderId, null), static fn (array $offset): bool => $offset['deductible'])),
         ];
     }
 
@@ -585,6 +590,9 @@ final readonly class BillingService
                 $this->assertSingleFinal((string) $order['id'], $id);
                 $this->assertDeductions((string) $order['id'], $id, self::deductionInputs($lines));
             }
+            // Phase 5.6.1: Schlussrechnung erst nach Erfassen/Verwerfen der übrigen vorbereiteten Abrechnungen;
+            // umgekehrt keine weitere Abrechnung neben einer vorbereiteten Schlussrechnung.
+            $this->assertPrepareSequence((string) $order['id'], $row);
             // Schutz (Phase 5.5.2.3): Aufmaßzeilen ohne Aufmaßanteile würden beim Vorbereiten nichts reservieren.
             if ($this->positions !== null) {
                 $shares = $this->positionRepository->sharesForBilling($id);
@@ -813,6 +821,14 @@ final readonly class BillingService
             if ($items !== [] || $reportIds !== []) {
                 $this->fromSelection(['orderId' => $orderId, 'billingId' => $id, 'items' => $items, 'reportIds' => $reportIds, 'kind' => 'final', 'confirm' => true], $actor);
             }
+            // Phase 5.6.1: Leistungszeitraum des Gesamtauftrags (nur erfasste Daten, nichts erfunden).
+            [$from, $to] = $this->orderServicePeriod($order, $id, $actor);
+            if ($from !== null || $to !== null) {
+                $current = $this->billings->find($id);
+                if ($current !== null) {
+                    $this->billings->update($id, (int) $current['version'], ['period_from' => $from, 'period_to' => $to, 'updated_at' => $now]);
+                }
+            }
             $deductions = [];
             foreach ($this->progressOffsetRows($orderId, $id) as $offset) {
                 if ($offset['lineId'] !== null && BigDecimal::of($offset['open'])->isPositive()) {
@@ -832,6 +848,47 @@ final readonly class BillingService
             }
         });
         return $this->detail((string) $id, $actor) + ['reused' => $reused];
+    }
+
+    /**
+     * Leistungszeitraum einer Schlussrechnung (Phase 5.6.1): frühestes bis spätestes erfasstes Leistungsdatum des
+     * gesamten Auftrags – aus Aufmaßen, Rapporten, bisherigen Abrechnungen und dem Entwurf selbst. Fehlt ein Datum,
+     * wird es nicht ergänzt; ohne jedes Datum bleibt der Zeitraum leer (Hinweis im Editor).
+     *
+     * @param array<string,mixed> $order
+     * @param array<string,mixed> $actor
+     * @return array{0:?string,1:?string}
+     */
+    private function orderServicePeriod(array $order, string $billingId, array $actor): array
+    {
+        $dates = [];
+        $add = static function (mixed ...$values) use (&$dates): void {
+            foreach ($values as $value) {
+                if (is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}/', $value) === 1) {
+                    $dates[] = substr($value, 0, 10);
+                }
+            }
+        };
+        foreach ($this->billings->forOrder((string) $order['id']) as $row) {
+            if ((string) $row['id'] === $billingId || in_array($row['status'], ['prepared', 'booked'], true)) {
+                $add($row['period_from'] ?? null, $row['period_to'] ?? null);
+            }
+        }
+        if ($order['order_type'] === 'offer' && $this->positions !== null) {
+            foreach ($this->positions->measurementStates($this->positions->context((string) $order['id'], $actor)) as $measurement) {
+                $add($measurement['serviceFrom'] ?? null, $measurement['serviceTo'] ?? null);
+            }
+        }
+        foreach ($this->reportOverview($order, $actor)['reports'] as $report) {
+            if (!$report['superseded']) {
+                $add($report['workDate'] ?? null, $report['workDateTo'] ?? null);
+            }
+        }
+        if ($dates === []) {
+            return [null, null];
+        }
+        sort($dates);
+        return [$dates[0], $dates[count($dates) - 1]];
     }
 
     /**
@@ -1005,6 +1062,72 @@ final readonly class BillingService
         }
     }
 
+    /**
+     * Andere vorbereitete Abrechnungen desselben Auftrags (Phase 5.6.1): Nummer, Art, Rechnungsbetrag und
+     * Leistungswert (Abschläge ohne Leistungswert). Grundlage für Hinweis und Sperre der Schlussrechnung.
+     *
+     * @return list<array{id:string,number:string,title:string,kind:string,kindLabel:string,netTotal:string,performance:string}>
+     */
+    private function otherPrepared(string $orderId, ?string $exceptId): array
+    {
+        $result = [];
+        foreach ($this->billings->forOrder($orderId) as $row) {
+            if ($row['status'] !== 'prepared' || (string) $row['id'] === $exceptId) {
+                continue;
+            }
+            $performance = BigDecimal::zero();
+            foreach ($row['kind'] === 'progress' ? [] : $this->billings->lines((string) $row['id']) as $line) {
+                if (in_array($line['line_kind'], BillingCalculator::PERFORMANCE_LINES, true) && ($line['effect'] ?? 'billed') === 'billed') {
+                    $performance = $performance->plus((string) $line['line_total']);
+                }
+            }
+            $result[] = [
+                'id' => (string) $row['id'], 'number' => (string) $row['billing_number'], 'title' => (string) $row['title'],
+                'kind' => (string) $row['kind'], 'kindLabel' => self::KIND_LABELS[$row['kind']] ?? (string) $row['kind'],
+                'netTotal' => Decimal::money(BigDecimal::of((string) ($row['prepared_net_total'] ?? '0'))), 'performance' => Decimal::money($performance),
+            ];
+        }
+        return $result;
+    }
+
+    /**
+     * Reihenfolge beim Vorbereiten (Phase 5.6.1): Eine Schlussrechnung fasst den Stand zusammen und wird erst
+     * vorbereitet, wenn keine andere Abrechnung des Auftrags mehr vorbereitet ist. Solange eine Schlussrechnung
+     * vorbereitet ist, wird keine weitere Abrechnung vorbereitet (später hinzugekommene Leistungen nach ihrer Erfassung).
+     *
+     * @param array<string,mixed> $row
+     */
+    private function assertPrepareSequence(string $orderId, array $row): void
+    {
+        $others = $this->otherPrepared($orderId, (string) $row['id']);
+        if ($row['kind'] === 'final') {
+            if ($others !== []) {
+                $list = implode(', ', array_map(static fn (array $other): string => $other['kindLabel'] . ' ' . $other['number'] . ' (' . self::euro($other['netTotal']) . ')', $others));
+                throw new OrderValidationException(['Die Schlussrechnung kann erst vorbereitet werden, wenn keine weitere Abrechnung dieses Auftrags vorbereitet ist: ' . $list
+                    . '. Bitte zuerst die Rechnung erfassen oder die Abrechnung verwerfen und danach die Schlussrechnung prüfen.']);
+            }
+            return;
+        }
+        foreach ($others as $other) {
+            if ($other['kind'] === 'final') {
+                throw new OrderValidationException(['Für diesen Auftrag ist die Schlussrechnung ' . $other['number'] . ' vorbereitet. '
+                    . 'Bitte zuerst die Schlussrechnung erfassen oder verwerfen; danach kann diese Abrechnung vorbereitet werden.']);
+            }
+        }
+    }
+
+    /** @param list<array<string,mixed>> $rows Belege eines Auftrags @return array{id:string,number:string,status:string}|null */
+    private function effectiveFinal(array $rows): ?array
+    {
+        $chain = new BillingChain($rows);
+        foreach ($rows as $row) {
+            if ($row['kind'] === 'final' && ($row['status'] === 'prepared' || ($row['status'] === 'booked' && $chain->state((string) $row['id'])['key'] !== 'cancelled'))) {
+                return ['id' => (string) $row['id'], 'number' => (string) ($row['external_number'] ?: $row['billing_number']), 'status' => (string) $row['status']];
+            }
+        }
+        return null;
+    }
+
     /** Nettosumme beim Vorbereiten: Schlussrechnungen dürfen 0,00 € ergeben, nie weniger (Überdeckung sichtbar, keine stille Kappung). */
     private static function assertPreparedTotal(bool $final, BigDecimal $total): void
     {
@@ -1073,22 +1196,83 @@ final readonly class BillingService
             }
         }
         $remaining = $services->minus($deductions);
-        $remainders = $row['status'] === 'draft' && $order['order_type'] === 'offer' && $this->positions !== null ? $this->positions->remainders($orderId, $actor) : null;
+        $draft = $row['status'] === 'draft';
+        $remainders = $draft && $order['order_type'] === 'offer' && $this->positions !== null ? $this->positions->remainders($orderId, $actor) : null;
+        // Phase 5.6.1: anderweitig vorbereitete Abrechnungen (nur Entwurf: Hinweis mit Direktlink, Vorbereiten gesperrt).
+        $prepared = $draft ? $this->otherPrepared($orderId, (string) $row['id']) : [];
+        $preparedPerformance = array_reduce($prepared, static fn (BigDecimal $sum, array $other): BigDecimal => $sum->plus($other['performance']), BigDecimal::zero());
         return [
             'mode' => $row['final_mode'],
             'offsets' => $offsets,
             'summary' => [
+                // Gesamtleistung = bereits abgerechnet + anderweitig vorbereitet + diese Rechnung (jede Leistung genau einmal);
+                // nicht Vertragswert (vereinbart) und nicht Erlösprognose (erwartet), die getrennt ausgewiesen werden.
                 'previousPerformance' => Decimal::money($previous),
+                'preparedPerformance' => Decimal::money($preparedPerformance),
                 'currentServices' => Decimal::money($services),
-                'totalPerformance' => Decimal::money($previous->plus($services)),
+                'totalPerformance' => Decimal::money($previous->plus($preparedPerformance)->plus($services)),
                 'deductions' => Decimal::money($deductions),
                 'remaining' => Decimal::money($remaining),
                 'overage' => Decimal::money($remaining->isNegative() ? $remaining->negated() : BigDecimal::zero()),
                 'unassigned' => (string) $summary['unassignedNetTotal'],
-                'preparedOthers' => Decimal::money(BigDecimal::of((string) $summary['preparedNetTotal'])->minus($row['status'] === 'prepared' ? (string) $row['prepared_net_total'] : '0')),
+                'preparedOthers' => Decimal::money(array_reduce($prepared, static fn (BigDecimal $sum, array $other): BigDecimal => $sum->plus($other['netTotal']), BigDecimal::zero())),
+                'contract' => $summary['currentContractNetTotal'],
             ],
+            'prepared' => $prepared,
+            'missing' => $draft ? $this->missingInFinal($order, (string) $row['id'], $lines, $actor) : null,
             'remainders' => $remainders,
         ];
+    }
+
+    /**
+     * Aktualität eines Schlussrechnungsentwurfs (Phase 5.6.1): Leistungsnachweise mit verfügbaren Leistungen,
+     * die nicht im Entwurf enthalten sind (z. B. nach Verwerfen einer anderen Abrechnung). Nur Hinweis; übernommen
+     * wird ausdrücklich über „Leistungen übernehmen“.
+     *
+     * @param array<string,mixed> $order
+     * @param list<array<string,mixed>> $lines
+     * @param array<string,mixed> $actor
+     * @return array{count:int,numbers:list<string>}
+     */
+    private function missingInFinal(array $order, string $billingId, array $lines, array $actor): array
+    {
+        $orderId = (string) $order['id'];
+        $numbers = [];
+        if ($order['order_type'] === 'offer' && $this->positions !== null) {
+            $draftLines = $this->positions->workingLines($lines, $this->positionRepository->sharesForBilling($billingId));
+            $overview = $this->positions->overview($this->positions->context($orderId, $actor), $draftLines);
+            $byContract = array_column(array_filter($overview['pots'], static fn (array $pot): bool => (bool) $pot['byContract']), 'id', 'id');
+            $roots = [];
+            foreach ($overview['segments'] as $segment) {
+                if ($segment['pot'] !== null && $segment['reason'] === null && !isset($byContract[$segment['pot']])
+                    && BigDecimal::of($segment['available'])->isGreaterThan($segment['inDraft'])) {
+                    $roots[(string) $segment['rootId']] = true;
+                }
+            }
+            foreach ($overview['measurements'] as $measurement) {
+                if (isset($roots[(string) $measurement['id']])) {
+                    $numbers[] = (string) $measurement['number'];
+                }
+            }
+        }
+        $inDraft = [];
+        foreach ($lines as $line) {
+            if (($line['work_report_billing_item_id'] ?? null) !== null) {
+                $inDraft[(string) $line['work_report_billing_item_id']] = true;
+            }
+        }
+        foreach ($this->reportOverview($order, $actor)['reports'] as $report) {
+            if (!$report['selectable']) {
+                continue;
+            }
+            foreach ($report['items'] as $item) {
+                if (!isset($inDraft[(string) $item['id']]) && BigDecimal::of((string) $item['availableQuantity'])->isPositive()) {
+                    $numbers[] = (string) $report['number'];
+                    break;
+                }
+            }
+        }
+        return ['count' => count($numbers), 'numbers' => $numbers];
     }
 
     // -------------------------------------------------------------------------
@@ -2335,7 +2519,8 @@ final readonly class BillingService
         $marks = implode(',', array_fill(0, count($ids), '?'));
         $details = [];
         $statement = $this->pdo->prepare("SELECT b.id, COALESCE(u.display_name, '') AS creator,
-                (SELECT COALESCE(SUM(CAST(l.line_total AS REAL)), 0) FROM billing_lines l WHERE l.billing_id = b.id AND l.effect = 'billed') AS net_total
+                (SELECT COALESCE(SUM(CAST(l.line_total AS REAL)), 0) FROM billing_lines l WHERE l.billing_id = b.id AND l.effect = 'billed') AS net_total,
+                (SELECT COALESCE(SUM(CAST(l.line_total AS REAL)), 0) FROM billing_lines l WHERE l.billing_id = b.id AND l.effect = 'billed' AND l.line_kind <> 'progress_deduction') AS services_total
             FROM billings b LEFT JOIN users u ON u.id = b.created_by_user_id WHERE b.id IN ($marks)");
         $statement->execute($ids);
         foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
@@ -2363,6 +2548,8 @@ final readonly class BillingService
             'lineCount' => (int) $row['line_count'], 'createdAt' => $row['created_at'], 'updatedAt' => $row['updated_at'],
             'creatorName' => (string) ($details[$row['id']]['creator'] ?? ''),
             'netTotal' => Decimal::money(BigDecimal::of((string) ($details[$row['id']]['net_total'] ?? '0'))->toScale(2, RoundingMode::HalfUp)),
+            // Phase 5.6.1: Leistungswert ohne Abschlagsverrechnung (Schlussrechnung: Leistung ≠ Rechnungsbetrag).
+            'servicesTotal' => Decimal::money(BigDecimal::of((string) ($details[$row['id']]['services_total'] ?? '0'))->toScale(2, RoundingMode::HalfUp)),
             'measurementIds' => array_keys($details[$row['id']]['measurements'] ?? []),
             'segments' => $details[$row['id']]['segments'] ?? [],
             'reportItems' => $details[$row['id']]['reportItems'] ?? [],
@@ -2470,6 +2657,11 @@ final readonly class BillingService
                     // Gutschriftsverfahren: Aussteller ist der Auftraggeber (eigener Nummernkreis des Auftraggebers).
                     $external['external_issuer'] = self::customerIssuer($order);
                 }
+                if ($kind === 'final') {
+                    // Phase 5.6.1: bereits extern erstellte Schlussrechnung – gleiche Regeln wie in Calight [E9].
+                    $this->assertSingleFinal((string) $order['id'], null);
+                }
+                $deductions = $kind === 'final' ? self::recordDeductions($input['deductions'] ?? []) : [];
                 $warnings = $this->externalWarnings($external, null, (string) $order['id']);
                 if ($this->billings->preparedCountForOrder((string) $order['id']) > 0) {
                     // Eine vorbereitete Abrechnung wird über „Rechnung erfassen“ abgeschlossen, nicht durch einen weiteren Beleg.
@@ -2481,7 +2673,7 @@ final readonly class BillingService
                 $this->confirmWarnings($warnings, ($input['confirm'] ?? false) === true);
                 $title = $this->text($input['title'] ?? '', 200, 'Bezeichnung');
                 $this->billings->insert([
-                    'id' => $id, 'kind' => $kind, 'status' => 'draft', 'origin' => 'recorded',
+                    'id' => $id, 'kind' => $kind, 'final_mode' => $kind === 'final' ? 'remaining' : null, 'status' => 'draft', 'origin' => 'recorded',
                     'title' => $title !== '' ? $title : (string) $order['title'],
                     'customer_id' => $order['customer_id'], 'order_id' => $order['id'],
                     'recipient_customer_id' => $snapshot['customerId'], 'recipient_address_key' => $addressKey,
@@ -2490,7 +2682,18 @@ final readonly class BillingService
                     'created_by_user_id' => (string) $actor['id'], 'created_at' => $now, 'updated_at' => $now,
                 ]);
                 $lineKind = $kind === 'progress' ? 'progress_amount' : 'unassigned_amount';
-                $this->billings->replaceLines($id, [$this->line($id, (string) $order['id'], 1, $lineKind, self::LINE_LABELS[$lineKind], null, '', null, $external['external_net_total'], $now)]);
+                // Schlussrechnung mit Abschlagsverrechnung: Leistungswert (Rechnungsbetrag + verrechnete Abschläge) als Betrag
+                // ohne Leistungszuordnung – zugeordnet wird wie bei jeder erfassten Rechnung über die Leistungszuordnung.
+                $deducted = array_reduce($deductions, static fn (BigDecimal $sum, array $entry): BigDecimal => $sum->plus($entry['amount']), BigDecimal::zero());
+                $lines = [$this->line($id, (string) $order['id'], 1, $lineKind, self::LINE_LABELS[$lineKind], null, '', null, Decimal::money($deducted->plus($external['external_net_total'])), $now)];
+                if ($deductions !== []) {
+                    $labels = $this->assertDeductions((string) $order['id'], $id, $deductions);
+                    foreach ($deductions as $deduction) {
+                        $lines[] = $this->line($id, (string) $order['id'], count($lines) + 1, 'progress_deduction', $labels[$deduction['relatedLineId']], null, '', null,
+                            Decimal::money(BigDecimal::of($deduction['amount'])->negated()), $now) + ['related_line_id' => $deduction['relatedLineId']];
+                    }
+                }
+                $this->billings->replaceLines($id, $lines);
                 $number = $this->numberRanges->allocate('billing', 'billing', $id, Uuid::v4(), new DateTimeImmutable($now));
                 if (!$this->billings->update($id, 1, $external + [
                     'status' => 'booked', 'billing_number' => $number, 'recipient_snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
@@ -2571,7 +2774,10 @@ final readonly class BillingService
                     throw new OrderValidationException(['Eine Ersatzrechnung ist nur für Rechnungen, Teilrechnungen und Gutschriften des Auftraggebers vorgesehen. Abschlagsrechnungen bitte stornieren und neu erfassen.']);
                 }
                 $remaining = $chain->remaining($id);
-                if (!$remaining->isPositive()) {
+                // Phase 5.6.1: Schlussrechnung über 0,00 € (vollständig mit Abschlägen verrechnet) – Storno über 0,00 €
+                // gibt Leistungen und Abschlagsverrechnung wieder frei.
+                $zeroFinal = self::zeroFinal($row, $chain) && $mode === 'cancel';
+                if (!$remaining->isPositive() && !$zeroFinal) {
                     throw new OrderValidationException(['Dieser Beleg ist bereits vollständig korrigiert bzw. storniert.']);
                 }
                 $expected = $this->money($input['expectedRemaining'] ?? '', 'Korrigierbarer Betrag');
@@ -2579,7 +2785,7 @@ final readonly class BillingService
                     throw new BillingConflictException();
                 }
                 $amount = BigDecimal::of($external['external_net_total']);
-                if (!$amount->isPositive()) {
+                if (!$amount->isPositive() && !($zeroFinal && $amount->isZero())) {
                     throw new OrderValidationException(['Der Betrag muss größer als 0 € sein.']);
                 }
                 if ($mode === 'correct' && $amount->isGreaterThan($remaining)) {
@@ -3444,6 +3650,44 @@ final readonly class BillingService
     }
 
     /** @param array<string,mixed> $row */
+    /**
+     * Abschlagsverrechnung einer nacherfassten Schlussrechnung (Phase 5.6.1): [{relatedLineId, amount}] (auch als JSON-Text
+     * bei Dateiupload). Betrag 0 bzw. leer = nicht verrechnet. Geprüft wird wie im Entwurf (assertDeductions).
+     *
+     * @return list<array{relatedLineId:string,amount:string,position:int}>
+     */
+    private static function recordDeductions(mixed $input): array
+    {
+        if (is_string($input)) {
+            $input = trim($input) === '' ? [] : json_decode($input, true);
+        }
+        if (!is_array($input)) {
+            throw new OrderValidationException(['Die Abschlagsverrechnung ist ungültig.']);
+        }
+        $result = [];
+        foreach ($input as $index => $entry) {
+            $label = 'Abschlagsverrechnung ' . ((int) $index + 1);
+            $amount = is_array($entry) ? trim((string) ($entry['amount'] ?? '')) : '';
+            if (!is_array($entry) || trim((string) ($entry['relatedLineId'] ?? '')) === '') {
+                throw new OrderValidationException([$label . ' ist ungültig.']);
+            }
+            if ($amount === '' || (preg_match('/^\d+(\.\d{1,2})?$/', $amount) === 1 && BigDecimal::of($amount)->isZero())) {
+                continue;
+            }
+            if (preg_match('/^\d+(\.\d{1,2})?$/', $amount) !== 1) {
+                throw new OrderValidationException([$label . ': Bitte einen positiven Betrag mit höchstens zwei Nachkommastellen angeben.']);
+            }
+            $result[] = ['relatedLineId' => trim((string) $entry['relatedLineId']), 'amount' => Decimal::money(BigDecimal::of($amount)), 'position' => count($result) + 1];
+        }
+        return $result;
+    }
+
+    /** Erfasste, nicht stornierte Schlussrechnung über 0,00 € (Phase 5.6.1: stornierbar mit Storno über 0,00 €). @param array<string,mixed> $row */
+    private static function zeroFinal(array $row, BillingChain $chain): bool
+    {
+        return $row['kind'] === 'final' && $row['status'] === 'booked' && BillingChain::amount($row)->isZero() && $chain->cancelledBy((string) $row['id']) === null;
+    }
+
     private static function documentName(array $row): string
     {
         $external = trim((string) ($row['external_number'] ?? ''));
@@ -3500,6 +3744,7 @@ final readonly class BillingService
             'reasonText' => (string) $billing['reason_text'],
             'effective' => in_array($billing['kind'], BillingCalculator::CORRECTION_KINDS, true) ? Decimal::money($chain->effective((string) $billing['id'])) : null,
             'state' => $chain->state((string) $billing['id']),
+            'releaseMode' => $billing['release_mode'],
             'bookedAt' => $billing['booked_at'],
         ];
         $origin = $row['related_billing_id'] !== null ? $chain->find((string) $row['related_billing_id']) : null;
@@ -3561,7 +3806,7 @@ final readonly class BillingService
             'hasConsumption' => $hasConsumption,
             'permissions' => [
                 'correct' => $writable && $booked && $base && $remaining->isPositive(),
-                'cancel' => $writable && $booked && ($base || $isCorrection) && $remaining->isPositive(),
+                'cancel' => $writable && $booked && ($base || $isCorrection) && ($remaining->isPositive() || self::zeroFinal($row, $chain)),
                 // Phase 5.5.4: Leistungen aus Aufmaßen gehen wie Rapportleistungen als Zuordnung auf die Ersatzrechnung über.
                 'replace' => $writable && $booked && $base && $row['kind'] !== 'progress' && $remaining->isPositive(),
                 // Ersatzrechnung zu einem bereits stornierten Beleg nachträglich erfassen.
