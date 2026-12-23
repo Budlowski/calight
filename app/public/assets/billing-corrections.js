@@ -281,7 +281,7 @@
     form.addEventListener("input", sync);
     sync();
     Calight.createDialog({
-      title: "Nicht berechnen (Ausbuchung)", form, wide: true, submitLabel: "Vorschau", discardMessage: "Den Vorgang abbrechen?", initialFocus: "[name=reasonText]",
+      title: "Nicht berechnen", form, wide: true, submitLabel: "Vorschau", discardMessage: "Den Vorgang abbrechen?", initialFocus: "[name=reasonText]",
       submit: async () => {
         const entries = chosen().map((input) => ({ itemId: input.dataset.item, quantity: B.amountInput(input.value) }));
         const amount = B.amountInput(el.amount.value);

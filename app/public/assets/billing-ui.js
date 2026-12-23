@@ -414,7 +414,7 @@
       reportBox.hidden = manual || !!globalThis.CalightServices || !overview || form.elements.kind.value === "progress" || !overview.reports.some((report) => report.selectable || report.status === "submitted");
     };
     form.elements.kind.addEventListener("change", sync);
-    // Vorbelegung aus „Weitere Aktionen“ (Abschlagsabrechnung bzw. freie Abrechnung).
+    // Vorbelegung aus „Weitere Aktionen“ (Abschlagsrechnung bzw. freie Abrechnung).
     if (kind && [...form.elements.kind.options].some((option) => option.value === kind)) form.elements.kind.value = kind;
     sync();
     const box = form.querySelector("[data-context]");
@@ -443,7 +443,7 @@
     orderSearch(form, show);
     if (order) show(order.id);
     Calight.createDialog({
-      title: kind === "progress" ? "Abschlagsabrechnung" : manual ? "Freie Abrechnung" : "Abrechnung vorbereiten",
+      title: kind === "progress" ? "Abschlagsrechnung" : manual ? "Freie Abrechnung" : "Abrechnung vorbereiten",
       form,
       wide: true,
       submitLabel: "Entwurf anlegen",
@@ -563,6 +563,8 @@
         ${field("Belegart", `<select name="kind">${kindOptions(kinds, kind)}</select>`, { required: true, attributes: recordOnly })}
         ${externalMain()}
       </div>
+      <fieldset class="billing-choice" data-record-deductions ${recordOnly} hidden><legend>Verrechnete Abschläge</legend><div data-record-deduction-rows></div>
+        <small class="muted">Rechnungsbetrag = Leistungen abzüglich verrechneter Abschläge. Die Leistungen werden anschließend wie bei jeder erfassten Rechnung zugeordnet.</small></fieldset>
       ${differenceMarkup}
       ${moreSection(`
         ${field("Bezeichnung", '<input name="title" maxlength="200" autocomplete="off" placeholder="Leer = Auftragsbezeichnung">', { span: true, attributes: recordOnly })}
@@ -576,9 +578,25 @@
     let tolerance = context?.roundingTolerance ?? "0.05";
     const selected = () => prepared.find((billing) => billing.id === (form.querySelector("[name=preparedId]:checked")?.value ?? "")) ?? null;
     const difference = differenceField(form, () => selected()?.preparedNetTotal ?? null, tolerance, "", { kindOf: () => selected()?.kind ?? "" });
+    // Phase 5.6.1: extern erstellte Schlussrechnung – verrechnete Abschläge (verrechenbarer Betrag vorgeschlagen).
+    const deductionBox = form.querySelector("[data-record-deductions]");
+    const renderDeductions = (offsets) => {
+      deductionBox.querySelector("[data-record-deduction-rows]").innerHTML = offsets.length ? offsets.map((offset) => `
+        <label class="billing-record-deduction"><input type="checkbox" data-record-deduction="${esc(offset.lineId)}" checked>
+          <span>${esc(offset.label)} <small class="muted">verrechenbar ${esc(money(offset.open))}</small></span>
+          <input name="recordDeduction" data-line="${esc(offset.lineId)}" inputmode="decimal" value="${esc(String(offset.open).replace(".", ","))}" aria-label="Verrechnet ${esc(offset.label)}"></label>`).join("")
+        : '<p class="muted">Keine verrechenbaren Abschläge vorhanden.</p>';
+    };
+    const applyKind = () => {
+      deductionBox.hidden = Boolean(selected()) || form.elements.kind.value !== "final";
+    };
+    const readDeductions = () => form.elements.kind.value !== "final" ? [] : [...form.querySelectorAll("[data-record-deduction]")].filter((box) => box.checked)
+      .map((box) => ({ relatedLineId: box.dataset.recordDeduction, amount: amountInput(form.querySelector(`[name=recordDeduction][data-line="${CSS.escape(box.dataset.recordDeduction)}"]`).value) }))
+      .filter((entry) => entry.amount !== "");
     const applyChoice = () => {
       const billing = selected();
       form.querySelectorAll(`[${recordOnly}]`).forEach((element) => (element.hidden = Boolean(billing)));
+      applyKind();
       // Betrag der vorbereiteten Abrechnung vorbelegen, solange er nicht von Hand geändert wurde.
       const net = form.elements.externalNetTotal;
       if (net.value === prefilled) {
@@ -595,6 +613,7 @@
       box.hidden = !data;
       prepared = data ? data.billings.filter((billing) => billing.status === "prepared") : [];
       tolerance = data?.roundingTolerance ?? tolerance;
+      renderDeductions(data?.progressOffsets ?? []);
       choice.hidden = !prepared.length;
       box.innerHTML = data ? `${contextHtml(data, "record")}
         ${data.closed ? `<p class="notice notice-warning">Der Auftrag ist kaufmännisch abgeschlossen (${esc(format.date(data.closedAt))}). Erfasst werden können nur Rechnungen bis zu diesem Datum; der Abschluss bleibt bestehen.</p>` : ""}
@@ -609,6 +628,11 @@
     });
     form.addEventListener("change", (event) => {
       if (event.target.name === "preparedId") applyChoice();
+      if (event.target.name === "kind") applyKind();
+      if (event.target.matches("[data-record-deduction]")) {
+        const input = form.querySelector(`[name=recordDeduction][data-line="${CSS.escape(event.target.dataset.recordDeduction)}"]`);
+        input.disabled = !event.target.checked;
+      }
     });
     orderSearch(form, show);
     if (order) show(order.id);
@@ -630,7 +654,7 @@
             ...readDifference(form), confirm }, { file }))
           : await withConfirmation((confirm) => send("/api/billings/record", { orderId: form.elements.orderId.value, kind: form.elements.kind.value,
             title: form.elements.title.value.trim(), ...external, periodFrom: form.elements.periodFrom.value, periodTo: form.elements.periodTo.value,
-            notes: form.elements.notes.value.trim(), confirm }, { file }));
+            notes: form.elements.notes.value.trim(), ...(form.elements.kind.value === "final" ? { deductions: JSON.stringify(readDeductions()) } : {}), confirm }, { file }));
         onDone?.(result);
         // Phase 5.4: noch nicht abgerechnete Rapportleistungen direkt dieser Rechnung zuordnen (optional).
         const open = loaded?.workReportBilling?.totals?.availableAmount;

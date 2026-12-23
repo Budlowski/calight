@@ -101,7 +101,10 @@
     const p = billing.permissions;
     root.querySelector("[data-actions]").innerHTML = [
       p.edit ? '<button class="button button-light" type="button" data-save data-shortcut-save data-icon="save">Entwurf speichern</button>' : "",
-      p.prepare ? '<button class="button" type="button" data-prepare data-icon="check">Vorbereiten</button>' : "",
+      // Phase 5.6.1: Schlussrechnung erst nach Erfassen/Verwerfen der übrigen vorbereiteten Abrechnungen (Grund im Hinweis darunter).
+      p.prepare ? (billing.final?.prepared?.length
+        ? '<button class="button" type="button" data-icon="check" disabled title="Erst möglich, wenn die übrigen vorbereiteten Abrechnungen erfasst oder verworfen sind (siehe Hinweis).">Vorbereiten</button>'
+        : '<button class="button" type="button" data-prepare data-icon="check">Vorbereiten</button>') : "",
       p.book ? '<button class="button" type="button" data-book data-icon="clipboard-check">Rechnung erfassen</button>' : "",
       p.discard ? '<button class="button button-light" type="button" data-discard data-icon="x">Verwerfen</button>' : "",
       ...correctionActions(),
@@ -521,36 +524,65 @@
       ${editable ? '<small class="muted">Vorgeschlagen sind die verrechenbaren Beträge. Teilbeträge und Ausschluss sind möglich. Calight unterstellt keine Zahlung; verrechnet wird erst mit dem Vorbereiten verbindlich geschützt und mit der erfassten Rechnung wirksam.</small>' : ""}`;
   }
 
-  /** Zusammenfassung: Gesamtleistung, bereits abgerechnet, aktuelle Leistungen, Abschläge, Restbetrag (nur relevante Zeilen). */
+  /**
+   * Zusammenfassung (Phase 5.6.1): rechtsbündig unter der Positionstabelle. Gesamtleistung = bereits abgerechnet +
+   * anderweitig vorbereitet + diese Rechnung (jede Leistung genau einmal); Vertragswert und Erlösprognose sind
+   * andere Größen und werden nur zur Einordnung genannt. Irrelevante Nullzeilen entfallen.
+   */
   function finalSummaryHtml(services, deductions) {
     const summary = billing.final.summary;
+    // Unveränderlicher Stand: eigene Leistungen sind nicht „bereits abgerechnet“ (Server rechnet sie heraus).
     const previous = units(summary.previousPerformance);
+    const prepared = units(summary.preparedPerformance ?? "0");
     const remaining = services - deductions;
+    const offsets = (billing.final.offsets ?? []).length > 0;
     const row = (label, value, cls = "") => `<tr${cls ? ` class="${cls}"` : ""}><th scope="row">${esc(label)}</th><td class="m-num">${esc(value)}</td></tr>`;
+    const context = previous !== 0n || prepared !== 0n;
     const rows = [
-      previous !== 0n ? row("Gesamtleistung", euroUnits(previous + services)) : "",
-      previous !== 0n ? row("Bereits endgültig abgerechnete Leistungen", `− ${euroUnits(previous)}`) : "",
-      row("Aktuell abzurechnende Leistungen", euroUnits(services), previous !== 0n ? "is-subtotal" : ""),
-      deductions !== 0n ? row("Verrechnete Abschläge", `− ${euroUnits(deductions)}`) : "",
+      context ? row("Gesamtleistung des Auftrags", euroUnits(previous + prepared + services), "is-total") : "",
+      context ? row("Bereits abgerechnet", euroUnits(previous)) : "",
+      prepared !== 0n ? row("Anderweitig vorbereitet", euroUnits(prepared)) : "",
+      row("Aktuell abzurechnende Leistungen", euroUnits(services), context ? "is-subtotal" : ""),
+      offsets || deductions !== 0n ? row("Verrechnete Abschläge", deductions !== 0n ? `− ${euroUnits(deductions)}` : euroUnits(0n)) : "",
     ].join("");
     const openAfter = (billing.final.offsets ?? []).reduce((sum, offset) => sum + units(offset.open), 0n) - (billing.status === "draft" ? deductions : 0n);
     const notes = [
       remaining < 0n ? `<p class="notice notice-warning"><strong>Überdeckung ${esc(euroUnits(-remaining))}:</strong> Die verrechneten Abschläge übersteigen die abzurechnenden Leistungen. Bitte die Verrechnung kürzen. Der nicht verrechnete Abschlagsrest bleibt offen sichtbar und wird außerhalb von Calight geklärt (z. B. Rechnungskorrektur des Abschlags); Calight erzeugt keine Gutschrift.</p>` : "",
       billing.status === "draft" && openAfter > 0n ? `<small class="muted">Nicht verrechnete Abschläge (${esc(euroUnits(openAfter))}) bleiben offen und werden beim kaufmännischen Abschluss als Hinweis angezeigt.</small>` : "",
       billing.status === "draft" && units(summary.unassigned) > 0n ? `<small class="muted">Erfasste Rechnungen ohne Leistungszuordnung (${esc(B.money(summary.unassigned))}): bitte prüfen, ob sie hier enthaltene Leistungen bereits abrechnen.</small>` : "",
-      billing.status === "draft" && units(summary.preparedOthers) > 0n ? `<small class="muted">Weitere vorbereitete Abrechnungen: ${esc(B.money(summary.preparedOthers))}.</small>` : "",
+      summary.contract ? `<small class="muted">Vertragswert (vereinbart) ${esc(B.money(summary.contract))} – die Gesamtleistung umfasst die tatsächlich abgerechneten Leistungen.</small>` : "",
     ].join("");
     return `<table class="billing-forecast billing-final-summary"><caption>Zusammenfassung</caption><tbody>${rows}</tbody>
-      <tfoot><tr${remaining < 0n ? ' class="is-warning"' : ""}><th scope="row">Verbleibender Rechnungsbetrag</th><td class="m-num">${esc(euroUnits(remaining))}</td></tr></tfoot></table>${notes}`;
+      <tfoot><tr${remaining < 0n ? ' class="is-warning"' : ""}><th scope="row">Verbleibender Rechnungsbetrag</th><td class="m-num">${esc(euroUnits(remaining))}</td></tr></tfoot></table>${notes ? `<div class="billing-final-notes">${notes}</div>` : ""}`;
+  }
+
+  /** Andere vorbereitete Abrechnungen (Phase 5.6.1): deutlich sichtbar, mit Direktlink; Vorbereiten erst danach. */
+  function preparedNotice() {
+    const prepared = billing.final?.prepared ?? [];
+    if (!prepared.length) return "";
+    return `<div class="notice notice-warning billing-final-prepared" role="status">
+      <p><strong>${prepared.length === 1 ? "Eine weitere Abrechnung dieses Auftrags ist vorbereitet." : `${prepared.length} weitere Abrechnungen dieses Auftrags sind vorbereitet.`}</strong>
+        Die Schlussrechnung kann erst vorbereitet werden, wenn ${prepared.length === 1 ? "sie" : "diese"} als Rechnung erfasst oder verworfen ${prepared.length === 1 ? "ist" : "sind"}. Danach den Entwurf erneut prüfen.</p>
+      <ul>${prepared.map((other) => `<li><a href="/billings/${encodeURIComponent(other.id)}">${esc(other.kindLabel)} ${esc(other.number)}</a> · ${esc(other.title)} · <strong>${esc(B.money(other.netTotal))}</strong> netto</li>`).join("")}</ul>
+    </div>`;
+  }
+
+  /** Aktualität (Phase 5.6.1): verfügbare Leistungen, die nicht enthalten sind (z. B. nach Verwerfen einer anderen Abrechnung). */
+  function missingNotice() {
+    const missing = billing.final?.missing;
+    if (!missing?.count) return "";
+    const p = billing.permissions;
+    return `<div class="notice billing-final-missing"><p>Weitere verfügbare Leistungen sind nicht in dieser Schlussrechnung enthalten: ${esc(missing.numbers.join(", "))}.</p>
+      ${p.addPositions || p.addWorkReports ? `<button class="button button-light button-small" type="button" data-services-open data-services-order="${esc(billing.order.id)}" data-services-billing="${esc(id)}" data-services-version="${esc(billing.version)}" data-icon="badge-euro">Leistungen übernehmen</button>` : ""}</div>`;
   }
 
   /** Abschnitt unter den Positionen einer Schlussrechnung (Entwurf: änderbar; danach unveränderlicher Stand). */
   function finalSection(editable) {
     const summary = billing.final.summary;
     return `<section class="billing-final" data-final>
-      ${editable ? remainderNotice() : ""}
+      <div class="billing-final-summary-box" data-final-summary>${finalSummaryHtml(units(summary.currentServices), units(summary.deductions))}</div>
+      ${editable ? preparedNotice() + missingNotice() + remainderNotice() : ""}
       ${deductionTable(editable)}
-      <div data-final-summary>${finalSummaryHtml(units(summary.currentServices), units(summary.deductions))}</div>
     </section>`;
   }
 
@@ -942,7 +974,13 @@
         <td><span>${esc(entry.sourceLabel)}</span>${entry.reversed ? '<small class="billing-hint">Aufgehoben</small>' : ""}${actor(entry)}</td>
         <td>${reverseButton(entry)}</td></tr>`;
     // Kompakt (14.5): je Nachweis eine Zeile, Positionen aufklappbar; regulär und nachträglich unterscheidbar.
-    const KIND = { line: "Regulär abgerechnet", allocation: "Nachträglich zugeordnet", mixed: "Regulär und nachträglich" };
+    // Phase 5.6.1: Stand der Abrechnungspositionen folgt dem Beleg (Entwurf reserviert nichts); die Herkunft
+    // nachträglicher Zuordnungen bleibt erkennbar.
+    const lineState = billing.status === "draft" ? "Im Entwurf enthalten" : billing.status === "prepared" ? "Reserviert"
+      : billing.status === "booked" ? (billing.correction?.state?.key !== "cancelled" ? "Abgerechnet"
+        : (billing.correction?.children ?? []).some((child) => child.kind === "cancellation" && child.releaseMode && child.releaseMode !== "none") ? "Freigegeben" : "Storniert")
+      : "Nicht abgerechnet";
+    const KIND = { line: lineState, allocation: "Nachträglich zugeordnet", mixed: `${lineState} und nachträglich zugeordnet` };
     const kindTag = (key) => `<span class="billing-evidence-kind is-${esc(key)}">${esc(KIND[key] || "")}</span>`;
     const reportKind = (report) => {
       const sources = new Set(report.entries.filter((entry) => !entry.reversed).map((entry) => (entry.source === "allocation" ? "allocation" : "line")));
@@ -974,7 +1012,7 @@
           <thead><tr><th>Pos.</th><th>Leistung</th><th class="m-num">Menge</th><th class="m-num">Netto</th><th>Zuordnung</th><th><span class="visually-hidden">Aktionen</span></th></tr></thead>
           <tbody>${(entry.positions ?? []).map((position) => `<tr class="${position.reversed ? "billing-discarded" : ""}"><td>${esc(position.number ?? "")}</td><td class="billing-line-text">${esc(position.shortText ?? position.description ?? "")}</td>
             <td class="m-num">${esc(format.quantity(position.quantity, position.unit))}</td><td class="m-num">${esc(B.money(position.amount))}</td>
-            <td><span>${position.source === "allocation" ? "Nachträglich zugeordnet" : "Abrechnungsposition"}</span>${position.reversed ? '<small class="billing-hint">Aufgehoben</small>' : ""}${actor(position)}</td>
+            <td><span>${position.source === "allocation" ? "Nachträglich zugeordnet" : esc(lineState)}</span>${position.reversed ? '<small class="billing-hint">Aufgehoben</small>' : ""}${actor(position)}</td>
             <td>${reverseButton(position)}</td></tr>`).join("")}</tbody></table></div>
       </details>`).join("");
     root.querySelector("[data-sources]").innerHTML = summaryHtml + (measured || reports ? `<div class="billing-evidence-list">${measured}${reports}</div>` : '<p class="empty-state">Noch keine Leistungsnachweise zugeordnet.</p>') + closedHint;

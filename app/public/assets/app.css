@@ -3497,8 +3497,21 @@ td.cell-action, th.cell-action { width: 1%; white-space: nowrap; text-align: rig
     .billing-deductions th, .billing-deductions td { padding: 6px 4px; }
     .billing-deductions th:last-child, .billing-deductions td:first-child { white-space: normal; }
 }
-.billing-final-summary { margin-top: 0; }
-.billing-final-summary tr.is-subtotal th, .billing-final-summary tr.is-subtotal td { border-top: 1px solid var(--border); }
+/* Phase 5.6.1: Zusammenfassung rechtsbündig unter der Positionstabelle, Beträge bündig. */
+.billing-final-summary-box { justify-self: end; width: min(460px, 100%); display: grid; gap: var(--space-2); }
+.billing-final-summary { width: 100%; margin-top: 0; }
+.billing-final-summary caption { padding-bottom: var(--space-1); }
+.billing-final-summary th { padding-right: var(--space-4); }
+.billing-final-summary td { text-align: right; min-width: 8.5rem; }
+.billing-final-summary tr.is-total th, .billing-final-summary tr.is-total td { font-weight: 600; padding-bottom: 6px; }
+.billing-final-summary tr.is-subtotal th, .billing-final-summary tr.is-subtotal td { border-top: 1px solid var(--border); padding-top: 6px; font-weight: 600; }
+.billing-final-summary tfoot th, .billing-final-summary tfoot td { border-top: 2px solid var(--text); font-size: 1.05em; }
+.billing-final-notes { display: grid; gap: var(--space-1); }
+.billing-final-prepared p, .billing-final-missing p { margin: 0; }
+.billing-final-prepared ul { margin: var(--space-2) 0 0; padding-left: 1.2em; }
+.billing-final-missing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.billing-record-deduction { display: grid; grid-template-columns: auto 1fr 9rem; align-items: center; gap: var(--space-2); padding: 4px 0; }
+.billing-record-deduction input[name=recordDeduction] { text-align: right; }
 .billing-final-summary tfoot tr.is-warning th, .billing-final-summary tfoot tr.is-warning td { color: var(--danger, #b42318); }
 @media (max-width: 800px) {
   .order-detail-heading > .work-report-header-actions { flex: 0 0 auto; }
@@ -3515,3 +3528,53 @@ td.cell-action, th.cell-action { width: 1%; white-space: nowrap; text-align: rig
 .closure-list li:last-child { border-bottom: 0; }
 .closure-list .text-link { flex: 0 0 auto; white-space: nowrap; }
 .closure-group.is-hint .closure-list li { color: var(--muted); padding: 3px 0; border: 0; }
+
+/* Phase 5.6.1: Leistungsauswahl (Auftragsreiter, „Leistungen übernehmen“, Zuordnen, Nicht berechnen) –
+   mehr Platz für den Leistungsnachweis, feste Spalten (keine Sprünge beim Auswählen), Folgezeilen bündig. */
+.services-table .col-date { width: 118px; }
+.services-table .col-state { width: 178px; }
+.services-table .col-money { width: 112px; }
+.services-table .col-available { width: 126px; }
+.services-table .services-date { white-space: normal; }
+.services-table .services-proof .services-proof-name { white-space: normal; overflow-wrap: normal; }
+.services-proof-line { display: grid; grid-template-columns: 24px auto minmax(0, 1fr); column-gap: var(--space-2); align-items: baseline; }
+.services-proof-line > .tree-toggle, .services-proof-line > .tree-toggle-space { align-self: center; }
+.services-proof-line > a { white-space: nowrap; }
+.services-table .services-proof-title { margin-left: 0; display: block; overflow-wrap: anywhere; }
+.services-tools .services-search, .global-modal.is-size-select .services-tools .services-search { flex: 1 1 320px; width: auto; max-width: 640px; }
+.services-tools-actions { margin-left: auto; }
+.services-menu-check { display: flex; gap: var(--space-2); align-items: center; padding: 6px 10px; cursor: pointer; white-space: nowrap; }
+.services-menu-check input { margin: 0; width: 16px; height: 16px; min-height: 0; }
+.context-menu-panel > .services-menu-check { display: grid; grid-template-columns: 16px minmax(0, 1fr); }
+.services-empty small { display: block; margin-top: 2px; }
+.services-field select[data-services-target] { width: min(440px, 100%); }
+.services-totals.is-draft > div { min-width: 8.5rem; }
+.services-totals.is-draft > .is-new dd strong { font-size: 1.2em; }
+.services-summary > .services-note { flex-basis: 100%; text-align: right; }
+.global-modal.is-size-select .services-footer { position: sticky; bottom: 0; z-index: 2; }
+@media (max-width: 900px) {
+  /* Schmal: Inhalt bestimmt die Breite (ausgeblendete Spalten belegen keinen Platz); Nachweis bricht um, „Verfügbar“ bleibt sichtbar. */
+  .services-table { table-layout: auto; }
+  .services-table col { width: auto; }
+  .services-table .services-proof .services-proof-name, .billing-services .services-proof .services-proof-name { white-space: normal; min-width: 120px; }
+  .services-table th:last-child, .services-table td:last-child { width: 1%; }
+  .services-proof-line { grid-template-columns: 22px minmax(0, 1fr); }
+  .services-proof-line > .services-proof-title { grid-column: 2; font-size: var(--font-small); }
+  .billing-services .services-scroll { overflow-x: visible; }
+}
+@media (max-width: 640px) {
+  .services-table .status-badge { white-space: normal; }
+  .services-table thead th, .services-table th.m-num { white-space: normal; vertical-align: bottom; }
+  .services-group > td:nth-child(2) { white-space: nowrap; }
+  .services-table .services-proof .services-proof-name, .billing-services .services-proof .services-proof-name { min-width: 92px; }
+  .services-table th, .services-table td { padding-left: 3px; padding-right: 3px; }
+  .global-modal.is-size-select .services-scroll { overflow-x: auto; }
+  .services-more .context-menu-panel { min-width: 0; width: min(300px, calc(100vw - 48px)); }
+  .services-menu-check, .services-more .context-menu-panel > button { white-space: normal; }
+  .services-table .services-state { min-width: 0; }
+  .services-tools .services-search { flex-basis: 100%; max-width: none; }
+  .services-totals.is-draft > div { min-width: 0; }
+}
+/* Phase 5.6.1: Aktionsspalte („Abrechnen“) in Übersichtslisten mit festem Tabellenlayout nicht abschneiden. */
+.overview-table th.cell-action, .overview-table td.cell-action { width: 132px; }
+.overview-table td.cell-action .button { max-width: 100%; }

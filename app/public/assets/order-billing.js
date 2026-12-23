@@ -195,13 +195,15 @@
     const reportsOpen = (data.workReportBilling?.reports ?? []).some((report) => report.status === "processed" && report.items?.some((item) => item.availableQuantity !== "0.000"));
     const entries = [
       p.create ? '<button type="button" data-manual data-icon="square-pen">Freie Abrechnung</button>' : "",
-      p.create && "progress" in kinds ? '<button type="button" data-progress data-icon="badge-euro">Abschlagsabrechnung</button>' : "",
+      p.create && "progress" in kinds ? '<button type="button" data-progress data-icon="badge-euro">Abschlagsrechnung</button>' : "",
       // Phase 5.6: Schlussrechnung mit allen noch verfügbaren Leistungen und Abschlagsverrechnung (vorhandener Entwurf wird geöffnet).
-      p.create && "final" in kinds ? `<button type="button" data-final data-icon="file-text">${data.billings.some((billing) => billing.kind === "final" && billing.status === "draft") ? "Schlussrechnungsentwurf öffnen" : "Schlussrechnung"}</button>` : "",
+      // Phase 5.6.1: Neben einer wirksamen Schlussrechnung keine zweite; später hinzugekommene Leistungen als Rechnung abrechnen.
+      p.create && "final" in kinds && !data.effectiveFinal ? `<button type="button" data-final data-icon="file-text">${data.billings.some((billing) => billing.kind === "final" && billing.status === "draft") ? "Schlussrechnungsentwurf öffnen" : "Schlussrechnung"}</button>` : "",
       p.create && contract ? '<button type="button" data-contract data-icon="file-text">Nach Vertrag abrechnen</button>' : "",
       p.record && invoices && reportsOpen ? '<button type="button" data-allocate data-icon="link">Rapportleistungen einer Rechnung zuordnen</button>' : "",
-      p.writeOff ? '<button type="button" data-write-off data-icon="x">Nicht berechnen (Ausbuchung)</button>' : "",
     ].filter(Boolean);
+    // Trennlinie vor „Nicht berechnen“ (kein Abrechnungsbeleg, sondern bewusster Verzicht).
+    if (p.writeOff) entries.push(...(entries.length ? ["<hr>"] : []), '<button type="button" data-write-off data-icon="x">Nicht berechnen</button>');
     return entries.length ? `<details class="context-menu"><summary class="button button-light button-small" data-icon="menu">Weitere Aktionen</summary><div class="context-menu-panel">${entries.join("")}</div></details>` : "";
   }
 

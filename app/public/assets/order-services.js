@@ -16,6 +16,15 @@
   const euro = (centsValue) => format.money(M.moneyText(centsValue));
   const moneyOrDash = (value) => (value === null || value === undefined || M.cents(value) === 0n ? "–" : format.money(value));
   const amount = (units, unit = "") => format.quantity(M.qtyText(units), unit);
+  /**
+   * Automatisch erzeugter Titel („Aufmaß vom 20.12.2026“): das Datum steht bereits in der Datumsspalte und entfällt
+   * dort (Phase 5.6.1). Benutzerdefinierte Bezeichnungen bleiben unverändert.
+   */
+  const proofTitle = (title) => {
+    const text = String(title || "");
+    const match = /^(Aufmaß|Teilaufmaß|Schlussaufmaß|Rapport|Regierapport) vom \d{2}\.\d{2}\.\d{4}$/.exec(text);
+    return match ? match[1] : text;
+  };
   const period = (from, to) => {
     if (!from && !to) return "";
     if (!to || to === from) return format.date(from || to);
@@ -107,7 +116,9 @@
     // Segment- und Positionswerten berechnet wie die aufgeklappten Zeilen (Hauptzeile = Summe der Positionen).
     // Die globale Verfügbarkeit bleibt unverändert; Entwürfe reservieren nichts.
     const editorCols = model.editor && !allocate;
-    const span = editorCols ? 8 : 7;
+    // Phase 5.6.1: „Abgerechnet“ und „Reserviert“ nur, wenn die dargestellten Nachweise dort Werte haben (wird je Darstellung bestimmt).
+    const cols = { billed: true, reserved: true };
+    let span = 7;
     const ownItemUnits = (item) => M.qty(String(ownDraft()?.reportItems?.[item.id] ?? item.availableQuantity ?? "0"));
     const draftValue = (entry) => (entry.items
       ? entry.items.filter((item) => item.id in (ownDraft()?.reportItems ?? {})).reduce((total, item) => total + model.itemValue(item, ownItemUnits(item)), 0n)
@@ -171,12 +182,12 @@
       const open = ui.open.has(id);
       return `<tr class="services-proof${tri.state !== "none" ? " is-selected" : ""}">
         <td>${check(`data-services-${kind}="${esc(id)}"`, tri, `${number} auswählen`)}</td>
-        <td class="services-proof-name">${hasRows ? toggle(id, open, `Positionen von ${number} anzeigen`) : '<span class="tree-toggle-space"></span>'}<a href="${href}"><strong>${esc(number)}</strong></a><span class="services-proof-title">${esc(title || "")}</span></td>
+        <td class="services-proof-name"><span class="services-proof-line">${hasRows ? toggle(id, open, `Positionen von ${number} anzeigen`) : '<span class="tree-toggle-space"></span>'}<a href="${href}"><strong>${esc(number)}</strong></a><span class="services-proof-title">${esc(proofTitle(title))}</span></span></td>
         <td class="col-opt services-date">${esc(dates)}</td>
         <td class="services-state">${state}</td>
         <td class="m-num col-opt">${esc(format.money(totals[0]))}</td>
-        <td class="m-num col-opt">${esc(moneyOrDash(totals[1]))}</td>
-        <td class="m-num col-opt">${esc(moneyOrDash(totals[2]))}</td>
+        ${cols.billed ? `<td class="m-num col-opt">${esc(moneyOrDash(totals[1]))}</td>` : ""}
+        ${cols.reserved ? `<td class="m-num col-opt">${esc(moneyOrDash(totals[2]))}</td>` : ""}
         ${editorCols ? `<td class="m-num col-opt">${esc(moneyOrDash(totals[4]))}</td>` : ""}
         <td class="m-num"><strong>${esc(format.money(totals[3]))}</strong>${selectedNote(selected, tri)}</td>
       </tr>`;
@@ -207,8 +218,8 @@
     const totalsOf = (list) => [0, 1, 2, 3, 4].map((index) => M.moneyText(list.reduce((total, entry) => total + M.cents(rowTotals(entry)[index] ?? "0"), 0n)));
     const groupRow = (id, label, list, totals) => `<tr class="services-group">
         <td>${check(`data-services-group="${id}"`, model.groupCheck(id), `Alle verfügbaren ${label} auswählen`)}</td>
-        <td colspan="3">${toggle(`group:${id}`, !ui.closed.has(id), `${label} ein- oder ausklappen`)}<strong>${esc(label)} (${list.length})</strong></td>
-        <td class="m-num col-opt">${esc(format.money(totals[0]))}</td><td class="m-num col-opt">${esc(moneyOrDash(totals[1]))}</td><td class="m-num col-opt">${esc(moneyOrDash(totals[2]))}</td>
+        <td>${toggle(`group:${id}`, !ui.closed.has(id), `${label} ein- oder ausklappen`)}<strong>${esc(label)} (${list.length})</strong></td><td class="col-opt"></td><td></td>
+        <td class="m-num col-opt">${esc(format.money(totals[0]))}</td>${cols.billed ? `<td class="m-num col-opt">${esc(moneyOrDash(totals[1]))}</td>` : ""}${cols.reserved ? `<td class="m-num col-opt">${esc(moneyOrDash(totals[2]))}</td>` : ""}
         ${editorCols ? `<td class="m-num col-opt">${esc(moneyOrDash(totals[4]))}</td>` : ""}<td class="m-num"><strong>${esc(format.money(totals[3]))}</strong></td></tr>`;
 
     /** Auswahlhilfe „nach Leistungsverzeichnis“: Positionen je Preisgrundlage, ältere Aufmaßanteile zuerst. */
@@ -264,35 +275,47 @@
       if (!model.measurements.length && !model.reports.length) {
         return `<p class="services-empty">${isOffer ? "Noch keine abgeschlossenen Aufmaße oder bewerteten Rapporte." : "Noch keine bewerteten Rapporte."}</p>`;
       }
+      // Phase 5.6.1: leere Gruppen entfallen; ohne sichtbare Nachweise eine kompakte Leermeldung.
+      const lvMode = ui.lv && model.measurements.length > 0;
+      const shown = [...(lvMode ? [] : measurements), ...reports];
+      const relevant = (index) => shown.some((entry) => M.cents(rowTotals(entry)[index] ?? "0") !== 0n);
+      cols.billed = relevant(1);
+      cols.reserved = relevant(2);
+      span = 4 + (cols.billed ? 1 : 0) + (cols.reserved ? 1 : 0) + (editorCols ? 1 : 0) + 1;
       const rows = [];
-      if (model.measurements.length) {
+      if (lvMode || measurements.length) {
         rows.push(groupRow("measurements", "Aufmaße", measurements, totalsOf(measurements)));
         if (!ui.closed.has("measurements")) {
-          if (ui.lv) rows.push(`<tr class="services-detail"><td></td><td colspan="${span}">${subtable("Pos.", lvRows())}</td></tr>`);
-          else if (measurements.length) rows.push(...measurements.map(measurementRows));
-          else rows.push(`<tr class="is-muted"><td></td><td colspan="${span}">${ownCount() ? "Alle Aufmaße sind abgerechnet, reserviert oder bereits im Entwurf." : "Alle Aufmaße sind abgerechnet bzw. reserviert."}</td></tr>`);
+          if (lvMode) rows.push(`<tr class="services-detail"><td></td><td colspan="${span}">${subtable("Pos.", lvRows())}</td></tr>`);
+          else rows.push(...measurements.map(measurementRows));
         }
       }
-      if (model.reports.length) {
+      if (reports.length) {
         rows.push(groupRow("reports", "Rapporte", reports, totalsOf(reports)));
-        if (!ui.closed.has("reports")) {
-          if (reports.length) rows.push(...reports.map(reportRows));
-          else rows.push(`<tr class="is-muted"><td></td><td colspan="${span}">${ownCount() ? "Alle Rapporte sind abgerechnet, reserviert oder bereits im Entwurf." : "Alle Rapporte sind abgerechnet bzw. reserviert."}</td></tr>`);
-        }
+        if (!ui.closed.has("reports")) rows.push(...reports.map(reportRows));
+      }
+      if (!rows.length) {
+        const more = hiddenCount() + (editorCols ? ownCount() : 0);
+        return `<p class="services-empty">${esc(ui.query ? "Keine passenden Leistungsnachweise gefunden."
+          : model.editor ? "Alle verfügbaren Leistungen sind bereits im Entwurf enthalten oder anderweitig berücksichtigt." : "Keine weiteren abrechenbaren Leistungen.")}${more && !ui.query ? ` <small>Einsehbar über „Auswahloptionen“.</small>` : ""}</p>`;
       }
       return `<div class="services-scroll"><table class="services-table services-select">
-        <colgroup><col class="col-check"><col><col class="col-date col-opt"><col class="col-state"><col class="col-money col-opt"><col class="col-money col-opt"><col class="col-money col-opt">${editorCols ? '<col class="col-money col-opt">' : ""}<col class="col-money col-available"></colgroup>
-        <thead><tr><th>${check("data-services-all", model.tableCheck(), "Alle verfügbaren Leistungen auswählen")}</th><th>Leistungsnachweis</th><th class="col-opt">Datum</th><th>Abrechnungsstand</th>
-          <th class="m-num col-opt">Gesamt netto</th><th class="m-num col-opt">Abgerechnet</th><th class="m-num col-opt">Reserviert</th>${editorCols ? '<th class="m-num col-opt">Im Entwurf</th><th class="m-num">Noch verfügbar</th>' : '<th class="m-num">Verfügbar</th>'}</tr></thead>
+        <colgroup><col class="col-check"><col class="col-name"><col class="col-date col-opt"><col class="col-state"><col class="col-money col-opt">${cols.billed ? '<col class="col-money col-opt">' : ""}${cols.reserved ? '<col class="col-money col-opt">' : ""}${editorCols ? '<col class="col-money col-opt">' : ""}<col class="col-money col-available"></colgroup>
+        <thead><tr><th>${check("data-services-all", model.tableCheck(), "Alle verfügbaren Leistungen auswählen")}</th><th>Leistungs&shy;nachweis</th><th class="col-opt">Datum</th><th>Abrechnungs&shy;stand</th>
+          <th class="m-num col-opt">Gesamt netto</th>${cols.billed ? '<th class="m-num col-opt">Abgerechnet</th>' : ""}${cols.reserved ? '<th class="m-num col-opt">Reserviert</th>' : ""}${editorCols ? '<th class="m-num col-opt">Im Entwurf</th><th class="m-num">Noch verfügbar</th>' : '<th class="m-num">Verfügbar</th>'}</tr></thead>
         <tbody>${rows.join("")}</tbody></table></div>`;
     }
 
     const menu = (helpers) => `<details class="context-menu services-more"><summary class="button button-light" data-icon="sliders-horizontal">Auswahloptionen</summary><div class="context-menu-panel">${helpers.join("")}</div></details>`;
-    // --- Werkzeugzeile: „Vollständig abgerechnete anzeigen“ und „Weitere Optionen“ ---------------------
+    // --- Werkzeugzeile: Suche; Anzeige- und Auswahloptionen gesammelt im Menü „Auswahloptionen“ (Phase 5.6.1) --
     function tools() {
       if (ui.contract) return options.inline ? "" : '<div class="services-tools"><button type="button" class="text-link" data-services-mode="select">Zurück zur Leistungsauswahl</button></div>';
       const hidden = hiddenCount();
       const helpers = [];
+      // Anzeige: bereits enthaltene (Editor) und nicht verfügbare Leistungen (abgerechnet, reserviert, nicht berechnet).
+      if (ownCount() || ui.showOwn) helpers.push(`<label class="check-inline services-menu-check"><input type="checkbox" data-services-own${ui.showOwn ? " checked" : ""}> Bereits im Entwurf enthaltene anzeigen (${ownCount()})</label>`);
+      if (hidden || ui.showDone) helpers.push(`<label class="check-inline services-menu-check"><input type="checkbox" data-services-done${ui.showDone ? " checked" : ""}> Nicht verfügbare Leistungen anzeigen${hidden ? ` (${hidden})` : ""}</label>`);
+      if (helpers.length) helpers.push("<hr>");
       if (model.measurements.length && isOffer) {
         helpers.push(`<button type="button" data-services-lv>${ui.lv ? "Nach Aufmaßen auswählen" : "Nach Positionen im Leistungsverzeichnis auswählen"}</button>`);
         helpers.push('<button type="button" data-services-helper="until">Bis einschließlich Aufmaß auswählen …</button>');
@@ -305,18 +328,15 @@
             <button type="button" class="button button-light button-small" data-services-apply="until">Auswählen</button>${close}</span>`
         : ui.helper === "date" ? `<span class="services-helper"><input class="input" type="date" data-services-date value="${esc(ui.date)}" aria-label="Leistungen bis">
             <button type="button" class="button button-light button-small" data-services-apply="date">Auswählen</button>${close}</span>` : "";
-      if (options.menuHost) options.menuHost.innerHTML = helpers.length ? menu(helpers) : "";
       const search = options.inline ? "" : `<input type="search" class="input services-search" data-services-search value="${esc(ui.query)}" placeholder="Nachweis oder Leistung suchen" aria-label="Leistungsnachweise durchsuchen">`;
-      if (!search && !ownCount() && !hidden && !ui.showDone && !ui.position && !helper && (!helpers.length || options.menuHost)) return "";
+      if (helpers.at(-1) === "<hr>") helpers.pop();
+      if (options.menuHost) options.menuHost.innerHTML = helpers.length ? menu(helpers) : "";
+      if (!search && !ui.position && !helper && (!helpers.length || options.menuHost)) return "";
       return `<div class="services-tools">
         ${search}
         ${ui.position ? `<span class="services-filter-hint">Position ${esc(model.positions.get(ui.position)?.number || "")} · <button type="button" class="text-link" data-services-unfilter>Alle Positionen</button></span>` : ""}
         ${helper}
-        <span class="services-tools-actions">
-          ${ownCount() || ui.showOwn ? `<label class="check-inline"><input type="checkbox" data-services-own${ui.showOwn ? " checked" : ""}> Bereits enthaltene anzeigen (${ownCount()})</label>` : ""}
-          ${hidden || ui.showDone ? `<label class="check-inline"><input type="checkbox" data-services-done${ui.showDone ? " checked" : ""}> Vollständig abgerechnete anzeigen${hidden ? ` (${hidden})` : ""}</label>` : ""}
-          ${helpers.length && !options.menuHost ? menu(helpers) : ""}
-        </span>
+        ${helpers.length && !options.menuHost ? `<span class="services-tools-actions">${menu(helpers)}</span>` : ""}
       </div>`;
     }
 
@@ -357,9 +377,11 @@
     const draftTotals = (result) => {
       const draft = ownDraft();
       if (!draft) return "";
-      const before = M.cents(draft.netTotal ?? "0");
-      return `<dl class="services-totals"><div><dt>Bisheriger Entwurf</dt><dd>${esc(euro(before))}</dd></div><div><dt>Ausgewählt</dt><dd>${esc(euro(result.total))}</dd></div>
-        <div><dt>Neuer Gesamtbetrag</dt><dd><strong>${esc(euro(before + result.total))}</strong></dd></div></dl>`;
+      // Schlussrechnung (Phase 5.6.1): Leistungswert ohne Abschlagsverrechnung – nicht mit dem Rechnungsbetrag verwechseln.
+      const final = draft.kind === "final";
+      const before = M.cents((final ? draft.servicesTotal : draft.netTotal) ?? draft.netTotal ?? "0");
+      return `<dl class="services-totals is-draft"><div><dt>Bisheriger Entwurf</dt><dd>${esc(euro(before))}</dd></div><div><dt>Ausgewählt</dt><dd>${esc(euro(result.total))}</dd></div>
+        <div class="is-new"><dt>Neuer Gesamtbetrag</dt><dd><strong>${esc(euro(before + result.total))}</strong></dd></div></dl>${final ? '<small class="services-note">Beträge als Leistungswert vor Abschlagsverrechnung; den verbleibenden Rechnungsbetrag zeigt die Zusammenfassung der Schlussrechnung.</small>' : ""}`;
     };
     /** Ausbuchung: Begründung (Pflicht), optional ein zusätzlicher Betrag ohne Leistungsbezug. */
     function waiveFooter(result) {
@@ -469,7 +491,7 @@
       ui.query = event.target.value.trim();
       render();
     });
-    host.addEventListener("change", (event) => {
+    const onChange = (event) => {
       const target = event.target;
       const set = target.dataset;
       if (target.matches("[data-services-all]")) model.selectAll(target.checked);
@@ -496,8 +518,13 @@
       else if (target.matches("[data-services-amount]")) { ui.amount = target.value; options.onState?.(null, { label: primaryLabel(), disabled: disabled(model.summary()) }); return; }
       else return;
       if (!ui.kindTouched) ui.kind = model.suggestKind();
+      const menuOpen = !!target.closest("details.context-menu");
       render();
-    });
+      // Anzeigeoptionen im Menü: Menü bleibt nach dem Umschalten geöffnet.
+      if (menuOpen) (options.menuHost || host).querySelector("details.services-more")?.setAttribute("open", "");
+    };
+    host.addEventListener("change", onChange);
+    options.menuHost?.addEventListener("change", onChange);
 
     // --- Übernehmen (gegen Mehrfachausführung geschützt) ---------------------------------------------
     async function submit() {
