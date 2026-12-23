@@ -857,6 +857,8 @@
     error.textContent = exception.message;
     error.hidden = false;
     error.scrollIntoView({ block: "nearest" });
+    // Blockierende Meldungen zusätzlich als Toast, damit sie auch außerhalb des sichtbaren Bereichs wahrgenommen werden.
+    Calight.toast(exception.message, { type: "error" });
   };
 
   /** Speichert den aktuellen Formularstand; bei Fehlern bleiben alle Eingaben stehen. */
