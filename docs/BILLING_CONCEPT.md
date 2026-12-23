@@ -1693,5 +1693,17 @@ Nach dem Vorbereiten ist der Stand unveränderlich (Trigger aus 0067): Positione
 - Dienst: `BillingService::finalDraft` (über `createDraft` mit `kind = final`), `progressOffsetRows`, `assertDeductions`, `assertSingleFinal`; Korrekturgrenze in `correct` und `correctReference`. `QuantityDecisionService::omitRemaining`, `PositionBillingService::remainders`.
 - Berechnung ausschließlich in `BillingCalculator` (BigDecimal, Cent); Oberfläche rechnet nur eine exakte Vorschau in Cent.
 - Teilrechnungen verrechnen keine Abschläge (bewusste Vereinfachung gegenüber 8.4a in 5.0).
-- Externe Schlussrechnungen werden wie bisher als Rechnung nacherfasst; eine Nacherfassung als Schlussrechnung ist nicht vorgesehen.
+- Externe Schlussrechnungen: seit 5.6.1 als Schlussrechnung nacherfassbar (siehe 30.12).
 - Rechte unverändert (`billing.write` + `commercial.read`); Monteure sehen keine Beträge.
+
+### 30.12 Phase 5.6.1 – Abschlusskorrekturen (23.12.2026)
+
+- **Reihenfolge:** Ein Schlussrechnungsentwurf ist jederzeit möglich. Andere vorbereitete Abrechnungen des Auftrags werden im Editor mit Nummer, Betrag und Link angezeigt. Vorbereiten der Schlussrechnung erst, wenn diese erfasst oder verworfen sind; solange eine Schlussrechnung vorbereitet ist, wird keine andere Abrechnung vorbereitet (serverseitig, `assertPrepareSequence`). Entwürfe werden nie automatisch gelöscht oder umgewandelt. Leistungen, die nach dem Verwerfen wieder verfügbar sind, aber im Entwurf fehlen, werden mit „Leistungen übernehmen“ angezeigt.
+- **Zusammenfassung (rechtsbündig unter den Positionen):** Gesamtleistung des Auftrags = bereits abgerechnet + anderweitig vorbereitet + aktuell abzurechnende Leistungen; abzüglich verrechneter Abschläge = verbleibender Rechnungsbetrag. Nullzeilen werden ausgeblendet. Der Vertragswert ist nur ein Hinweis, die Erlösprognose bleibt im Abrechnungsreiter.
+- **Leistungsnachweise:** zustandsabhängige Bezeichnung (Im Entwurf enthalten, Reserviert, Abgerechnet, Freigegeben, Storniert); nachträgliche Zuordnung bleibt erkennbar.
+- **Storno 0,00 €:** Eine wirksame Schlussrechnung über 0,00 € kann storniert werden (Freigabe von Mengen und Abschlagsverrechnung); ein Storno über 0,00 € gilt als wirksam, solange es nicht selbst storniert ist (`BillingChain::cancelledBy`).
+- **Nacherfassung als Schlussrechnung** mit optionaler Abschlagsverrechnung je Abschlag. Es gelten dieselben Grenzen wie in vorbereiteten Schlussrechnungen und höchstens eine wirksame Schlussrechnung je Auftrag. Spätere Zusatzleistungen bleiben als Rechnung abrechenbar.
+- **Leistungszeitraum** des Schlussrechnungsentwurfs: aus vorhandenen Daten des gesamten Auftrags (abgerechnete und vorbereitete Belege, Aufmaße, Rapporte); ohne Daten bleibt er leer.
+- **Migration 0079 (nur Trigger):** Verrechnungsgrenze in ganzen Cent, Korrekturkette vollständig (rekursiv), Storno-Wirksamkeit wie in `BillingChain`.
+- **Leistungsauswahl (gemeinsame Komponente für Abrechnungsreiter, Zuordnung, Nicht berechnen):** Reservierte Leistungen anderer vorbereiteter Abrechnungen werden nicht angeboten; Entwürfe reservieren weiterhin nichts. Leere Gruppen werden ausgeblendet, Anzeigeoptionen stehen in „Auswahloptionen“. Die Spalten Abgerechnet und Reserviert erscheinen nur bei Bedarf. In der Schlussrechnung entspricht die Summe dem Leistungswert vor Abschlagsverrechnung.
+- Unverändert: Abschläge nur als manuelle Nettobeträge, Verrechnung nur in Schlussrechnungen, kein automatischer Ausgleich, kein automatischer Abschluss, keine Zahlungsverwaltung.

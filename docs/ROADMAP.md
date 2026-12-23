@@ -565,7 +565,7 @@ Verbindliche Planung: [`CONTACTS_CONCEPT.md`](CONTACTS_CONCEPT.md). Die frühere
 
 **Vor 4.1:** Bestandsabfragen auf einer Kopie des Produktivbestands (Konzept 10.2). Der Übernahmeschritt ist ein eigenständiger Konsolenbefehl `contacts:migrate` (entschieden).
 
-## Phase 5 – Abrechnungsmanagement (in Umsetzung: 5.1–5.6 implementiert, Praxisabnahme 5.5.5/5.5.6/5.6 ausstehend; offen 5.7–5.9)
+## Phase 5 – Abrechnungsmanagement (in Umsetzung: 5.1–5.6.1 implementiert, Phase 5.6 abgeschlossen, Praxisabnahme 5.5.5/5.5.6/5.6 ausstehend; offen 5.7–5.9)
 
 Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanalyse, Statusmodell, Sperrmatrix, Datenmodell, Berechnungsregeln, Migration, Entscheidungen E1–E18). Architektur und Phasenaufteilung am 20.12.2026 freigegeben; jede Teilphase wird einzeln freigegeben.
 
@@ -593,12 +593,13 @@ Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanaly
 | 5.5.5 | **Implementiert; Tests geschrieben, auf OMV auszuführen; Praxisabnahme ausstehend (`BILLING_MEASUREMENT_CONCEPT.md` Abschnitt 25).** Auftragsabschluss: eine Abschlussprüfung (`OrderClosureCheck`) für operativen und kaufmännischen Abschluss und Handlungsbedarf (Sperren mit Lösungsweg, bestätigbare Vorgänge, Hinweise); Abschlussdialog mit Direktlinks; „Nicht berechnen“ für Aufmaß- und Vertragsleistungen (Migration 0077) mit eigenem Abrechnungsstand „Nicht berechnet“/„Erledigt“ (25.10); D13 entschieden (fünf Kacheln bleiben); Aufgabenteilung mit Lexware |
 | 5.5.6 | **Tests geschrieben (`BillingClosureTest`, `PositionBillingStateTest`), lokal nur Syntax geprüft; Ausführung und Praxisabnahme auf OMV ausstehend (25.8, 25.12).** Praxiswerte 5.753,34 / 5.653,34 / 5.738,40 €; Szenarien A–O und 10.5 abgeglichen; Migration 0077 isoliert geprüft; schreibgeschützte Laufzeitprüfung `bin/billing-performance-check.php` |
 | 5.6 | **Implementiert; Tests geschrieben, auf OMV auszuführen; Praxisabnahme ausstehend (`BILLING_CONCEPT.md` Abschnitt 30).** Abschlags- und Schlussrechnungen: Schlussrechnung als Vorschlag aller noch verfügbaren Leistungen im bestehenden Editor, Abschlagsverrechnung mit Vorschlag, Teilverrechnung und Ausschluss, Überdeckung sichtbar ohne Kappung, Zusammenfassung, offene Restmengen mit Sammelbestätigung „entfallen“, höchstens eine wirksame Schlussrechnung je Auftrag, Schutz beim Vorbereiten und Erfassen (Migration 0078, nur Trigger). Teilrechnungen rechnen Leistungen endgültig ab, verrechnen aber keine Abschläge. Auftragsübergreifende Sammelrechnungen entfallen (22.12.2026) |
+| 5.6.1 | **Abgeschlossen (23.12.2026), Tests auf OMV auszuführen (`BillingFinalCorrectionsTest`).** Abschlusskorrekturen: Zusammenfassung, Reihenfolge vorbereiteter Abrechnungen, 0-€-Storno, Nacherfassung als Schlussrechnung, Trigger in Cent mit Korrekturkette (Migration 0079), überarbeitete Leistungsauswahl (`BILLING_CONCEPT.md` 30.12). Phase 5.6 ist damit abgeschlossen |
 | 5.7 | Dokumente und Rechnungsanlage (Entscheidungen: `BILLING_MEASUREMENT_CONCEPT.md` Abschnitte 25.9 und 26). Bisherige Vormerkungen aus 5.3.1 und 5.5.2.1 gehen in 5.7.4 auf |
 | 5.7.1 | Gemeinsame PDF-Seitenvorlagen „Klassisch“ und „Kompakt“, Standard je Dokumentart in den Einstellungen, optionales Überschreiben beim Export, systemweite typografische Regeln (26.1) |
-| 5.7.2 | Leistungsaufstellung als Anlage zur externen Rechnung, ab „Vorbereitet“, ABR-Nummer als Referenz, kopierbarer Rechnungstext, Archivierung (26.2) |
+| 5.7.2 | Leistungsaufstellung als Anlage zur externen Rechnung, ab „Vorbereitet“, ABR-Nummer als Referenz, kopierbarer Rechnungstext, Archivierung (26.2). Schlussrechnung wahlweise als Restleistungsaufstellung oder als Gesamtleistungsaufstellung mit nachvollziehbarer Verrechnung früherer Teilrechnungen und Abschläge; Vorlagen „Klassisch“ und „Kompakt“ bleiben |
 | 5.7.3 | Optionale einfache Rechnungserstellung, standardmäßig deaktiviert; keine E-Rechnung, keine Buchhaltung (26.3) |
 | 5.7.4 | Bestehende PDF-Dokumente auf die gemeinsame Gestaltung überführen; Gesamtaufmaß und Leistungsnachweise überarbeiten; Archiv unverändert (26.4) |
-| 5.8 | Übersicht (Kennzahl „Abrechnung offen“, Handlungsbedarf), Auftragsfilter, Export, Prüfung des Altbestands |
+| 5.8 | Übersicht `/dashboard` an die Abrechnung anpassen: Kennzahlen für abrechenbare und vorbereitete Leistungen, Abrechnungspunkte im Handlungsbedarf, Abrechnungen als Kategorie unter „Offene Vorgänge“, neue Belegarten unter „Zuletzt geändert“, dynamische Zusammenfassung in der Begrüßung, direkte Navigation zu betroffenen Vorgängen und gefilterten Listen; Rechte und deaktivierte Module beachten; vorhandene Berechnungen wiederverwenden, performante Abfragen (keine Abfragen je Auftrag); kompakt und handlungsorientiert, keine Zahlungs- oder Buchhaltungsfunktionen. Außerdem Auftragsfilter, Export, Prüfung des Altbestands |
 | 5.9 | Gesamtreview, Datenbereinigung, Dokumentation, Abnahme |
 
 **Geänderte Reihenfolge (20.12.2026):** 5.4 (Rapportabrechnung) wurde vor 5.3 umgesetzt. Aus 5.3 vorgezogen sind nur die Grundlagen für spätere Korrektur- und Freigabelogik (Verbrauch aus Belegzeilen und Zuordnungen, Aufhebung nur als Gegenbuchung); die vollständige Gutschriften- und Stornoverwaltung bleibt Teil von 5.3.
@@ -619,6 +620,7 @@ Setzt die Erlösseite aus Phase 5 voraus; Modul `job_costing`.
 - **Budgetüberschreitungen und Prognosen** (erbrachter Leistungswert vs. bisherige Kosten).
 - **Auftragsübergreifende Auswertungen** (Zeitraum, Kunde, Auftragsart).
 - Kosten und Deckungsbeiträge nur mit `costs.read`; keine Buchhaltung.
+- **Übersicht:** Kennzahlen der Nachkalkulation später in `/dashboard` integrieren (auf Basis von 5.8).
 
 ## Phase 7 – Einsatzplanung und CalDAV (geplant, Modul „Kalender“, bisher Phase 5)
 
