@@ -7,6 +7,7 @@ namespace App\Http;
 use App\Application\DocumentSettingsService;
 use App\Application\PdfSampleDocument;
 use App\Application\PdfTemplates;
+use App\Infrastructure\Pdf\PdfFont;
 use App\Application\ModuleService;
 use App\Application\OperationalSettingsService;
 use App\Domain\Document\DocumentValidationException;
@@ -19,12 +20,14 @@ final readonly class SettingsController
     public function __construct(private View $view, private DocumentSettingsService $service, private ?OperationalSettingsService $operations = null, private ?ModuleService $modules = null) {}
     public function register(Router $router):void
     {
-        $router->add('GET','/settings',fn():Response=>$this->auth(fn()=> $this->view->render('settings/index',['pdfTypes'=>$this->pdfTypes(),'pdfTemplates'=>PdfTemplates::configured($this->service->get())])));
+        $router->add('GET','/settings',fn():Response=>$this->auth(fn()=> $this->view->render('settings/index',['pdfTypes'=>$this->pdfTypes(),'pdfTemplates'=>PdfTemplates::configured($this->service->get()),'pdfFonts'=>PdfFont::OPTIONS,'pdfSampleKinds'=>PdfSampleDocument::KINDS])));
         // Vorschau beider PDF-Vorlagen mit Beispieldaten und den gespeicherten Unternehmensangaben (nichts wird gespeichert).
         $router->add('GET','/api/settings/pdf-preview',fn(Request $request):Response=>$this->auth(function()use($request):Response{
             $template=PdfTemplates::requested($request->query['layout']??null)??PdfTemplates::CLASSIC;
-            $pdf=PdfSampleDocument::render($this->service->get(),$template,['long'=>($request->query['long']??'')==='1']);
-            return new Response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'inline; filename="Vorlage_'.PdfTemplates::LABELS[$template].'_Muster.pdf"','Cache-Control'=>'no-store']);
+            $kind=PdfSampleDocument::kind($request->query['kind']??null)??'offer';
+            $pdf=PdfSampleDocument::render($this->service->get(),$template,['kind'=>$kind]);
+            $name='Muster_'.str_replace(['ß','ä','ö','ü',' ','(',')'],['ss','ae','oe','ue','_','',''],PdfSampleDocument::KINDS[$kind]).'_'.PdfTemplates::LABELS[$template].'.pdf';
+            return new Response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'inline; filename="'.$name.'"','Cache-Control'=>'no-store']);
         },true));
         $router->add('GET','/api/settings',fn():Response=>$this->auth(fn()=>Response::json(['settings'=>$this->service->get()]),true));
         $router->add('PUT','/api/settings',fn(Request $request):Response=>$this->auth(function()use($request){

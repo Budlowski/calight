@@ -46,16 +46,35 @@
       const field=form.elements[key];
       if(!field||key==='logoData')return;
       if(field.type==='checkbox')field.checked=Boolean(value);else field.value=value??'';
+      // Nicht mehr angebotene Werte (z. B. frühere Grundschrift 8 pt) zeigen die erste, gültige Auswahl.
+      if(field.tagName==='SELECT'&&field.selectedIndex<0)field.selectedIndex=0;
     });
+    updatePreviewLinks();
     logoData=result.settings.logoData;showLogo();updateConditionalFields();dirty=false;
   }).catch(error=>notify(error.message,'error'));
   file.onchange=()=>{
     const selected=file.files[0];if(!selected)return;
     if(!['image/png','image/jpeg'].includes(selected.type)||selected.size>1_000_000){notify('Das Logo muss eine PNG- oder JPEG-Datei mit höchstens 1 MB sein.','error');file.value='';return;}
     const reader=new FileReader();
-    reader.onload=()=>{const image=new Image();image.onload=()=>{const scale=Math.min(1,1000/image.width,400/image.height),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));const context=canvas.getContext('2d');context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);logoData=canvas.toDataURL('image/jpeg',.9);dirty=true;showLogo();};image.src=reader.result;};
+    // PNG bleibt verlustfrei mit Transparenz erhalten; JPEG wird als JPEG übernommen. Große Bilder werden
+    // für eine scharfe Druckdarstellung auf höchstens 1600 × 640 Pixel verkleinert (bei Bedarf weiter,
+    // bis die Datei unter der Größengrenze liegt).
+    const png=selected.type==='image/png';
+    reader.onload=()=>{const image=new Image();image.onload=()=>{
+      let limit=1;
+      do{
+        const scale=Math.min(1,1600/image.width,640/image.height)*limit,canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));const context=canvas.getContext('2d');
+        if(!png){context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);}
+        context.drawImage(image,0,0,canvas.width,canvas.height);logoData=png?canvas.toDataURL('image/png'):canvas.toDataURL('image/jpeg',.92);limit*=.8;
+      }while(logoData.length>1_400_000&&limit>.2);
+      dirty=true;showLogo();};image.src=reader.result;};
     reader.readAsDataURL(selected);
   };
+  // Mustervorschau: gewählte Dokumentart in beiden Vorlagen.
+  const previewKind=form.querySelector('[data-pdf-preview-kind]');
+  function updatePreviewLinks(){if(!previewKind)return;form.querySelectorAll('[data-pdf-preview]').forEach(link=>link.href=`/api/settings/pdf-preview?kind=${encodeURIComponent(previewKind.value)}&layout=${link.dataset.pdfPreview}`);}
+  // Reine Ansichtsauswahl: kein Formularwert, löst keine Warnung vor ungespeicherten Änderungen aus.
+  previewKind?.addEventListener('change',event=>{event.stopPropagation();updatePreviewLinks();});
   form.onsubmit=async event=>{
     event.preventDefault();if(saving)return;const data=Object.fromEntries(new FormData(form));booleanNames.forEach(name=>data[name]=form.elements[name].checked);data.validityDays=form.elements.validityDays.value;data.validityDate=form.elements.validityDate.value;data.vatRate=form.elements.vatRate.value;data.logoData=logoData;
     // Standardvorlage je Dokumentart (nur angezeigte, d. h. verfügbare Dokumentarten).

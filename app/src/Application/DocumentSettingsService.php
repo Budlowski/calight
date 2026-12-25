@@ -4,11 +4,19 @@ declare(strict_types=1);
 
 namespace App\Application;
 
+use App\Infrastructure\Pdf\PdfFont;
 use App\Infrastructure\Persistence\DocumentSettingsRepository;
 use InvalidArgumentException;
 
 final readonly class DocumentSettingsService
 {
+    /**
+     * Frühere Seitenlayout-Einstellungen, die seit den gemeinsamen PDF-Vorlagen (5.7.1) wirkungslos sind:
+     * Ränder, Logorahmen und -position sowie Anschriftenmodus legt die Vorlage fest (die Geometrie der
+     * klassischen Vorlage ist normativ). Sie werden beim nächsten Speichern entfernt.
+     */
+    public const OBSOLETE = ['activeTemplate','logoPosition','logoWidth','logoHeight','marginLeft','marginRight','marginTop','marginBottom','addressMode'];
+
     public function __construct(private DocumentSettingsRepository $repository) {}
     /** @return array<string,mixed> */
     public function get(): array { return $this->repository->get(); }
@@ -18,17 +26,15 @@ final readonly class DocumentSettingsService
     {
         $current=$this->get();
         $booleans=['showEmptyTitles','showHeader','showFooter','showProjectInfo','showTitleSummary'];
+        foreach(self::OBSOLETE as $key)unset($current[$key]);
         foreach(array_keys($current) as $key){
-            if($key==='logoData'||$key==='pdfTemplates'||!array_key_exists($key,$input))continue;
+            if(in_array($key,['logoData','pdfTemplates','pdfFont','baseFontSize'],true)||!array_key_exists($key,$input))continue;
             $current[$key]=in_array($key,$booleans,true)?filter_var($input[$key],FILTER_VALIDATE_BOOLEAN):trim((string)$input[$key]);
         }
-        if(($current['activeTemplate']??'standard')!=='standard')throw new InvalidArgumentException('Die gewählte Dokumentvorlage ist nicht verfügbar.');
         if(!preg_match('/^#[0-9a-fA-F]{6}$/',(string)$current['accentColor']))throw new InvalidArgumentException('Die Akzentfarbe muss als Hex-Farbe angegeben werden.');
         if(!preg_match('/^(0|[1-9][0-9]?)([.,][0-9]{1,2})?$/',(string)($current['vatRate']??'')))throw new InvalidArgumentException('Der Umsatzsteuersatz ist ungültig.');
         $current['vatRate']=str_replace(',','.',(string)$current['vatRate']);
         if(!in_array($current['taxMode']??'standard',['standard','exempt'],true))throw new InvalidArgumentException('Die steuerliche Behandlung ist ungültig.');
-        if(!in_array($current['logoPosition']??'right',['left','right'],true))throw new InvalidArgumentException('Die Logoposition ist ungültig.');
-        if(!in_array($current['addressMode']??'standard',['standard','window'],true))throw new InvalidArgumentException('Das Anschriftenformat ist ungültig.');
         if(!in_array($current['validityMode']??'duration',['duration','date'],true))throw new InvalidArgumentException('Die Art der Angebotsgültigkeit ist ungültig.');
         $fileNamePattern=(string)($current['fileNamePattern']??'');
         if($fileNamePattern===''||mb_strlen($fileNamePattern)>150||preg_match('/[\\\\\/<>:"|?*]/u',$fileNamePattern))throw new InvalidArgumentException('Die Dateinamenvorlage ist ungültig.');
@@ -38,11 +44,16 @@ final readonly class DocumentSettingsService
         $days=filter_var($current['validityDays']??null,FILTER_VALIDATE_INT);
         if($days===false||$days<1||$days>3650)throw new InvalidArgumentException('Die Gültigkeitsdauer muss zwischen 1 und 3650 Tagen liegen.');
         $current['validityDays']=$days;
-        foreach(['logoWidth'=>[40,260],'logoHeight'=>[20,160],'baseFontSize'=>[7,11],'marginLeft'=>[28,80],'marginRight'=>[28,80],'marginTop'=>[28,90],'marginBottom'=>[70,120]] as $key=>[$min,$max]){
-            $value=filter_var($current[$key]??null,FILTER_VALIDATE_FLOAT);
-            if($value===false||$value<$min||$value>$max)throw new InvalidArgumentException($key.' liegt außerhalb des zulässigen Bereichs.');
-            $current[$key]=(float)$value;
+        // Grundschrift der PDF-Vorlagen: 9 bis 10,5 pt. Frühere kleinere Werte werden auf 9 pt angehoben.
+        if(($input['baseFontSize']??null)==='')unset($input['baseFontSize']);
+        if(array_key_exists('baseFontSize',$input)){
+            $size=filter_var($input['baseFontSize'],FILTER_VALIDATE_FLOAT);
+            if($size===false||$size<LetterheadPdf::BASE_FONT_MIN||$size>LetterheadPdf::BASE_FONT_MAX)throw new InvalidArgumentException('Die Schriftgröße ist ungültig.');
         }
+        $current['baseFontSize']=LetterheadPdf::baseFontSize($input['baseFontSize']??$current['baseFontSize']??null);
+        $font=static fn(mixed $value):?string=>is_string($value)&&isset(PdfFont::OPTIONS[$value])?$value:null;
+        if(array_key_exists('pdfFont',$input)&&$font($input['pdfFont'])===null)throw new InvalidArgumentException('Die Schriftart ist ungültig.');
+        $current['pdfFont']=$font($input['pdfFont']??null)??$font($current['pdfFont']??null)??PdfFont::NOTO_SANS;
         if(array_key_exists('logoData',$input))$current['logoData']=$this->validateLogo($input['logoData']);
         // PDF-Standardvorlage je Dokumentart (Phase 5.7.1); fehlende Angaben behalten ihren bisherigen Wert.
         if(array_key_exists('pdfTemplates',$input))$current['pdfTemplates']=PdfTemplates::validate($input['pdfTemplates'])+(is_array($current['pdfTemplates']??null)?$current['pdfTemplates']:[]);

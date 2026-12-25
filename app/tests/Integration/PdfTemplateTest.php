@@ -108,6 +108,16 @@ final class PdfTemplateTest extends TestCase
             $this->assertThrows(InvalidArgumentException::class, fn () => $settings->save(['pdfTemplates' => ['offer' => 'modern']]));
             $this->assertThrows(InvalidArgumentException::class, fn () => $settings->save(['pdfTemplates' => ['rechnung' => 'classic']]));
             $this->assertSame('compact', $settings->get()['pdfTemplates']['offer'], 'Abgewiesene Auswahl ändert nichts.');
+            // 5.7.1.1: Schriftart und Schriftgröße; wirkungslose Layoutwerte sind entfernt.
+            $this->assertThrows(InvalidArgumentException::class, fn () => $settings->save(['pdfFont' => 'comic-sans']));
+            $this->assertThrows(InvalidArgumentException::class, fn () => $settings->save(['baseFontSize' => '8']));
+            $this->assertThrows(InvalidArgumentException::class, fn () => $settings->save(['baseFontSize' => '12']));
+            $settings->save(['pdfFont' => 'helvetica', 'baseFontSize' => '10']);
+            $saved = $settings->get();
+            $this->assertSame('helvetica', $saved['pdfFont']);
+            $this->assertSame(10.0, $saved['baseFontSize']);
+            $this->assertTrue(!array_key_exists('marginLeft', $saved) && !array_key_exists('logoPosition', $saved) && !array_key_exists('addressMode', $saved), 'Frühere Seitenlayout-Werte sind entfernt.');
+            $settings->save(['pdfFont' => 'noto-sans', 'baseFontSize' => '9']);
 
             [$pdf] = $this->services($env);
             $id = (string) $env['pdo']->query("SELECT id FROM measurements WHERE status = 'completed' ORDER BY measurement_number LIMIT 1")->fetchColumn();
