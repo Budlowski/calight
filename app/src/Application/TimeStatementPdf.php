@@ -25,7 +25,7 @@ final readonly class TimeStatementPdf
         $numbers = new PdfNumberFormatter();
         $period = $snapshot['period'];
         $employee = $snapshot['employee'];
-        $pdf = new LetterheadPdf($this->documentSettings);
+        $pdf = new LetterheadPdf($this->documentSettings, null, 'time_statement');
         $last = $snapshot['submissions'] !== [] ? $snapshot['submissions'][count($snapshot['submissions']) - 1] : [];
         $pdf->begin(
             'Stundennachweis',

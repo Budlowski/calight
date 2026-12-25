@@ -13,11 +13,19 @@ namespace App\Infrastructure\Pdf;
  */
 final class SimplePdf
 {
+    /** DIN A4 in Punkt (210 × 297 mm). */
+    public const WIDTH = 595.28;
+    public const HEIGHT = 841.89;
+
     /** @var list<string> */
     private array $pages = [''];
     private int $page = 0;
     /** @var array<string,array{name:string,data:string,width:int,height:int}> JPEG-Bilder nach Inhalts-Hash */
     private array $images = [];
+    /** @var (callable(int,int):void)|null Abschluss je Seite (z. B. „Seite 1 von 3“); ersetzt die Standardseitenzahl */
+    private $finalizer = null;
+    /** @var array{title?:string,author?:string} */
+    private array $info = [];
 
     public function __construct(private readonly ?string $watermark = 'ENTWURF')
     {
@@ -31,9 +39,72 @@ final class SimplePdf
 
     public function text(float $x, float $y, float $size, string $text, bool $bold = false, string $color = '0 0 0'): void
     {
-        $encoded = iconv('UTF-8', 'Windows-1252//TRANSLIT', $text) ?: $text;
-        $escaped = str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], $encoded);
-        $this->pages[$this->page] .= "BT /" . ($bold ? 'F2' : 'F1') . " {$size} Tf {$color} rg {$x} {$y} Td ({$escaped}) Tj ET\n";
+        $escaped = str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], self::encode($text));
+        $this->pages[$this->page] .= "BT /" . ($bold ? 'F2' : 'F1') . " {$size} Tf {$color} rg " . self::n($x) . ' ' . self::n($y) . " Td ({$escaped}) Tj ET\n";
+    }
+
+    /** Text in der PDF-Kodierung (Windows-1252); nicht darstellbare Zeichen werden umschrieben. */
+    public static function encode(string $text): string
+    {
+        return iconv('UTF-8', 'Windows-1252//TRANSLIT', $text) ?: $text;
+    }
+
+    /** Tatsächliche Breite eines Texts in Punkt (Helvetica-Metriken). */
+    public static function width(string $text, float $size, bool $bold = false): float
+    {
+        return HelveticaMetrics::width(self::encode($text), $size, $bold);
+    }
+
+    public function textCenter(float $center, float $y, float $size, string $text, bool $bold = false, string $color = '0 0 0'): void
+    {
+        $this->text($center - self::width($text, $size, $bold) / 2, $y, $size, $text, $bold, $color);
+    }
+
+    /** Linie mit eigener Stärke (Punkt), ohne den Grafikzustand der Seite zu verändern. */
+    public function rule(float $x1, float $y1, float $x2, float $y2, float $width, string $color = '.75 .78 .8'): void
+    {
+        $this->pages[$this->page] .= 'q ' . self::n($width) . " w {$color} RG " . self::n($x1) . ' ' . self::n($y1) . ' m ' . self::n($x2) . ' ' . self::n($y2) . " l S Q\n";
+    }
+
+    /** Gefülltes Rechteck (x/y = linke untere Ecke). */
+    public function fillRect(float $x, float $y, float $width, float $height, string $color): void
+    {
+        $this->pages[$this->page] .= "q {$color} rg " . self::n($x) . ' ' . self::n($y) . ' ' . self::n($width) . ' ' . self::n($height) . " re f Q\n";
+    }
+
+    /** Anzahl der bisher angelegten Seiten. */
+    public function pageCount(): int
+    {
+        return count($this->pages);
+    }
+
+    /** Aktuelle Seite (1-basiert). */
+    public function pageNumber(): int
+    {
+        return $this->page + 1;
+    }
+
+    /**
+     * Abschluss je Seite bei der Ausgabe, wenn die Gesamtseitenzahl feststeht. Zeichenbefehle im Callback
+     * landen auf der jeweiligen Seite; die Standardangabe „Seite x / n“ entfällt dann.
+     *
+     * @param callable(int,int):void $callback erhält Seitennummer und Gesamtzahl
+     */
+    public function finalizePages(callable $callback): void
+    {
+        $this->finalizer = $callback;
+    }
+
+    /** Dokumenteigenschaften (Titel, Verfasser) für PDF-Betrachter. */
+    public function metadata(string $title, string $author): void
+    {
+        $this->info = ['title' => $title, 'author' => $author];
+    }
+
+    private static function n(float $value): string
+    {
+        $text = number_format($value, 2, '.', '');
+        return str_contains($text, '.') ? (rtrim(rtrim($text, '0'), '.') ?: '0') : $text;
     }
 
     public function line(float $x1, float $y1, float $x2, float $y2, string $color = '.75 .78 .8'): void
@@ -49,7 +120,7 @@ final class SimplePdf
 
     public function textRight(float $right, float $y, float $size, string $text, bool $bold = false, string $color = '0 0 0'): void
     {
-        $this->text($right - (strlen($text) * $size * .48), $y, $size, $text, $bold, $color);
+        $this->text($right - self::width($text, $size, $bold), $y, $size, $text, $bold, $color);
     }
 
     public function jpeg(string $data, float $x, float $y, float $width, float $height): bool
@@ -61,7 +132,7 @@ final class SimplePdf
         // Gleiche Bilder (z. B. das Logo auf mehreren Seiten) werden nur einmal eingebettet.
         $key = sha1($data);
         $this->images[$key] ??= ['name' => 'Im' . (count($this->images) + 1), 'data' => $data, 'width' => (int) $size[0], 'height' => (int) $size[1]];
-        $this->pages[$this->page] .= "q {$width} 0 0 {$height} {$x} {$y} cm /{$this->images[$key]['name']} Do Q\n";
+        $this->pages[$this->page] .= 'q ' . self::n($width) . ' 0 0 ' . self::n($height) . ' ' . self::n($x) . ' ' . self::n($y) . " cm /{$this->images[$key]['name']} Do Q\n";
         return true;
     }
 
@@ -92,12 +163,23 @@ final class SimplePdf
     public function output(): string
     {
         $total = count($this->pages);
-        foreach ($this->pages as $index => &$page) {
+        $current = $this->page;
+        foreach (array_keys($this->pages) as $index) {
             $watermark = $this->watermark === null ? ''
-                : "q BT /F2 58 Tf .94 .95 .96 rg .707 .707 -.707 .707 155 290 Tm (" . str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], (string) (iconv('UTF-8', 'Windows-1252//TRANSLIT', $this->watermark) ?: $this->watermark)) . ") Tj ET Q\n";
-            $page = $watermark . $page . "BT /F1 7 Tf .35 .4 .45 rg 520 25 Td (Seite " . ($index + 1) . " / {$total}) Tj ET\n";
+                : "q BT /F2 58 Tf .94 .95 .96 rg .707 .707 -.707 .707 155 290 Tm (" . str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], self::encode($this->watermark)) . ") Tj ET Q\n";
+            if ($this->finalizer !== null) {
+                // Seitenabschluss auf der jeweiligen Seite zeichnen (Gesamtzahl steht erst jetzt fest).
+                $this->page = $index;
+                $before = $this->pages[$index];
+                $this->pages[$index] = '';
+                ($this->finalizer)($index + 1, $total);
+                $this->pages[$index] = $watermark . $before . $this->pages[$index];
+                continue;
+            }
+            $this->pages[$index] = $watermark . $this->pages[$index] . "BT /F1 7 Tf .35 .4 .45 rg 520 25 Td (Seite " . ($index + 1) . " / {$total}) Tj ET\n";
         }
-        unset($page);
+        $this->page = $current;
+        $this->finalizer = null;
 
         $objects = [
             1 => '<< /Type /Catalog /Pages 2 0 R >>',
@@ -119,10 +201,16 @@ final class SimplePdf
             $page = $next++;
             $stream = $next++;
             $kids[] = "{$page} 0 R";
-            $objects[$page] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>{$imageResource} >> /Contents {$stream} 0 R >>";
+            $objects[$page] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " . self::WIDTH . ' ' . self::HEIGHT . "] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>{$imageResource} >> /Contents {$stream} 0 R >>";
             $objects[$stream] = "<< /Length " . strlen($content) . " >>\nstream\n{$content}endstream";
         }
         $objects[2] = '<< /Type /Pages /Count ' . count($kids) . ' /Kids [' . implode(' ', $kids) . '] >>';
+        $infoId = null;
+        if ($this->info !== []) {
+            $infoId = $next++;
+            $string = static fn (string $value): string => '(' . str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], self::encode($value)) . ')';
+            $objects[$infoId] = '<< /Title ' . $string((string) ($this->info['title'] ?? '')) . ' /Author ' . $string((string) ($this->info['author'] ?? '')) . ' /Creator (Calight) >>';
+        }
         ksort($objects);
         $pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
         $offsets = [0];
@@ -135,6 +223,6 @@ final class SimplePdf
         for ($i = 1; $i <= count($objects); $i++) {
             $pdf .= sprintf("%010d 00000 n \n", $offsets[$i]);
         }
-        return $pdf . "trailer\n<< /Size " . (count($objects) + 1) . " /Root 1 0 R >>\nstartxref\n{$xref}\n%%EOF";
+        return $pdf . "trailer\n<< /Size " . (count($objects) + 1) . ' /Root 1 0 R' . ($infoId !== null ? " /Info {$infoId} 0 R" : '') . " >>\nstartxref\n{$xref}\n%%EOF";
     }
 }

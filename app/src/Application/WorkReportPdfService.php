@@ -37,11 +37,11 @@ final readonly class WorkReportPdfService
      * @param array<string,mixed> $actor
      * @return array{pdf:string,fileName:string}
      */
-    public function pdf(string $id, array $actor): array
+    public function pdf(string $id, array $actor, ?string $layout = null): array
     {
         $report = $this->reports->detail($id, $actor);
         if ($report['status'] === 'draft') {
-            return ['pdf' => $this->render($report, null, 'ENTWURF'), 'fileName' => 'Rapport_Entwurf.pdf'];
+            return ['pdf' => $this->render($report, null, 'ENTWURF', $layout), 'fileName' => 'Rapport_Entwurf.pdf'];
         }
         $signature = $report['confirmationKind'] === 'signature' ? $this->reports->confirmationEvidence($id, $actor)['contents'] : null;
         // Ausgegebener Stand = eingereichter Nachweis + Bestätigungsstand.
@@ -50,15 +50,19 @@ final readonly class WorkReportPdfService
             $report['confirmedByName'], $report['confirmedAt'], $signature !== null ? hash('sha256', $signature) : null,
         ], JSON_THROW_ON_ERROR));
         $fileName = 'Rapport_' . preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) $report['reportNumber']) . ($report['confirmationStatus'] === 'confirmed' ? '_bestaetigt' : '') . '.pdf';
+        if ($layout !== null) {
+            // Einmalige Ausgabe in abweichender Vorlage: nicht archiviert, das Original bleibt unverändert.
+            return ['pdf' => $this->render($report, $signature, null, $layout), 'fileName' => PdfTemplates::variantFileName($fileName, $layout)];
+        }
         $document = $this->archive->fetchOrCreate('work_report', $id, $state, $fileName, fn (): string => $this->render($report, $signature, null), (string) $actor['id']);
         return ['pdf' => $document['pdf'], 'fileName' => $document['fileName']];
     }
 
     /** @param array<string,mixed> $report */
-    public function render(array $report, ?string $signature, ?string $watermark): string
+    public function render(array $report, ?string $signature, ?string $watermark, ?string $layout = null): string
     {
         $numbers = new PdfNumberFormatter();
-        $pdf = new LetterheadPdf($this->settings->get(), $watermark);
+        $pdf = new LetterheadPdf($this->settings->get(), $watermark, 'work_report', $layout);
         $pdf->sectionTopSpacing(8);
         // Kurze Einsatzorte stehen im Kopfblock; längere vollständig über den ausgeführten Arbeiten.
         $location = trim((string) ($report['workLocation'] ?? ''));

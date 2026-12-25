@@ -39,16 +39,27 @@ final readonly class MeasurementPdfService
     ) {
     }
 
-    /** @param array<string,mixed> $actor @return array{pdf:string,fileName:string} */
-    public function pdf(string $id, array $actor): array
+    /**
+     * Bewertetes Aufmaß. Abgeschlossen: archiviertes Original (bzw. einmalig in der Standardvorlage erzeugt
+     * und archiviert). Mit einmaliger Vorlagenwahl wird eine nicht archivierte Ausgabe desselben Stands
+     * erzeugt; das Original bleibt unverändert.
+     *
+     * @param array<string,mixed> $actor
+     * @return array{pdf:string,fileName:string}
+     */
+    public function pdf(string $id, array $actor, ?string $layout = null): array
     {
         $measurement = $this->measurements->detail($id, $actor);
         if ($measurement['status'] !== 'completed') {
-            return ['pdf' => $this->render($measurement, 'ENTWURF'), 'fileName' => 'Aufmass_Entwurf.pdf'];
+            return ['pdf' => $this->render($measurement, 'ENTWURF', true, $layout), 'fileName' => 'Aufmass_Entwurf.pdf'];
         }
-        // Abgeschlossene Aufmaße sind unveränderlich: ein Stand je Aufmaß und Layout.
-        $state = hash('sha256', self::LAYOUT . '|' . $measurement['id'] . '|' . $measurement['measurementNumber'] . '|' . $measurement['completedAt'] . '|' . $measurement['netTotal']);
         $fileName = 'Aufmass_' . $this->safe((string) $measurement['measurementNumber']) . '.pdf';
+        if ($layout !== null) {
+            return ['pdf' => $this->render($measurement, null, true, $layout), 'fileName' => PdfTemplates::variantFileName($fileName, $layout)];
+        }
+        // Abgeschlossene Aufmaße sind unveränderlich: ein Stand je Aufmaß. Der Prüfwert enthält bewusst
+        // keine Vorlage – ein späterer Wechsel der Standardvorlage liefert weiterhin das Original.
+        $state = hash('sha256', self::LAYOUT . '|' . $measurement['id'] . '|' . $measurement['measurementNumber'] . '|' . $measurement['completedAt'] . '|' . $measurement['netTotal']);
         $document = $this->archive->fetchOrCreate('measurement', $id, $state, $fileName, fn (): string => $this->render($measurement, null), (string) $actor['id']);
         return ['pdf' => $document['pdf'], 'fileName' => $document['fileName']];
     }
@@ -60,14 +71,17 @@ final readonly class MeasurementPdfService
      * @param array<string,mixed> $actor
      * @return array{pdf:string,fileName:string}
      */
-    public function proof(string $id, array $actor): array
+    public function proof(string $id, array $actor, ?string $layout = null): array
     {
         $measurement = $this->measurements->detail($id, $actor);
         if ($measurement['status'] !== 'completed') {
-            return ['pdf' => $this->render($measurement, 'ENTWURF', false), 'fileName' => 'Aufmassnachweis_Entwurf.pdf'];
+            return ['pdf' => $this->render($measurement, 'ENTWURF', false, $layout), 'fileName' => 'Aufmassnachweis_Entwurf.pdf'];
+        }
+        $fileName = 'Aufmassnachweis_' . $this->safe((string) $measurement['measurementNumber']) . '.pdf';
+        if ($layout !== null) {
+            return ['pdf' => $this->render($measurement, null, false, $layout), 'fileName' => PdfTemplates::variantFileName($fileName, $layout)];
         }
         $state = hash('sha256', 'proof|' . self::LAYOUT . '|' . $measurement['id'] . '|' . $measurement['measurementNumber'] . '|' . $measurement['completedAt']);
-        $fileName = 'Aufmassnachweis_' . $this->safe((string) $measurement['measurementNumber']) . '.pdf';
         $document = $this->archive->fetchOrCreate('measurement', $id, $state, $fileName, fn (): string => $this->render($measurement, null, false), (string) $actor['id']);
         return ['pdf' => $document['pdf'], 'fileName' => $document['fileName']];
     }
@@ -76,7 +90,7 @@ final readonly class MeasurementPdfService
      * Gesamtaufmaß eines Auftrags (kumuliert, nicht archiviert).
      *
      * @param array<string,mixed> $actor
-     * @param array{until?:string,date?:string,signatures?:bool} $options
+     * @param array{until?:string,date?:string,signatures?:bool,layout?:?string} $options
      * @return array{pdf:string,fileName:string}
      */
     public function orderSummary(string $orderId, array $actor, bool $priced, array $options = []): array
@@ -86,15 +100,16 @@ final readonly class MeasurementPdfService
         }
         $progress = $this->measurements->orderProgress($orderId, $actor, $options);
         $fileName = ($priced ? 'Gesamtaufmass_bewertet_' : 'Gesamtaufmass_') . $this->safe($progress['orderNumber']) . '.pdf';
-        return ['pdf' => $this->renderSummary($progress, $priced, (bool) ($options['signatures'] ?? false)), 'fileName' => $fileName];
+        $layout = PdfTemplates::requested($options['layout'] ?? null);
+        return ['pdf' => $this->renderSummary($progress, $priced, (bool) ($options['signatures'] ?? false), $layout), 'fileName' => $fileName];
     }
 
     /** @param array<string,mixed> $measurement @param bool $priced false: Aufmaßnachweis ohne Beträge */
-    public function render(array $measurement, ?string $watermark, bool $priced = true): string
+    public function render(array $measurement, ?string $watermark, bool $priced = true, ?string $layout = null): string
     {
         $numbers = new PdfNumberFormatter();
         $context = $this->repository->documentContext((string) $measurement['id']);
-        $pdf = new LetterheadPdf($this->settings->get(), $watermark);
+        $pdf = new LetterheadPdf($this->settings->get(), $watermark, $priced ? 'measurement_priced' : 'measurement_proof', $layout);
         $label = ($measurement['correctionOfId'] ? 'Korrekturaufmaß' : 'Aufmaß') . ($priced ? ' (bewertet)' : 'nachweis');
         $pdf->begin($label, (string) $measurement['title'], $this->recipient((string) $measurement['customerName'], $context), [
             ['Aufmaßnummer', (string) ($measurement['measurementNumber'] ?? 'Entwurf')],
@@ -154,11 +169,11 @@ final readonly class MeasurementPdfService
     }
 
     /** @param array<string,mixed> $progress */
-    private function renderSummary(array $progress, bool $priced, bool $signatures): string
+    private function renderSummary(array $progress, bool $priced, bool $signatures, ?string $layout = null): string
     {
         $numbers = new PdfNumberFormatter();
         $context = $this->repository->orderDocumentContext((string) $progress['orderId']);
-        $pdf = new LetterheadPdf($this->settings->get(), null);
+        $pdf = new LetterheadPdf($this->settings->get(), null, 'measurement_summary', $layout);
         // Beschriftung und Wert getrennt (kein doppeltes „Stand“).
         $standLabel = $progress['date'] !== null ? 'Stichtag' : 'Stand';
         $stand = $progress['date'] !== null ? $this->date((string) $progress['date']) : (new DateTimeImmutable())->format('d.m.Y');

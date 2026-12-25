@@ -54,7 +54,7 @@ final readonly class PurchaseOrderController
         $router->add('POST', '/api/purchase-orders/{id}/deliveries', fn (Request $request, array $parameters): Response => $this->event($request, fn (array $data, ?array $upload): array => $this->service->addDelivery($parameters['id'], $data, $upload, $this->actor())));
         $router->add('POST', '/api/purchase-orders/{id}/payments', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $this->service->addPayment($parameters['id'], $data, $this->actor()), 201));
         $router->add('GET', '/api/purchase-orders/{id}/pdf', function (Request $request, array $parameters): Response {
-            $document = $this->service->pdf($parameters['id'], $this->actor());
+            $document = $this->service->pdf($parameters['id'], $this->actor(), \App\Application\PdfTemplates::requested($request->query['layout'] ?? null));
             return FileResponse::pdf($document['pdf'], $document['fileName']);
         });
         $router->add('POST', '/api/purchase-orders/{id}/documents', fn (Request $request, array $parameters): Response => $this->upload($request, $parameters['id']));

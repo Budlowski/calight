@@ -25,7 +25,7 @@ final readonly class PurchaseOrderPdfService
      * @param array<string,mixed> $order Bestellkopf (Datenbankzeile, inkl. supplier_snapshot)
      * @param list<array<string,mixed>> $items
      */
-    public function render(array $order, array $items, bool $preview): string
+    public function render(array $order, array $items, bool $preview, ?string $layout = null): string
     {
         $numbers = new PdfNumberFormatter();
         $supplier = json_decode((string) ($order['supplier_snapshot'] ?? ''), true);
@@ -33,7 +33,7 @@ final readonly class PurchaseOrderPdfService
             $supplier = ['name' => (string) ($order['supplier_name'] ?? ''), 'number' => (string) ($order['supplier_number'] ?? ''), 'contact' => ''];
         }
         $revision = (int) $order['revision'];
-        $pdf = new LetterheadPdf($this->settings->get(), $preview ? 'ENTWURF' : null);
+        $pdf = new LetterheadPdf($this->settings->get(), $preview ? 'ENTWURF' : null, 'purchase_order', $layout);
         $pdf->begin(
             'Bestellung',
             'Nr. ' . $order['order_number'] . ($revision > 1 ? ' · Fassung ' . $revision . ' (ersetzt frühere Fassungen)' : ''),

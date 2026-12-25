@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Application\DailyReportPdfService;
+use App\Application\PdfTemplates;
 use App\Application\DailyReportService;
 use App\Application\MaterialRequestService;
 use App\Domain\DailyReportValidationException;
@@ -22,7 +23,7 @@ final readonly class DailyReportController
         $router->add('GET','/api/daily-reports',fn(Request $request):Response=>Response::json(['data'=>$this->service->page($request->query,$this->actor())]));
         $router->add('GET','/api/daily-reports/order/{id}/totals',fn(Request $request,array $parameters):Response=>$this->totals($parameters['id']));
         $router->add('GET','/api/daily-reports/{id}',fn(Request $request,array $parameters):Response=>$this->respond(fn()=>$this->detail($parameters['id'])));
-        $router->add('GET','/api/daily-reports/{id}/pdf',fn(Request $request,array $parameters):Response=>$this->respondPdf($parameters['id']));
+        $router->add('GET','/api/daily-reports/{id}/pdf',fn(Request $request,array $parameters):Response=>$this->respondPdf($parameters['id'],PdfTemplates::requested($request->query['layout']??null)));
         $router->add('POST','/api/daily-reports/{id}/attachments',fn(Request $request,array $parameters):Response=>$this->upload($request,$parameters['id']));
         $router->add('GET','/api/daily-reports/{id}/attachments/{attachment}',fn(Request $request,array $parameters):Response=>$this->download($parameters['id'],$parameters['attachment']));
         $router->add('DELETE','/api/daily-reports/{id}/attachments/{attachment}',fn(Request $request,array $parameters):Response=>$this->mutate($request,function()use($parameters){$this->service->deleteAttachment($parameters['id'],$parameters['attachment'],$this->actor());return['deleted'=>true];}));
@@ -41,10 +42,10 @@ final readonly class DailyReportController
         $router->add('PUT','/api/daily-reports/{id}',fn(Request $request,array $parameters):Response=>$this->mutate($request,fn(array $data)=>$this->service->update($parameters['id'],$data,$this->actor())));
         $router->add('DELETE','/api/daily-reports/{id}',fn(Request $request,array $parameters):Response=>$this->mutate($request,function(array $data)use($parameters){$this->service->delete($parameters['id'],(int)($data['version']??0),$this->actor());return['deleted'=>true];}));
     }
-    private function respondPdf(string $id): Response
+    private function respondPdf(string $id, ?string $layout = null): Response
     {
         try {
-            $document = ($this->pdf ?? throw new \RuntimeException('PDF-Ausgabe ist nicht konfiguriert.'))->pdf($id, $this->actor());
+            $document = ($this->pdf ?? throw new \RuntimeException('PDF-Ausgabe ist nicht konfiguriert.'))->pdf($id, $this->actor(), $layout);
         } catch (DailyReportValidationException $exception) {
             return Response::json(['error' => $exception->getMessage(), 'details' => $exception->errors], 422);
         }

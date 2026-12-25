@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Application\MeasurementPdfService;
+use App\Application\PdfTemplates;
 use App\Application\MeasurementService;
 use App\Application\PositionBillingService;
 use App\Domain\Order\OrderValidationException;
@@ -43,12 +44,12 @@ final readonly class MeasurementController
             return ['deleted' => true];
         }));
         $router->add('GET', '/api/measurements/{id}/pdf', function (Request $request, array $parameters): Response {
-            $document = ($this->pdf ?? throw new \RuntimeException('PDF-Ausgabe ist nicht konfiguriert.'))->pdf($parameters['id'], $this->actor());
+            $document = ($this->pdf ?? throw new \RuntimeException('PDF-Ausgabe ist nicht konfiguriert.'))->pdf($parameters['id'], $this->actor(), PdfTemplates::requested($request->query['layout'] ?? null));
             return FileResponse::pdf($document['pdf'], $document['fileName']);
         });
         // Aufmaßnachweis ohne Preise: für alle mit Leserecht (auch Monteure); bewertetes PDF nur mit commercial.read.
         $router->add('GET', '/api/measurements/{id}/proof-pdf', function (Request $request, array $parameters): Response {
-            $document = ($this->pdf ?? throw new \RuntimeException('PDF-Ausgabe ist nicht konfiguriert.'))->proof($parameters['id'], $this->actor());
+            $document = ($this->pdf ?? throw new \RuntimeException('PDF-Ausgabe ist nicht konfiguriert.'))->proof($parameters['id'], $this->actor(), PdfTemplates::requested($request->query['layout'] ?? null));
             return FileResponse::pdf($document['pdf'], $document['fileName']);
         });
         // Gesamtaufmaß eines Auftrags (Phase 5.4.1): kumuliert aus abgeschlossenen Aufmaßen, optional bis zu
@@ -165,7 +166,7 @@ final readonly class MeasurementController
     private function summaryPdf(Request $request, string $orderId, bool $priced): Response
     {
         $text = static fn (string $key): string => is_string($request->query[$key] ?? null) ? $request->query[$key] : '';
-        $options = ['until' => $text('until'), 'date' => $text('date'), 'signatures' => $text('signatures') === '1'];
+        $options = ['until' => $text('until'), 'date' => $text('date'), 'signatures' => $text('signatures') === '1', 'layout' => PdfTemplates::requested($text('layout'))];
         $document = ($this->pdf ?? throw new \RuntimeException('PDF-Ausgabe ist nicht konfiguriert.'))->orderSummary($orderId, $this->actor(), $priced, $options);
         return FileResponse::pdf($document['pdf'], $document['fileName']);
     }

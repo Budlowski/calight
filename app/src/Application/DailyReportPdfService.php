@@ -32,14 +32,14 @@ final readonly class DailyReportPdfService
      * @param array<string,mixed> $actor
      * @return array{pdf:string,fileName:string}
      */
-    public function pdf(string $id, array $actor): array
+    public function pdf(string $id, array $actor, ?string $layout = null): array
     {
         $report = $this->reports->detail($id, $actor);
         if ($report['status'] === 'approved' && ($report['currentStatementId'] ?? null) !== null) {
             return $this->reports->statementPdf($id, (string) $report['currentStatementId'], $actor);
         }
         $watermark = ['draft' => 'ENTWURF', 'submitted' => 'EINGEREICHT', 'reopened' => 'IN KORREKTUR', 'cancelled' => 'STORNIERT'][$report['status']] ?? null;
-        return self::render($report, $this->settings->get(), fn (string $attachmentId): ?string => $this->contents($id, $attachmentId, $actor), $watermark, null);
+        return self::render($report, $this->settings->get(), fn (string $attachmentId): ?string => $this->contents($id, $attachmentId, $actor), $watermark, null, $layout);
     }
 
     /** Platzhalter für fehlende oder nicht lesbare Bilddateien. */
@@ -53,11 +53,11 @@ final readonly class DailyReportPdfService
      * @param callable(string):?string $photo JPEG-Inhalt eines Anhangs
      * @return array{pdf:string,fileName:string}
      */
-    public static function render(array $report, array $settings, callable $photo, ?string $watermark, ?int $revision): array
+    public static function render(array $report, array $settings, callable $photo, ?string $watermark, ?int $revision, ?string $layout = null): array
     {
         $numbers = new PdfNumberFormatter();
         $date = (new DateTimeImmutable((string) $report['report_date']))->format('d.m.Y');
-        $pdf = new LetterheadPdf($settings, $watermark);
+        $pdf = new LetterheadPdf($settings, $watermark, 'daily_report', $layout);
         $pdf->begin(
             'Tagesbericht',
             trim((string) $report['title']) !== '' ? (string) $report['title'] : 'Interne Dokumentation vom ' . $date,

@@ -768,12 +768,13 @@ final readonly class PurchaseOrderService
 
     /**
      * PDF der Bestellung: Entwürfe als Vorschau mit Wasserzeichen (nicht archiviert),
-     * sonst die zuletzt ausgegebene, archivierte Fassung.
+     * sonst die zuletzt ausgegebene, archivierte Fassung. Die einmalige Vorlagenwahl gilt nur für die
+     * Vorschau; ausgegebene Fassungen bleiben unverändert.
      *
      * @param array<string,mixed> $actor
      * @return array{pdf:string,fileName:string}
      */
-    public function pdf(string $id, array $actor): array
+    public function pdf(string $id, array $actor, ?string $layout = null): array
     {
         $this->require($actor, 'purchases.read');
         $row = $this->find($id);
@@ -791,7 +792,7 @@ final readonly class PurchaseOrderService
                 $items = array_map(static fn (array $item): array => [...$item, 'unit_price' => null, 'line_total' => null], $items);
                 $preview['items_total'] = null;
             }
-            return ['pdf' => $this->pdf->render($preview, $items, true), 'fileName' => 'Bestellung_' . $row['order_number'] . '_Vorschau.pdf'];
+            return ['pdf' => $this->pdf->render($preview, $items, true, $layout), 'fileName' => 'Bestellung_' . $row['order_number'] . '_Vorschau.pdf'];
         }
         $documents = array_values(array_filter($this->orders->documents($id), static fn (array $document): bool => $document['kind'] === 'own_order'));
         if ($documents === []) {

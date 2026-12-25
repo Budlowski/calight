@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http;
 
+use App\Application\PdfTemplates;
 use App\Application\WorkReportPdfService;
 use App\Application\WorkReportService;
 use App\Infrastructure\Persistence\DocumentSettingsRepository;
@@ -47,7 +48,7 @@ final readonly class WorkReportController
         $router->add('PUT', '/api/work-reports/{id}/billing', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data) => $this->service->saveBilling($parameters['id'], $data, $this->actor())));
         $router->add('POST', '/api/work-reports/{id}/process', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data) => $this->service->process($parameters['id'], $data, $this->actor())));
         $router->add('POST', '/api/work-reports/{id}/assign-order', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data) => $this->service->assignOrder($parameters['id'], $data, $this->actor())));
-        $router->add('GET', '/api/work-reports/{id}/pdf', fn (Request $request, array $parameters): Response => $this->pdf($parameters['id']));
+        $router->add('GET', '/api/work-reports/{id}/pdf', fn (Request $request, array $parameters): Response => $this->pdf($parameters['id'], PdfTemplates::requested($request->query['layout'] ?? null)));
         $router->add('GET', '/work-reports/{id}/sign', fn (Request $request, array $parameters): Response => $this->signPage($parameters['id']));
         $router->add('POST', '/api/work-reports/{id}/signature', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data) => $this->service->sign($parameters['id'], $data, $this->actor())));
         $router->add('POST', '/api/work-reports/{id}/confirmation-document', fn (Request $request, array $parameters): Response => $this->uploadConfirmation($request, $parameters['id']));
@@ -56,9 +57,9 @@ final readonly class WorkReportController
         $router->add('POST', '/api/work-reports/{id}/reopen', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data) => $this->service->reopen($parameters['id'], $data, $this->actor())));
     }
 
-    private function pdf(string $id): Response
+    private function pdf(string $id, ?string $layout = null): Response
     {
-        $document = ($this->pdf ?? throw new \RuntimeException('PDF-Ausgabe ist nicht konfiguriert.'))->pdf($id, $this->actor());
+        $document = ($this->pdf ?? throw new \RuntimeException('PDF-Ausgabe ist nicht konfiguriert.'))->pdf($id, $this->actor(), $layout);
         return FileResponse::pdf($document['pdf'], $document['fileName']);
     }
 
