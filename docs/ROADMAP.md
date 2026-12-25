@@ -565,7 +565,7 @@ Verbindliche Planung: [`CONTACTS_CONCEPT.md`](CONTACTS_CONCEPT.md). Die frühere
 
 **Vor 4.1:** Bestandsabfragen auf einer Kopie des Produktivbestands (Konzept 10.2). Der Übernahmeschritt ist ein eigenständiger Konsolenbefehl `contacts:migrate` (entschieden).
 
-## Phase 5 – Abrechnungsmanagement (in Umsetzung: 5.1–5.6.1 implementiert, Phase 5.6 abgeschlossen, Praxisabnahme 5.5.5/5.5.6/5.6 ausstehend; offen 5.7–5.9)
+## Phase 5 – Abrechnungsmanagement (in Umsetzung: 5.1–5.6.1 und 5.7.1 implementiert, Phase 5.6 abgeschlossen, Praxisabnahme 5.5.5/5.5.6/5.6 sowie Sichtprüfung 5.7.1 ausstehend; offen 5.7.2–5.9)
 
 Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanalyse, Statusmodell, Sperrmatrix, Datenmodell, Berechnungsregeln, Migration, Entscheidungen E1–E18). Architektur und Phasenaufteilung am 20.12.2026 freigegeben; jede Teilphase wird einzeln freigegeben.
 
@@ -595,7 +595,7 @@ Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanaly
 | 5.6 | **Implementiert; Tests geschrieben, auf OMV auszuführen; Praxisabnahme ausstehend (`BILLING_CONCEPT.md` Abschnitt 30).** Abschlags- und Schlussrechnungen: Schlussrechnung als Vorschlag aller noch verfügbaren Leistungen im bestehenden Editor, Abschlagsverrechnung mit Vorschlag, Teilverrechnung und Ausschluss, Überdeckung sichtbar ohne Kappung, Zusammenfassung, offene Restmengen mit Sammelbestätigung „entfallen“, höchstens eine wirksame Schlussrechnung je Auftrag, Schutz beim Vorbereiten und Erfassen (Migration 0078, nur Trigger). Teilrechnungen rechnen Leistungen endgültig ab, verrechnen aber keine Abschläge. Auftragsübergreifende Sammelrechnungen entfallen (22.12.2026) |
 | 5.6.1 | **Abgeschlossen (23.12.2026), Tests auf OMV auszuführen (`BillingFinalCorrectionsTest`).** Abschlusskorrekturen: Zusammenfassung, Reihenfolge vorbereiteter Abrechnungen, 0-€-Storno, Nacherfassung als Schlussrechnung, Trigger in Cent mit Korrekturkette (Migration 0079), überarbeitete Leistungsauswahl (`BILLING_CONCEPT.md` 30.12). Phase 5.6 ist damit abgeschlossen |
 | 5.7 | Dokumente und Rechnungsanlage (Entscheidungen: `BILLING_MEASUREMENT_CONCEPT.md` Abschnitte 25.9 und 26). Bisherige Vormerkungen aus 5.3.1 und 5.5.2.1 gehen in 5.7.4 auf |
-| 5.7.1 | Gemeinsame PDF-Seitenvorlagen „Klassisch“ und „Kompakt“, Standard je Dokumentart in den Einstellungen, optionales Überschreiben beim Export, systemweite typografische Regeln (26.1) |
+| 5.7.1 | **Implementiert; Tests (`PdfLayoutTest`, `PdfTemplateTest`) und Sichtprüfung per `bin/pdf-samples.php` auf OMV ausstehend (`pdf-templates.md`).** Gemeinsame PDF-Seitenvorlagen „Klassisch“ und „Kompakt“, Standard je Dokumentart in den Einstellungen, optionales Überschreiben beim Export, systemweite typografische Regeln (26.1) |
 | 5.7.2 | Leistungsaufstellung als Anlage zur externen Rechnung, ab „Vorbereitet“, ABR-Nummer als Referenz, kopierbarer Rechnungstext, Archivierung (26.2). Schlussrechnung wahlweise als Restleistungsaufstellung oder als Gesamtleistungsaufstellung mit nachvollziehbarer Verrechnung früherer Teilrechnungen und Abschläge; Vorlagen „Klassisch“ und „Kompakt“ bleiben |
 | 5.7.3 | Optionale einfache Rechnungserstellung, standardmäßig deaktiviert; keine E-Rechnung, keine Buchhaltung (26.3) |
 | 5.7.4 | Bestehende PDF-Dokumente auf die gemeinsame Gestaltung überführen; Gesamtaufmaß und Leistungsnachweise überarbeiten; Archiv unverändert (26.4) |

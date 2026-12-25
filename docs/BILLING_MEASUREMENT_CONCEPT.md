@@ -1310,9 +1310,12 @@ Das Ergebnis der Prüfung:
   - Optimiert wurde nichts, da lokal keine Messung möglich ist.
   - Schreibgeschützte Messung auf OMV: `php bin/billing-performance-check.php` (öffnet die Datenbank mit OPEN_READONLY; gibt Datenumfang, Laufzeit und ab PHP 8.5 die Zahl der SQL-Anweisungen je Auftrag aus).
 
-## 26. Entscheidungen für Phase 5.7 (nur dokumentiert, nicht umgesetzt)
+## 26. Entscheidungen für Phase 5.7 (5.7.1 umgesetzt, 5.7.2–5.7.4 nur dokumentiert)
 
 ### 26.1 (5.7.1) Gemeinsame PDF-Seitenvorlagen
+**Umgesetzt.** Technik, Geometrie, geprüfte Normangaben und Archivregeln: [`pdf-templates.md`](pdf-templates.md).
+Abweichung: Stundennachweis und Bestellung haben eigene Standards (Kompakt bzw. Klassisch). Auftragsbestätigung, Rechnung und Leistungsaufstellung sind vorgemerkt.
+
 Zwei Vorlagen mit gemeinsamen Gestaltungsgrundlagen:
 
 - **Klassisch:**
