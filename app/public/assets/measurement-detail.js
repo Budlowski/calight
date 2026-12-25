@@ -296,8 +296,9 @@
     // PDF: abgeschlossene Aufmaße archiviert, Entwürfe nur als Vorschau mit Wasserzeichen.
     // Aufmaßnachweis ohne Preise für alle; das bewertete Aufmaß nur mit kaufmännischer Berechtigung.
     const preview = measurement.status === "completed" ? "" : " (Vorschau)";
-    actions.push(`<a class="button button-light" href="/api/measurements/${encodeURIComponent(measurement.id)}/proof-pdf" target="_blank" rel="noopener" data-icon="file-down">Aufmaßnachweis${preview}</a>`);
-    if (commercial()) actions.push(`<a class="button button-light" href="/api/measurements/${encodeURIComponent(measurement.id)}/pdf" target="_blank" rel="noopener" data-icon="file-down">Bewertetes Aufmaß${preview}</a>`);
+    // Geteilte Schaltfläche: Standardvorlage oder einmalig „Klassisch“/„Kompakt“ (Original bleibt archiviert).
+    actions.push(Calight.pdfButton(`/api/measurements/${encodeURIComponent(measurement.id)}/proof-pdf`, `Aufmaßnachweis${preview}`));
+    if (commercial()) actions.push(Calight.pdfButton(`/api/measurements/${encodeURIComponent(measurement.id)}/pdf`, `Bewertetes Aufmaß${preview}`));
     // Seltene und destruktive Aktionen wie beim Rapport unter „Weitere Aktionen“.
     if (measurement.canCorrect) more.push('<button type="button" data-correct data-icon="copy">Korrekturaufmaß anlegen</button>');
     if (measurement.canEdit) more.push('<button type="button" data-delete data-icon="trash">Entwurf löschen</button>');

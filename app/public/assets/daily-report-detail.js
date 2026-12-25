@@ -99,9 +99,12 @@
     badge.hidden = false;
     const flags = { submit: report.canSubmit, approve: report.canApprove, return: report.canReturn, reopen: report.canReopen, cancel: report.canCancel };
     root.querySelectorAll("[data-action]").forEach((button) => (button.hidden = !flags[button.dataset.action]));
-    const pdf = root.querySelector("[data-pdf]");
-    pdf.textContent = report.status === "approved" ? "PDF" : "PDF-Vorschau";
-    pdf.title = report.status === "approved" ? "Archiviertes PDF der aktuellen Fassung" : "Vorschau des gespeicherten Stands";
+    // Festgeschrieben: archiviertes Original (ohne Vorlagenwahl); sonst Vorschau mit einmaliger Vorlagenwahl.
+    const pdfHost = root.querySelector("[data-pdf-host]");
+    const approved = report.status === "approved";
+    if (pdfHost) pdfHost.innerHTML = Calight.pdfButton(`/api/daily-reports/${encodeURIComponent(report.id)}/pdf`, approved ? "PDF" : "PDF-Vorschau", {
+      variants: !approved, title: approved ? "Archiviertes PDF der aktuellen Fassung" : "Vorschau des gespeicherten Stands",
+    });
     const section = root.querySelector("[data-lifecycle]");
     const events = report.events || [];
     const statements = report.statements || [];

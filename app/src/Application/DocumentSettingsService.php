@@ -19,7 +19,7 @@ final readonly class DocumentSettingsService
         $current=$this->get();
         $booleans=['showEmptyTitles','showHeader','showFooter','showProjectInfo','showTitleSummary'];
         foreach(array_keys($current) as $key){
-            if($key==='logoData'||!array_key_exists($key,$input))continue;
+            if($key==='logoData'||$key==='pdfTemplates'||!array_key_exists($key,$input))continue;
             $current[$key]=in_array($key,$booleans,true)?filter_var($input[$key],FILTER_VALIDATE_BOOLEAN):trim((string)$input[$key]);
         }
         if(($current['activeTemplate']??'standard')!=='standard')throw new InvalidArgumentException('Die gewählte Dokumentvorlage ist nicht verfügbar.');
@@ -44,6 +44,8 @@ final readonly class DocumentSettingsService
             $current[$key]=(float)$value;
         }
         if(array_key_exists('logoData',$input))$current['logoData']=$this->validateLogo($input['logoData']);
+        // PDF-Standardvorlage je Dokumentart (Phase 5.7.1); fehlende Angaben behalten ihren bisherigen Wert.
+        if(array_key_exists('pdfTemplates',$input))$current['pdfTemplates']=PdfTemplates::validate($input['pdfTemplates'])+(is_array($current['pdfTemplates']??null)?$current['pdfTemplates']:[]);
         $this->repository->save($current);return $current;
     }
 

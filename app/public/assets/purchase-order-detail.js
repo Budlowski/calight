@@ -105,7 +105,8 @@
     const more = [];
     if (can("issue")) actions.push(`<button class="button" type="button" data-action="issue" data-icon="clipboard-check">${order.revision > 0 ? "Neue Fassung bestellen …" : "Bestellung abschließen …"}</button>`);
     if (order.origin === "internal") {
-      actions.push(`<a class="button button-light" href="${url("/pdf")}" target="_blank" rel="noopener" data-icon="file-down">${order.status === "draft" ? "PDF-Vorschau" : "PDF"}</a>`);
+      // Vorlagenwahl nur für die Vorschau; ausgegebene Fassungen sind archiviert und bleiben unverändert.
+      actions.push(Calight.pdfButton(url("/pdf"), order.status === "draft" ? "PDF-Vorschau" : "PDF", { variants: order.status === "draft" }));
     }
     if (can("newRevision")) more.push('<button type="button" data-action="revision" data-icon="square-pen">Neue Fassung erstellen …</button>');
     // Nie bestellte Entwürfe werden gelöscht, nicht storniert.

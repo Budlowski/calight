@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Application\DocumentSettingsService;
+use App\Application\PdfSampleDocument;
+use App\Application\PdfTemplates;
 use App\Application\ModuleService;
 use App\Application\OperationalSettingsService;
 use App\Domain\Document\DocumentValidationException;
@@ -17,7 +19,13 @@ final readonly class SettingsController
     public function __construct(private View $view, private DocumentSettingsService $service, private ?OperationalSettingsService $operations = null, private ?ModuleService $modules = null) {}
     public function register(Router $router):void
     {
-        $router->add('GET','/settings',fn():Response=>$this->auth(fn()=> $this->view->render('settings/index')));
+        $router->add('GET','/settings',fn():Response=>$this->auth(fn()=> $this->view->render('settings/index',['pdfTypes'=>$this->pdfTypes(),'pdfTemplates'=>PdfTemplates::configured($this->service->get())])));
+        // Vorschau beider PDF-Vorlagen mit Beispieldaten und den gespeicherten Unternehmensangaben (nichts wird gespeichert).
+        $router->add('GET','/api/settings/pdf-preview',fn(Request $request):Response=>$this->auth(function()use($request):Response{
+            $template=PdfTemplates::requested($request->query['layout']??null)??PdfTemplates::CLASSIC;
+            $pdf=PdfSampleDocument::render($this->service->get(),$template,['long'=>($request->query['long']??'')==='1']);
+            return new Response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'inline; filename="Vorlage_'.PdfTemplates::LABELS[$template].'_Muster.pdf"','Cache-Control'=>'no-store']);
+        },true));
         $router->add('GET','/api/settings',fn():Response=>$this->auth(fn()=>Response::json(['settings'=>$this->service->get()]),true));
         $router->add('PUT','/api/settings',fn(Request $request):Response=>$this->auth(function()use($request){
             if(!Session::verifyCsrf($request->headers['x-csrf-token']??null))throw new CsrfException('Sicherheitsprüfung fehlgeschlagen.');
@@ -92,6 +100,21 @@ final readonly class SettingsController
     private function operationsService(): OperationalSettingsService
     {
         return $this->operations ?? throw new \RuntimeException('Betriebseinstellungen sind nicht konfiguriert.');
+    }
+
+    /**
+     * Dokumentarten für die Vorlagenauswahl: nur vorhandene Funktionen (deaktivierte Module entfallen).
+     *
+     * @return array<string,string>
+     */
+    private function pdfTypes():array
+    {
+        $types=[];
+        foreach(PdfTemplates::TYPES as $type=>$definition){
+            if($definition['module']!==null&&$this->modules!==null&&!$this->modules->isEnabled($definition['module']))continue;
+            $types[$type]=$definition['label'];
+        }
+        return $types;
     }
 
     private function auth(callable $handler,bool $api=false):Response{return Session::user()===null?($api?Response::json(['error'=>'Anmeldung erforderlich.'],401):Response::redirect('/login')):$handler();}

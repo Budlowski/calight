@@ -58,6 +58,8 @@
   };
   form.onsubmit=async event=>{
     event.preventDefault();if(saving)return;const data=Object.fromEntries(new FormData(form));booleanNames.forEach(name=>data[name]=form.elements[name].checked);data.validityDays=form.elements.validityDays.value;data.validityDate=form.elements.validityDate.value;data.vatRate=form.elements.vatRate.value;data.logoData=logoData;
+    // Standardvorlage je Dokumentart (nur angezeigte, d. h. verfügbare Dokumentarten).
+    data.pdfTemplates=Object.fromEntries([...form.querySelectorAll('[data-pdf-template]')].map(select=>[select.dataset.pdfTemplate,select.value]));
     saving=true;saveButtons.forEach(button=>button.disabled=true);
     try{
       const response=await fetch('/api/settings',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':root.dataset.csrf},body:JSON.stringify(data)}),result=await response.json();

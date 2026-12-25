@@ -12,7 +12,7 @@ $mobile=(bool)($mobile??false); ?>
             <button class="button" type="submit" form="daily-report-form" data-save data-icon="save" hidden>Speichern</button>
             <button class="button button-light" type="button" data-action="submit" data-icon="file-up" hidden>Einreichen</button>
             <?php if(!$mobile): ?><button class="button" type="button" data-action="approve" data-icon="clipboard-check" hidden>Festschreiben</button><?php endif; ?>
-            <a class="button button-light" href="/api/daily-reports/<?= $escape(rawurlencode($reportId)) ?>/pdf" target="_blank" rel="noopener" data-pdf data-icon="file-down">PDF</a>
+            <span data-pdf-host><a class="button button-light" href="/api/daily-reports/<?= $escape(rawurlencode($reportId)) ?>/pdf" target="_blank" rel="noopener" data-icon="file-down">PDF</a></span>
             <?php if(!$mobile): // Büroaufgaben (Festschreiben, Zurückgeben, Wieder öffnen, Stornieren) nur in der Büroansicht. ?>
             <button class="button button-light" type="button" data-action="return" data-icon="undo-2" hidden>Zurückgeben</button>
             <button class="button button-light" type="button" data-action="reopen" data-icon="undo-2" hidden>Wieder öffnen</button>

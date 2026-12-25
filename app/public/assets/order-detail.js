@@ -92,7 +92,7 @@
     const content=document.createElement('form');content.className='form-stack order-summary-dialog';
     const option=(value,label,extra='')=>`<label class="check-inline"><input type="radio" name="scope" value="${value}"${value==='all'?' checked':''}> ${label}</label>${extra}`;
     const select=document.createElement('select');select.name='until';measurements.forEach(item=>select.add(new Option(`bis einschließlich ${item.label}`,item.id)));
-    content.innerHTML=`<fieldset class="form-stack"><legend>Stand</legend>${option('all','Alle abgeschlossenen Aufmaße')}${option('until','Bis Aufmaß','<span data-until></span>')}${option('date','Bis Stichtag (Aufmaßdatum)','<input type="date" name="date" aria-label="Stichtag" required>')}</fieldset><label class="check-inline"><input type="checkbox" name="signatures" value="1"> Unterschriftsfelder</label>`;
+    content.innerHTML=`<fieldset class="form-stack"><legend>Stand</legend>${option('all','Alle abgeschlossenen Aufmaße')}${option('until','Bis Aufmaß','<span data-until></span>')}${option('date','Bis Stichtag (Aufmaßdatum)','<input type="date" name="date" aria-label="Stichtag" required>')}</fieldset><label class="check-inline"><input type="checkbox" name="signatures" value="1"> Unterschriftsfelder</label><label>Vorlage<select name="layout"><option value="">Standard aus den Einstellungen</option><option value="classic">Klassisch</option><option value="compact">Kompakt</option></select></label>`;
     content.querySelector('[data-until]').replaceWith(select);
     const sync=()=>{const scope=content.elements.scope.value;select.disabled=scope!=='until';content.elements.date.disabled=scope!=='date';};
     content.addEventListener('change',sync);sync();
@@ -105,6 +105,7 @@
     if(scope==='until')params.set('until',select.value);
     if(scope==='date')params.set('date',content.elements.date.value);
     if(content.elements.signatures.checked)params.set('signatures','1');
+    if(content.elements.layout.value)params.set('layout',content.elements.layout.value);
     window.open(`/api/measurements/order/${encodeURIComponent(summaryButton.dataset.summaryDialog)}/${choice==='priced'?'summary-pdf':'summary-proof-pdf'}${params.size?`?${params}`:''}`,'_blank','noopener');
   });
   // Aktionen im Abschnittskopf (summary): sollen den Abschnitt nicht auf-/zuklappen. Links werden daher selbst geöffnet.

@@ -3578,3 +3578,12 @@ td.cell-action, th.cell-action { width: 1%; white-space: nowrap; text-align: rig
 /* Phase 5.6.1: Aktionsspalte („Abrechnen“) in Übersichtslisten mit festem Tabellenlayout nicht abschneiden. */
 .overview-table th.cell-action, .overview-table td.cell-action { width: 132px; }
 .overview-table td.cell-action .button { max-width: 100%; }
+
+/* Phase 5.7.1: Geteilte PDF-Schaltfläche (Standardvorlage + einmalige Auswahl „Klassisch“/„Kompakt“). */
+.pdf-split { display: inline-flex; align-items: stretch; }
+.pdf-split > .button { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.pdf-split > .pdf-split-menu > summary.pdf-split-toggle { display: inline-flex; align-items: center; justify-content: center; width: 30px; min-width: 30px; height: 100%; padding: 0; margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.pdf-split > .pdf-split-menu > summary.pdf-split-toggle::before { content: ""; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; }
+.pdf-split-menu .context-menu-panel { min-width: 170px; }
+.pdf-split-heading { display: block; padding: 6px 12px 2px; color: var(--muted, #5b6670); font-size: 12px; font-weight: 600; }
+.settings-pdf-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }

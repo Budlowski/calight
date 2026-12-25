@@ -439,7 +439,7 @@
       actions.push('<button class="button" type="button" data-action="submit" data-icon="clipboard-check">Einreichen</button>');
       more.push('<button type="button" data-action="delete" data-icon="trash">Entwurf löschen</button>');
     }
-    actions.push(`<a class="button button-light" href="/api/work-reports/${encodeURIComponent(report.id)}/pdf" data-icon="file-down">${report.status === "draft" ? "PDF-Vorschau" : "PDF"}</a>`);
+    actions.push(Calight.pdfButton(`/api/work-reports/${encodeURIComponent(report.id)}/pdf`, report.status === "draft" ? "PDF-Vorschau" : "PDF", { newTab: false }));
     if (report.canSign) actions.push(`<a class="button" href="${Calight.paths.workReportSign(report.id)}" data-icon="square-pen">Unterschrift</a>`);
     const confirmation = [];
     // Mobil keine Büroaufgaben (Rücklauf, Versandvermerk, Auftragszuordnung, kaufmännische Bearbeitung).

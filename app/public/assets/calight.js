@@ -675,6 +675,21 @@
     window.addEventListener("resize", () => { cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(() => autosize()); });
   }
 
-  globalThis.Calight = Object.freeze({ ui, paths, autosize, partnerLink, contactCard, moduleReadOnly, readOnly, esc, api, format, exact, collator, normalize, matches, notify, createDialog, suggest, searchableSelect, suggestPlacement,
+  /**
+   * Geteilte PDF-Schaltfläche (Phase 5.7.1): Klick = Standardvorlage aus den Einstellungen; das Menü erzeugt
+   * die Ausgabe einmalig als „Klassisch“ oder „Kompakt“ (ändert keine Einstellungen; archivierte Originale
+   * bleiben unverändert). Ohne `variants` nur die einfache Schaltfläche.
+   */
+  function pdfButton(href, label, { small = false, title = "", variants = true, newTab = true } = {}) {
+    const size = small ? " button-small" : "";
+    const target = newTab ? ' target="_blank" rel="noopener"' : "";
+    const main = `<a class="button button-light${size}" href="${esc(href)}"${target} data-icon="file-down"${title ? ` title="${esc(title)}"` : ""}>${esc(label)}</a>`;
+    if (!variants) return main;
+    const join = String(href).includes("?") ? "&" : "?";
+    const item = (value, text) => `<a href="${esc(`${href}${join}layout=${value}`)}"${target}>${text}</a>`;
+    return `<span class="pdf-split">${main}<details class="context-menu pdf-split-menu"><summary class="button button-light${size} pdf-split-toggle" aria-label="${esc(label)}: Vorlage einmalig wählen" title="Vorlage einmalig wählen"></summary><div class="context-menu-panel"><span class="pdf-split-heading">Einmalig als</span>${item("classic", "Klassisch")}${item("compact", "Kompakt")}</div></details></span>`;
+  }
+
+  globalThis.Calight = Object.freeze({ pdfButton, ui, paths, autosize, partnerLink, contactCard, moduleReadOnly, readOnly, esc, api, format, exact, collator, normalize, matches, notify, createDialog, suggest, searchableSelect, suggestPlacement,
     costTargetOptions, costTargetSelect, parseCostTarget, workLocationFields, readWorkLocation, syncContactsDue, copyText, toast });
 })();

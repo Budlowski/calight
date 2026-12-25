@@ -3,7 +3,7 @@
 <?php $adminArea = 'settings'; $adminActive = 'company'; require __DIR__ . '/../partials/admin-nav.php'; ?>
 <div class="admin-content">
     <div class="page-heading settings-heading">
-        <div><h1>Einstellungen</h1><p class="muted">Unternehmen, Steuern und Bank sowie Darstellung der Angebotsdokumente.</p></div>
+        <div><h1>Einstellungen</h1><p class="muted">Unternehmen, Steuern und Bank sowie Darstellung der PDF-Dokumente.</p></div>
         <button class="button" type="submit" form="settings-form" data-icon="save">Speichern</button>
     </div>
     <div id="settings-message" class="notice" role="status" hidden></div>
@@ -56,15 +56,11 @@
 
         <section id="settings-document" class="tab-panel settings-panel" role="tabpanel" data-settings-panel="document" hidden>
             <div class="card settings-section">
-                <div class="settings-section-heading"><div><h2>Vorlage und Logo</h2><p class="muted">Grundlegendes Erscheinungsbild der Angebotsdokumente.</p></div></div>
+                <div class="settings-section-heading"><div><h2>Logo und Farbe</h2><p class="muted">Erscheinungsbild aller PDF-Dokumente.</p></div></div>
                 <div class="settings-logo-layout">
                     <div class="settings-grid">
-                        <label>Aktive Vorlage<select name="activeTemplate"><option value="standard">Standardangebot</option></select></label>
-                        <label>Akzentfarbe<input name="accentColor" type="color"></label>
-                        <label>Firmenlogo<input id="company-logo" type="file" accept="image/png,image/jpeg"><small>PNG oder JPEG, maximal 1 MB</small></label>
-                        <label>Logoposition<select name="logoPosition"><option value="right">Rechts</option><option value="left">Links</option></select></label>
-                        <label>Maximale Logobreite (pt)<input name="logoWidth" type="number" min="40" max="260"></label>
-                        <label>Maximale Logohöhe (pt)<input name="logoHeight" type="number" min="20" max="160"></label>
+                        <label>Akzentfarbe<input name="accentColor" type="color"><small>Für Dokumenttitel, Überschriften und Linien; dunkle Farben bleiben auch im Schwarz-Weiß-Druck gut lesbar.</small></label>
+                        <label>Firmenlogo<input id="company-logo" type="file" accept="image/png,image/jpeg"><small>PNG oder JPEG, maximal 1 MB. Das Logo wird proportional eingepasst; transparente Flächen erscheinen weiß.</small></label>
                     </div>
                     <div class="settings-logo-box"><span>Aktuelles Logo</span><div id="logo-preview"></div></div>
                 </div>
@@ -72,18 +68,23 @@
 
             <div class="settings-panel-grid">
                 <div class="card settings-section">
-                    <div class="settings-section-heading"><div><h2>Seitenlayout</h2><p class="muted">Schrift, Anschriftenfeld und Seitenränder in Punkt.</p></div></div>
-                    <div class="settings-grid settings-page-grid">
-                        <label>Anschriftenfeld<select name="addressMode"><option value="standard">Kompakt</option><option value="window">DIN-5008-orientiert</option></select></label>
-                        <label>Grundschrift (pt)<input name="baseFontSize" type="number" min="7" max="11" step="0.5"></label>
-                        <label>Rand links (pt)<input name="marginLeft" type="number" min="28" max="80"></label><label>Rand rechts (pt)<input name="marginRight" type="number" min="28" max="80"></label>
-                        <label>Rand oben (pt)<input name="marginTop" type="number" min="28" max="90"></label><label>Rand unten (pt)<input name="marginBottom" type="number" min="70" max="120"></label>
+                    <div class="settings-section-heading"><div><h2>PDF-Vorlagen</h2><p class="muted">„Klassisch“: Geschäftsbrief für Fensterbriefumschläge (DIN 5008 Form B). „Kompakt“: platzsparend für digitalen Versand und Nachweise. Beim Export lässt sich die Vorlage einmalig abweichend wählen.</p></div></div>
+                    <div class="settings-grid settings-pdf-templates">
+<?php foreach (($pdfTypes ?? []) as $pdfType => $pdfLabel): ?>
+                        <label><?= $escape($pdfLabel) ?><select data-pdf-template="<?= $escape($pdfType) ?>"><?php foreach (['classic' => 'Klassisch', 'compact' => 'Kompakt'] as $value => $label): ?><option value="<?= $value ?>"<?= (($pdfTemplates[$pdfType] ?? '') === $value) ? ' selected' : '' ?>><?= $label ?></option><?php endforeach; ?></select></label>
+<?php endforeach; ?>
+                        <label>Grundschrift (pt)<input name="baseFontSize" type="number" min="7" max="11" step="0.5"><small>Empfohlen: 8 bis 9 pt.</small></label>
+                    </div>
+                    <div class="settings-pdf-preview">
+                        <span class="muted">Vorschau mit Beispieldaten und den gespeicherten Angaben:</span>
+                        <a class="button button-light button-small" href="/api/settings/pdf-preview?layout=classic" target="_blank" rel="noopener" data-icon="file-down">Klassisch</a>
+                        <a class="button button-light button-small" href="/api/settings/pdf-preview?layout=compact" target="_blank" rel="noopener" data-icon="file-down">Kompakt</a>
                     </div>
                 </div>
                 <div class="card settings-section">
                     <div class="settings-section-heading"><div><h2>Dokumentinhalt</h2><p class="muted">Sichtbare Bereiche und zusätzliche Ausgaben festlegen.</p></div></div>
                     <div class="settings-switches">
-                        <label class="settings-switch"><input name="showHeader" type="checkbox"><span><strong>Kopfbereich anzeigen</strong><small>Firmenname und Logo im Dokumentkopf</small></span></label>
+                        <label class="settings-switch"><input name="showHeader" type="checkbox"><span><strong>Kopfbereich anzeigen</strong><small>Logo bzw. Firmenname im Dokumentkopf</small></span></label>
                         <label class="settings-switch"><input name="showFooter" type="checkbox"><span><strong>Fußbereich anzeigen</strong><small>Firmen-, Steuer- und Bankangaben</small></span></label>
                         <label class="settings-switch"><input name="showProjectInfo" type="checkbox"><span><strong>Beleg- und Objektangaben anzeigen</strong><small>Belegnummer, Datum, Objektnummer und Objekt</small></span></label>
                         <label class="settings-switch"><input name="showEmptyTitles" type="checkbox"><span><strong>Leere Titel anzeigen</strong><small>Titel ohne Positionen in die Ausgabe aufnehmen</small></span></label>
