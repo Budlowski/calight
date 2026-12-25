@@ -565,7 +565,7 @@ Verbindliche Planung: [`CONTACTS_CONCEPT.md`](CONTACTS_CONCEPT.md). Die frühere
 
 **Vor 4.1:** Bestandsabfragen auf einer Kopie des Produktivbestands (Konzept 10.2). Der Übernahmeschritt ist ein eigenständiger Konsolenbefehl `contacts:migrate` (entschieden).
 
-## Phase 5 – Abrechnungsmanagement (in Umsetzung: 5.1–5.6.1 und 5.7.1 implementiert, Phase 5.6 abgeschlossen, Praxisabnahme 5.5.5/5.5.6/5.6 sowie Sichtprüfung 5.7.1 ausstehend; offen 5.7.2–5.9)
+## Phase 5 – Abrechnungsmanagement (in Umsetzung: 5.1–5.6.1 und 5.7.1/5.7.1.1 implementiert, Phase 5.6 abgeschlossen, Praxisabnahme 5.5.5/5.5.6/5.6 sowie Sichtprüfung 5.7.1/5.7.1.1 ausstehend; offen 5.7.2–5.9)
 
 Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanalyse, Statusmodell, Sperrmatrix, Datenmodell, Berechnungsregeln, Migration, Entscheidungen E1–E18). Architektur und Phasenaufteilung am 20.12.2026 freigegeben; jede Teilphase wird einzeln freigegeben.
 
@@ -596,6 +596,7 @@ Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanaly
 | 5.6.1 | **Abgeschlossen (23.12.2026), Tests auf OMV auszuführen (`BillingFinalCorrectionsTest`).** Abschlusskorrekturen: Zusammenfassung, Reihenfolge vorbereiteter Abrechnungen, 0-€-Storno, Nacherfassung als Schlussrechnung, Trigger in Cent mit Korrekturkette (Migration 0079), überarbeitete Leistungsauswahl (`BILLING_CONCEPT.md` 30.12). Phase 5.6 ist damit abgeschlossen |
 | 5.7 | Dokumente und Rechnungsanlage (Entscheidungen: `BILLING_MEASUREMENT_CONCEPT.md` Abschnitte 25.9 und 26). Bisherige Vormerkungen aus 5.3.1 und 5.5.2.1 gehen in 5.7.4 auf |
 | 5.7.1 | **Implementiert; Tests (`PdfLayoutTest`, `PdfTemplateTest`) und Sichtprüfung per `bin/pdf-samples.php` auf OMV ausstehend (`pdf-templates.md`).** Gemeinsame PDF-Seitenvorlagen „Klassisch“ und „Kompakt“, Standard je Dokumentart in den Einstellungen, optionales Überschreiben beim Export, systemweite typografische Regeln (26.1) |
+| 5.7.1.1 | **Implementiert; Tests und Sichtprüfung per `bin/pdf-samples.php` auf OMV ausstehend.** PDF-Feinschliff: eingebettete Schrift Noto Sans (Helvetica wählbar), größere Schriftgrößen und stärkere Kontraste, Fußzeile nach Inhaltsbreite, Summenblock nie allein auf Folgeseite, PNG-Logos mit Transparenz, realistische Musterdokumente je Dokumentart, wirkungslose Seitenlayout-Einstellungen entfernt (`pdf-templates.md`) |
 | 5.7.2 | Leistungsaufstellung als Anlage zur externen Rechnung, ab „Vorbereitet“, ABR-Nummer als Referenz, kopierbarer Rechnungstext, Archivierung (26.2). Schlussrechnung wahlweise als Restleistungsaufstellung oder als Gesamtleistungsaufstellung mit nachvollziehbarer Verrechnung früherer Teilrechnungen und Abschläge; Vorlagen „Klassisch“ und „Kompakt“ bleiben |
 | 5.7.3 | Optionale einfache Rechnungserstellung, standardmäßig deaktiviert; keine E-Rechnung, keine Buchhaltung (26.3) |
 | 5.7.4 | Bestehende PDF-Dokumente auf die gemeinsame Gestaltung überführen; Gesamtaufmaß und Leistungsnachweise überarbeiten; Archiv unverändert (26.4) |

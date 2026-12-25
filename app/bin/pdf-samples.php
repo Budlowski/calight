@@ -4,7 +4,12 @@
 declare(strict_types=1);
 
 /*
- * Beispiel-PDFs beider Vorlagen („Klassisch“, „Kompakt“) zur visuellen Prüfung (Phase 5.7.1).
+ * Beispiel-PDFs beider Vorlagen („Klassisch“, „Kompakt“) zur visuellen Prüfung (Phase 5.7.1, 5.7.1.1).
+ *
+ * Jede Dokumentart entsteht mit denselben Daten in beiden Vorlagen (Dateinamen enden auf _Klassisch bzw.
+ * _Kompakt), dazu Varianten für Logo (breit, hoch, transparentes PNG, ohne), Schrift (Noto Sans,
+ * Helvetica), Schriftgröße, lange Anschrift und Graustufen. 0x: Einstellungsvorschau (Musterdaten),
+ * 1x–3x: echte Dokumentdienste mit dem Testdatenbestand, 4x: Varianten.
  *
  * Arbeitet ausschließlich in einer temporären, isolierten Datenbank mit erfundenen Testdaten (gemeinsamer
  * Praxisfall der Tests). Die Produktionsdatenbank, Dokumenteinstellungen und Archive werden weder gelesen
@@ -74,33 +79,27 @@ final class PdfSamples extends TestCase
                 'bankName' => 'Musterbank', 'iban' => 'DE00 1234 5678 9012 3456 78', 'bic' => 'MUSTDEXXX', 'accentColor' => '#155a8a',
             ];
 
-            // 1. Musterdokument (Grenzfälle der Seitengestaltung).
-            foreach (['logo-breit' => $logoWide, 'logo-hoch' => $logoTall, 'ohne-logo' => null] as $variant => $logo) {
-                $settings->save($company + ['logoData' => $logo]);
+            $logoPng = 'data:image/png;base64,' . base64_encode((string) file_get_contents($fixtures . '/pdf-logo-transparent.png'));
+            $base = $company + ['logoData' => $logoWide, 'pdfFont' => 'noto-sans', 'baseFontSize' => '9'];
+            $settings->save($base);
+
+            // 0. Einstellungsvorschau: alle Musterdokumente in beiden Vorlagen.
+            foreach (PdfSampleDocument::KINDS as $kind => $kindLabel) {
                 foreach (PdfTemplates::LABELS as $template => $label) {
-                    $this->sample("01_Muster_{$label}_{$variant}", fn (): string => PdfSampleDocument::render($repository->get(), $template));
+                    $this->sample('0' . (array_search($kind, array_keys(PdfSampleDocument::KINDS), true) + 1) . "_Vorschau_{$kind}_{$label}", fn (): string => PdfSampleDocument::render($repository->get(), $template, ['kind' => $kind]));
                 }
             }
-            $settings->save($company + ['logoData' => $logoWide]);
-            foreach (PdfTemplates::LABELS as $template => $label) {
-                $this->sample("02_Muster_{$label}_mehrseitig", fn (): string => PdfSampleDocument::render($repository->get(), $template, ['long' => true]));
-                $this->sample("03_Muster_{$label}_lange-Anschrift", fn (): string => PdfSampleDocument::render($repository->get(), $template, ['longAddress' => true]));
-            }
-            $settings->save(['companyName' => 'Elektro Beispiel', 'legalForm' => '', 'owner' => '', 'logoData' => null] + $company);
-            foreach (PdfTemplates::LABELS as $template => $label) {
-                $this->sample("04_Muster_{$label}_kurzer-Name-ohne-Logo", fn (): string => PdfSampleDocument::render($repository->get(), $template));
-            }
-            $settings->save($company + ['logoData' => $logoWide]);
 
-            // 2. Angebote: einseitig und umfangreich (lange Langtexte, Titel, Bedarf, Nachlass).
+            // 1. Angebote mit dem echten Angebotsrenderer: einseitig, mittel (ohne Titelübersicht) und umfangreich.
             $offers = new OfferPdfService($pdo, $repository, new OfferValidator(), new OfferCalculator(new PriceCalculator()));
             [$project, $customer] = self::objectAndCustomer($pdo, 'Neubau Bürogebäude Musterpark, Bauabschnitt 2', 'Musterkunde Gebäudetechnik und Facility-Management GmbH', 'Musterpark 1, 12345 Musterstadt');
             foreach (PdfTemplates::LABELS as $template => $label) {
-                $this->sample("10_Angebot_{$label}_einseitig", fn (): string => $offers->render($this->offer($project, $customer, false), $template));
-                $this->sample("11_Angebot_{$label}_umfangreich", fn (): string => $offers->render($this->offer($project, $customer, true), $template));
+                $this->sample("10_Angebot_einseitig_{$label}", fn (): string => $offers->render($this->offer($project, $customer, 'short'), $template));
+                $this->sample("11_Angebot_drei-Titel_{$label}", fn (): string => $offers->render($this->offer($project, $customer, 'medium'), $template));
+                $this->sample("12_Angebot_mehrseitig_{$label}", fn (): string => $offers->render($this->offer($project, $customer, 'long'), $template));
             }
 
-            // 3. Aufmaße, Gesamtaufmaß und Rapport aus dem Praxisfall.
+            // 2. Aufmaße, Gesamtaufmaß und Rapport aus dem Praxisfall der Tests.
             $archive = new DocumentArchive(new GeneratedDocumentRepository($pdo), new AttachmentStore(sys_get_temp_dir() . '/calight-pdf-samples-' . bin2hex(random_bytes(4))));
             $measurementPdf = new MeasurementPdfService($env['service'], new MeasurementRepository($pdo), $repository, $archive);
             $measurementId = (string) $pdo->query("SELECT id FROM measurements WHERE status = 'completed' ORDER BY measurement_number LIMIT 1")->fetchColumn();
@@ -108,22 +107,44 @@ final class PdfSamples extends TestCase
             $report = $this->evaluatedReport($env, '2026-12-21', [['Arbeitszeit Monteur', '5', 'h', '60.00'], ['Zusätzliche Schalterdosen', '10', 'Stk', '5.00']]);
             $workReportPdf = new WorkReportPdfService($env['reports'], $repository, $archive);
             foreach (PdfTemplates::LABELS as $template => $label) {
-                $this->sample("20_Aufmassnachweis_{$label}_ohne-Preise", fn (): string => $measurementPdf->render($measurement, null, false, $template));
+                $this->sample("20_Aufmassnachweis_ohne-Preise_{$label}", fn (): string => $measurementPdf->render($measurement, null, false, $template));
                 $this->sample("21_Aufmass_bewertet_{$label}", fn (): string => $measurementPdf->render($measurement, null, true, $template));
                 $this->sample("22_Gesamtaufmass_bewertet_{$label}", fn (): string => $measurementPdf->orderSummary($env['orderId'], $env['office'], true, ['layout' => $template, 'signatures' => true])['pdf']);
-                $this->sample("23_Rapport_{$label}", fn (): string => $workReportPdf->render($env['reports']->detail((string) $report['id'], $env['office']), null, null, $template));
+                $this->sample("23_Gesamtaufmass_ohne-Preise_{$label}", fn (): string => $measurementPdf->orderSummary($env['orderId'], $env['office'], false, ['layout' => $template])['pdf']);
+                $this->sample("24_Rapport_{$label}", fn (): string => $workReportPdf->render($env['reports']->detail((string) $report['id'], $env['office']), null, null, $template));
             }
 
-            // 4. Tagesbericht und Bestellung (synthetische Datenstände).
+            // 3. Tagesbericht und Bestellung (synthetische Datenstände).
             $purchase = new PurchaseOrderPdfService($repository);
             foreach (PdfTemplates::LABELS as $template => $label) {
                 $this->sample("30_Tagesbericht_{$label}", fn (): string => DailyReportPdfService::render($this->dailyReport(), $repository->get(), static fn (): ?string => null, null, 1, $template)['pdf']);
                 [$order, $items] = $this->purchaseOrder();
                 $this->sample("31_Bestellung_{$label}", fn (): string => $purchase->render($order, $items, false, $template));
             }
-            // Schwarz-Weiß-Prüfung: graue Akzentfarbe (entspricht etwa einem Schwarz-Weiß-Ausdruck).
-            $settings->save(array_replace($company, ['logoData' => $logoWide, 'accentColor' => '#3a3a3a']));
-            $this->sample('40_Angebot_Klassisch_graustufen', fn (): string => $offers->render($this->offer($project, $customer, true), PdfTemplates::CLASSIC));
+
+            // 4. Varianten: Logo, Schrift, Schriftgröße, Firmenname, Anschrift, Graustufen.
+            $variants = [
+                '40_Logo-transparentes-PNG' => ['logoData' => $logoPng],
+                '41_Logo-hoch' => ['logoData' => $logoTall],
+                '42_ohne-Logo_langer-Name' => ['logoData' => null],
+                '43_ohne-Logo_kurzer-Name' => ['logoData' => null, 'companyName' => 'Elektro Beispiel', 'legalForm' => '', 'owner' => ''],
+                '44_Schrift-Helvetica' => ['pdfFont' => 'helvetica'],
+                '45_Schriftgroesse-10pt' => ['baseFontSize' => '10'],
+                '46_Graustufen' => ['accentColor' => '#3a3a3a'],
+            ];
+            foreach ($variants as $name => $changes) {
+                $settings->save(array_replace($base, $changes));
+                foreach (PdfTemplates::LABELS as $template => $label) {
+                    $this->sample("{$name}_Angebot_{$label}", fn (): string => $offers->render($this->offer($project, $customer, 'medium'), $template));
+                }
+                if (in_array($name, ['44_Schrift-Helvetica', '45_Schriftgroesse-10pt'], true)) {
+                    $this->sample("{$name}_Aufmass_bewertet_Kompakt", fn (): string => $measurementPdf->render($measurement, null, true, PdfTemplates::COMPACT));
+                }
+            }
+            $settings->save($base);
+            foreach (PdfTemplates::LABELS as $template => $label) {
+                $this->sample("47_lange-Anschrift_{$label}", fn (): string => PdfSampleDocument::render($repository->get(), $template, ['kind' => 'offer', 'longAddress' => true]));
+            }
         });
         echo 'Beispiel-PDFs: ' . count($this->written) . ' erzeugt in ' . $this->target . PHP_EOL;
         foreach ($this->failed as $line) {
@@ -146,19 +167,30 @@ final class PdfSamples extends TestCase
     }
 
     /** @return array<string,mixed> */
-    private function offer(string $project, string $customer, bool $long): array
+    private function offer(string $project, string $customer, string $variant): array
     {
         $position = static fn (string $text, string $quantity, string $unit, string $price, string $long = '', string $type = 'normal'): array => [
             'id' => Uuid::v4(), 'type' => 'position', 'positionType' => $type, 'shortText' => $text, 'longText' => $long,
             'quantity' => $quantity, 'unit' => $unit, 'manualUnitPrice' => $price, 'components' => [],
         ];
         $description = 'Liefern und fachgerecht montieren einschließlich Befestigungsmaterial, Kleinteilen und Anschluss. Ausführung nach DIN VDE und den anerkannten Regeln der Technik.';
-        if (!$long) {
+        $long = $variant === 'long';
+        if ($variant === 'short') {
             $nodes = [['id' => Uuid::v4(), 'type' => 'title', 'name' => 'Elektroinstallation', 'description' => '', 'children' => [
                 $position('Unterverteilung 3-reihig, Aufputz', '1.000', 'Stk', '480.00', $description),
                 $position('Leitung NYM-J 3×1,5 mm² verlegen', '120.000', 'm', '3.29'),
                 $position('Schalterprogramm reinweiß, Wippe und Rahmen', '14.000', 'Stk', '18.40'),
             ]]];
+        } elseif ($variant === 'medium') {
+            // Drei Titel mit je zwei Positionen, zwei davon mit Langtext (vergleichbar dem Musterangebot).
+            $nodes = [];
+            foreach ([
+                'Baustelleneinrichtung' => [['Baustromverteiler aufstellen, vorhalten und abbauen', '1.000', 'psch', '450.00', ''], ['Bauzeitbeleuchtung Treppenhaus und Flure', '1.000', 'psch', '285.00', '']],
+                'Leitungsverlegung' => [['Mantelleitung NYM-J 3×1,5 mm²', '420.000', 'm', '2.85', $description], ['Kabelrinne 200 × 60 mm mit Deckel', '36.000', 'm', '38.50', '']],
+                'Unterverteilung' => [['Unterverteilung UV-EG, 4-reihig, bestücken und anschließen', '1.000', 'Stk', '1840.00', $description], ['FI/LS-Schalter B16, 30 mA', '18.000', 'Stk', '64.20', '']],
+            ] as $name => $children) {
+                $nodes[] = ['id' => Uuid::v4(), 'type' => 'title', 'name' => $name, 'description' => '', 'children' => array_map(static fn (array $row): array => $position(...$row), $children)];
+            }
         } else {
             $nodes = [];
             $names = ['Baustelleneinrichtung', 'Leitungsverlegung', 'Unterverteilung', 'Gebäudeautomation KNX', 'Beleuchtung', 'Prüfung und Dokumentation'];

@@ -8,9 +8,9 @@ Normale, Bedarfs- und Alternativtitel werden mit ihrer jeweiligen Titelart ausge
 
 Ein einer Angebotsposition zugeordneter Schlepptext wird als unabhängiger Snapshot unmittelbar unter dem individuellen Positionslangtext dezent ausgegeben. Kürzel, zusätzliche Überschrift, Mengen- oder Preisfelder erscheinen dabei nicht.
 
-Konfigurierbar sind Akzentfarbe, Logo, Grundschrift, Projektinformationen, Kopf-, Fuß- und leere Titelzeilen sowie die Standardvorlage je Dokumentart (siehe unten). Frühere Einstellungen zu Logorahmen, Logoposition, Seitenrändern und Anschriftenmodus bleiben gespeichert, werden aber von den gemeinsamen Vorlagen nicht mehr ausgewertet: Positionen und Ränder legt die Vorlage fest. Leere Titel sind standardmäßig ausgeblendet. Bedarfs- und Alternativpositionen werden sichtbar mit `[Bedarf]` beziehungsweise `[Alternative]` gekennzeichnet, bepreist und ausdrücklich von den regulären Summen ausgenommen.
+Konfigurierbar sind Akzentfarbe, Logo, Schriftart, Schriftgröße, Projektinformationen, Kopf-, Fuß- und leere Titelzeilen sowie die Standardvorlage je Dokumentart (siehe unten). Positionen, Ränder und Logorahmen legt die Vorlage fest. Leere Titel sind standardmäßig ausgeblendet. Bedarfs- und Alternativpositionen werden sichtbar mit `[Bedarf]` beziehungsweise `[Alternative]` gekennzeichnet, bepreist und ausdrücklich von den regulären Summen ausgenommen.
 
-Die standardmäßig aktive Abschlussseite listet die summenbildenden Haupttitel mit ihren Nettosummen auf. Positionen außerhalb eines Titels werden in einer eigenen Zeile zusammengefasst. Die Titelübersicht kann in den Dokumenteinstellungen deaktiviert werden. Netto-, Steuer- und Gesamtbetrag bleiben als untrennbarer Summenblock auf derselben Seite; Angebotsbedingungen werden ebenfalls möglichst als zusammenhängender Block umbrochen.
+Die standardmäßig aktive Abschlussseite listet ab zwei Zeilen die summenbildenden Haupttitel mit ihren Nettosummen auf. Positionen außerhalb eines Titels werden in einer eigenen Zeile zusammengefasst. Die Titelübersicht kann in den Dokumenteinstellungen deaktiviert werden. Netto-, Steuer- und Gesamtbetrag bleiben als untrennbarer Summenblock auf derselben Seite; Angebotsbedingungen werden ebenfalls möglichst als zusammenhängender Block umbrochen.
 
 Einleitung, Schlusstext, Zahlungsbedingungen, zusätzliche Hinweise und Angebotsgültigkeit besitzen globale Standardwerte. Im Angebotseditor können diese Angaben je Entwurf überschrieben werden. Die individuellen Werte liegen im Angebots-JSON und werden deshalb bereits in der Vorschau des ungespeicherten Editorzustands berücksichtigt. Das Anpassen dieser Angaben vergibt keine Angebotsnummer.
 
@@ -23,7 +23,20 @@ Ein angebotsweiter Rabatt oder Aufschlag wird im Summenblock zwischen regulärer
 
 ## Gemeinsame Vorlagen „Klassisch“ und „Kompakt“ (Phase 5.7.1)
 
-Alle kundenrelevanten PDF-Dokumente entstehen über die gemeinsame Layout-Engine `LetterheadPdf` auf Basis des eigenen, abhängigkeitsfreien Renderers `SimplePdf` (Standardschrift Helvetica, WinAnsi). Calight verwendet **kein mPDF**; die Anforderung „bestehende mPDF-Integration“ trifft auf den Code nicht zu. Textbreiten werden exakt über die Helvetica-Metriken (`HelveticaMetrics`) berechnet; dadurch sind Rechtsbündigkeit und Umbruch genau. Zwischen Zahl und `€`/`%` steht ein geschütztes Leerzeichen, damit Beträge nie getrennt werden.
+Alle kundenrelevanten PDF-Dokumente entstehen über die gemeinsame Layout-Engine `LetterheadPdf` auf Basis des eigenen, abhängigkeitsfreien Renderers `SimplePdf` (WinAnsi). Calight verwendet **kein mPDF**; die Anforderung „bestehende mPDF-Integration“ trifft auf den Code nicht zu. Textbreiten werden exakt über die Metriken der verwendeten Schrift berechnet (`NotoSansMetrics`, `HelveticaMetrics`); dadurch sind Rechtsbündigkeit und Umbruch genau. Zwischen Zahl und `€`/`%` steht ein geschütztes Leerzeichen, damit Beträge nie getrennt werden.
+
+### Schrift, Typografie und Logo (5.7.1.1)
+
+- **Schrift:** Standard ist **Noto Sans** (SIL Open Font License 1.1), eingebettet als Teilmenge im WinAnsi-Zeichenvorrat (Regular und Bold je etwa 17 KB, Flate-komprimiert; Herkunft: `app/resources/fonts/README.md`). Text bleibt durchsuchbar und kopierbar; es gibt keine externen Schriftdienste. Alternativ ist **Helvetica** wählbar (PDF-Standardschrift ohne Einbettung; die Darstellung übernimmt der Betrachter). Fehlen die Schriftdateien, wird Helvetica verwendet.
+- **Schriftgrößen** (Standard „9 pt“): Positionen, Mengen und Preise 9 pt, Tabellenköpfe 8,25 pt, Fließtext 10 pt, Abschnittsüberschriften 11,5 pt, Beschriftungen im Informationsblock 8 pt, Fußzeile 7,5 pt. Wählbar sind 9, 9,5, 10 und 10,5 pt; alle Größen wachsen mit. Frühere Werte unter 9 pt werden auf 9 pt angehoben. Die Anschrift im Fenster bleibt unabhängig davon bei 10 pt (bei vielen Zeilen 9 bzw. 8 pt).
+- **Kontrast:** Graue Beschriftungen sind dunkler als zuvor (etwa 6:1 bzw. 4,5:1 gegenüber Weiß).
+- **Logo:** PNG wird verlustfrei mit Transparenz übernommen (RGB-Bild mit Alphamaske; erfordert GD, im Container vorhanden), JPEG unverändert. Beim Hochladen werden Logos auf höchstens 1600 × 640 Pixel verkleinert. Bereits gespeicherte Logos sind JPEG auf weißem Grund und bleiben so, bis ein neues Logo hochgeladen wird.
+- **Fußzeile:** Spaltenbreiten richten sich nach dem Inhalt; lange IBAN, Banknamen oder Registereinträge bleiben vollständig. Reicht der Platz nicht, wird die Schrift bis 6,5 pt verkleinert und erst dann gekürzt.
+- **Seitenumbruch:** Ein Summenblock steht nie allein auf einer Folgeseite; die letzte Position (und eine folgende Titelsumme) wandert mit. Im Angebot entfällt die Titelübersicht bei nur einem Titel, weil sie der Angebotssumme entspräche und eine eigene Seite kosten würde.
+
+### Frühere Seitenlayout-Einstellungen
+
+Logorahmen und -position, Seitenränder, Anschriftenmodus und die Auswahl „Vorlage“ sind seit den gemeinsamen Vorlagen wirkungslos (Geometrie und Ränder legt die Vorlage fest, in „Klassisch“ normativ). Sie erscheinen nicht mehr in der Oberfläche und werden beim nächsten Speichern der Einstellungen aus den gespeicherten Werten entfernt (`DocumentSettingsService::OBSOLETE`). Eine Migration ist dafür nicht nötig; bis zum nächsten Speichern liegen die alten Werte ungenutzt vor. Auch die interne Kalkulation verwendet jetzt einen festen Satzspiegel und Logorahmen.
 
 Ein visueller Vorlageneditor ist bewusst nicht vorgesehen.
 
@@ -62,7 +75,7 @@ Eine vollständige Normkonformität wird nicht behauptet. Ein Probedruck in 100 
 ### Einstellungen und Export
 
 - Unter **Einstellungen → PDF-Vorlagen** wird je Dokumentart die Standardvorlage gewählt (gespeichert in `document_settings` unter `pdfTemplates`, keine Migration). Voreinstellung: Angebot, Nachtrag, Bestellung → Klassisch; Aufmaßnachweis, bewertetes Aufmaß, Gesamtaufmaß, Rapport, Tagesbericht, Stundennachweis → Kompakt. Auftragsbestätigung, Leistungsaufstellung und Rechnung sind vorgemerkt und erscheinen erst mit ihrer Funktion.
-- Die Vorschau mit Beispieldaten (`/api/settings/pdf-preview?layout=classic|compact`) verwendet die gespeicherten Firmenangaben und ist als „MUSTER“ gekennzeichnet.
+- Die Vorschau mit Beispieldaten (`/api/settings/pdf-preview?kind=…&layout=classic|compact`) bietet Angebot, mehrseitiges Angebot, Aufmaßnachweis, bewertetes Aufmaß, Gesamtaufmaß und Rapport mit jeweils dokumenttypischem Aufbau (z. B. Aufmaße ohne Anrede und ohne Zahlungsbedingungen) und denselben Daten in beiden Vorlagen. Sie verwendet erfundene Empfänger- und Projektdaten mit den gespeicherten Firmenangaben und ist als „MUSTER“ gekennzeichnet.
 - PDF-Schaltflächen sind geteilt: Ein Klick verwendet die Standardvorlage; das Menü „Einmalig als“ bietet Klassisch oder Kompakt, ohne die Einstellung zu ändern. Technisch hängt es `?layout=classic|compact` an.
 
 ### Archiv
@@ -78,4 +91,10 @@ Eine vollständige Normkonformität wird nicht behauptet. Ein Probedruck in 100 
 docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/pdf-samples.php
 ```
 
-Die Musterdokumente werden mit einer isolierten Testdatenbank und fiktiven Daten erzeugt und unter `var/pdf-samples/<Zeitstempel>/` abgelegt. Ein optionales Argument bestimmt das Zielverzeichnis. Produktive Daten werden nicht gelesen oder verändert.
+Die Musterdokumente werden mit einer isolierten Testdatenbank und fiktiven Daten erzeugt und unter `var/pdf-samples/<Zeitstempel>/` abgelegt. Ein optionales Argument bestimmt das Zielverzeichnis. Produktive Daten werden nicht gelesen oder verändert. Jede Dokumentart liegt mit denselben Daten in beiden Vorlagen vor (Dateiname endet auf `_Klassisch` bzw. `_Kompakt`):
+
+- `0x`: Einstellungsvorschau aller Musterdokumente;
+- `1x`: Angebote mit dem echten Renderer (einseitig, drei Titel, mehrseitig);
+- `2x`: Aufmaßnachweis, bewertetes Aufmaß, Gesamtaufmaß (bewertet und ohne Preise), Rapport;
+- `3x`: Tagesbericht, Bestellung;
+- `4x`: Varianten (transparentes PNG-Logo, hohes Logo, ohne Logo mit langem bzw. kurzem Namen, Helvetica, 10 pt, Graustufen, lange Anschrift).
