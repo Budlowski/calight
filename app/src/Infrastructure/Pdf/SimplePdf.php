@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace App\Infrastructure\Pdf;
 
 /**
- * Projekteigene, abhängigkeitsfreie PDF-Erzeugung (A4, Helvetica, WinAnsi).
+ * Projekteigene, abhängigkeitsfreie PDF-Erzeugung (A4, WinAnsi).
  *
- * Unterstützt Text, Linien, Rechtecke und beliebig viele JPEG-Bilder (Logo,
- * Unterschrift, Fotos). Das Wasserzeichen ist optional, damit verbindliche
- * Dokumente ohne „ENTWURF“-Aufdruck ausgegeben werden können.
+ * Unterstützt Text, Linien, Rechtecke und beliebig viele Bilder: JPEG unverändert, PNG verlustfrei
+ * mit Transparenz (über GD, sofern verfügbar). Schrift: Helvetica (Standard dieser Klasse) oder eine
+ * eingebettete Schrift (PdfFont). Das Wasserzeichen ist optional, damit verbindliche Dokumente ohne
+ * „ENTWURF“-Aufdruck ausgegeben werden können.
  */
 final class SimplePdf
 {
@@ -20,15 +21,28 @@ final class SimplePdf
     /** @var list<string> */
     private array $pages = [''];
     private int $page = 0;
-    /** @var array<string,array{name:string,data:string,width:int,height:int}> JPEG-Bilder nach Inhalts-Hash */
+    /** @var array<string,array{name:string,data:string,width:int,height:int,filter:string,smask:?string}> Bilder nach Inhalts-Hash */
     private array $images = [];
+    private readonly PdfFont $font;
     /** @var (callable(int,int):void)|null Abschluss je Seite (z. B. „Seite 1 von 3“); ersetzt die Standardseitenzahl */
     private $finalizer = null;
     /** @var array{title?:string,author?:string} */
     private array $info = [];
 
-    public function __construct(private readonly ?string $watermark = 'ENTWURF')
+    public function __construct(private readonly ?string $watermark = 'ENTWURF', ?PdfFont $font = null)
     {
+        $this->font = $font ?? PdfFont::helvetica();
+    }
+
+    public function font(): PdfFont
+    {
+        return $this->font;
+    }
+
+    /** Breite eines Texts in Punkt in der Schrift dieses Dokuments. */
+    public function measure(string $text, float $size, bool $bold = false): float
+    {
+        return $this->font->width(self::encode($text), $size, $bold);
     }
 
     public function page(): void
@@ -49,7 +63,7 @@ final class SimplePdf
         return iconv('UTF-8', 'Windows-1252//TRANSLIT', $text) ?: $text;
     }
 
-    /** Tatsächliche Breite eines Texts in Punkt (Helvetica-Metriken). */
+    /** Breite eines Texts in Punkt in Helvetica (für die dokumentbezogene Schrift: measure()). */
     public static function width(string $text, float $size, bool $bold = false): float
     {
         return HelveticaMetrics::width(self::encode($text), $size, $bold);
@@ -57,7 +71,7 @@ final class SimplePdf
 
     public function textCenter(float $center, float $y, float $size, string $text, bool $bold = false, string $color = '0 0 0'): void
     {
-        $this->text($center - self::width($text, $size, $bold) / 2, $y, $size, $text, $bold, $color);
+        $this->text($center - $this->measure($text, $size, $bold) / 2, $y, $size, $text, $bold, $color);
     }
 
     /** Linie mit eigener Stärke (Punkt), ohne den Grafikzustand der Seite zu verändern. */
@@ -120,7 +134,7 @@ final class SimplePdf
 
     public function textRight(float $right, float $y, float $size, string $text, bool $bold = false, string $color = '0 0 0'): void
     {
-        $this->text($right - self::width($text, $size, $bold), $y, $size, $text, $bold, $color);
+        $this->text($right - $this->measure($text, $size, $bold), $y, $size, $text, $bold, $color);
     }
 
     public function jpeg(string $data, float $x, float $y, float $width, float $height): bool
@@ -131,9 +145,88 @@ final class SimplePdf
         }
         // Gleiche Bilder (z. B. das Logo auf mehreren Seiten) werden nur einmal eingebettet.
         $key = sha1($data);
-        $this->images[$key] ??= ['name' => 'Im' . (count($this->images) + 1), 'data' => $data, 'width' => (int) $size[0], 'height' => (int) $size[1]];
-        $this->pages[$this->page] .= 'q ' . self::n($width) . ' 0 0 ' . self::n($height) . ' ' . self::n($x) . ' ' . self::n($y) . " cm /{$this->images[$key]['name']} Do Q\n";
+        $this->images[$key] ??= ['name' => 'Im' . (count($this->images) + 1), 'data' => $data, 'width' => (int) $size[0], 'height' => (int) $size[1], 'filter' => 'DCTDecode', 'smask' => null];
+        $this->place($key, $x, $y, $width, $height);
         return true;
+    }
+
+    /** JPEG oder PNG (PNG verlustfrei, Transparenz bleibt erhalten). */
+    public function image(string $data, float $x, float $y, float $width, float $height): bool
+    {
+        $size = @getimagesizefromstring($data);
+        if (!is_array($size)) {
+            return false;
+        }
+        if (($size[2] ?? null) === IMAGETYPE_JPEG) {
+            return $this->jpeg($data, $x, $y, $width, $height);
+        }
+        if (($size[2] ?? null) !== IMAGETYPE_PNG) {
+            return false;
+        }
+        $key = sha1($data);
+        if (!isset($this->images[$key])) {
+            $png = self::decodePng($data);
+            if ($png === null) {
+                return false;
+            }
+            $this->images[$key] = ['name' => 'Im' . (count($this->images) + 1)] + $png;
+        }
+        $this->place($key, $x, $y, $width, $height);
+        return true;
+    }
+
+    /** @return array{x:float,y:float,width:float,height:float}|null JPEG oder PNG proportional im Rahmen zentriert */
+    public function imageContained(string $data, float $x, float $y, float $maxWidth, float $maxHeight): ?array
+    {
+        $size = @getimagesizefromstring($data);
+        if (!is_array($size) || $size[0] <= 0 || $size[1] <= 0) {
+            return null;
+        }
+        $dimensions = self::containDimensions((float) $size[0], (float) $size[1], $maxWidth, $maxHeight);
+        $placement = ['x' => $x + ($maxWidth - $dimensions['width']) / 2, 'y' => $y + ($maxHeight - $dimensions['height']) / 2] + $dimensions;
+        return $this->image($data, $placement['x'], $placement['y'], $dimensions['width'], $dimensions['height']) ? $placement : null;
+    }
+
+    private function place(string $key, float $x, float $y, float $width, float $height): void
+    {
+        $this->pages[$this->page] .= 'q ' . self::n($width) . ' 0 0 ' . self::n($height) . ' ' . self::n($x) . ' ' . self::n($y) . " cm /{$this->images[$key]['name']} Do Q\n";
+    }
+
+    /**
+     * PNG in RGB-Daten und optionale Alphamaske zerlegen (verlustfrei, Flate-komprimiert).
+     *
+     * @return array{data:string,width:int,height:int,filter:string,smask:?string}|null
+     */
+    private static function decodePng(string $data): ?array
+    {
+        if (!function_exists('imagecreatefromstring')) {
+            return null;
+        }
+        $image = @imagecreatefromstring($data);
+        if ($image === false) {
+            return null;
+        }
+        if (!imageistruecolor($image)) {
+            imagepalettetotruecolor($image);
+        }
+        $width = imagesx($image);
+        $height = imagesy($image);
+        $rgb = '';
+        $alpha = '';
+        $transparent = false;
+        for ($y = 0; $y < $height; $y++) {
+            for ($x = 0; $x < $width; $x++) {
+                $color = imagecolorat($image, $x, $y);
+                // GD: Alpha 0 = deckend … 127 = vollständig transparent.
+                $opacity = ($color >> 24) & 0x7F;
+                $rgb .= chr(($color >> 16) & 0xFF) . chr(($color >> 8) & 0xFF) . chr($color & 0xFF);
+                $alpha .= chr(255 - intdiv($opacity * 255 + 63, 127));
+                $transparent = $transparent || $opacity !== 0;
+            }
+        }
+        $compress = static fn (string $raw): string => function_exists('gzcompress') ? (gzcompress($raw, 6) ?: $raw) : $raw;
+        $filter = function_exists('gzcompress') ? 'FlateDecode' : '';
+        return ['data' => $compress($rgb), 'width' => $width, 'height' => $height, 'filter' => $filter, 'smask' => $transparent ? $compress($alpha) : null];
     }
 
     /** @return array{x:float,y:float,width:float,height:float}|null */
@@ -188,11 +281,29 @@ final class SimplePdf
             4 => '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
         ];
         $next = 5;
+        if ($this->font->embedded()) {
+            foreach ([3 => false, 4 => true] as $fontId => $bold) {
+                $descriptor = $next++;
+                $file = $next++;
+                $font = $this->font->objects($bold, $descriptor, $file);
+                $objects[$fontId] = $font['font'];
+                $objects[$descriptor] = $font['descriptor'];
+                $objects[$file] = $font['file'];
+            }
+        }
         $xObjects = [];
         foreach ($this->images as $image) {
             $id = $next++;
+            $filter = $image['filter'] !== '' ? ' /Filter /' . $image['filter'] : '';
+            $mask = '';
+            if ($image['smask'] !== null) {
+                $maskId = $next++;
+                $objects[$maskId] = '<< /Type /XObject /Subtype /Image /Width ' . $image['width'] . ' /Height ' . $image['height']
+                    . " /ColorSpace /DeviceGray /BitsPerComponent 8{$filter} /Length " . strlen($image['smask']) . " >>\nstream\n" . $image['smask'] . "\nendstream";
+                $mask = " /SMask {$maskId} 0 R";
+            }
             $objects[$id] = '<< /Type /XObject /Subtype /Image /Width ' . $image['width'] . ' /Height ' . $image['height']
-                . ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' . strlen($image['data']) . " >>\nstream\n" . $image['data'] . "\nendstream";
+                . " /ColorSpace /DeviceRGB /BitsPerComponent 8{$filter}{$mask} /Length " . strlen($image['data']) . " >>\nstream\n" . $image['data'] . "\nendstream";
             $xObjects[] = "/{$image['name']} {$id} 0 R";
         }
         $imageResource = $xObjects === [] ? '' : ' /XObject << ' . implode(' ', $xObjects) . ' >>';
