@@ -5,74 +5,319 @@ declare(strict_types=1);
 namespace App\Application;
 
 /**
- * Beispieldokument für die Vorschau der PDF-Vorlagen (Einstellungen) und die Prüfausgabe auf dem Server.
+ * Musterdokumente für die Vorschau der PDF-Vorlagen (Einstellungen) und die Prüfausgabe auf dem Server.
  *
- * Verwendet ausschließlich erfundene Beispieldaten und die gespeicherten Unternehmensangaben; es wird
- * nichts gespeichert. Mit `long` entsteht ein mehrseitiges Dokument mit langen Beschreibungen, mit
- * `longAddress` eine sehr lange, mehrzeilige Anschrift (Grenzfall des Anschriftfelds).
+ * Jede Dokumentart entspricht im Aufbau dem echten Dokument (Angebot mit Anrede, Positionen, Titelsummen,
+ * Summenblock und Bedingungen; Aufmaße mit Mengenspalten ohne Anrede und ohne Zahlungsbedingungen;
+ * Rapport mit Stunden, Material und Bestätigung). Dieselben Beispieldaten erscheinen in beiden Vorlagen,
+ * damit sich „Klassisch“ und „Kompakt“ direkt vergleichen lassen. Alle Empfänger-, Objekt- und
+ * Positionsdaten sind erfunden; verwendet werden nur die gespeicherten Unternehmensangaben. Es wird
+ * nichts gespeichert. Die Prüfausgabe mit den echten Dokumentdiensten erzeugt bin/pdf-samples.php.
  */
 final class PdfSampleDocument
 {
+    /** Verfügbare Musterdokumente. */
+    public const KINDS = [
+        'offer' => 'Angebot',
+        'offer_long' => 'Angebot (mehrseitig)',
+        'measurement_proof' => 'Aufmaßnachweis (ohne Preise)',
+        'measurement_priced' => 'Aufmaß (bewertet)',
+        'measurement_summary' => 'Gesamtaufmaß (bewertet)',
+        'work_report' => 'Rapport',
+    ];
+
+    private const RECIPIENT = ['Musterbau Projektgesellschaft mbH', 'z. Hd. Frau Erika Mustermann', 'Beispielstraße 12', '12345 Musterstadt'];
+    private const LONG_RECIPIENT = [
+        'Musterkunde Gebäudetechnik und Facility-Management Gesellschaft mit beschränkter Haftung & Co. KG',
+        'Abteilung Technischer Einkauf, Gebäude C, 3. Obergeschoss', 'z. Hd. Frau Dr. Maximiliane Musterfrau-Beispielmann',
+        'Musterstraße 123a, Hinterhaus', '12345 Musterstadt-Beispieldorf', 'Deutschland',
+    ];
+    private const PROJECT = 'Neubau Kindertagesstätte Sonnenwiese, Elektroinstallation';
+    private const OBJECT = 'OBJ-0042 · Kindertagesstätte Sonnenwiese';
+    private const SITE = 'Am Beispielpark 3, 12345 Musterstadt';
+    private const MUTED_TEXT = '.33 .37 .42';
+
+    /**
+     * Fiktive Leistungen: Titel mit Positionen [Kurztext, Langtext, Einheit, Menge vereinbart, Einzelpreis,
+     * bisher aufgemessen, in diesem Aufmaß]. Die Titel 4 bis 6 erscheinen nur im mehrseitigen Angebot.
+     *
+     * @var list<array{0:string,1:list<array{0:string,1:string,2:string,3:float|int,4:float,5:float|int,6:float|int}>}>
+     */
+    private const TITLES = [
+        ['Baustelleneinrichtung', [
+            ['Baustromverteiler aufstellen, vorhalten und abbauen', '', 'psch', 1, 450.00, 1, 0],
+            ['Bauzeitbeleuchtung Treppenhaus und Flure', 'Leuchten mit Schutzkorb, einschließlich Zuleitung und Rückbau nach Fertigstellung.', 'psch', 1, 285.00, 0, 1],
+        ]],
+        ['Leitungsverlegung', [
+            ['Mantelleitung NYM-J 3 × 1,5 mm²', 'Verlegung unter Putz in vorbereiteten Schlitzen bzw. auf vorhandenen Kabelwegen, einschließlich Befestigungs- und Kleinmaterial.', 'm', 420, 2.85, 180, 160],
+            ['Mantelleitung NYM-J 5 × 2,5 mm²', '', 'm', 180, 4.60, 60, 75],
+            ['Kabelrinne 200 × 60 mm mit Deckel', 'Feuerverzinkt, an Decke und Wand mit Abhängern und Auslegern montiert; Formteile werden nicht gesondert vergütet.', 'm', 36, 38.50, 0, 36],
+        ]],
+        ['Unterverteilung', [
+            ['Unterverteilung UV-EG, 4-reihig, bestücken und anschließen', 'Aufputzverteiler 4 × 12 TE mit Hauptschalter, Überspannungsschutz Typ 2, Reihenklemmen und Beschriftung nach Stromlaufplan.', 'Stk', 1, 1840.00, 0, 1],
+            ['FI/LS-Schalter B16, 30 mA', '', 'Stk', 18, 64.20, 0, 18],
+        ]],
+        ['Gebäudeautomation', [
+            ['KNX-Schaltaktor 8-fach, 16 A', 'Reiheneinbaugerät mit Handbedienung und Statusanzeige, einschließlich Parametrierung.', 'Stk', 4, 312.00, 0, 0],
+            ['KNX-Präsenzmelder Decke', 'Mit Konstantlichtregelung, Unterputzmontage in Gruppen- und Bewegungsräumen.', 'Stk', 14, 189.50, 0, 0],
+            ['Inbetriebnahme und Programmierung', 'Projektierung mit ETS, Inbetriebnahme, Funktionsprüfung und Einweisung des Betreibers.', 'h', 16, 78.00, 0, 0],
+        ]],
+        ['Beleuchtung', [
+            ['LED-Einbauleuchte 4000 K, DALI', 'Rasterdecke 625 × 625 mm, UGR < 19, einschließlich Anschluss und Funktionsprüfung.', 'Stk', 38, 124.00, 0, 0],
+            ['Sicherheitsleuchte Rettungsweg, Einzelbatterie', '', 'Stk', 9, 168.00, 0, 0],
+        ]],
+        ['Prüfung und Dokumentation', [
+            ['Erstprüfung nach DIN VDE 0100-600 mit Prüfprotokollen', '', 'psch', 1, 690.00, 0, 0],
+            ['Bestandsunterlagen und Stromlaufpläne', 'Revisionspläne als PDF und zweifach in Papierform.', 'psch', 1, 420.00, 0, 0],
+        ]],
+    ];
+
     /**
      * @param array<string,mixed> $settings Dokumenteinstellungen
-     * @param array{long?:bool,longAddress?:bool,priced?:bool} $options
+     * @param array{kind?:string,long?:bool,longAddress?:bool} $options `long` entspricht kind=offer_long
      */
     public static function render(array $settings, string $template, array $options = []): string
     {
-        $classic = $template === PdfTemplates::CLASSIC;
-        $type = $classic ? 'offer' : 'measurement_priced';
-        $pdf = new LetterheadPdf($settings, 'MUSTER', $type, $template);
-        $recipient = ($options['longAddress'] ?? false)
-            ? ['Musterkunde Gebäudetechnik und Facility-Management Gesellschaft mit beschränkter Haftung & Co. KG', 'Abteilung Technischer Einkauf, Gebäude C, 3. Obergeschoss', 'z. Hd. Frau Dr. Maximiliane Musterfrau-Beispielmann', 'Musterstraße 123a, Hinterhaus', '12345 Musterstadt-Beispieldorf', 'Deutschland']
-            : ['Musterkunde GmbH', 'z. Hd. Frau Erika Mustermann', 'Musterstraße 1', '12345 Musterstadt'];
-        $pdf->begin(
-            $classic ? 'Angebot' : 'Aufmaß (bewertet)',
-            'Beispielprojekt Elektroinstallation – Musterdokument zur Prüfung der Vorlage „' . PdfTemplates::LABELS[$template] . '“',
-            $recipient,
-            [
-                [$classic ? 'Belegnummer' : 'Aufmaßnummer', $classic ? 'AG-MUSTER-001' : 'AM-MUSTER-001'],
-                ['Datum', date('d.m.Y')],
-                ['Kundennummer', 'K-0000'],
-                ['Objekt', 'Musterobjekt, Beispielweg 5, 12345 Musterstadt'],
-                ['Ansprechpartner', 'Max Mustermann'],
-            ],
-        );
-        $pdf->paragraph('Sehr geehrte Damen und Herren, dieses Musterdokument zeigt die Gestaltung der gewählten Vorlage mit erfundenen Beispieldaten. Es enthält Abschnitte, eine Positionstabelle mit Titeln, lange Beschreibungen und einen Summenblock.');
+        $kind = self::kind($options['kind'] ?? null) ?? (($options['long'] ?? false) ? 'offer_long' : 'offer');
+        $recipient = ($options['longAddress'] ?? false) ? self::LONG_RECIPIENT : self::RECIPIENT;
+        return match ($kind) {
+            'offer_long' => self::offer($settings, $template, $recipient, true),
+            'measurement_proof' => self::measurement($settings, $template, $recipient, false),
+            'measurement_priced' => self::measurement($settings, $template, $recipient, true),
+            'measurement_summary' => self::summary($settings, $template, $recipient),
+            'work_report' => self::workReport($settings, $template, $recipient),
+            default => self::offer($settings, $template, $recipient, false),
+        };
+    }
 
+    /** Gültige Musterart oder null. */
+    public static function kind(mixed $value): ?string
+    {
+        return is_string($value) && isset(self::KINDS[$value]) ? $value : null;
+    }
+
+    /**
+     * @param array<string,mixed> $settings
+     * @param list<string> $recipient
+     */
+    private static function offer(array $settings, string $template, array $recipient, bool $long): string
+    {
+        $pdf = new LetterheadPdf($settings, 'MUSTER', 'offer', $template);
+        $pdf->begin('Angebot', self::PROJECT, $recipient, [
+            ['Belegnummer', 'AG-2026-0815'], ['Datum', date('d.m.Y')], ['Objektnummer', 'OBJ-0042'], ['Objekt', 'Kindertagesstätte Sonnenwiese'],
+        ]);
+        $pdf->paragraph("Sehr geehrte Frau Mustermann,\n\nvielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen die Elektroinstallation für den Neubau wie folgt an:");
         $columns = [
-            ['label' => 'Pos.', 'width' => 40], ['label' => 'Leistung', 'width' => 230, 'wrap' => 1], ['label' => 'Menge', 'width' => 55, 'align' => 'right'],
-            ['label' => 'Einheit', 'width' => 40], ['label' => 'Einzelpreis', 'width' => 65, 'align' => 'right'], ['label' => 'Gesamt', 'width' => 75, 'align' => 'right'],
+            ['label' => 'Pos.', 'width' => 42], ['label' => 'Bezeichnung', 'width' => 263, 'wrap' => 1], ['label' => 'Menge', 'width' => 62, 'align' => 'right'],
+            ['label' => 'Einzelpreis', 'width' => 66, 'align' => 'right'], ['label' => 'Gesamt', 'width' => 72, 'align' => 'right'],
         ];
-        $titles = ($options['long'] ?? false) ? 6 : 2;
-        $positions = ($options['long'] ?? false) ? 9 : 3;
-        $total = 0.0;
-        for ($title = 1; $title <= $titles; $title++) {
-            $pdf->section($title . ' ' . ['Baustelleneinrichtung', 'Leitungsverlegung', 'Unterverteilung', 'Gebäudeautomation', 'Beleuchtung', 'Dokumentation'][($title - 1) % 6]);
+        $titles = $long ? self::TITLES : array_slice(self::TITLES, 0, 3);
+        $net = 0.0;
+        $summary = [];
+        foreach ($titles as $titleIndex => [$name, $positions]) {
+            $number = $titleIndex + 1;
             $rows = [];
             $subtotal = 0.0;
-            for ($position = 1; $position <= $positions; $position++) {
-                $quantity = 3 * $position + $title;
-                $price = 12.5 * $position + 7.35;
+            foreach ($positions as $positionIndex => [$short, $longText, $unit, $quantity, $price]) {
+                if ($long && $longText !== '') {
+                    $longText .= ' Ausführung gemäß Leistungsbeschreibung, den anerkannten Regeln der Technik und den Vorgaben des Netzbetreibers; Abrechnung nach tatsächlichem Aufmaß.';
+                }
                 $line = $quantity * $price;
                 $subtotal += $line;
-                $text = 'Beispielleistung ' . $title . '.' . $position . ' liefern und fachgerecht montieren';
-                if ($position === 2 || (($options['long'] ?? false) && $position === 5 && $title === 2)) {
-                    $text .= ' – ' . str_repeat('Ausführliche Leistungsbeschreibung mit technischen Angaben, Materialqualität und Ausführungshinweisen. ', ($options['long'] ?? false) && $position === 5 ? 14 : 2);
-                }
-                $rows[] = ['cells' => [sprintf('%d.%02d', $title, $position), $text, self::number($quantity, 0), 'Stk', self::money($price), self::money($line)]];
+                $rows[] = ['cells' => [sprintf('%d.%02d', $number, $positionIndex + 1), $short . ($longText !== '' ? "\n" . $longText : ''), self::quantity($quantity) . ' ' . $unit, self::money($price), self::money($line)]];
             }
-            $rows[] = ['cells' => ['', 'Summe Titel ' . $title, '', '', '', self::money($subtotal)], 'bold' => true];
-            $pdf->table($columns, $rows);
-            $total += $subtotal;
+            $rows[] = ['cells' => ['', 'Summe Titel ' . $number . ' ' . $name, '', '', self::money($subtotal)], 'bold' => true];
+            $net += $subtotal;
+            $summary[] = [(string) $number, $name, $subtotal];
+            // Die letzte Titelsumme bleibt mit dem Summenblock zusammen (ohne Titelübersicht dazwischen).
+            $keep = !$long && $titleIndex === count($titles) - 1 ? $pdf->totalsHeight(self::taxTotals(0)) : 0.0;
+            $pdf->section($number . ' ' . $name);
+            $pdf->table($columns, $rows, $keep);
         }
-        $tax = round($total * .19, 2);
-        $pdf->totals([
-            ['Summe netto', self::money($total)],
-            ['Umsatzsteuer 19 %', self::money($tax)],
-            ['Gesamtbetrag', self::money($total + $tax), 'total'],
-        ]);
-        $pdf->paragraph('Zahlungsbedingungen: zahlbar innerhalb von 14 Tagen ohne Abzug. Dieses Dokument ist ein Muster und keine Rechnung.', null, false, $pdf->mutedColor());
+        if ($long) {
+            $pdf->newPage();
+            $pdf->section('Titelübersicht', 30);
+            $pdf->table(
+                [['label' => 'Titel', 'width' => 40], ['label' => 'Bezeichnung', 'width' => 360, 'wrap' => 1], ['label' => 'Summe netto', 'width' => 105, 'align' => 'right']],
+                array_map(static fn (array $row): array => ['cells' => [$row[0], $row[1], self::money($row[2])]], $summary),
+                $pdf->totalsHeight(self::taxTotals(0)),
+            );
+        }
+        $pdf->totals(self::taxTotals($net));
+        $pdf->paragraph('Angebotsgültigkeit: 30 Tage ab Angebotsdatum');
+        $pdf->paragraph('Zahlungsbedingungen: Abschlagszahlungen nach Baufortschritt, zahlbar innerhalb von 14 Tagen ohne Abzug.');
+        $pdf->paragraph("Wir freuen uns auf Ihren Auftrag.\n\nMit freundlichen Grüßen");
         return $pdf->output();
+    }
+
+    /**
+     * @param array<string,mixed> $settings
+     * @param list<string> $recipient
+     */
+    private static function measurement(array $settings, string $template, array $recipient, bool $priced): string
+    {
+        $pdf = new LetterheadPdf($settings, 'MUSTER', $priced ? 'measurement_priced' : 'measurement_proof', $template);
+        $pdf->begin($priced ? 'Aufmaß (bewertet)' : 'Aufmaßnachweis', '2. Teilaufmaß Erdgeschoss', $recipient, [
+            ['Aufmaßnummer', 'AM-2026-0107'], ['Aufmaßdatum', date('d.m.Y')], ['Leistungszeitraum', '02.11.2026 – 27.11.2026'],
+            ['Kundennummer', 'K-10042'], ['Auftrag', 'AU-2026-0031'], ['Angebot', 'AG-2026-0815'],
+        ]);
+        $pdf->facts([['Auftrag', self::PROJECT], ['Objekt', self::OBJECT], ['Einsatzort', self::SITE]]);
+        $pdf->paragraph('„Bisher“ umfasst die vor diesem Aufmaß abgeschlossenen Aufmaße, „Gesamt“ den Stand einschließlich dieses Aufmaßes. Aufgeführt sind nur Positionen mit Menge in diesem Aufmaß.', null, false, self::MUTED_TEXT);
+        $columns = $priced
+            ? [
+                ['label' => 'Pos.', 'width' => 38], ['label' => 'Leistung', 'width' => 142, 'wrap' => 1], ['label' => 'Einh.', 'width' => 30],
+                ['label' => 'Vereinbart', 'width' => 50, 'align' => 'right'], ['label' => 'Bisher', 'width' => 45, 'align' => 'right'],
+                ['label' => 'Dieses Aufm.', 'width' => 52, 'align' => 'right'], ['label' => 'Gesamt', 'width' => 46, 'align' => 'right'],
+                ['label' => 'EP', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag', 'width' => 52, 'align' => 'right'],
+            ]
+            : [
+                ['label' => 'Pos.', 'width' => 45], ['label' => 'Leistung', 'width' => 185, 'wrap' => 1], ['label' => 'Einheit', 'width' => 40],
+                ['label' => 'Vereinbart', 'width' => 60, 'align' => 'right'], ['label' => 'Bisher', 'width' => 55, 'align' => 'right'],
+                ['label' => 'Dieses Aufmaß', 'width' => 60, 'align' => 'right'], ['label' => 'Gesamt', 'width' => 60, 'align' => 'right'],
+            ];
+        $rows = [];
+        $net = 0.0;
+        foreach (array_slice(self::TITLES, 0, 3) as $titleIndex => [$name, $positions]) {
+            $number = (string) ($titleIndex + 1);
+            $titleRows = [];
+            $sum = 0.0;
+            foreach ($positions as $positionIndex => [$short, , $unit, $agreed, $price, $previous, $current]) {
+                if ($current <= 0) {
+                    continue;
+                }
+                $cells = [sprintf('%s.%02d', $number, $positionIndex + 1), $short, $unit, self::quantity($agreed), self::quantity($previous), self::quantity($current), self::quantity($previous + $current)];
+                if ($priced) {
+                    $cells[] = self::money($price);
+                    $cells[] = self::money($current * $price);
+                    $sum += $current * $price;
+                }
+                $titleRows[] = ['cells' => $cells, 'indent' => 1];
+            }
+            if ($titleRows === []) {
+                continue;
+            }
+            $rows[] = ['cells' => [$number, $name], 'bold' => true];
+            array_push($rows, ...$titleRows);
+            if ($priced) {
+                $rows[] = ['cells' => ['', 'Summe ' . $number . ' ' . $name, '', '', '', '', '', '', self::money($sum)], 'bold' => true, 'indent' => 1];
+            }
+            $net += $sum;
+        }
+        $pdf->section('Auftrag AU-2026-0031');
+        $pdf->table($columns, $rows);
+        if ($priced) {
+            $pdf->section('Summen', 60);
+            $pdf->table([['label' => 'Grundlage', 'width' => 400, 'wrap' => 1], ['label' => 'Netto', 'width' => 105, 'align' => 'right']], [
+                ['cells' => ['Auftrag AU-2026-0031', self::money($net)]],
+                ['cells' => ['Nettosumme dieses Aufmaßes', self::money($net)], 'bold' => true],
+            ]);
+            $pdf->paragraph('Bewertung zu den verbindlichen Einzelpreisen der Auftragsgrundlage bzw. der angenommenen Nachträge. Beträge zuzüglich gesetzlicher Umsatzsteuer.', null, false, self::MUTED_TEXT);
+        }
+        return $pdf->output();
+    }
+
+    /**
+     * @param array<string,mixed> $settings
+     * @param list<string> $recipient
+     */
+    private static function summary(array $settings, string $template, array $recipient): string
+    {
+        $pdf = new LetterheadPdf($settings, 'MUSTER', 'measurement_summary', $template);
+        $pdf->begin('Gesamtaufmaß (bewertet)', self::PROJECT, $recipient, [
+            ['Auftrag', 'AU-2026-0031'], ['Angebot', 'AG-2026-0815'], ['Kundennummer', 'K-10042'], ['Stand', date('d.m.Y')], ['Leistungszeitraum', '05.10.2026 – 27.11.2026'],
+        ]);
+        $pdf->facts([['Objekt', self::OBJECT], ['Einsatzort', self::SITE]]);
+        $pdf->paragraph('Kumulierte Mengen aller einbezogenen abgeschlossenen Aufmaße einschließlich Korrekturaufmaßen. „Rest“ ist die noch nicht aufgemessene vereinbarte Menge, „Mehr“ die über die vereinbarte Menge hinaus aufgemessene Menge.', null, false, self::MUTED_TEXT);
+        $pdf->section('Einbezogene Teilaufmaße', 50);
+        $pdf->table([
+            ['label' => 'Nummer', 'width' => 80], ['label' => 'Bezeichnung', 'width' => 230, 'wrap' => 1], ['label' => 'Aufmaßdatum', 'width' => 75], ['label' => 'Leistungszeitraum', 'width' => 120],
+        ], [
+            ['cells' => ['AM-2026-0098', '1. Teilaufmaß Rohinstallation', '30.10.2026', '05.10.2026 – 30.10.2026']],
+            ['cells' => ['AM-2026-0107', '2. Teilaufmaß Erdgeschoss', date('d.m.Y'), '02.11.2026 – 27.11.2026']],
+        ]);
+        $rows = [];
+        $contract = $measured = $overrun = 0.0;
+        foreach (array_slice(self::TITLES, 0, 3) as $titleIndex => [$name, $positions]) {
+            $number = (string) ($titleIndex + 1);
+            $rows[] = ['cells' => [$number, $name], 'bold' => true];
+            $sum = 0.0;
+            foreach ($positions as $positionIndex => [$short, , $unit, $agreed, $price, $previous, $current]) {
+                $total = $previous + $current;
+                $rest = max(0, $agreed - $total);
+                $more = max(0, $total - $agreed);
+                $text = $short . ($previous > 0 ? "\nAM-2026-0098: " . self::quantity($previous) : '') . ($current > 0 ? "\nAM-2026-0107: " . self::quantity($current) : '');
+                $rows[] = ['cells' => [
+                    sprintf('%s.%02d', $number, $positionIndex + 1), $text, $unit, self::quantity($agreed), self::quantity($total),
+                    self::quantity($rest), $more > 0 ? '+' . self::quantity($more) : '–', self::money($price), self::money($total * $price),
+                ], 'indent' => 1, 'muted' => $total <= 0];
+                $sum += $total * $price;
+                $contract += $agreed * $price;
+                $overrun += $more * $price;
+            }
+            $rows[] = ['cells' => ['', 'Summe ' . $number . ' ' . $name, '', '', '', '', '', '', self::money($sum)], 'bold' => true, 'indent' => 1];
+            $measured += $sum;
+        }
+        $pdf->section('Auftrag AU-2026-0031');
+        $pdf->table([
+            ['label' => 'Pos.', 'width' => 38], ['label' => 'Leistung', 'width' => 152, 'wrap' => 1], ['label' => 'Einh.', 'width' => 30],
+            ['label' => 'Vereinbart', 'width' => 52, 'align' => 'right'], ['label' => 'Aufgem.', 'width' => 52, 'align' => 'right'],
+            ['label' => 'Rest', 'width' => 42, 'align' => 'right'], ['label' => 'Mehr', 'width' => 37, 'align' => 'right'],
+            ['label' => 'EP', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag', 'width' => 52, 'align' => 'right'],
+        ], $rows);
+        $within = $measured - $overrun;
+        $pdf->section('Zusammenfassung', 80);
+        $pdf->table([['label' => 'Wert', 'width' => 400, 'wrap' => 1], ['label' => 'Netto', 'width' => 105, 'align' => 'right']], [
+            ['cells' => ['Vertragswert (Normalpositionen)', self::money($contract)]],
+            ['cells' => ['davon ausgeführt (innerhalb der vereinbarten Mengen)', self::money($within)]],
+            ['cells' => ['davon noch offen', self::money($contract - $within)], 'muted' => true],
+            ['cells' => ['Mehrmengen über die vereinbarten Mengen', self::money($overrun)]],
+            ['cells' => ['Aufgemessener Wert gesamt (netto)', self::money($measured)], 'bold' => true],
+        ]);
+        $pdf->paragraph('Bewertung zu den verbindlichen Einzelpreisen der Auftragsgrundlage bzw. der angenommenen Nachträge. Die Zusammenfassung ist keine Rechnung; Beträge zuzüglich gesetzlicher Umsatzsteuer.', null, false, self::MUTED_TEXT);
+        $pdf->confirmationBlock(['Die aufgeführten Mengen wurden gemeinsam festgestellt.'], []);
+        return $pdf->output();
+    }
+
+    /**
+     * @param array<string,mixed> $settings
+     * @param list<string> $recipient
+     */
+    private static function workReport(array $settings, string $template, array $recipient): string
+    {
+        $pdf = new LetterheadPdf($settings, 'MUSTER', 'work_report', $template);
+        $pdf->sectionTopSpacing(8);
+        $pdf->begin('Rapport – Leistungsnachweis', 'Nr. RP-2026-0233', $recipient, [
+            ['Rapportnummer', 'RP-2026-0233'], ['Eingereicht am', date('d.m.Y')], ['Kundennummer', 'K-10042'],
+            ['Auftrag', 'AU-2026-0031 · Elektroinstallation'], ['Objekt', self::OBJECT], ['Einsatzort', 'Gruppenraum 1.04'], ['Ansprechpartner', 'Herr Max Beispiel'],
+        ]);
+        $pdf->section('Ausgeführte Arbeiten');
+        $pdf->paragraph('Zusätzliche Steckdosenstromkreise im Gruppenraum 1.04 nach Nutzerwunsch hergestellt: Schlitze gestemmt, Leitungen verlegt, Unterputzdosen gesetzt und an die Unterverteilung UV-EG angeschlossen. Anschließend Messung und Funktionsprüfung.');
+        $pdf->section('Arbeitsstunden');
+        $pdf->table([
+            ['label' => 'Datum', 'width' => 65], ['label' => 'Mitarbeiter', 'width' => 85, 'wrap' => 1], ['label' => 'Tätigkeitsart', 'width' => 110, 'wrap' => 1],
+            ['label' => 'Tätigkeit', 'width' => 175, 'wrap' => 1], ['label' => 'Stunden', 'width' => 70, 'align' => 'right'],
+        ], [
+            ['cells' => ['24.11.2026', 'Jonas Beispiel', 'Elektroniker', 'Schlitze, Leitungsverlegung', '6,50 h']],
+            ['cells' => ['24.11.2026', 'Lea Muster', 'Auszubildende', 'Leitungsverlegung, Dosen setzen', '6,50 h']],
+            ['cells' => ['25.11.2026', 'Jonas Beispiel', 'Elektroniker', 'Anschluss UV-EG, Messung und Prüfung', '3,00 h']],
+            ['cells' => ['Summe', '', '', '', '16,00 h'], 'bold' => true],
+        ]);
+        $pdf->section('Material und sonstige Leistungen');
+        $pdf->table([['label' => 'Menge', 'width' => 70, 'align' => 'right'], ['label' => 'Einheit', 'width' => 60], ['label' => 'Bezeichnung', 'width' => 375, 'wrap' => 1]], [
+            ['cells' => ['45', 'm', 'Mantelleitung NYM-J 3 × 2,5 mm²']],
+            ['cells' => ['6', 'Stk', 'Geräteverbindungsdose, Unterputz']],
+            ['cells' => ['6', 'Stk', 'Steckdose 2-fach, reinweiß, mit erhöhtem Berührungsschutz']],
+            ['cells' => ['2', 'Stk', 'LS-Schalter B16, 1-polig']],
+        ]);
+        $pdf->confirmationBlock(['Die aufgeführten Arbeiten, Stunden und Materialien werden bestätigt.'], []);
+        return $pdf->output();
+    }
+
+    /** @return list<array{0:string,1:string,2?:string}> */
+    private static function taxTotals(float $net): array
+    {
+        $tax = round($net * .19, 2);
+        return [['Summe netto', self::money($net)], ['Umsatzsteuer 19 %', self::money($tax)], ['Gesamtbetrag', self::money($net + $tax), 'total']];
     }
 
     private static function money(float $value): string
@@ -80,8 +325,9 @@ final class PdfSampleDocument
         return number_format($value, 2, ',', '.') . ' €';
     }
 
-    private static function number(float $value, int $decimals): string
+    private static function quantity(float|int $value): string
     {
-        return number_format($value, $decimals, ',', '.');
+        $value = (float) $value;
+        return floor($value) === $value ? number_format($value, 0, ',', '.') : number_format($value, 2, ',', '.');
     }
 }

@@ -41,8 +41,9 @@ final readonly class InternalCalculationPdfService
         $pdf=new SimplePdf();
         $numbers=new PdfNumberFormatter();
         $accent=$this->color((string)($settings['accentColor']??'#155a8a'));
-        $left=(float)($settings['marginLeft']??45);
-        $right=595-(float)($settings['marginRight']??45);
+        // Interne Auswertung mit festem Satzspiegel (die Seitenlayout-Einstellungen gibt es nicht mehr).
+        $left=45.0;
+        $right=550.0;
         $top=790.0;
         $bottom=55.0;
         $font=max(7.0,(float)($settings['baseFontSize']??8));
@@ -60,7 +61,7 @@ final readonly class InternalCalculationPdfService
             $pdf->line($left,800,$right,800,'0.3 0.35 0.4');
         };
         $newPage();
-        if(is_string($settings['logoData']??null)&&str_starts_with($settings['logoData'],'data:image/jpeg;base64,'))$y=690.0;
+        if($this->logoData($settings)!==null)$y=690.0;
 
         $pdf->text($left,$y,17,'Interne Kalkulation – Nicht zur Weitergabe',true,'.55 .08 .08');
         $y-=24;
@@ -333,7 +334,9 @@ final readonly class InternalCalculationPdfService
     }
     private function typeLabel(string $type): string{return ['material'=>'Material','labor'=>'Lohn','external'=>'Fremdleistung','other'=>'Sonstige Kosten'][$type]??$type;}
     /** @param array<string,mixed> $settings */
-    private function logo(SimplePdf $pdf,array $settings,float $left,float $right): void{if(!is_string($settings['logoData']??null)||!str_starts_with($settings['logoData'],'data:image/jpeg;base64,'))return;$data=base64_decode(substr($settings['logoData'],23),true);if($data===false)return;$width=(float)($settings['logoWidth']??180);$height=(float)($settings['logoHeight']??100);$x=($settings['logoPosition']??'right')==='left'?$left:$right-$width;$pdf->jpegContained($data,$x,800-$height,$width,$height);}
+    private function logo(SimplePdf $pdf,array $settings,float $left,float $right): void{$data=$this->logoData($settings);if($data===null)return;$pdf->imageContained($data,$right-180,700,180,100);}
+    /** @param array<string,mixed> $settings */
+    private function logoData(array $settings): ?string{$logo=$settings['logoData']??null;if(!is_string($logo)||preg_match('#^data:image/(?:jpeg|png);base64,#',$logo,$prefix)!==1)return null;$data=base64_decode(substr($logo,strlen($prefix[0])),true);return $data===false||$data===''?null:$data;}
     /** @return array<string,mixed> */
     private function project(?string $id):array{if($id===null)return['project_number'=>'','name'=>'Ohne Objekt'];$statement=$this->pdo->prepare('SELECT * FROM projects WHERE id=:id');$statement->execute(['id'=>$id]);$row=$statement->fetch();if(!is_array($row))throw new RuntimeException('Objekt wurde nicht gefunden.');return$row;}
     private function color(string $hex): string{$hex=ltrim($hex,'#');if(!preg_match('/^[0-9a-fA-F]{6}$/',$hex))return'0.08 0.35 0.54';return implode(' ',array_map(static fn(string $part):string=>(string)round(hexdec($part)/255,3),str_split($hex,2)));}

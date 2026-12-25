@@ -5,19 +5,24 @@ declare(strict_types=1);
 namespace App\Tests\Unit;
 
 use App\Application\LetterheadPdf;
+use App\Application\PdfSampleDocument;
 use App\Application\PdfTemplates;
 use App\Infrastructure\Pdf\HelveticaMetrics;
+use App\Infrastructure\Pdf\PdfFont;
 use App\Infrastructure\Pdf\SimplePdf;
 use App\Tests\TestCase;
 use InvalidArgumentException;
 
 /**
- * Phase 5.7.1: Vorlagenauswahl und Seitengeometrie, geprüft direkt am erzeugten PDF-Inhalt
- * (unkomprimierte Inhaltsströme: „x y Td (Text) Tj“).
+ * Phase 5.7.1/5.7.1.1: Vorlagenauswahl, Seitengeometrie, Schrift, Logo, Fußzeile und Seitenumbrüche,
+ * geprüft direkt am erzeugten PDF-Inhalt (unkomprimierte Inhaltsströme: „x y Td (Text) Tj“).
  */
 final class PdfLayoutTest extends TestCase
 {
     private const MM = 72 / 25.4;
+
+    /** PNG 4 × 2 mit transparenten und halbtransparenten Pixeln. */
+    private const PNG_LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAYAAAB/qH1jAAAAB3RJTUUH6gwZDgQ7TBNmegAAABxJREFUCNdjEI3q+i8a1fWfAR2IRnU1MDAwMAAAejYFao9sIU4AAAAASUVORK5CYII=';
 
     /** Kleines Test-Logo (JPEG 20 × 10). */
     private const LOGO = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAKABQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFgEBAQEAAAAAAAAAAAAAAAAAAAUI/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AnsBpFHAAf//Z';
@@ -143,6 +148,131 @@ final class PdfLayoutTest extends TestCase
         ]);
         $this->assertTrue($pdf->y() >= SimplePdf::HEIGHT - 70 * self::MM, 'Inhalt beginnt spätestens bei 70 mm (y ' . $pdf->y() . ').');
         $this->assertTrue(!str_contains($pdf->output(), ' ' . $this->n(SimplePdf::HEIGHT - 105 * self::MM) . ' m '), 'Keine Falzmarken in der kompakten Vorlage.');
+    }
+
+    /** 5.7.1.1: eingebettete Schrift als Standard, Helvetica laut Einstellung; Text bleibt als Text erhalten. */
+    public function testEmbeddedFontAndFallbackSetting(): void
+    {
+        $noto = new LetterheadPdf(self::COMPANY, null, 'offer');
+        $noto->begin('Angebot', 'Prüfung', ['Kunde'], []);
+        $output = $noto->output();
+        $this->assertTrue(str_contains($output, '/Subtype /TrueType /BaseFont /CLGHTA+NotoSans-Regular') && str_contains($output, '/FontFile2 '), 'Noto Sans wird eingebettet.');
+        $this->assertTrue(str_contains($output, '/Encoding /WinAnsiEncoding') && str_contains($output, '(Angebot) Tj'), 'WinAnsi-Text bleibt durchsuchbar.');
+        $this->assertTrue(!str_contains($output, '/BaseFont /Helvetica'));
+
+        $helvetica = new LetterheadPdf(self::COMPANY + ['pdfFont' => PdfFont::HELVETICA], null, 'offer');
+        $helvetica->begin('Angebot', 'Prüfung', ['Kunde'], []);
+        $output = $helvetica->output();
+        $this->assertTrue(str_contains($output, '/BaseFont /Helvetica ') && !str_contains($output, '/FontFile2'), 'Helvetica ohne Einbettung.');
+
+        // Rechtsbündigkeit folgt den Metriken der eingebetteten Schrift.
+        $pdf = new SimplePdf(null, PdfFont::notoSans());
+        $pdf->textRight(500, 700, 10, '1.234,50 €');
+        $x = 500 - PdfFont::notoSans()->width(SimplePdf::encode('1.234,50 €'), 10);
+        $this->assertTrue(abs($x - (500 - SimplePdf::width('1.234,50 €', 10))) > .01, 'Andere Metriken als Helvetica.');
+        $this->assertTrue(str_contains($pdf->output(), $this->n($x) . ' 700 Td'));
+        $this->assertSame(PdfFont::NOTO_SANS, PdfFont::fromSetting(null)->key);
+        $this->assertSame(PdfFont::NOTO_SANS, PdfFont::fromSetting('unbekannt')->key);
+    }
+
+    /** 5.7.1.1: lesbare Grundschrift (frühere 8 pt werden auf 9 pt angehoben). */
+    public function testBaseFontSizeIsReadable(): void
+    {
+        $this->assertSame(9.0, LetterheadPdf::baseFontSize(8));
+        $this->assertSame(9.0, LetterheadPdf::baseFontSize(null));
+        $this->assertSame(9.0, LetterheadPdf::baseFontSize('x'));
+        $this->assertSame(9.5, LetterheadPdf::baseFontSize('9.5'));
+        $this->assertSame(10.5, LetterheadPdf::baseFontSize(14));
+        $pdf = new LetterheadPdf(self::COMPANY, null, 'measurement_proof');
+        $this->assertSame(9.0, $pdf->fontSize());
+        $this->assertSame(8.25, $pdf->headerSize());
+        $pdf->begin('Aufmaßnachweis', 'Test', ['Kunde'], [['Aufmaßnummer', 'AM-1']]);
+        $pdf->paragraph('Fließtext');
+        $output = $pdf->output();
+        $this->assertTrue(str_contains($output, '/F1 10 Tf') && str_contains($output, '(Flie'), 'Fließtext 10 pt.');
+        $this->assertTrue(str_contains($output, '/F1 7.5 Tf'), 'Fußzeile 7,5 pt.');
+    }
+
+    /** 5.7.1.1: PNG-Logo verlustfrei mit Transparenz (Alphamaske). */
+    public function testPngLogoKeepsTransparency(): void
+    {
+        if (!function_exists('imagecreatefromstring')) {
+            $this->assertTrue(true);
+            return;
+        }
+        $pdf = new LetterheadPdf(self::COMPANY + ['logoData' => self::PNG_LOGO], null, 'offer');
+        $pdf->begin('Angebot', '', ['Kunde'], []);
+        $output = $pdf->output();
+        $this->assertSame(1, substr_count($output, '/Im1 Do'));
+        $this->assertTrue(str_contains($output, '/Width 4 /Height 2 /ColorSpace /DeviceRGB') && str_contains($output, '/SMask '), 'RGB-Bild mit Alphamaske.');
+        $this->assertTrue(str_contains($output, '/ColorSpace /DeviceGray') && !str_contains($output, '/DCTDecode'), 'Keine verlustbehaftete Umwandlung.');
+        $this->assertTrue(!str_contains($output, '/F2 15 Tf'), 'Mit PNG-Logo keine zusätzliche Wortmarke.');
+    }
+
+    /** 5.7.1.1: Spalten der Fußzeile nach Inhalt – lange Bankangaben bleiben vollständig. */
+    public function testFooterKeepsLongValuesComplete(): void
+    {
+        $settings = ['iban' => 'DE53 1101 0101 5865 6377 48', 'bankName' => 'Volks- und Raiffeisenbank Musterstadt eG', 'owner' => 'Maximiliane Musterfrau-Beispielmann',
+            'taxNumber' => '86/368/49672', 'vatId' => 'DE465072552', 'commercialRegister' => 'Amtsgericht Musterstadt HRB 123456', 'website' => 'www.muster-elektro-beispiel.de'] + self::COMPANY;
+        $pdf = new LetterheadPdf($settings, null, 'offer');
+        $pdf->begin('Angebot', '', ['Kunde'], []);
+        $output = $pdf->output();
+        foreach (['IBAN DE53 1101 0101 5865 6377 48', 'Volks- und Raiffeisenbank Musterstadt eG', 'Amtsgericht Musterstadt HRB 123456', 'USt-IdNr. DE465072552'] as $text) {
+            $this->assertTrue(str_contains($output, '(' . SimplePdf::encode($text) . ') Tj'), 'Vollständig in der Fußzeile: ' . $text);
+        }
+    }
+
+    /** 5.7.1.1: Der Summenblock steht nie allein auf einer Folgeseite; die letzte Zeile wandert mit. */
+    public function testTotalsNeverStandAloneOnFollowPage(): void
+    {
+        $totals = [['Summe netto', '100,00 €'], ['Umsatzsteuer 19 %', '19,00 €'], ['Gesamtbetrag', '119,00 €', 'total']];
+        $columns = [['label' => 'Pos.', 'width' => 40], ['label' => 'Leistung', 'width' => 360, 'wrap' => 1], ['label' => 'Gesamt', 'width' => 100, 'align' => 'right']];
+        $build = static function (int $count, bool $keep) use ($totals, $columns): array {
+            $pdf = new LetterheadPdf(self::COMPANY, null, 'offer');
+            $pdf->begin('Angebot', 'Test', ['Kunde'], [['Belegnummer', 'AG-1']]);
+            $rows = array_map(static fn (int $index): array => ['cells' => [(string) $index, 'Leistung Nummer ' . $index, '10,00 €']], range(1, $count));
+            $pdf->table($columns, $rows, $keep ? $pdf->totalsHeight($totals) : 0);
+            $pagesAfterTable = $pdf->pdf()->pageCount();
+            $pdf->totals($totals);
+            return [$pagesAfterTable, $pdf->pdf()->pageCount(), $pdf->output()];
+        };
+        // Zeilenzahl suchen, bei der ohne Zusammenhalten nur der Summenblock auf Seite 2 stünde.
+        $count = null;
+        for ($candidate = 5; $candidate <= 60; $candidate++) {
+            [$afterTable, $afterTotals] = $build($candidate, false);
+            if ($afterTable === 1 && $afterTotals === 2) {
+                $count = $candidate;
+                break;
+            }
+        }
+        $this->assertTrue($count !== null, 'Grenzfall gefunden.');
+        [$afterTable, $afterTotals, $output] = $build((int) $count, true);
+        $this->assertSame(2, $afterTable, 'Letzte Zeile wechselt mit dem Summenblock auf die Folgeseite.');
+        $this->assertSame(2, $afterTotals);
+        $reference = strpos($output, '(' . SimplePdf::encode('Angebot · AG-1') . ') Tj');
+        $this->assertTrue($reference !== false && strpos($output, '(Leistung Nummer ' . $count . ') Tj') > $reference, 'Letzte Position auf Seite 2.');
+        $this->assertTrue(strpos($output, '(Leistung Nummer ' . ($count - 1) . ') Tj') < $reference, 'Vorletzte Position bleibt auf Seite 1.');
+    }
+
+    /** 5.7.1.1: Musterdokumente entsprechen der Dokumentart und sind in beiden Vorlagen gleich befüllt. */
+    public function testSampleDocumentsMatchDocumentTypes(): void
+    {
+        foreach (array_keys(PdfSampleDocument::KINDS) as $kind) {
+            foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+                $pdf = PdfSampleDocument::render(self::COMPANY, $template, ['kind' => $kind]);
+                $this->assertTrue(str_starts_with($pdf, '%PDF-1.4') && str_contains($pdf, '(MUSTER) Tj'), $kind . ' ' . $template);
+                $this->assertTrue(str_contains($pdf, 'Musterbau Projektgesellschaft mbH'), 'Fiktiver Empfänger: ' . $kind);
+                $offer = str_starts_with($kind, 'offer');
+                $this->assertSame($offer, str_contains($pdf, '(Gesamtbetrag) Tj'), 'Summenblock nur im Angebot: ' . $kind);
+                $this->assertSame($offer, str_contains($pdf, '(Sehr geehrte Frau Mustermann,) Tj'), 'Anrede nur im Angebot: ' . $kind);
+                $this->assertTrue(!str_contains($pdf, 'Zahlungsbedingungen') || $offer, 'Keine Zahlungsbedingungen im Nachweis: ' . $kind);
+            }
+        }
+        $proof = PdfSampleDocument::render(self::COMPANY, PdfTemplates::COMPACT, ['kind' => 'measurement_proof']);
+        $priced = PdfSampleDocument::render(self::COMPANY, PdfTemplates::COMPACT, ['kind' => 'measurement_priced']);
+        $this->assertTrue(!str_contains($proof, '2,85') && str_contains($priced, '2,85'), 'Aufmaßnachweis ohne Preise, bewertetes Aufmaß mit Preisen.');
+        $this->assertTrue(substr_count(PdfSampleDocument::render(self::COMPANY, PdfTemplates::CLASSIC, ['kind' => 'offer_long']), '/Type /Page ') >= 3, 'Mehrseitiges Angebot.');
+        $this->assertSame(null, PdfSampleDocument::kind('rechnung'));
     }
 
     /** @param list<string> $recipient */

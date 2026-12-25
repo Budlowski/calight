@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Application;
 
+use App\Infrastructure\Pdf\PdfFont;
 use App\Infrastructure\Pdf\SimplePdf;
 
 /**
- * Gemeinsame Seitengestaltung aller Geschäftsdokumente (Phase 5.7.1).
+ * Gemeinsame Seitengestaltung aller Geschäftsdokumente (Phase 5.7.1, Feinschliff 5.7.1.1).
  *
- * Zwei Vorlagen mit gemeinsamer Gestaltung (Schrift, Farben, Abstände, Tabellen, Summen, Folgeseiten):
+ * Zwei Vorlagen mit gemeinsamer Gestaltung (Schrift, Farben, Abstände, Tabellen, Summen, Folgeseiten).
+ * Typografie für den Druck: Grundschrift 9 pt (Tabellen, Positionen), Fließtext 10 pt, Tabellenköpfe
+ * 8,25 pt, Abschnittsüberschriften 11,5 pt, Beschriftungen 8 pt, Fußzeile 7,5 pt. Schrift: Noto Sans
+ * (eingebettet) oder Helvetica laut Einstellung.
  *
  * - **Klassisch**: Geschäftsbrief nach DIN 5008 Form B für Fensterbriefumschläge. Maßkritische
  *   Positionen sind in Millimetern festgelegt und hängen nicht von Logo, Firmenname oder Inhalt ab:
@@ -29,8 +33,9 @@ final class LetterheadPdf
     public const MM = 72 / 25.4;
 
     private const TEXT = '.12 .14 .17';
-    private const MUTED = '.4 .44 .49';
-    private const FAINT = '.58 .62 .66';
+    /** Grautöne für kleine Beschriftungen mit ausreichendem Kontrast (etwa 6:1 bzw. 4,5:1 auf Weiß). */
+    private const MUTED = '.33 .37 .42';
+    private const FAINT = '.45 .49 .53';
     private const RULE = '.8 .83 .86';
     private const WARNING = '.7 .16 .1';
 
@@ -38,6 +43,13 @@ final class LetterheadPdf
     private const SPACE_SECTION_BEFORE = 20.0;
     private const SPACE_SECTION_AFTER = 11.0;
     private const SPACE_BLOCK = 8.0;
+
+    /** Grundschrift in Punkt: Standard und zulässiger Bereich (kleinere frühere Werte werden angehoben). */
+    public const BASE_FONT_DEFAULT = 9.0;
+    public const BASE_FONT_MIN = 9.0;
+    public const BASE_FONT_MAX = 10.5;
+    /** Fußzeile und Seitenzahl. */
+    private const FOOTER_SIZE = 7.5;
 
     private SimplePdf $pdf;
     private string $template;
@@ -66,11 +78,11 @@ final class LetterheadPdf
      */
     public function __construct(private readonly array $settings, ?string $watermark = null, string $documentType = '', ?string $template = null)
     {
-        $this->pdf = new SimplePdf($watermark);
+        $this->pdf = new SimplePdf($watermark, PdfFont::fromSetting($settings['pdfFont'] ?? null));
         $this->template = PdfTemplates::resolve($settings, $documentType, $template);
         $this->footerMode = PdfTemplates::footer($documentType);
         $this->accent = self::color((string) ($settings['accentColor'] ?? '#155a8a'));
-        $this->font = max(7.0, min(11.0, (float) ($settings['baseFontSize'] ?? 8)));
+        $this->font = self::baseFontSize($settings['baseFontSize'] ?? null);
         if ($this->classic()) {
             // DIN 5008: linker Rand 25 mm, rechter Rand mindestens 20 mm.
             $this->left = 25 * self::MM;
@@ -79,7 +91,7 @@ final class LetterheadPdf
             $this->left = 18 * self::MM;
             $this->right = SimplePdf::WIDTH - 18 * self::MM;
         }
-        $this->bottom = $this->footerHeight() + 5 * self::MM;
+        $this->bottom = $this->footerHeight();
         $this->followTop = self::top(25);
         $this->pdf->finalizePages(fn (int $page, int $total) => $this->finishPage($page, $total));
     }
@@ -87,6 +99,13 @@ final class LetterheadPdf
     public function template(): string
     {
         return $this->template;
+    }
+
+    /** Grundschrift aus der Einstellung, auf den lesbaren Bereich begrenzt und auf 0,5 pt gerundet. */
+    public static function baseFontSize(mixed $value): float
+    {
+        $size = is_numeric($value) ? (float) $value : self::BASE_FONT_DEFAULT;
+        return max(self::BASE_FONT_MIN, min(self::BASE_FONT_MAX, round($size * 2) / 2));
     }
 
     /** true, wenn die Empfängeranschrift nicht vollständig in das Anschriftfeld passte (nur Klassisch). */
@@ -138,16 +157,16 @@ final class LetterheadPdf
         if (!$this->atPageTop()) {
             $this->y -= $before;
         }
-        $lines = self::wrapWidth($title, $this->width(), $size, true);
+        $lines = $this->lines($title, $this->width(), $size, true);
         foreach ($lines as $index => $line) {
             $this->pdf->text($this->left, $this->y, $size, $line, true, $this->accent);
             if ($index < count($lines) - 1) {
                 $this->y -= $size * 1.25;
             }
         }
-        $this->y -= 5;
+        $this->y -= 4.5;
         $this->pdf->rule($this->left, $this->y, $this->right, $this->y, .5, self::RULE);
-        $this->y -= self::SPACE_SECTION_AFTER + $this->font * .35;
+        $this->y -= self::SPACE_SECTION_AFTER + $this->font * .3;
     }
 
     /** Mehrzeiliger Text mit Umbruch nach tatsächlicher Breite; Seitenumbrüche zeilenweise. */
@@ -155,8 +174,8 @@ final class LetterheadPdf
     {
         $size ??= $this->font + 1;
         $color = $color === '0 0 0' ? self::TEXT : $color;
-        $pitch = $size * 1.36;
-        foreach (self::wrapWidth($text, $this->width(), $size, $bold) as $line) {
+        $pitch = $size * 1.34;
+        foreach ($this->lines($text, $this->width(), $size, $bold) as $line) {
             $this->ensure($pitch);
             if ($line !== '') {
                 $this->pdf->text($this->left, $this->y, $size, $line, $bold, $color);
@@ -170,19 +189,19 @@ final class LetterheadPdf
     public function facts(array $pairs): void
     {
         $labelWidth = 32 * self::MM;
-        $pitch = $this->font * 1.38;
+        $pitch = $this->font * 1.36;
         foreach ($pairs as [$label, $value]) {
             if (trim($value) === '') {
                 continue;
             }
-            $lines = self::wrapWidth($value, $this->width() - $labelWidth, $this->font);
+            $lines = $this->lines($value, $this->width() - $labelWidth, $this->font);
             $this->ensure($pitch * count($lines));
-            $this->pdf->text($this->left, $this->y, $this->font - .5, $label, false, self::MUTED);
+            $this->pdf->text($this->left, $this->y, $this->font - 1, $label, false, self::MUTED);
             foreach ($lines as $line) {
                 $this->pdf->text($this->left + $labelWidth, $this->y, $this->font, $line, false, self::TEXT);
                 $this->y -= $pitch;
             }
-            $this->y -= 1.5;
+            $this->y -= 1;
         }
         $this->y -= self::SPACE_BLOCK - 2;
     }
@@ -193,39 +212,53 @@ final class LetterheadPdf
      * andere bleiben einzeilig (Beträge werden nie getrennt). Zeilen bleiben zusammen; Zeilen, die höher
      * als eine Seite sind, werden zeilenweise umbrochen.
      *
+     * Mit $keepLastWith bleibt die letzte Zeile mit dem folgenden Inhalt dieser Höhe (z. B. dem Summenblock)
+     * auf einer Seite: Ein Summenblock steht dadurch nie allein auf einer Folgeseite. Ist die letzte Zeile
+     * eine fette Summenzeile, wandert die Zeile davor mit (keine Summe ohne zugehörige Position).
+     *
      * @param list<array{label:string,width:float,align?:string,wrap?:int}> $columns
      * @param list<array{cells:list<string>,bold?:bool,muted?:bool,indent?:int}> $rows
      */
-    public function table(array $columns, array $rows): void
+    public function table(array $columns, array $rows, float $keepLastWith = 0): void
     {
         $columns = $this->scaleColumns($columns);
         $size = $this->font;
-        $pitch = $size * 1.3;
+        $pitch = $size * 1.28;
         $count = count($columns);
-        $header = function () use ($columns, $size, $count): void {
+        $header = function () use ($columns, $count): void {
+            $size = $this->headerSize();
             $x = $this->left;
             foreach ($columns as $index => $column) {
-                $label = self::fit((string) $column['label'], $column['width'] - $this->padding($index, $count), $size - .8, true);
-                $this->cell($x, $column, $index, $count, $label, $size - .8, true, self::MUTED, $this->y);
+                $label = $this->clip((string) $column['label'], $column['width'] - $this->padding($index, $count), $size, true);
+                $this->cell($x, $column, $index, $count, $label, $size, true, self::MUTED, $this->y);
                 $x += $column['width'];
             }
-            $this->y -= 4.5;
+            $this->y -= 4;
             $this->pdf->rule($this->left, $this->y, $this->right, $this->y, .8, $this->accent);
-            $this->y -= $size * .74 + 5;
+            $this->y -= $this->font * .74 + 4.5;
         };
         $this->ensure(30 + $this->rowHeight($columns, $rows[0] ?? ['cells' => []], $pitch));
         $header();
         $this->repeatHeader = $header;
+        // Zusammenhalten am Tabellenende: ab welcher Zeile welche Resthöhe mit auf die Seite muss.
+        $keepFrom = count($rows) - 1;
+        $keepRest = $keepLastWith;
+        if ($keepLastWith > 0 && count($rows) > 1 && ($rows[$keepFrom]['bold'] ?? false)) {
+            $keepRest += $this->rowHeight($columns, $rows[$keepFrom], $pitch) + 2 + $size * 1.02 + 7;
+            $keepFrom--;
+        }
         foreach ($rows as $rowIndex => $row) {
             $wrapped = $this->wrapRow($columns, $row);
             $lines = max(array_map('count', $wrapped));
             $bold = (bool) ($row['bold'] ?? false);
             $indent = min((int) ($row['indent'] ?? 0), 4);
             $color = ($row['muted'] ?? false) ? self::MUTED : self::TEXT;
-            $lead = $bold && $rowIndex > 0 ? 3.0 : 0.0;
-            $height = $lead + ($lines - 1) * $pitch + $size * .3 + 4;
+            $lead = $bold && $rowIndex > 0 ? 2.0 : 0.0;
+            $height = $lead + ($lines - 1) * $pitch + $size * .3 + 3.5;
             if ($height <= $this->contentHeight() - 30) {
-                $this->ensure($height);
+                $rest = $rowIndex === $keepFrom ? $keepRest : ($rowIndex > $keepFrom ? $keepLastWith : 0.0);
+                $tail = $keepLastWith > 0 && $height + $rest <= $this->contentHeight() - 30 ? $rest : 0.0;
+                $this->ensure($height + $tail);
                 $this->y -= $lead;
                 $last = $this->y;
                 for ($line = 0; $line < $lines; $line++) {
@@ -237,15 +270,15 @@ final class LetterheadPdf
                 // Sehr lange Zeilen kontrolliert über Seiten fortsetzen (Kopf wird wiederholt).
                 $last = $this->y;
                 for ($line = 0; $line < $lines; $line++) {
-                    $this->ensure($size * .3 + 4);
+                    $this->ensure($size * .3 + 3.5);
                     $last = $this->y;
                     $this->drawRowLine($columns, $wrapped, $line, $bold, $color, $size, $indent);
                     $this->y -= $pitch;
                 }
             }
-            $ruleY = $last - ($size * .28 + 3.8);
+            $ruleY = $last - ($size * .28 + 3.4);
             $this->pdf->rule($this->left, $ruleY, $this->right, $ruleY, .35, self::RULE);
-            $this->y = $ruleY - ($size * .74 + 4.2);
+            $this->y = $ruleY - ($size * .74 + 3.6);
         }
         $this->repeatHeader = null;
         $this->y -= self::SPACE_BLOCK - 4;
@@ -260,11 +293,7 @@ final class LetterheadPdf
     {
         $width = min($this->width(), $widthMm * self::MM);
         $x = $this->right - $width;
-        $height = 12.0;
-        foreach ($rows as $row) {
-            $height += ($row[2] ?? 'normal') === 'total' ? $this->font * 2.4 + 6 : $this->font * 1.75;
-        }
-        $this->ensure($height);
+        $this->ensure($this->totalsHeight($rows));
         $this->y -= 4;
         foreach ($rows as $row) {
             [$label, $value] = $row;
@@ -274,7 +303,7 @@ final class LetterheadPdf
                 $this->pdf->rule($x, $this->y + $this->font + 3, $this->right, $this->y + $this->font + 3, .9, $this->accent);
                 $this->y -= 5;
                 $size = $this->font + 2.5;
-                $this->pdf->text($x, $this->y, $size, self::fit($label, $width * .6, $size, true), true, self::TEXT);
+                $this->pdf->text($x, $this->y, $size, $this->clip($label, $width * .6, $size, true), true, self::TEXT);
                 $this->pdf->textRight($this->right, $this->y, $size, $value, true, $this->accent);
                 $this->y -= $size * 1.5;
                 continue;
@@ -282,24 +311,44 @@ final class LetterheadPdf
             $bold = $kind === 'subtotal';
             $color = $kind === 'muted' ? self::MUTED : self::TEXT;
             $size = $this->font + .5;
-            $this->pdf->text($x, $this->y, $size, self::fit($label, $width * .66, $size, $bold), $bold, $color);
+            $this->pdf->text($x, $this->y, $size, $this->clip($label, $width * .66, $size, $bold), $bold, $color);
             $this->pdf->textRight($this->right, $this->y, $size, $value, $bold, $color);
-            $this->y -= $size * 1.65;
+            $this->y -= $size * 1.6;
         }
         $this->y -= self::SPACE_BLOCK;
     }
 
-    /** JPEG-Bild proportional eingepasst (Originaldaten bleiben unverändert). */
+    /**
+     * Platzbedarf des Summenblocks (für das Zusammenhalten mit der letzten Tabellenzeile).
+     *
+     * @param list<array{0:string,1:string,2?:string}> $rows
+     */
+    public function totalsHeight(array $rows): float
+    {
+        $height = 10.0;
+        foreach ($rows as $row) {
+            $height += ($row[2] ?? 'normal') === 'total' ? 8 + ($this->font + 2.5) * 1.5 : ($this->font + .5) * 1.6;
+        }
+        return $height;
+    }
+
+    /** Schriftgröße der Tabellenköpfe. */
+    public function headerSize(): float
+    {
+        return $this->font - .75;
+    }
+
+    /** JPEG- oder PNG-Bild proportional eingepasst (Originaldaten bleiben unverändert). */
     public function image(string $jpeg, float $maxWidth, float $maxHeight, string $caption = ''): bool
     {
         $this->ensure($maxHeight + ($caption !== '' ? 16 : 6));
-        $placed = $this->pdf->jpegContained($jpeg, $this->left, $this->y - $maxHeight, min($maxWidth, $this->width()), $maxHeight);
+        $placed = $this->pdf->imageContained($jpeg, $this->left, $this->y - $maxHeight, min($maxWidth, $this->width()), $maxHeight);
         if ($placed === null) {
             return false;
         }
         $this->y -= $maxHeight + 4;
         if ($caption !== '') {
-            $this->pdf->text($this->left, $this->y - 6, $this->font - 1, self::fit($caption, $this->width(), $this->font - 1), false, self::MUTED);
+            $this->pdf->text($this->left, $this->y - 6, $this->font - 1, $this->clip($caption, $this->width(), $this->font - 1), false, self::MUTED);
             $this->y -= 14;
         }
         $this->y -= 6;
@@ -327,14 +376,14 @@ final class LetterheadPdf
         $nameX = $this->left + $width + 24;
         $signature = $confirmation['signature'] ?? null;
         if (is_string($signature) && $signature !== '') {
-            $this->pdf->jpegContained($signature, $this->left + 6, $lineY + 6, $width - 12, 64);
+            $this->pdf->imageContained($signature, $this->left + 6, $lineY + 6, $width - 12, 64);
         }
         $this->pdf->rule($this->left, $lineY, $this->left + $width, $lineY, .6, self::MUTED);
         $this->pdf->rule($nameX, $lineY, $this->right, $lineY, .6, self::MUTED);
         $this->pdf->text($this->left, $lineY - 10, $this->font - 1, 'Unterschrift Kunde', false, self::MUTED);
         $this->pdf->text($nameX, $lineY - 10, $this->font - 1, 'Name in Druckbuchstaben, Datum', false, self::MUTED);
         if (($confirmation['name'] ?? '') !== '') {
-            $this->pdf->text($nameX, $lineY + 20, $this->font + 1.5, self::fit((string) $confirmation['name'], $width, $this->font + 1.5, true), true, self::TEXT);
+            $this->pdf->text($nameX, $lineY + 20, $this->font + 1.5, $this->clip((string) $confirmation['name'], $width, $this->font + 1.5, true), true, self::TEXT);
             if (($confirmation['date'] ?? '') !== '') {
                 $this->pdf->text($nameX, $lineY + 7, $this->font, (string) $confirmation['date'], false, self::TEXT);
             }
@@ -484,7 +533,7 @@ final class LetterheadPdf
         }
         $this->foldMarks();
         $this->addressField($recipient);
-        $infoBottom = $this->infoBlock(125 * self::MM, $this->right, self::top(50), $meta, 27 * self::MM);
+        $infoBottom = $this->infoBlock(125 * self::MM, $this->right, self::top(50), $meta, 32 * self::MM);
         // Betreff (Dokumentart) zwei Leerzeilen unter dem Anschriftfeld (98,4 mm) bzw. unter dem Infoblock.
         $this->y = min(self::top(103.5), $infoBottom - 9 * self::MM);
         $this->title($documentLabel, $subtitle);
@@ -502,7 +551,7 @@ final class LetterheadPdf
         }
         // Dokumentart rechts im Kopf; Logo und Firmenname stehen links.
         $labelSize = 14.5;
-        $label = self::fit($documentLabel, 85 * self::MM, $labelSize, true);
+        $label = $this->clip($documentLabel, 85 * self::MM, $labelSize, true);
         $this->pdf->textRight($this->right, self::top(17.5), $labelSize, $label, true, $this->accent);
         $ruleY = $headerBottom - 3 * self::MM;
         $this->pdf->rule($this->left, $ruleY, $this->right, $ruleY, .5, self::RULE);
@@ -514,18 +563,18 @@ final class LetterheadPdf
             $y = $blockTop;
             foreach ($recipient as $index => $line) {
                 $size = $index === 0 ? $this->font + 1.5 : $this->font + .5;
-                foreach (self::wrapWidth($line, $split - $this->left - 6 * self::MM, $size, $index === 0) as $part) {
+                foreach ($this->lines($line, $split - $this->left - 6 * self::MM, $size, $index === 0) as $part) {
                     $this->pdf->text($this->left, $y, $size, $part, $index === 0, self::TEXT);
                     $y -= $size * 1.32;
                 }
             }
             $recipientBottom = $y;
         }
-        $metaBottom = $this->infoBlock($split, $this->right, $blockTop, $meta, 28 * self::MM);
+        $metaBottom = $this->infoBlock($split, $this->right, $blockTop, $meta, 32 * self::MM);
         $this->y = min($recipientBottom, $metaBottom) - 5 * self::MM;
         if (trim($subtitle) !== '') {
             $size = $this->font + 3;
-            foreach (self::wrapWidth($subtitle, $this->width(), $size, true) as $line) {
+            foreach ($this->lines($subtitle, $this->width(), $size, true) as $line) {
                 $this->pdf->text($this->left, $this->y, $size, $line, true, self::TEXT);
                 $this->y -= $size * 1.3;
             }
@@ -537,14 +586,14 @@ final class LetterheadPdf
     private function title(string $documentLabel, string $subtitle): void
     {
         $size = $this->font + 8;
-        foreach (self::wrapWidth($documentLabel, $this->width(), $size, true) as $line) {
+        foreach ($this->lines($documentLabel, $this->width(), $size, true) as $line) {
             $this->pdf->text($this->left, $this->y, $size, $line, true, $this->accent);
             $this->y -= $size * 1.2;
         }
         if (trim($subtitle) !== '') {
             $this->y -= 1;
             $sub = $this->font + 3;
-            foreach (self::wrapWidth($subtitle, $this->width(), $sub, true) as $line) {
+            foreach ($this->lines($subtitle, $this->width(), $sub, true) as $line) {
                 $this->pdf->text($this->left, $this->y, $sub, $line, true, self::TEXT);
                 $this->y -= $sub * 1.32;
             }
@@ -566,7 +615,7 @@ final class LetterheadPdf
             if (is_array($size) && $size[0] > 0 && $size[1] > 0) {
                 $dimensions = SimplePdf::containDimensions((float) $size[0], (float) $size[1], $maxWidth, $maxHeight);
                 $x = $alignRight ? $anchorX - $dimensions['width'] : $anchorX;
-                if ($this->pdf->jpeg($logo, $x, $topY - $dimensions['height'], $dimensions['width'], $dimensions['height'])) {
+                if ($this->pdf->image($logo, $x, $topY - $dimensions['height'], $dimensions['width'], $dimensions['height'])) {
                     return $topY - $dimensions['height'];
                 }
             }
@@ -577,20 +626,20 @@ final class LetterheadPdf
         }
         // Wortmarke: an die verfügbare Breite angepasst, lange Namen zweizeilig.
         $size = $wordmarkSize;
-        while ($size > 9 && SimplePdf::width($company, $size, true) > $maxWidth) {
+        while ($size > 9 && $this->pdf->measure($company, $size, true) > $maxWidth) {
             $size -= .5;
         }
-        $lines = self::wrapWidth($company, $maxWidth, $size, true);
+        $lines = $this->lines($company, $maxWidth, $size, true);
         $lines = array_slice($lines, 0, 2);
         $y = $topY - $size;
         foreach ($lines as $line) {
-            $line = self::fit($line, $maxWidth, $size, true);
+            $line = $this->clip($line, $maxWidth, $size, true);
             $alignRight ? $this->pdf->textRight($anchorX, $y, $size, $line, true, $this->accent) : $this->pdf->text($anchorX, $y, $size, $line, true, $this->accent);
             $y -= $size * 1.15;
         }
         $owner = trim((string) ($this->settings['owner'] ?? ''));
         if ($tagline && $owner !== '' && $this->footerMode === 'full') {
-            $line = self::fit($owner, $maxWidth, 7);
+            $line = $this->clip($owner, $maxWidth, 7);
             $alignRight ? $this->pdf->textRight($anchorX, $y - 1, 7, $line, false, self::MUTED) : $this->pdf->text($anchorX, $y - 1, 7, $line, false, self::MUTED);
             $y -= 9;
         }
@@ -621,14 +670,14 @@ final class LetterheadPdf
         $maxWidth = 75 * self::MM;
         $sender = implode(' · ', array_filter([$this->company(), $this->street(), $this->city()]));
         if ($sender !== '') {
-            $size = 6.5;
-            while ($size > 5.5 && SimplePdf::width($sender, $size) > $maxWidth) {
+            $size = 7.0;
+            while ($size > 6.0 && $this->pdf->measure($sender, $size) > $maxWidth) {
                 $size -= .25;
             }
-            $sender = self::fit($sender, $maxWidth, $size);
+            $sender = $this->clip($sender, $maxWidth, $size);
             $baseline = self::top(60.6);
             $this->pdf->text($x, $baseline, $size, $sender, false, self::MUTED);
-            $this->pdf->rule($x, $baseline - 1.6, $x + SimplePdf::width($sender, $size), $baseline - 1.6, .3, self::FAINT);
+            $this->pdf->rule($x, $baseline - 1.6, $x + $this->pdf->measure($sender, $size), $baseline - 1.6, .3, self::FAINT);
         }
         if ($recipient === []) {
             return;
@@ -639,7 +688,7 @@ final class LetterheadPdf
         foreach ([[10.0, 12.0], [9.0, 10.2], [8.0, 9.35]] as [$size, $pitch]) {
             $lines = [];
             foreach ($recipient as $index => $line) {
-                foreach (self::wrapWidth($line, $maxWidth, $size, $index === 0) as $part) {
+                foreach ($this->lines($line, $maxWidth, $size, $index === 0) as $part) {
                     $lines[] = [$part, $index === 0];
                 }
             }
@@ -657,7 +706,7 @@ final class LetterheadPdf
         }
         if ($this->addressOverflow) {
             // Außerhalb des Fensters: erkennbarer Hinweis statt stillschweigend abgeschnittener Anschrift.
-            $this->pdf->text($x, self::top(93.5), 6.5, 'Hinweis: Die Anschrift passt nicht vollständig in das Anschriftfeld (' . count($lines) . ' Zeilen). Bitte prüfen.', true, self::WARNING);
+            $this->pdf->text($x, self::top(93.5), 7, 'Hinweis: Die Anschrift passt nicht vollständig in das Anschriftfeld (' . count($lines) . ' Zeilen). Bitte prüfen.', true, self::WARNING);
         }
     }
 
@@ -669,11 +718,17 @@ final class LetterheadPdf
      */
     private function infoBlock(float $x, float $right, float $topBaseline, array $meta, float $labelWidth): float
     {
+        // Beschriftungsspalte nach der längsten Beschriftung (mindestens 22 mm, höchstens die Vorgabe).
+        $longest = 0.0;
+        foreach ($meta as [$label]) {
+            $longest = max($longest, $this->pdf->measure((string) $label, $this->font - 1));
+        }
+        $labelWidth = max(22 * self::MM, min($labelWidth, $longest + 3 * self::MM));
         $y = $topBaseline;
         $pitch = $this->font * 1.3;
         foreach ($meta as [$label, $value]) {
-            $this->pdf->text($x, $y, $this->font - 1, self::fit((string) $label, $labelWidth - 4, $this->font - 1), false, self::MUTED);
-            foreach (self::wrapWidth((string) $value, $right - $x - $labelWidth, $this->font) as $line) {
+            $this->pdf->text($x, $y, $this->font - 1, $this->clip((string) $label, $labelWidth - 4, $this->font - 1), false, self::MUTED);
+            foreach ($this->lines((string) $value, $right - $x - $labelWidth, $this->font) as $line) {
                 $this->pdf->text($x + $labelWidth, $y, $this->font, $line, false, self::TEXT);
                 $y -= $pitch;
             }
@@ -688,60 +743,65 @@ final class LetterheadPdf
         // Firmenname klein als Text (das Logo steht nur auf der ersten Seite; spart Druckfarbe).
         $company = $this->company();
         if (($this->settings['showHeader'] ?? true) && $company !== '') {
-            $this->pdf->text($this->left, self::top(12.5), $this->font, self::fit($company, $this->width() * .4, $this->font, true), true, $this->accent);
+            $this->pdf->text($this->left, self::top(12.5), $this->font, $this->clip($company, $this->width() * .4, $this->font, true), true, $this->accent);
         }
         $reference = trim($this->documentLabel . ($this->reference !== '' ? ' · ' . $this->reference : ''));
         $width = $this->width() * .55;
-        $this->pdf->textRight($this->right, self::top(12.5), $this->font - .5, self::fit($reference, $width, $this->font - .5, true), true, self::TEXT);
+        $this->pdf->textRight($this->right, self::top(12.5), $this->font - .5, $this->clip($reference, $width, $this->font - .5, true), true, self::TEXT);
         if ($this->recipientName !== '') {
-            $this->pdf->textRight($this->right, self::top(16), $this->font - 1, self::fit($this->recipientName, $width, $this->font - 1), false, self::MUTED);
+            $this->pdf->textRight($this->right, self::top(16), $this->font - 1, $this->clip($this->recipientName, $width, $this->font - 1), false, self::MUTED);
         }
         $this->pdf->rule($this->left, self::top(19.5), $this->right, self::top(19.5), .5, self::RULE);
     }
 
+    /** Vom Inhalt freizuhaltende Höhe am Seitenende (Fußzeile, Seitenzahl und Abstand). */
     private function footerHeight(): float
     {
         if (!($this->settings['showFooter'] ?? true)) {
-            return 12 * self::MM;
+            return 15 * self::MM;
         }
-        return $this->footerMode === 'full' ? 25 * self::MM : 15 * self::MM;
+        return $this->footerMode === 'full' ? 29 * self::MM : 19 * self::MM;
     }
 
     /** Fußzeile und Seitenzahl; wird bei der Ausgabe je Seite gezeichnet. */
     private function finishPage(int $page, int $total): void
     {
         $s = $this->settings;
-        $size = 6.5;
+        $size = self::FOOTER_SIZE;
         $pageText = $total > 1 ? 'Seite ' . $page . ' von ' . $total : '';
         if (!($s['showFooter'] ?? true)) {
             if ($pageText !== '') {
-                $this->pdf->textRight($this->right, 8 * self::MM, $size + .5, $pageText, false, self::MUTED);
+                $this->pdf->textRight($this->right, 9 * self::MM, $size, $pageText, false, self::MUTED);
             }
             return;
         }
         $footerText = trim((string) ($s['footerText'] ?? ''));
         if ($this->footerMode === 'contact') {
             // Technische Nachweise: nur Unternehmen und Kontakt in einer Zeile.
-            $ruleY = 13.5 * self::MM;
+            $ruleY = 14 * self::MM;
             $this->pdf->rule($this->left, $ruleY, $this->right, $ruleY, .4, self::RULE);
             $parts = array_values(array_filter([
                 $this->company(), trim($this->street() . ', ' . $this->city(), ', '),
                 ($s['phone'] ?? '') !== '' ? 'Tel. ' . $s['phone'] : '', (string) ($s['email'] ?? ''), (string) ($s['website'] ?? ''),
             ], static fn ($value): bool => trim((string) $value) !== ''));
-            $available = $this->width() - ($pageText !== '' ? SimplePdf::width($pageText, $size + .5) + 12 : 0);
-            $line = self::fit(implode('  ·  ', $parts), $available, $size);
-            $this->pdf->text($this->left, $ruleY - 9, $size, $line, false, self::MUTED);
+            $available = $this->width() - ($pageText !== '' ? $this->pdf->measure($pageText, $size) + 12 : 0);
+            $text = implode('  ·  ', $parts);
+            $lineSize = $size;
+            while ($lineSize > 6.5 && $this->pdf->measure($text, $lineSize) > $available) {
+                $lineSize -= .25;
+            }
+            $this->pdf->text($this->left, $ruleY - 10, $lineSize, $this->clip($text, $available, $lineSize), false, self::MUTED);
             if ($pageText !== '') {
-                $this->pdf->textRight($this->right, $ruleY - 9, $size + .5, $pageText, false, self::MUTED);
+                $this->pdf->textRight($this->right, $ruleY - 10, $size, $pageText, false, self::MUTED);
             }
             if ($footerText !== '') {
-                $this->pdf->text($this->left, $ruleY - 18, $size - .5, self::fit($footerText, $this->width(), $size - .5), false, self::FAINT);
+                $this->pdf->text($this->left, $ruleY - 20, $size - .5, $this->clip($footerText, $this->width(), $size - .5), false, self::FAINT);
             }
             return;
         }
         $ruleY = 22 * self::MM;
         if ($pageText !== '') {
-            $this->pdf->textRight($this->right, $ruleY + 6, $size + .5, $pageText, false, self::MUTED);
+            $this->pdf->textRight($this->right, $ruleY + 6, $size, $pageText, false, self::MUTED);
         }
         $this->pdf->rule($this->left, $ruleY, $this->right, $ruleY, .4, self::RULE);
         $columns = [
@@ -754,22 +814,40 @@ final class LetterheadPdf
             [(string) ($s['bankName'] ?? ''), ($s['iban'] ?? '') !== '' ? 'IBAN ' . $s['iban'] : '', ($s['bic'] ?? '') !== '' ? 'BIC ' . $s['bic'] : ''],
         ];
         $columns = array_values(array_filter(array_map(
-            static fn (array $lines): array => array_values(array_filter($lines, static fn ($value): bool => trim((string) $value) !== '')),
+            static fn (array $lines): array => array_slice(array_values(array_filter($lines, static fn ($value): bool => trim((string) $value) !== '')), 0, 4),
             $columns,
         ), static fn (array $lines): bool => $lines !== []));
         if ($columns !== []) {
-            $width = $this->width() / count($columns);
-            foreach ($columns as $index => $lines) {
-                $y = $ruleY - 9;
-                foreach (array_slice($lines, 0, 4) as $lineIndex => $line) {
-                    $bold = $index === 0 && $lineIndex === 0;
-                    $this->pdf->text($this->left + $index * $width, $y, $size, self::fit((string) $line, $width - 6, $size, $bold), $bold, $bold ? self::TEXT : self::MUTED);
-                    $y -= 8.2;
+            // Spalten nach tatsächlicher Textbreite: Angaben wie die IBAN bleiben vollständig. Reicht der
+            // Platz nicht, wird die Schrift bis 6,5 pt verkleinert und erst dann gekürzt.
+            $gap = 4 * self::MM;
+            do {
+                $natural = [];
+                foreach ($columns as $index => $lines) {
+                    $natural[$index] = max(array_map(fn (string $line, int $lineIndex): float => $this->pdf->measure($line, $size, $index === 0 && $lineIndex === 0), $lines, array_keys($lines)));
                 }
+                $needed = array_sum($natural) + $gap * (count($columns) - 1);
+                if ($needed <= $this->width() || $size <= 6.5) {
+                    break;
+                }
+                $size -= .25;
+            } while (true);
+            $scale = $needed > $this->width() ? ($this->width() - $gap * (count($columns) - 1)) / array_sum($natural) : 1.0;
+            $spacing = count($columns) > 1 ? max($gap, ($this->width() - array_sum($natural) * $scale) / (count($columns) - 1)) : 0;
+            $x = $this->left;
+            foreach ($columns as $index => $lines) {
+                $width = $natural[$index] * $scale;
+                $y = $ruleY - 10;
+                foreach ($lines as $lineIndex => $line) {
+                    $bold = $index === 0 && $lineIndex === 0;
+                    $this->pdf->text($x, $y, $size, $this->clip((string) $line, $width + 1, $size, $bold), $bold, $bold ? self::TEXT : self::MUTED);
+                    $y -= $size * 1.22;
+                }
+                $x += $width + $spacing;
             }
         }
         if ($footerText !== '') {
-            $this->pdf->text($this->left, 5.5 * self::MM, $size - .5, self::fit($footerText, $this->width(), $size - .5), false, self::FAINT);
+            $this->pdf->text($this->left, 5.5 * self::MM, self::FOOTER_SIZE - .5, $this->clip($footerText, $this->width(), self::FOOTER_SIZE - .5), false, self::FAINT);
         }
     }
 
@@ -800,8 +878,8 @@ final class LetterheadPdf
             $indent = $index === 1 ? min((int) ($row['indent'] ?? 0), 4) * 7 : 0;
             $available = $column['width'] - $this->padding($index, count($columns)) - $indent;
             $wrapped[$index] = isset($column['wrap'])
-                ? (self::wrapWidth($value, $available, $this->font, $bold) ?: [''])
-                : [self::fit($value, $available, $this->font, $bold)];
+                ? ($this->lines($value, $available, $this->font, $bold) ?: [''])
+                : [$this->clip($value, $available, $this->font, $bold)];
         }
         return $wrapped;
     }
@@ -861,10 +939,10 @@ final class LetterheadPdf
     private function logoData(): ?string
     {
         $logo = $this->settings['logoData'] ?? null;
-        if (!is_string($logo) || !str_starts_with($logo, 'data:image/jpeg;base64,')) {
+        if (!is_string($logo) || preg_match('#^data:image/(?:jpeg|png);base64,#', $logo, $prefix) !== 1) {
             return null;
         }
-        $data = base64_decode(substr($logo, 23), true);
+        $data = base64_decode(substr($logo, strlen($prefix[0])), true);
         return $data === false || $data === '' ? null : $data;
     }
 
@@ -886,13 +964,14 @@ final class LetterheadPdf
     // --- Text -----------------------------------------------------------------------------------------
 
     /**
-     * Umbruch nach tatsächlicher Breite (Helvetica-Metriken). Beträge und Prozentangaben bleiben mit
+     * Umbruch nach tatsächlicher Breite (Schriftmetriken; ohne Angabe Helvetica). Beträge und Prozentangaben bleiben mit
      * ihrem Zeichen zusammen; überlange Wörter werden hart getrennt. Leerzeilen bleiben erhalten.
      *
      * @return list<string>
      */
-    public static function wrapWidth(string $text, float $width, float $size, bool $bold = false): array
+    public static function wrapWidth(string $text, float $width, float $size, bool $bold = false, ?PdfFont $font = null): array
     {
+        $measure = self::measurer($font);
         $text = trim(str_replace(["\r\n", "\r"], "\n", $text));
         if ($text === '') {
             return [];
@@ -909,7 +988,7 @@ final class LetterheadPdf
             $current = '';
             foreach (preg_split('/ +/', $paragraph) ?: [] as $word) {
                 $candidate = $current === '' ? $word : $current . ' ' . $word;
-                if (SimplePdf::width($candidate, $size, $bold) <= $width) {
+                if ($measure($candidate, $size, $bold) <= $width) {
                     $current = $candidate;
                     continue;
                 }
@@ -917,9 +996,9 @@ final class LetterheadPdf
                     $lines[] = $current;
                 }
                 // Überlanges Wort zeichenweise aufteilen.
-                while (SimplePdf::width($word, $size, $bold) > $width && mb_strlen($word) > 1) {
+                while ($measure($word, $size, $bold) > $width && mb_strlen($word) > 1) {
                     $cut = mb_strlen($word) - 1;
-                    while ($cut > 1 && SimplePdf::width(mb_substr($word, 0, $cut), $size, $bold) > $width) {
+                    while ($cut > 1 && $measure(mb_substr($word, 0, $cut), $size, $bold) > $width) {
                         $cut--;
                     }
                     $lines[] = mb_substr($word, 0, $cut);
@@ -935,16 +1014,41 @@ final class LetterheadPdf
     }
 
     /** Kürzt einen Text mit „…“ auf die verfügbare Breite. */
-    public static function fit(string $text, float $width, float $size, bool $bold = false): string
+    public static function fit(string $text, float $width, float $size, bool $bold = false, ?PdfFont $font = null): string
     {
-        if ($width <= 0 || SimplePdf::width($text, $size, $bold) <= $width) {
+        $measure = self::measurer($font);
+        if ($width <= 0 || $measure($text, $size, $bold) <= $width) {
             return $text;
         }
         $length = mb_strlen($text);
-        while ($length > 1 && SimplePdf::width(rtrim(mb_substr($text, 0, $length)) . '…', $size, $bold) > $width) {
+        while ($length > 1 && $measure(rtrim(mb_substr($text, 0, $length)) . '…', $size, $bold) > $width) {
             $length--;
         }
         return rtrim(mb_substr($text, 0, $length)) . '…';
+    }
+
+    /**
+     * Umbruch in der Schrift dieses Dokuments (siehe wrapWidth()).
+     *
+     * @return list<string>
+     */
+    public function lines(string $text, float $width, float $size, bool $bold = false): array
+    {
+        return self::wrapWidth($text, $width, $size, $bold, $this->pdf->font());
+    }
+
+    /** Kürzen in der Schrift dieses Dokuments (siehe fit()). */
+    public function clip(string $text, float $width, float $size, bool $bold = false): string
+    {
+        return self::fit($text, $width, $size, $bold, $this->pdf->font());
+    }
+
+    /** @return callable(string,float,bool):float Breitenmessung in der angegebenen Schrift (Standard: Helvetica) */
+    private static function measurer(?PdfFont $font): callable
+    {
+        return $font === null
+            ? static fn (string $text, float $size, bool $bold): float => SimplePdf::width($text, $size, $bold)
+            : static fn (string $text, float $size, bool $bold): float => $font->width(SimplePdf::encode($text), $size, $bold);
     }
 
     /**

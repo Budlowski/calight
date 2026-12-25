@@ -72,24 +72,45 @@ final readonly class OfferPdfService
   // Positionstabelle: Spalten in mm relativ zum Satzspiegel der Vorlage.
   $font=$pdf->fontSize();$left=$pdf->left();$right=$pdf->right();$mm=LetterheadPdf::MM;$muted=$pdf->mutedColor();$text=$pdf->textColor();
   $numberWidth=15*$mm;$totalRight=$right;$priceRight=$right-24*$mm;$quantityRight=$right-49*$mm;$textLeft=$left+$numberWidth;$textRight=$quantityRight-26*$mm;
-  $pitch=$font*1.3;
+  $pitch=$font*1.28;
   $tableHeader=function()use($pdf,$font,$left,$right,$textLeft,$quantityRight,$priceRight,$totalRight,$muted):void{
-   $size=$font-.8;$y=$pdf->y();$p=$pdf->pdf();
+   $size=$pdf->headerSize();$y=$pdf->y();$p=$pdf->pdf();
    $p->text($left,$y,$size,'Pos.',true,$muted);$p->text($textLeft,$y,$size,'Bezeichnung',true,$muted);
    $p->textRight($quantityRight,$y,$size,'Menge',true,$muted);$p->textRight($priceRight,$y,$size,'Einzelpreis',true,$muted);$p->textRight($totalRight,$y,$size,'Gesamt',true,$muted);
-   $pdf->down(4.5);$p->rule($left,$pdf->y(),$right,$pdf->y(),.8,$pdf->accent());$pdf->down($font*.74+5);
+   $pdf->down(4);$p->rule($left,$pdf->y(),$right,$pdf->y(),.8,$pdf->accent());$pdf->down($font*.74+4.5);
   };
   $pdf->ensure(60);$pdf->down(6);$tableHeader();$pdf->repeatOnNewPage($tableHeader);
-  $separator=function()use($pdf,$font):void{$pdf->down($font*.28+3.8-$font*1.3);$pdf->separator();$pdf->down($font*.74+4.2);};
+  $separator=function()use($pdf,$font,$pitch):void{$pdf->down($font*.28+3.4-$pitch);$pdf->separator();$pdf->down($font*.74+3.6);};
   $hasSpecial=false;$rows=$this->rows($offer['nodes'],[],(bool)($settings['showEmptyTitles']??false));
+
+  // Summenblock (unabhängig von der Ausgabe der Positionen berechnet).
+  $tax=(new DocumentTaxCalculator())->calculate((string)($offer['calculation']['netTotal']??'0.00'),(string)($settings['taxMode']??'standard'),(string)($settings['vatRate']??'19.00'),(string)($settings['taxNote']??''));
+  $adjustment=is_array($offer['offerAdjustment']??null)?$offer['offerAdjustment']:['type'=>'none'];$hasAdjustment=($adjustment['type']??'none')!=='none';
+  $totals=[];
+  if($hasAdjustment){
+   $adjustmentLabel=trim((string)($adjustment['label']??''));
+   if($adjustmentLabel==='')$adjustmentLabel=($adjustment['type']==='discount'?'Rabatt':'Aufschlag').(($adjustment['mode']??'percentage')==='percentage'?' '.$numbers->percent((string)($adjustment['value']??'0')):'');
+   $totals[]=['Zwischensumme netto',$numbers->money((string)($offer['calculation']['subtotalNet']??'0.00'))];
+   $totals[]=[$adjustmentLabel,$numbers->money((string)($offer['calculation']['adjustmentSigned']??'0.00'))];
+  }
+  $totals[]=[$hasAdjustment?$documentLabel.' netto':'Summe netto',$numbers->money($tax['net']),$hasAdjustment?'subtotal':'normal'];
+  if($tax['mode']==='standard')$totals[]=['Umsatzsteuer '.$numbers->percent($tax['rate']),$numbers->money($tax['tax'])];
+  $totals[]=['Gesamtbetrag',$numbers->money($tax['gross']),'total'];
+  // Titelübersicht erst ab zwei Zeilen: Mit nur einem Titel entspräche sie der Angebotssumme und kostete eine Seite.
+  $summaryRows=$this->titleSummary($offer['nodes']);$showSummary=($settings['showTitleSummary']??true)&&count($summaryRows)>1;
+  // Die letzte Position bleibt mit dem Summenblock zusammen (kein Summenblock allein auf einer Folgeseite),
+  // sofern keine Titelübersicht dazwischen steht.
+  $lastContent=-1;$willHaveSpecial=false;
+  foreach($rows as $index=>$row){if($row['kind']!=='subtotal')$lastContent=$index;$willHaveSpecial=$willHaveSpecial||($row['kind']==='title'&&$row['excluded'])||($row['kind']==='position'&&$row['special']);}
+  $tail=$showSummary?0.0:$pdf->totalsHeight($totals)+6+($willHaveSpecial?$pitch*2+4:0);
   foreach($rows as $index=>$row){
    $next=$rows[$index+1]??null;$depth=min((int)($row['depth']??0),3)*7;$p=$pdf->pdf();
    if($row['kind']==='title'){
     if($row['excluded'])$hasSpecial=true;
     $badge=$row['titleType']==='bedarf'?'[Bedarf] ':($row['titleType']==='alternative'?'[Alternative] ':'');
     $size=$font+1;$color=$row['excluded']?$muted:$text;
-    $lines=LetterheadPdf::wrapWidth($badge.$row['text'],$totalRight-$textLeft-$depth,$size,true);
-    $description=LetterheadPdf::wrapWidth($row['description'],$totalRight-$textLeft-$depth,$font-.5);
+    $lines=$pdf->lines($badge.$row['text'],$totalRight-$textLeft-$depth,$size,true);
+    $description=$pdf->lines($row['description'],$totalRight-$textLeft-$depth,$font-.5);
     // Titel mit Beschreibung und der ersten Position zusammenhalten.
     $pdf->ensure(8+count($lines)*$size*1.25+count($description)*$pitch+($row['excluded']?$pitch:0)+($next!==null?$pitch*2+8:0));
     if($index>0)$pdf->down(8);
@@ -101,7 +122,7 @@ final readonly class OfferPdfService
     continue;
    }
    if($row['kind']==='text'){
-    $titleLines=LetterheadPdf::wrapWidth($row['title'],$totalRight-$textLeft-$depth,$font+.5,true);$textLines=LetterheadPdf::wrapWidth($row['text'],$totalRight-$textLeft-$depth,$font);
+    $titleLines=$pdf->lines($row['title'],$totalRight-$textLeft-$depth,$font+.5,true);$textLines=$pdf->lines($row['text'],$totalRight-$textLeft-$depth,$font);
     $pdf->ensure(min(6+count($titleLines)*$pitch+count($textLines)*$pitch,60));$pdf->down(2);
     foreach($titleLines as $line){$pdf->ensure($pitch);$p->text($textLeft+$depth,$pdf->y(),$font+.5,$line,true,$text);$pdf->down($pitch);}
     foreach($textLines as $line){$pdf->ensure($pitch);$p->text($textLeft+$depth,$pdf->y(),$font,$line,false,$text);$pdf->down($pitch);}
@@ -110,22 +131,23 @@ final readonly class OfferPdfService
    }
    if($row['kind']==='subtotal'){
     $different=$row['calculatedTotal']!==$row['total'];$labelRight=$priceRight-4;
-    $pdf->ensure(($different?$pitch:0)+$pitch+14+(($next['kind']??null)==='subtotal'?$pitch+14:0));
-    if($different){$p->textRight($labelRight,$pdf->y(),$font,LetterheadPdf::fit('Rechnerischer Titelwert '.$row['label'],$labelRight-$textLeft,$font),false,$muted);$p->textRight($totalRight,$pdf->y(),$font,$numbers->money($row['calculatedTotal']),false,$muted);$pdf->down($pitch+2);}
+    $pdf->ensure(($different?$pitch:0)+$pitch+14+(($next['kind']??null)==='subtotal'?$pitch+14:0)+($index>$lastContent?$tail:0));
+    if($different){$p->textRight($labelRight,$pdf->y(),$font,$pdf->clip('Rechnerischer Titelwert '.$row['label'],$labelRight-$textLeft,$font),false,$muted);$p->textRight($totalRight,$pdf->y(),$font,$numbers->money($row['calculatedTotal']),false,$muted);$pdf->down($pitch+2);}
     $p->rule($quantityRight-10*$mm,$pdf->y()+$font+2.5,$totalRight,$pdf->y()+$font+2.5,.6,$muted);
-    $p->textRight($labelRight,$pdf->y(),$font,LetterheadPdf::fit('Summe '.$row['label'].($different?' (enthalten)':''),$labelRight-$textLeft,$font,true),true,$text);
+    $p->textRight($labelRight,$pdf->y(),$font,$pdf->clip('Summe '.$row['label'].($different?' (enthalten)':''),$labelRight-$textLeft,$font,true),true,$text);
     $p->textRight($totalRight,$pdf->y(),$font,$numbers->money($row['total']),true,$text);
     $pdf->down($pitch+12);
     continue;
    }
    $hasSpecial=$hasSpecial||$row['special'];
    $badge=!$row['inheritedExcluded']?($row['positionType']==='bedarf'?'[Bedarf] ':($row['positionType']==='alternative'?'[Alternative] ':'')):'';
-   $short=LetterheadPdf::wrapWidth($badge.$row['text'],$textRight-$textLeft-$depth,$font,true);
-   $description=LetterheadPdf::wrapWidth($row['longText'],$totalRight-$textLeft-$depth,$font-.5);
-   $trailing=LetterheadPdf::wrapWidth($row['trailingText'],$totalRight-$textLeft-$depth,$font-.5);
+   $short=$pdf->lines($badge.$row['text'],$textRight-$textLeft-$depth,$font,true);
+   $description=$pdf->lines($row['longText'],$totalRight-$textLeft-$depth,$font-.5);
+   $trailing=$pdf->lines($row['trailingText'],$totalRight-$textLeft-$depth,$font-.5);
    $height=count($short)*$pitch+(count($description)+count($trailing))*$pitch+8;
    if(($next['kind']??null)==='subtotal')$height+=$pitch+14;
    // Normale Positionen zusammenhalten; sehr lange Langtexte zeilenweise umbrechen.
+   if($index===$lastContent&&$height+$tail<=$pdf->contentHeight()-40)$height+=$tail;
    $pdf->ensure(min($height,$pdf->contentHeight()-40));
    $color=$row['special']?$muted:$text;$baseline=$pdf->y();
    $p->text($left,$baseline,$font,$row['number'],false,$muted);
@@ -141,33 +163,20 @@ final readonly class OfferPdfService
   $pdf->repeatOnNewPage(null);
   if($hasSpecial){$pdf->down(4);$pdf->paragraph('Hinweis: Bedarfs- und Alternativinhalte sind nicht Bestandteil der Angebots- und Titelsummen.',$font,true,$muted);}
 
-  $summaryRows=$this->titleSummary($offer['nodes']);
-  if(($settings['showTitleSummary']??true)&&$summaryRows!==[]){
+  if($showSummary){
    $pdf->newPage();
    $pdf->section('Titelübersicht',30);
    $pdf->table([['label'=>'Titel','width'=>40],['label'=>'Bezeichnung','width'=>360,'wrap'=>75],['label'=>'Summe netto','width'=>105,'align'=>'right']],
     array_map(static fn(array $summary):array=>['cells'=>[$summary['number'],$summary['name'],$numbers->money($summary['total'])]],$summaryRows));
   }
 
-  $tax=(new DocumentTaxCalculator())->calculate((string)($offer['calculation']['netTotal']??'0.00'),(string)($settings['taxMode']??'standard'),(string)($settings['vatRate']??'19.00'),(string)($settings['taxNote']??''));
-  $adjustment=is_array($offer['offerAdjustment']??null)?$offer['offerAdjustment']:['type'=>'none'];$hasAdjustment=($adjustment['type']??'none')!=='none';
-  $totals=[];
-  if($hasAdjustment){
-   $adjustmentLabel=trim((string)($adjustment['label']??''));
-   if($adjustmentLabel==='')$adjustmentLabel=($adjustment['type']==='discount'?'Rabatt':'Aufschlag').(($adjustment['mode']??'percentage')==='percentage'?' '.$numbers->percent((string)($adjustment['value']??'0')):'');
-   $totals[]=['Zwischensumme netto',$numbers->money((string)($offer['calculation']['subtotalNet']??'0.00'))];
-   $totals[]=[$adjustmentLabel,$numbers->money((string)($offer['calculation']['adjustmentSigned']??'0.00'))];
-  }
-  $totals[]=[$hasAdjustment?$documentLabel.' netto':'Summe netto',$numbers->money($tax['net']),$hasAdjustment?'subtotal':'normal'];
-  if($tax['mode']==='standard')$totals[]=['Umsatzsteuer '.$numbers->percent($tax['rate']),$numbers->money($tax['tax'])];
-  $totals[]=['Gesamtbetrag',$numbers->money($tax['gross']),'total'];
   $pdf->down(6);$pdf->totals($totals);
   if($tax['note']!=='')$pdf->paragraph($tax['note'],$font,false,$muted);
 
   $validityLabel=$documentLabel.'sgültigkeit';
   $blocks=array_values(array_filter([$validityLabel.': '.$terms['validityLabel'],$terms['paymentTerms'],$terms['additionalTerms'],$terms['closingText']],static fn(string $block):bool=>trim($block)!==''&&!str_ends_with($block,': ')));
-  $lineCount=array_sum(array_map(static fn(string $block):int=>count(LetterheadPdf::wrapWidth($block,$right-$left,$font+1)),$blocks));
-  $blockHeight=$lineCount*($font+1)*1.36+count($blocks)*6+10;
+  $lineCount=array_sum(array_map(static fn(string $block):int=>count($pdf->lines($block,$right-$left,$font+1)),$blocks));
+  $blockHeight=$lineCount*($font+1)*1.34+count($blocks)*6+10;
   // Bedingungen möglichst zusammenhalten, ohne übermäßige Leerflächen bei sehr langen Texten.
   if($blocks!==[]&&$blockHeight<=$pdf->contentHeight()*.6)$pdf->ensure($blockHeight);
   if($blocks!==[])$pdf->down(4);
