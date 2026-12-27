@@ -275,6 +275,50 @@ final class PdfLayoutTest extends TestCase
         $this->assertSame(null, PdfSampleDocument::kind('rechnung'));
     }
 
+    /** 5.7.1.2: kurze Titelgruppen werden nie getrennt (Titel, Positionen und Titelsumme auf einer Seite). */
+    public function testShortTitleGroupsStayTogether(): void
+    {
+        $columns = [['label' => 'Pos.', 'width' => 40], ['label' => 'Leistung', 'width' => 360, 'wrap' => 1], ['label' => 'Gesamt', 'width' => 100, 'align' => 'right']];
+        $splits = 0;
+        for ($filler = 10; $filler <= 34; $filler++) {
+            $pdf = new LetterheadPdf(self::COMPANY, null, 'measurement_priced');
+            $pdf->begin('Aufmaßnachweis', 'Test', ['Kunde'], [['Aufmaßnummer', 'AM-1']]);
+            $rows = array_map(static fn (int $index): array => ['cells' => ['1.' . $index, 'Füllposition ' . $index, '1,00 €']], range(1, $filler));
+            $rows[] = ['cells' => ['3', 'Unterverteilung'], 'bold' => true];
+            $rows[] = ['cells' => ['3.01', 'Gruppenposition A', '10,00 €'], 'indent' => 1];
+            $rows[] = ['cells' => ['3.02', 'Gruppenposition B', '20,00 €'], 'indent' => 1];
+            $rows[] = ['cells' => ['', 'Summe 3 Unterverteilung', '30,00 €'], 'bold' => true, 'indent' => 1];
+            $pdf->table($columns, $rows);
+            $output = $pdf->output();
+            $page = static function (string $text) use ($output): int {
+                $position = strpos($output, '(' . SimplePdf::encode($text) . ') Tj');
+                if ($position === false) {
+                    throw new \RuntimeException('Text nicht gefunden: ' . $text);
+                }
+                $follow = strpos($output, '(' . SimplePdf::encode('Aufmaßnachweis · AM-1') . ') Tj');
+                return $follow === false || $position < $follow ? 1 : 2;
+            };
+            $this->assertSame($page('Unterverteilung'), $page('Summe 3 Unterverteilung'), 'Titelgruppe zusammen bei ' . $filler . ' Füllzeilen.');
+            $this->assertSame($page('Gruppenposition A'), $page('Gruppenposition B'), 'Positionen zusammen bei ' . $filler . ' Füllzeilen.');
+            $splits += $page('Unterverteilung') === 2 && $page('Füllposition ' . $filler) === 1 ? 1 : 0;
+        }
+        $this->assertTrue($splits > 0, 'Mindestens ein Fall, in dem die Gruppe geschlossen auf die Folgeseite wechselt.');
+    }
+
+    /** 5.7.1.2: Kurztext hervorgehoben, Langtext regulär und etwas kleiner. */
+    public function testShortAndLongTextHierarchy(): void
+    {
+        $pdf = new LetterheadPdf(self::COMPANY, null, 'offer');
+        $pdf->begin('Angebot', 'Test', ['Kunde'], []);
+        $pdf->table([['label' => 'Pos.', 'width' => 40], ['label' => 'Bezeichnung', 'width' => 360, 'wrap' => 1], ['label' => 'Gesamt', 'width' => 100, 'align' => 'right']], [
+            ['cells' => ['1.01', 'Kurztext der Position', '10,00 €'], 'strong' => true, 'detail' => 'Ausführliche Leistungsbeschreibung'],
+        ]);
+        $output = $pdf->output();
+        $this->assertSame(1, preg_match('/\/F2 9 Tf [^\n]*\(Kurztext der Position\) Tj/', $output), 'Kurztext fett.');
+        $this->assertSame(1, preg_match('/\/F1 8\.5 Tf [^\n]*\(' . preg_quote(SimplePdf::encode('Ausführliche Leistungsbeschreibung'), '/') . '\) Tj/', $output), 'Langtext regulär, 8,5 pt.');
+        $this->assertSame(1, preg_match('/\/F1 9 Tf [^\n]*\(10,00 \x80\) Tj/', $output), 'Beträge regulär.');
+    }
+
     /** @param list<string> $recipient */
     private function classic(array $recipient): LetterheadPdf
     {

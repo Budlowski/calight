@@ -147,7 +147,8 @@ final readonly class MeasurementPdfService
             if ($rows === []) {
                 continue;
             }
-            $pdf->section((string) $source['label']);
+            // Kurze Abschnitte vollständig zusammenhalten, lange mit Kopf und ersten Zeilen.
+            $pdf->section((string) $source['label'], $pdf->tableKeep($columns, $rows));
             $pdf->table($columns, $rows);
         }
 
@@ -218,7 +219,8 @@ final readonly class MeasurementPdfService
             if ($rows === []) {
                 continue;
             }
-            $pdf->section((string) $source['label']);
+            // Kurze Abschnitte vollständig zusammenhalten, lange mit Kopf und ersten Zeilen.
+            $pdf->section((string) $source['label'], $pdf->tableKeep($columns, $rows));
             $pdf->table($columns, $rows);
         }
 

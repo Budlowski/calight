@@ -10,6 +10,7 @@ use App\Application\DocumentArchive;
 use App\Application\DocumentSettingsService;
 use App\Application\MeasurementPdfService;
 use App\Application\OfferPdfService;
+use App\Infrastructure\Pdf\SimplePdf;
 use App\Application\PdfTemplates;
 use App\Application\WorkReportPdfService;
 use App\Domain\Calculation\PriceCalculator;
@@ -92,6 +93,24 @@ final class PdfTemplateTest extends TestCase
                 $this->assertTrue(!str_contains($document, 'costPrice') && !str_contains($document, 'markupPercent') && !str_contains($document, 'Kostenpreis'), $label);
             }
             $this->assertTrue(str_contains($offers->render($offer), ' 544.25 m '), 'Angebot standardmäßig Klassisch (Falzmarke).');
+
+            // 5.7.1.2: Firmenname nach einer Grußformel, ohne Doppelung; Titelübersicht erst ab zwei Titeln.
+            $settings = new DocumentSettingsService($repository);
+            $count = static fn (string $pdf): int => substr_count($pdf, '(Signatur Elektro) Tj');
+            $settings->save(['companyName' => 'Signatur Elektro', 'legalForm' => '', 'closingText' => 'Wir freuen uns auf Ihren Auftrag.']);
+            $plain = $count($offers->render($offer));
+            $settings->save(['closingText' => "Wir freuen uns auf Ihren Auftrag.\n\nMit freundlichen Grüßen"]);
+            $this->assertSame($plain + 1, $count($offers->render($offer)), 'Firmenname als Unterzeichner nach der Grußformel.');
+            $settings->save(['closingText' => "Mit freundlichen Grüßen\nSignatur Elektro"]);
+            $this->assertSame($plain + 1, $count($offers->render($offer)), 'Kein doppelter Firmenname, wenn der Schlusstext ihn enthält.');
+            $title = static fn (string $name, array $children): array => ['id' => Uuid::v4(), 'type' => 'title', 'name' => $name, 'description' => '', 'children' => $children];
+            $position = $offer['nodes'][0];
+            $overview = SimplePdf::encode('Titelübersicht');
+            $this->assertTrue(!str_contains($offers->render(['nodes' => [$title('Einziger Titel', [$position])]] + $offer), $overview), 'Ein Titel: keine redundante Übersicht.');
+            $two = $offers->render(['nodes' => [$title('Titel Eins', [$position]), $title('Titel Zwei', [['id' => Uuid::v4()] + $position])]] + $offer);
+            $this->assertTrue(str_contains($two, $overview) && str_contains($two, 'Titel Zwei'), 'Mehrere Titel: Titelübersicht mit Nettosummen.');
+            $settings->save(['showTitleSummary' => false]);
+            $this->assertTrue(!str_contains($offers->render(['nodes' => [$title('Titel Eins', [$position]), $title('Titel Zwei', [['id' => Uuid::v4()] + $position])]] + $offer), $overview), 'Exportoption ohne Titelübersicht bleibt wirksam.');
         });
     }
 

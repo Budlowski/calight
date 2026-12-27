@@ -103,6 +103,18 @@ final readonly class OfferPdfService
   $lastContent=-1;$willHaveSpecial=false;
   foreach($rows as $index=>$row){if($row['kind']!=='subtotal')$lastContent=$index;$willHaveSpecial=$willHaveSpecial||($row['kind']==='title'&&$row['excluded'])||($row['kind']==='position'&&$row['special']);}
   $tail=$showSummary?0.0:$pdf->totalsHeight($totals)+6+($willHaveSpecial?$pitch*2+4:0);
+  // Geschätzte Höhe je Zeile (wie unten gezeichnet) für das Zusammenhalten kurzer Titel.
+  $heights=[];
+  foreach($rows as $index=>$row){
+   $depth=min((int)($row['depth']??0),3)*7;$width=$totalRight-$textLeft-$depth;
+   $heights[$index]=match($row['kind']){
+    'title'=>8+count($pdf->lines($row['text'],$width,$font+1,true))*($font+1)*1.25+count($pdf->lines($row['description'],$width,$font-.5))*$pitch+($row['excluded']?$pitch:0)+3,
+    'text'=>8+(count($pdf->lines($row['title'],$width,$font+.5,true))+count($pdf->lines($row['text'],$width,$font)))*$pitch,
+    'subtotal'=>($row['calculatedTotal']!==$row['total']?$pitch+2:0)+$pitch+12,
+    default=>(count($pdf->lines($row['text'],$textRight-$textLeft-$depth,$font,true))+count($pdf->lines($row['longText'],$width,$font-.5))+count($pdf->lines($row['trailingText'],$width,$font-.5))-1)*$pitch+($row['longText']!==''||$row['trailingText']!==''?2.5:0)+$font*1.02+7,
+   };
+  }
+  $keepLimit=$pdf->contentHeight()*.45;
   foreach($rows as $index=>$row){
    $next=$rows[$index+1]??null;$depth=min((int)($row['depth']??0),3)*7;$p=$pdf->pdf();
    if($row['kind']==='title'){
@@ -111,8 +123,14 @@ final readonly class OfferPdfService
     $size=$font+1;$color=$row['excluded']?$muted:$text;
     $lines=$pdf->lines($badge.$row['text'],$totalRight-$textLeft-$depth,$size,true);
     $description=$pdf->lines($row['description'],$totalRight-$textLeft-$depth,$font-.5);
-    // Titel mit Beschreibung und der ersten Position zusammenhalten.
-    $pdf->ensure(8+count($lines)*$size*1.25+count($description)*$pitch+($row['excluded']?$pitch:0)+($next!==null?$pitch*2+8:0));
+    // Kurze Titel vollständig zusammenhalten (bis zum nächsten Titel gleicher oder höherer Ebene, mit
+    // Titelsumme); umfangreiche Titel mindestens mit der ersten Position.
+    $group=0.0;
+    for($following=$index;$following<count($rows);$following++){
+     if($following>$index&&$rows[$following]['kind']==='title'&&(int)$rows[$following]['depth']<=(int)$row['depth'])break;
+     $group+=$heights[$following];
+    }
+    $pdf->ensure($group<=$keepLimit?$group:8+count($lines)*$size*1.25+count($description)*$pitch+($row['excluded']?$pitch:0)+($next!==null?$pitch*2+8:0));
     if($index>0)$pdf->down(8);
     $p->text($left,$pdf->y(),$size,$row['number'],true,$color);
     foreach($lines as $line){$p->text($textLeft+$depth,$pdf->y(),$size,$line,true,$color);$pdf->down($size*1.25);}
@@ -146,6 +164,12 @@ final readonly class OfferPdfService
    $trailing=$pdf->lines($row['trailingText'],$totalRight-$textLeft-$depth,$font-.5);
    $height=count($short)*$pitch+(count($description)+count($trailing))*$pitch+8;
    if(($next['kind']??null)==='subtotal')$height+=$pitch+14;
+   // Keine einzelne Position allein mit der Titelsumme auf der Folgeseite: die vorletzte wandert mit.
+   $afterNext=$rows[$index+2]['kind']??null;
+   if(($next['kind']??null)==='position'&&($afterNext==='subtotal'||$index+1===$lastContent)){
+    $pair=$height+$heights[$index+1]+($afterNext==='subtotal'?$heights[$index+2]:0);
+    if($pair<=$keepLimit)$height=$pair;
+   }
    // Normale Positionen zusammenhalten; sehr lange Langtexte zeilenweise umbrechen.
    if($index===$lastContent&&$height+$tail<=$pdf->contentHeight()-40)$height+=$tail;
    $pdf->ensure(min($height,$pdf->contentHeight()-40));
@@ -155,7 +179,8 @@ final readonly class OfferPdfService
    $p->textRight($quantityRight,$baseline,$font,$numbers->quantity($row['quantity']).' '.$row['unit'],false,$color);
    $p->textRight($priceRight,$baseline,$font,$numbers->money($row['unitPrice']),false,$color);
    $p->textRight($totalRight,$baseline,$font,$numbers->money($row['total']),!$row['special'],$color);
-   if($description!==[]||$trailing!==[])$pdf->down(1.5);
+   // Kurztext fett, Langtext regulär, kleiner und gedämpft mit kleinem Abstand.
+   if($description!==[]||$trailing!==[])$pdf->down(2.5);
    foreach($description as $line){$pdf->ensure($pitch);$p->text($textLeft+$depth,$pdf->y(),$font-.5,$line,false,$muted);$pdf->down($pitch);}
    foreach($trailing as $line){$pdf->ensure($pitch);$p->text($textLeft+$depth,$pdf->y(),$font-.5,$line,false,$muted);$pdf->down($pitch);}
    $separator();
@@ -175,12 +200,17 @@ final readonly class OfferPdfService
 
   $validityLabel=$documentLabel.'sgültigkeit';
   $blocks=array_values(array_filter([$validityLabel.': '.$terms['validityLabel'],$terms['paymentTerms'],$terms['additionalTerms'],$terms['closingText']],static fn(string $block):bool=>trim($block)!==''&&!str_ends_with($block,': ')));
+  // Endet der Schlusstext mit einer Grußformel, folgt der Firmenname als Unterzeichner (kein zweiter Gruß,
+  // keine doppelte Angabe, wenn der Text den Namen bereits enthält).
+  $company=$this->company($settings);
+  $signature=$company!==''&&preg_match('/(gr(ü|ue)(ß|ss)en?|gru(ß|ss))\W*$/iu',trim($terms['closingText']))===1&&!str_contains($terms['closingText'],$company)?$company:'';
   $lineCount=array_sum(array_map(static fn(string $block):int=>count($pdf->lines($block,$right-$left,$font+1)),$blocks));
-  $blockHeight=$lineCount*($font+1)*1.34+count($blocks)*6+10;
+  $blockHeight=$lineCount*($font+1)*1.34+count($blocks)*6+10;if($signature!=='')$blockHeight+=($font+1)*1.34+10;
   // Bedingungen möglichst zusammenhalten, ohne übermäßige Leerflächen bei sehr langen Texten.
   if($blocks!==[]&&$blockHeight<=$pdf->contentHeight()*.6)$pdf->ensure($blockHeight);
   if($blocks!==[])$pdf->down(4);
   foreach($blocks as $block)$pdf->paragraph($block);
+  if($signature!==''){$pdf->down(4);$pdf->paragraph($signature,$font+1,true);}
   return $pdf->output();
  }
  /** @param list<array<string,mixed>> $nodes @param list<int> $prefix @return list<array<string,mixed>> */

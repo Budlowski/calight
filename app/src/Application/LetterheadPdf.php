@@ -217,7 +217,12 @@ final class LetterheadPdf
      * eine fette Summenzeile, wandert die Zeile davor mit (keine Summe ohne zugehörige Position).
      *
      * @param list<array{label:string,width:float,align?:string,wrap?:int}> $columns
-     * @param list<array{cells:list<string>,bold?:bool,muted?:bool,indent?:int}> $rows
+     * Zeilen mit `detail` zeigen unter dem Text der ersten umbrechenden Spalte eine ausführliche
+     * Beschreibung (regulär, etwas kleiner, gedämpft, mit kleinem Abstand); `strong` hebt den Kurztext
+     * dieser Spalte fett hervor. Titelzeilen (fett, mit Nummer in Spalte 1) halten kurze Gruppen bis zum
+     * nächsten Titel gleicher Ebene auf einer Seite zusammen.
+     *
+     * @param list<array{cells:list<string>,bold?:bool,muted?:bool,indent?:int,strong?:bool,detail?:string}> $rows
      */
     public function table(array $columns, array $rows, float $keepLastWith = 0): void
     {
@@ -247,14 +252,30 @@ final class LetterheadPdf
             $keepRest += $this->rowHeight($columns, $rows[$keepFrom], $pitch) + 2 + $size * 1.02 + 7;
             $keepFrom--;
         }
+        $keepLimit = $this->contentHeight() * .45;
         foreach ($rows as $rowIndex => $row) {
-            $wrapped = $this->wrapRow($columns, $row);
+            // Kurze Titelgruppe vollständig auf die nächste Seite, statt sie zu trennen.
+            if ($this->isTitleRow($row)) {
+                $group = 0.0;
+                for ($following = $rowIndex; $following < count($rows); $following++) {
+                    if ($following > $rowIndex && $this->isTitleRow($rows[$following]) && (int) ($rows[$following]['indent'] ?? 0) <= (int) ($row['indent'] ?? 0)) {
+                        break;
+                    }
+                    $group += $this->rowHeight($columns, $rows[$following], $pitch) + 2 + $size * 1.02 + 7;
+                }
+                if ($group <= $keepLimit) {
+                    $this->ensure($group);
+                }
+            }
+            $detailFrom = null;
+            $wrapped = $this->wrapRow($columns, $row, $detailFrom);
             $lines = max(array_map('count', $wrapped));
             $bold = (bool) ($row['bold'] ?? false);
             $indent = min((int) ($row['indent'] ?? 0), 4);
             $color = ($row['muted'] ?? false) ? self::MUTED : self::TEXT;
             $lead = $bold && $rowIndex > 0 ? 2.0 : 0.0;
-            $height = $lead + ($lines - 1) * $pitch + $size * .3 + 3.5;
+            $gap = $detailFrom !== null ? 2.5 : 0.0;
+            $height = $lead + $gap + ($lines - 1) * $pitch + $size * .3 + 3.5;
             if ($height <= $this->contentHeight() - 30) {
                 $rest = $rowIndex === $keepFrom ? $keepRest : ($rowIndex > $keepFrom ? $keepLastWith : 0.0);
                 $tail = $keepLastWith > 0 && $height + $rest <= $this->contentHeight() - 30 ? $rest : 0.0;
@@ -262,17 +283,23 @@ final class LetterheadPdf
                 $this->y -= $lead;
                 $last = $this->y;
                 for ($line = 0; $line < $lines; $line++) {
+                    if ($line === $detailFrom) {
+                        $this->y -= $gap;
+                    }
                     $last = $this->y;
-                    $this->drawRowLine($columns, $wrapped, $line, $bold, $color, $size, $indent);
+                    $this->drawRowLine($columns, $wrapped, $line, $bold, $color, $size, $indent, $row, $detailFrom);
                     $this->y -= $pitch;
                 }
             } else {
                 // Sehr lange Zeilen kontrolliert über Seiten fortsetzen (Kopf wird wiederholt).
                 $last = $this->y;
                 for ($line = 0; $line < $lines; $line++) {
+                    if ($line === $detailFrom) {
+                        $this->y -= $gap;
+                    }
                     $this->ensure($size * .3 + 3.5);
                     $last = $this->y;
-                    $this->drawRowLine($columns, $wrapped, $line, $bold, $color, $size, $indent);
+                    $this->drawRowLine($columns, $wrapped, $line, $bold, $color, $size, $indent, $row, $detailFrom);
                     $this->y -= $pitch;
                 }
             }
@@ -330,6 +357,24 @@ final class LetterheadPdf
             $height += ($row[2] ?? 'normal') === 'total' ? 8 + ($this->font + 2.5) * 1.5 : ($this->font + .5) * 1.6;
         }
         return $height;
+    }
+
+    /**
+     * Platzbedarf, den eine Abschnittsüberschrift für die folgende Tabelle reservieren soll: die ganze Tabelle,
+     * wenn sie kurz ist (höchstens 45 % einer Seite), sonst Kopf und erste Zeilen.
+     *
+     * @param list<array{label:string,width:float,align?:string,wrap?:int}> $columns
+     * @param list<array<string,mixed>> $rows
+     */
+    public function tableKeep(array $columns, array $rows, float $minimum = 40): float
+    {
+        $columns = $this->scaleColumns($columns);
+        $pitch = $this->font * 1.28;
+        $height = $this->headerSize() + 4 + $this->font * .74 + 4.5;
+        foreach ($rows as $row) {
+            $height += $this->rowHeight($columns, $row, $pitch) + 2 + $this->font * 1.02 + 7;
+        }
+        return $height <= $this->contentHeight() * .45 ? max($height, $minimum) : $minimum;
     }
 
     /** Schriftgröße der Tabellenköpfe. */
@@ -869,19 +914,43 @@ final class LetterheadPdf
      * @param array<string,mixed> $row
      * @return list<list<string>>
      */
-    private function wrapRow(array $columns, array $row): array
+    private function wrapRow(array $columns, array $row, ?int &$detailFrom = null): array
     {
         $wrapped = [];
+        $detailFrom = null;
         $bold = (bool) ($row['bold'] ?? false);
+        $textColumn = $this->textColumn($columns);
         foreach ($columns as $index => $column) {
             $value = (string) ($row['cells'][$index] ?? '');
             $indent = $index === 1 ? min((int) ($row['indent'] ?? 0), 4) * 7 : 0;
             $available = $column['width'] - $this->padding($index, count($columns)) - $indent;
+            $strong = $bold || ($index === $textColumn && ($row['strong'] ?? false));
             $wrapped[$index] = isset($column['wrap'])
-                ? ($this->lines($value, $available, $this->font, $bold) ?: [''])
-                : [$this->clip($value, $available, $this->font, $bold)];
+                ? ($this->lines($value, $available, $this->font, $strong) ?: [''])
+                : [$this->clip($value, $available, $this->font, $strong)];
+            if ($index === $textColumn && trim((string) ($row['detail'] ?? '')) !== '') {
+                $detailFrom = count($wrapped[$index]);
+                array_push($wrapped[$index], ...$this->lines((string) $row['detail'], $available, $this->font - .5));
+            }
         }
         return $wrapped;
+    }
+
+    /** @param list<array<string,mixed>> $columns Index der ersten umbrechenden Spalte (Beschreibung) */
+    private function textColumn(array $columns): int
+    {
+        foreach ($columns as $index => $column) {
+            if (isset($column['wrap'])) {
+                return $index;
+            }
+        }
+        return min(1, count($columns) - 1);
+    }
+
+    /** @param array<string,mixed> $row Titelzeile: fett mit Nummer in der ersten Spalte (Summenzeilen haben keine). */
+    private function isTitleRow(array $row): bool
+    {
+        return ($row['bold'] ?? false) && trim((string) ($row['cells'][0] ?? '')) !== '' && trim((string) ($row['cells'][1] ?? '')) !== '' && count(array_filter($row['cells'], static fn ($cell): bool => trim((string) $cell) !== '')) === 2;
     }
 
     /**
@@ -893,20 +962,29 @@ final class LetterheadPdf
         if ($row['cells'] === []) {
             return $pitch;
         }
-        return (max(array_map('count', $this->wrapRow($columns, $row))) - 1) * $pitch + $this->font * .3 + 4;
+        $detailFrom = null;
+        $lines = max(array_map('count', $this->wrapRow($columns, $row, $detailFrom)));
+        return ($lines - 1) * $pitch + $this->font * .3 + 4 + ($detailFrom !== null ? 2.5 : 0);
     }
 
     /**
      * @param list<array<string,mixed>> $columns
      * @param list<list<string>> $wrapped
      */
-    private function drawRowLine(array $columns, array $wrapped, int $line, bool $bold, string $color, float $size, int $indent): void
+    private function drawRowLine(array $columns, array $wrapped, int $line, bool $bold, string $color, float $size, int $indent, array $row = [], ?int $detailFrom = null): void
     {
         $x = $this->left;
+        $textColumn = $this->textColumn($columns);
         foreach ($columns as $index => $column) {
             $text = $wrapped[$index][$line] ?? '';
             if ($text !== '') {
-                $this->cell($x, $column, $index, count($columns), $text, $size, $bold, $color, $this->y, $index === 1 ? $indent : 0);
+                if ($index === $textColumn && $detailFrom !== null && $line >= $detailFrom) {
+                    // Ausführliche Beschreibung: regulär, etwas kleiner, gedämpft.
+                    $this->cell($x, $column, $index, count($columns), $text, $size - .5, false, self::MUTED, $this->y, $index === 1 ? $indent : 0);
+                } else {
+                    $strong = $bold || ($index === $textColumn && ($row['strong'] ?? false));
+                    $this->cell($x, $column, $index, count($columns), $text, $size, $strong, $color, $this->y, $index === 1 ? $indent : 0);
+                }
             }
             $x += $column['width'];
         }

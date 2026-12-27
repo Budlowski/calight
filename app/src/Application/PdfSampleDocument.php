@@ -124,17 +124,20 @@ final class PdfSampleDocument
                 }
                 $line = $quantity * $price;
                 $subtotal += $line;
-                $rows[] = ['cells' => [sprintf('%d.%02d', $number, $positionIndex + 1), $short . ($longText !== '' ? "\n" . $longText : ''), self::quantity($quantity) . ' ' . $unit, self::money($price), self::money($line)]];
+                // Wie im Angebot: Kurztext hervorgehoben, Langtext regulär darunter.
+                $rows[] = ['cells' => [sprintf('%d.%02d', $number, $positionIndex + 1), $short, self::quantity($quantity) . ' ' . $unit, self::money($price), self::money($line)], 'strong' => true, 'detail' => $longText];
             }
             $rows[] = ['cells' => ['', 'Summe Titel ' . $number . ' ' . $name, '', '', self::money($subtotal)], 'bold' => true];
             $net += $subtotal;
             $summary[] = [(string) $number, $name, $subtotal];
-            // Die letzte Titelsumme bleibt mit dem Summenblock zusammen (ohne Titelübersicht dazwischen).
-            $keep = !$long && $titleIndex === count($titles) - 1 ? $pdf->totalsHeight(self::taxTotals(0)) : 0.0;
-            $pdf->section($number . ' ' . $name);
+            // Wie im Angebot: Titelübersicht ab zwei Titeln (laut Einstellung) auf eigener Abschlussseite;
+            // ohne Übersicht bleibt die letzte Titelsumme mit dem Summenblock zusammen.
+            $summaryPage = ($settings['showTitleSummary'] ?? true) && count($titles) > 1;
+            $keep = !$summaryPage && $titleIndex === count($titles) - 1 ? $pdf->totalsHeight(self::taxTotals(0)) : 0.0;
+            $pdf->section($number . ' ' . $name, $pdf->tableKeep($columns, $rows));
             $pdf->table($columns, $rows, $keep);
         }
-        if ($long) {
+        if (($settings['showTitleSummary'] ?? true) && count($titles) > 1) {
             $pdf->newPage();
             $pdf->section('Titelübersicht', 30);
             $pdf->table(
@@ -147,6 +150,12 @@ final class PdfSampleDocument
         $pdf->paragraph('Angebotsgültigkeit: 30 Tage ab Angebotsdatum');
         $pdf->paragraph('Zahlungsbedingungen: Abschlagszahlungen nach Baufortschritt, zahlbar innerhalb von 14 Tagen ohne Abzug.');
         $pdf->paragraph("Wir freuen uns auf Ihren Auftrag.\n\nMit freundlichen Grüßen");
+        // Wie im Angebot: nach einer Grußformel der Firmenname als Unterzeichner.
+        $company = trim((string) ($settings['companyName'] ?? '') . ' ' . (string) ($settings['legalForm'] ?? ''));
+        if ($company !== '') {
+            $pdf->down(4);
+            $pdf->paragraph($company, $pdf->fontSize() + 1, true);
+        }
         return $pdf->output();
     }
 
@@ -203,7 +212,7 @@ final class PdfSampleDocument
             }
             $net += $sum;
         }
-        $pdf->section('Auftrag AU-2026-0031');
+        $pdf->section('Auftrag AU-2026-0031', $pdf->tableKeep($columns, $rows));
         $pdf->table($columns, $rows);
         if ($priced) {
             $pdf->section('Summen', 60);
