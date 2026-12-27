@@ -1310,7 +1310,7 @@ Das Ergebnis der Prüfung:
   - Optimiert wurde nichts, da lokal keine Messung möglich ist.
   - Schreibgeschützte Messung auf OMV: `php bin/billing-performance-check.php` (öffnet die Datenbank mit OPEN_READONLY; gibt Datenumfang, Laufzeit und ab PHP 8.5 die Zahl der SQL-Anweisungen je Auftrag aus).
 
-## 26. Entscheidungen für Phase 5.7 (5.7.1–5.7.3 umgesetzt, 5.7.4 nur dokumentiert)
+## 26. Entscheidungen für Phase 5.7 (5.7.1–5.7.5 umgesetzt; Stand und Abnahme siehe Abschnitte 28 und 29)
 
 ### 26.1 (5.7.1) Gemeinsame PDF-Seitenvorlagen
 **Umgesetzt.** Technik, Geometrie, geprüfte Normangaben und Archivregeln: [`pdf-templates.md`](pdf-templates.md).
@@ -1426,9 +1426,9 @@ Eine spätere eigene Rechnung (5.7.3) kann dasselbe Modell verwenden und um Rech
 - **Umsetzung:** siehe Abschnitt 27.
 
 ### 26.4 (5.7.4) Bestehende PDF-Dokumente
-- Die bestehenden PDF-Dokumente werden auf die gemeinsame Gestaltung überführt.
+- Die bestehenden PDF-Dokumente werden auf die gemeinsame Gestaltung überführt (umgesetzt, Abschnitt 28).
 - Gesamtaufmaß und abrechnungsbezogene Leistungsnachweise werden überarbeitet (Vormerkungen aus 5.3.1 und 5.5.2.1).
-- Archivierte Dokumente bleiben unverändert.
+- Archivierte Dokumente bleiben unverändert. Ein vor 5.7.4 archiviertes Original zeigt daher weiterhin den früheren Aufbau (z. B. einen Kompakt-Rapport ohne rechtsbündigen Informationsblock); das ist beabsichtigt.
 
 ## 27. Umsetzung Phase 5.7.3 – Optionale eigene Rechnungserstellung
 
@@ -1493,3 +1493,88 @@ E-Rechnung (XRechnung, ZUGFeRD, XML), Buchhaltung, Kontierung, Zahlungsverwaltun
 - **Datenbereinigung:** Sind in Calight ausgestellte Rechnungen betroffen, sperrt die Vorschau, bis „Ausgestellte Testrechnungen einschließen“ gewählt ist.
 - **Migration 0082:** Nummernkreise mit `INSERT OR IGNORE`; vorhandene Kreise `invoice`/`invoice_correction` bleiben unverändert und werden verwendet. Die Datei wurde vor Auslieferung angepasst (noch nicht veröffentlicht); bereits ausgeführt ändert sie nichts.
 - **Fehler beim Erstellen:** Nummer, Buchung, Festschreibung und Ablage laufen in einer Transaktion; schlägt die PDF-Erzeugung fehl, wird nichts gespeichert. Nach dem Ablegen auftretende Fehler entfernen die bereits geschriebene Datei wieder. Ein Abbruch des PHP-Prozesses genau zwischen Dateiablage und Commit kann eine nicht verknüpfte Datei hinterlassen (keine Rechnung, keine Nummer).
+
+## 28. Abschluss Phase 5.7.4 – PDF-Layoutkorrekturen
+
+Keine Neugestaltung; Korrekturen in der gemeinsamen Layout-Engine (`LetterheadPdf`), die für alle Dokumentarten gelten. Archivierte Originale bleiben unverändert (sie werden nie neu erzeugt).
+
+- **Angabenblöcke (`facts`)**: Beschriftungsspalte = längste vorhandene Beschriftung des Blocks plus kleine Sicherheitsreserve (2 pt), danach 4 mm Abstand (zusammen rund 4,7 mm); Werte linksbündig untereinander. Kurze Beschriftungen werden nie umbrochen (früherer Fehler „Auftra|g“); nur Beschriftungen über 40 % des Satzspiegels brechen um. Optional (`skipRepeated`) entfallen Werte, die die Projektüberschrift bereits enthält (Leistungsaufstellung, Rechnung, Aufmaß); Auftragsnummer und Belegbezug bleiben.
+- **Leistungsaufstellung**: Summenzeile bleibt; geringerer Abstand zwischen Summenzeile und „Nachweise“.
+- **Tabellen**: Spaltenköpfe höchstens zweizeilig mit Wortumbruch, nie abgeschnitten; Spaltenbreite berücksichtigt das längste Wort des Kopfes. Titel- und Titelsummenzeilen überspannen leere Folgespalten.
+- **Bewertetes Aufmaß**: einheitliche Spalten „Einh.“, „Dieses Aufmaß“ (fett), „EP netto“, „Betrag netto“. Bei genau einer Abrechnungsgrundlage ohne Anpassung entfällt die Überschrift „Summen“; die Nettosumme steht als Summenzeile direkt unter der Tabelle. Mehrere Grundlagen behalten die ausführliche Übersicht.
+- **Aufmaßnachweis und bewertetes Aufmaß**: Menge dieses Aufmaßes fett, kürzere Erläuterungen, gleiche Beschriftungen; Mengenlogik unverändert.
+- **Rapport**: Informationsblock nur mit Auftragsnummer (kein doppeltes „Nr. RP…“); der vollständige Auftragstitel steht als Projektüberschrift unter der Dokumentart; Objekt, Einsatzort und Ansprechpartner im kompakten Angabenblock.
+- **Bestätigungsblock**: Unterschrift, Name, Zeitpunkt, Art der Bestätigung und Prüfsumme bilden einen Block, der nur gemeinsam umbricht (nie eine Seite nur mit der Prüfsumme). Die Prüfsumme steht vollständig, dezent (6,5 pt, gedämpft) und ohne Auslassungszeichen, mit kontrolliertem Umbruch und der Aussage, worauf sie sich bezieht: „Prüfsumme der eingereichten Nachweisdaten zu Rapport … (SHA-256)“.
+- Regressionstests: `PdfLayoutTest` (Beschriftungen, Spaltenköpfe, überspannende Zeilen, Bestätigungsblock), `DocumentOutputTest` (Rapportkopf).
+
+## 29. Phase 5.7.5 – Dokumentintegrität und Archivprüfung
+
+### 29.1 Grundsatz
+Schlanke Integritätskontrolle: Für jedes dauerhaft archivierte verbindliche Original ist bei der Archivierung eine SHA-256-Prüfsumme über die **vollständigen Dateibytes** gespeichert. Jeder Abruf vergleicht die Datei mit dieser Referenz. Das ist **keine** elektronische Signatur, kein Zeitstempel und kein Manipulationsschutz gegenüber Personen mit Zugriff auf Server und Datenbank; es weist unbeabsichtigte oder nachträgliche Veränderungen der Datei nach. Aussagen zur GoBD-Konformität werden daraus nicht abgeleitet. Keine externen Dienste, Zertifikate oder Blockchain.
+
+Keine eigene Archivinfrastruktur: Die Prüfung nutzt die vorhandenen Ablagen und ihre bereits vorhandenen Prüfsummenspalten (Bestandsaufnahme: alle Archivquellen hatten bereits eine SHA-256 der Dateibytes; neue Spalten waren nicht nötig).
+
+### 29.2 Dokumentarten
+
+| Dokumentart | Festschreibung | Archivierung (Ablage) | Prüfsumme | Grundlage | Sichtbare Prüfsumme im PDF | Erneuter Download | Abweichende Vorlage | Rechte |
+|---|---|---|---|---|---|---|---|---|
+| Angebot, Nachtrag | Abgabe | bei Abgabe (`offers.submitted_pdf_*`) | SHA-256 | PDF-Bytes | nein | Original, geprüft | keine Vorlagenwahl | `offers.read` |
+| Bewertetes Aufmaß | Abschluss | beim ersten Abruf (`generated_documents`) | SHA-256 | PDF-Bytes | nein | Original, geprüft | nicht archivierte Kopie mit Namenszusatz | `measurements.read` + `commercial.read` |
+| Aufmaßnachweis (ohne Preise) | Abschluss | beim ersten Abruf (`generated_documents`) | SHA-256 | PDF-Bytes | nein | Original, geprüft | nicht archivierte Kopie | `measurements.read` (auch Monteure) |
+| Gesamtaufmaß | – (laufender Stand) | nicht archiviert | – | – | nein | jeweils neu erzeugt | frei | wie Aufmaß |
+| Rapport | Einreichung (Datensnapshot) | PDF beim ersten Abruf je Stand (`generated_documents`) | SHA-256 der Datei **und** Nachweisprüfsumme `submitted_sha256` | Datei: PDF-Bytes; Nachweis: eingereichte Daten (`WorkReportService::proofHash`) | ja: Nachweisprüfsumme im Bestätigungsblock | Original, geprüft | nicht archivierte Kopie | `workreports.read` (Monteure: eigene bzw. sichtbare Aufträge) |
+| Rapport-Bestätigungsnachweis (Unterschrift, Rücklauf) | Bestätigung | bei Bestätigung (`work_reports.confirmation_evidence_*`) | SHA-256 | Datei-Bytes | – | Original, geprüft | – | `workreports.read` |
+| Tagesbericht | Freigabe (Revisionen) | bei Freigabe (`daily_report_statements`) | SHA-256 | PDF-Bytes | nein | Original, geprüft | keine Vorlagenwahl | `reports.read` |
+| Stundennachweis | Freigabe (Revisionen) | bei Freigabe (`time_statements`) | SHA-256 | PDF-Bytes | nein | Original, geprüft | – | eigene: `timesheet.own`; alle: `timesheet.manage` |
+| Bestellung | Auslösen (Fassungen) | bei Auslösung (`purchase_order_documents`, `own_order`) | SHA-256 | PDF-Bytes | nein | Original, geprüft | keine Vorlagenwahl | `purchases.read` + `costs.read` |
+| Lieferantenbeleg (Upload) | Hochladen | `purchase_order_documents` | SHA-256 | Datei-Bytes | – | Original, geprüft | – | `purchases.read` (Rechnungen zusätzlich `costs.read`) |
+| Leistungsaufstellung | Vorbereiten (`statement_snapshot`) | beim ersten Abruf je Variante (`generated_documents`) | SHA-256 | PDF-Bytes | nein | Original, geprüft | nicht archivierte Kopie | `billing.read` + `commercial.read` |
+| Eigene Rechnung, Korrektur, Storno | Erstellung | bei Erstellung in derselben Transaktion (`generated_documents` + `billing_invoices`) | SHA-256 | PDF-Bytes | nein | Original, geprüft | Wahl nur bei Erstellung | `billing.read` + `commercial.read` |
+| Rechnungs-PDF (Upload, extern) | Hochladen | `billing_files` | SHA-256 | Datei-Bytes | – | Original, geprüft | – | `billing.read` + `commercial.read` |
+| Entwürfe, Vorschauen, Muster | – | nie archiviert | – | – | – | jeweils neu erzeugt | frei | wie Dokumentart |
+
+Fotos und allgemeine Anhänge sind keine verbindlichen Originale und gehören nicht zur Archivprüfung.
+
+**Eingereichter Nachweis und bestätigtes Dokument (Rapport):** Die im PDF sichtbare Prüfsumme bezieht sich auf die eingereichten **Nachweisdaten** (Datensnapshot bei der Einreichung), nicht auf die PDF-Datei; deshalb ist sie auch nach Gestaltungsänderungen gültig und erscheint bei jeder Darstellung gleich. Die Integrität der PDF-Datei selbst prüft der Abruf über die Datei-Prüfsumme im Archiv. Die Bestätigung (Unterschrift bzw. Rücklauf) übernimmt die Nachweisprüfsumme als `confirmation_sha256`. Sichtbare Prüfsummen gibt es nur bei Bestätigungen.
+
+### 29.3 Prüfung beim Abruf
+- Zentral in `Domain\Document\DocumentIntegrity` und `AttachmentStore::readVerified`; genutzt von allen Abrufwegen archivierter Originale (Angebot, Aufmaß, Rapport samt Nachweis, Tagesbericht, Stundennachweis, Bestellung und Belege, Leistungsaufstellung, Rechnungen).
+- Zustände: **bestätigt**, **ohne Referenzprüfsumme**, **Datei nicht gefunden**, **abweichende Prüfsumme**, **technischer Prüffehler**.
+- Eine abweichende, fehlende oder unlesbare Datei wird **nie** ausgeliefert (HTTP 409/404/500, im Browser eine kurze Fehlerseite, bei JSON-Anfragen `error`/`integrity`). Meldung bei Abweichung: „Dokumentintegrität verletzt. Die archivierte Datei stimmt nicht mit der ursprünglich gespeicherten Prüfsumme überein.“
+- Jeder Vorfall wird im Server-Log protokolliert (Art und Archivbezug wie `generated_documents:<id>`, ohne Inhalte, Pfade oder Prüfsummen).
+- Keine automatische Neuberechnung, Neuerzeugung oder Ersetzung. Wiederherstellung: Datei aus der Sicherung an denselben Speicherort zurückspielen (`docs/storage.md`), danach `php bin/console documents:verify` ausführen.
+
+### 29.4 Schutz der Referenzen (Migration 0083)
+Nur Trigger, keine Daten- oder Strukturänderung. Ausnahme ist ausschließlich die administrative Systembereinigung (`system_purge_guard`).
+- `generated_documents`: weder ändern noch löschen.
+- `purchase_order_documents`: Datei, Prüfsumme, Art, Fassung und Zuordnung unveränderlich; ausgelöste Bestell-PDFs nicht löschbar (hochgeladene, ungenutzte Belege weiterhin entfernbar).
+- `offers`: Pfad und Prüfsumme des abgegebenen PDFs nach dem Setzen unveränderlich; abgegebene Angebote nicht löschbar.
+- `work_reports`: Nachweisprüfsumme sowie Pfad und Prüfsumme des Bestätigungsnachweises einmalig setzbar; eingereichte Rapporte nicht löschbar.
+- `measurements`: abgeschlossene Aufmaße nicht löschbar.
+- Bereits zuvor geschützt: `billing_files`, `billing_invoices`, `time_statements`, `daily_report_statements`.
+- Fremdschlüsselkaskaden erreichen Archivzeilen nicht ohne diese Trigger (z. B. Löschen einer Bestellung mit Bestell-PDF wird abgelehnt). Es gibt keine automatische Löschung nach Aufbewahrungsfristen.
+
+### 29.5 Oberfläche und Rechte
+- Dokumentenübersicht: Schaltfläche „Integrität prüfen“ je archiviertem Original (kein neuer Menüpunkt). Ergebnis direkt unter dem Dokument: „✓ Dokumentintegrität bestätigt“ nur nach einem tatsächlichen Vergleich, mit Archivierungszeitpunkt, erstellender Person, gekürzter Prüfsumme (Kopieren übernimmt den vollständigen Wert) und Prüfzeitpunkt. Noch nicht archivierte Dokumente (Archivierung beim ersten Abruf) werden als solche genannt.
+- `GET /api/documents/integrity?id=<Übersichts-ID>`: nur für Dokumente, die der Benutzer in der Übersicht sehen darf (gleiche Rechteprüfung, ohne `commercial.read` nur der Aufmaßnachweis); keine Speicherpfade in der Antwort. Keine öffentlichen Seiten.
+- Gesamtprüfung nur per Konsole (Serverzugang): `php bin/console documents:verify [--type=<Art>]`, rein lesend, Eintrag für Eintrag (blockweises Hashing), Ausgabe der Anzahlen je Zustand und der Auffälligkeiten (Art, Nummer, Archiv-ID, Zustand), keine Inhalte und keine Mitarbeiternamen. Exit-Code 0 = in Ordnung, 1 = fehlende oder abweichende Dateien, 2 = technische Prüffehler. Arten: `offer`, `change_order`, `measurement`, `work_report`, `work_report_evidence`, `daily_report`, `time_statement`, `purchase_order`, `purchase_document`, `service_statement`, `invoice`, `external_invoice`.
+- Keine Prüfung in Listen oder auf der Übersichtsseite; geprüft wird nur das abgerufene Dokument.
+
+### 29.6 Altbestand
+Alle Archivquellen speichern ihre Prüfsumme seit ihrer Einführung zwingend (Spalten `NOT NULL` bzw. bei der Abgabe gemeinsam mit dem Pfad gesetzt). Altbestand ohne Referenz ist daher praktisch nicht zu erwarten; `documents:verify` weist ihn als „Ohne Referenzprüfsumme“ aus, der Abruf liefert solche Dateien ohne Bestätigung. Ein Befehl zum nachträglichen Erfassen von Prüfsummen wurde deshalb bewusst nicht gebaut: Eine nachträglich berechnete Prüfsumme belegt nur den heutigen Dateistand und dürfte nicht als ursprüngliche Referenz gelten. Sollte die Prüfung auf OMV Altbestand zeigen, wird ein solcher Befehl (zuerst nur lesend, mit Herkunftsvermerk, ohne Überschreiben) in 5.9 nachgeholt.
+
+### 29.7 Bekannte Grenze
+Leistungsaufstellung, Rapport und Aufmaß werden beim **ersten Abruf** archiviert, nicht beim Festschreiben. Ändern sich Firmendaten, Logo oder Standardvorlage zwischen Festschreibung und erstem Abruf, zeigt das Original bereits den neuen Stand (die fachlichen Daten sind festgeschrieben). Die Umstellung auf Archivierung beim Festschreiben wird in 5.9 bewertet.
+
+### 29.8 Zukünftig (nicht umgesetzt)
+QR-Code mit Prüfsumme auf Dokumenten, Prüfung durch Kunden über ein Kundenportal, qualifizierte Zeitstempel bzw. Signaturen, regelmäßige automatische Archivprüfung mit Benachrichtigung.
+
+### 29.9 Soll-Ist Phase 5.7
+
+| Teil | Umgesetzt | Automatisiert getestet | Visuell geprüft | Auf OMV zu prüfen | Zurückgestellt / offen |
+|---|---|---|---|---|---|
+| 5.7.1 Vorlagen „Klassisch“/„Kompakt“, Typografie, Umbruch | ja | ja (`PdfLayoutTest`, `PdfTemplateTest`) | Muster lokal geprüft | Testlauf, Muster 0x–4x | – |
+| 5.7.2 Leistungsaufstellung | ja | ja (`ServiceStatementTest`, `ServiceStatementModelTest`) | Muster 25–29 | Testlauf, Praxisabnahme | – |
+| 5.7.3/5.7.3.1 Eigene Rechnungen | ja | ja (`InvoiceTest`, `InvoiceDocumentTest`) | Muster 50–56 | Testlauf, Praxisabnahme | E-Rechnung (27.8) |
+| 5.7.4 Kopfbereich und Layoutkorrekturen | ja | ja (`PdfLayoutTest`, `DocumentOutputTest`) | nein (nur Textprüfung der PDFs) | Testlauf, Sichtprüfung aller Muster | – |
+| 5.7.5 Dokumentintegrität | ja | ja (`DocumentIntegrityTest`, `documents.test.js`) | Oberfläche nicht im Browser geprüft | Migration 0083, Testlauf, `documents:verify` auf dem Bestand | Nacherfassung für Altbestand (29.6), Archivierung beim Festschreiben (29.7) |

@@ -95,6 +95,7 @@ Eine vollständige Normkonformität wird nicht behauptet. Ein Probedruck in 100 
 ### Archiv
 
 - Archivierte bzw. unveränderliche PDFs (eingereichte Angebote, archivierte Aufmaß- und Rapportnachweise, freigegebene Tagesberichte, Stundennachweise, ausgelöste Bestellungen) werden nie neu erzeugt. Eine spätere Änderung der Standardvorlage ändert sie nicht.
+- Jeder Abruf eines archivierten Originals prüft die Datei gegen ihre SHA-256-Prüfsumme; abweichende oder fehlende Dateien werden nicht ausgeliefert (Phase 5.7.5, `BILLING_MEASUREMENT_CONCEPT.md` 29).
 - Der normale Export eines archivierten Aufmaßes oder Rapports liefert das Original. Eine ausdrücklich gewählte andere Vorlage erzeugt eine **nicht archivierte** Kopie mit Dateinamenszusatz `_Klassisch` bzw. `_Kompakt`.
 - Bei reinen Originaldokumenten (freigegebener Tagesbericht, ausgelöste Bestellung, eingereichtes Angebot) gibt es keine Vorlagenwahl.
 - Der Angebotseditor ist funktional unverändert; seine Vorschau verwendet die Standardvorlage.
@@ -130,5 +131,15 @@ Die Musterdokumente werden mit einer isolierten Testdatenbank und fiktiven Daten
 - Keine neuen Einstellungen; Schriftgrößen, Farben, Logoabmessungen und Briefgeometrie unverändert. Archivierte PDFs bleiben unverändert.
 
 ## Inhaltsblöcke und Summenzeile (Phase 5.7.4)
-- **Angabenblöcke im Inhalt** (`facts()`, z. B. Auftrag/Objekt, Nachweise): Die Beschriftungsspalte ist so breit wie die längste tatsächlich vorhandene Beschriftung des Blocks (höchstens 40 % des Satzspiegels, darüber Umbruch), danach 4,5 mm bis zum Wert; Werte stehen linksbündig untereinander. Der Informationsblock im Kopf ist davon unberührt.
+- **Angabenblöcke im Inhalt** (`facts()`, z. B. Auftrag/Objekt, Nachweise): Die Beschriftungsspalte ist so breit wie die längste tatsächlich vorhandene Beschriftung des Blocks plus 2 pt Reserve (höchstens 40 % des Satzspiegels, nur darüber Umbruch), danach 4 mm bis zum Wert (zusammen rund 4,7 mm); Werte stehen linksbündig untereinander. Kurze Beschriftungen werden nie umbrochen. Mit `skipRepeated` entfallen Werte, die die Projektüberschrift schon nennt. Der Informationsblock im Kopf ist davon unberührt.
 - **Einfache Leistungsaufstellung**: Besteht die Zusammenfassung nur aus der abschließenden Nettosumme, entfällt die Überschrift „Zusammenfassung“. Die Zeile „Summe der Leistungen netto“ steht direkt unter der letzten Tabelle (dezente Trennlinie, Betrag fett in Akzentfarbe, rechtsbündig zur Spalte „Gesamt netto“) und bleibt mit der letzten Position zusammen. Mit Nachlässen, früheren Rechnungen oder Abschlägen bleibt die ausführliche Zusammenfassung.
+
+## Abschluss Phase 5.7.4
+- **Tabellenköpfe** höchstens zweizeilig mit Wortumbruch, unten ausgerichtet, nie abgeschnitten; die Spaltenbreite berücksichtigt das längste Wort des Kopfes.
+- **Titel- und Titelsummenzeilen** (fett bzw. mit leeren Folgezellen) überspannen leere Spalten bis zur nächsten gefüllten Zelle.
+- **Spaltenoption `strong`**: ganze Spalte fett (Menge „Dieses Aufmaß“ in Aufmaßnachweis und bewertetem Aufmaß).
+- **Bewertetes Aufmaß** mit einer Abrechnungsgrundlage: Summenzeile „Nettosumme dieses Aufmaßes“ direkt unter der Tabelle statt Abschnitt „Summen“; mehrere Grundlagen behalten die Übersicht.
+- **Rapport**: Informationsblock mit Rapportnummer, Eingereicht am, Leistungsdatum, Kundennummer, Auftrag (nur Nummer), Objekt; Auftragstitel als Projektüberschrift; Objekt, Einsatzort und Ansprechpartner als Angabenblock.
+- **Bestätigungsblock** (`confirmationBlock`): Unterschrift, Name, Zeitpunkt, Art und Prüfsumme werden gemeinsam vermessen und nur gemeinsam auf die nächste Seite verschoben. Prüfsumme vollständig in 6,5 pt, gedämpft, mit Umbruch statt Kürzung und Bezug („Prüfsumme der eingereichten Nachweisdaten zu Rapport … (SHA-256)“).
+- Archivierte Originale bleiben unverändert: Ein vor 5.7.4 archivierter Rapport zeigt den früheren Kopf.
+- Fachliche Zusammenfassung: `BILLING_MEASUREMENT_CONCEPT.md` 28.

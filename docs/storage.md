@@ -53,6 +53,14 @@ Die tatsächlichen Mounts eines Containers zeigt:
 docker inspect <container> --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'
 ```
 
+### Integrität des Dokumentenarchivs (Phase 5.7.5)
+
+```bash
+docker exec -u www-data -w /var/www/app <container> php bin/console documents:verify [--type=<Art>]
+```
+
+Rein lesend: Jedes archivierte Original wird gegen seine bei der Archivierung gespeicherte SHA-256-Prüfsumme geprüft. Exit-Code 0 = in Ordnung, 1 = fehlende oder abweichende Dateien, 2 = technische Prüffehler. Gemeldete Dateien nicht neu erzeugen oder Prüfsummen anpassen: die betroffene Datei aus der Sicherung an denselben Pfad unterhalb von `APP_DOCUMENTS_PATH` bzw. `APP_OFFERS_PATH` zurückspielen und den Befehl erneut ausführen. Details: `BILLING_MEASUREMENT_CONCEPT.md` 29.
+
 ## Umzug falsch abgelegter Daten (manuell)
 
 Hintergrund: Werden Datenverzeichnisse aus dem Projektordner eingebunden (z. B. `./docs` als Dokumentenablage), landen Anhänge in der Projektdokumentation. Der Umzug ist ein reines Kopieren auf dem Host; **Datenbankverweise müssen nicht angepasst werden**, weil sie relativ zum jeweiligen Ablageverzeichnis gespeichert sind.
