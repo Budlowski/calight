@@ -280,7 +280,7 @@ final class PdfLayoutTest extends TestCase
     {
         $columns = [['label' => 'Pos.', 'width' => 40], ['label' => 'Leistung', 'width' => 360, 'wrap' => 1], ['label' => 'Gesamt', 'width' => 100, 'align' => 'right']];
         $splits = 0;
-        for ($filler = 10; $filler <= 34; $filler++) {
+        for ($filler = 10; $filler <= 60; $filler++) {
             $pdf = new LetterheadPdf(self::COMPANY, null, 'measurement_priced');
             $pdf->begin('Aufmaßnachweis', 'Test', ['Kunde'], [['Aufmaßnummer', 'AM-1']]);
             $rows = array_map(static fn (int $index): array => ['cells' => ['1.' . $index, 'Füllposition ' . $index, '1,00 €']], range(1, $filler));

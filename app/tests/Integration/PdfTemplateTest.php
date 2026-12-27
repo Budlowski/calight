@@ -67,7 +67,8 @@ final class PdfTemplateTest extends TestCase
             foreach (PdfTemplates::LABELS as $template => $label) {
                 $proof = $pdf->render($measurement, null, false, $template);
                 $priced = $pdf->render($measurement, null, true, $template);
-                $this->assertTrue(str_contains($proof, 'Baustelleneinrichtung und Einmessen') && str_contains($priced, 'Baustelleneinrichtung und Einmessen'), $label);
+                // Die Leistung bricht in der Spalte um; geprüft wird der Zeilenanfang.
+                $this->assertTrue(str_contains($proof, '(Baustelleneinrichtung') && str_contains($priced, '(Baustelleneinrichtung'), $label . ': Leistung enthalten.');
                 $this->assertTrue(!str_contains($proof, '375,00') && str_contains($priced, '375,00'), $label . ': Nachweis ohne Preise, bewertet mit Preisen.');
                 $this->assertTrue(str_contains($priced, (string) $this->money((string) $measurement['netTotal'])), $label . ': Nettosumme unverändert.');
             }

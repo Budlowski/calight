@@ -20,6 +20,7 @@ final readonly class DocumentSettingsRepository
         try { $data = json_decode((string) $json, true, flags: JSON_THROW_ON_ERROR); }
         catch (JsonException $exception) { throw new RuntimeException('Dokumenteinstellungen sind beschädigt.', 0, $exception); }
         if (!is_array($data)) throw new RuntimeException('Dokumenteinstellungen sind ungültig.');
+        if (isset($data['baseFontSize']) && is_int($data['baseFontSize'])) $data['baseFontSize'] = (float) $data['baseFontSize'];
         return $data;
     }
 

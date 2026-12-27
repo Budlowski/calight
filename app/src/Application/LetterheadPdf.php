@@ -246,10 +246,12 @@ final class LetterheadPdf
         $header();
         $this->repeatHeader = $header;
         // Zusammenhalten am Tabellenende: ab welcher Zeile welche Resthöhe mit auf die Seite muss.
+        // Nach der eigenen Zeilenhöhe folgen noch Trennlinie, Zeilenabstand und Blockabstand der Tabelle.
+        $after = $size * .72 + 3.5 + self::SPACE_BLOCK - 4;
         $keepFrom = count($rows) - 1;
-        $keepRest = $keepLastWith;
+        $keepRest = $keepLastWith + $after;
         if ($keepLastWith > 0 && count($rows) > 1 && ($rows[$keepFrom]['bold'] ?? false)) {
-            $keepRest += $this->rowHeight($columns, $rows[$keepFrom], $pitch) + 2 + $size * 1.02 + 7;
+            $keepRest += $this->rowAdvance($columns, $rows[$keepFrom], $pitch, false);
             $keepFrom--;
         }
         $keepLimit = $this->contentHeight() * .45;
@@ -279,7 +281,7 @@ final class LetterheadPdf
             $gap = $detailFrom !== null ? 2.5 : 0.0;
             $height = $lead + $gap + ($lines - 1) * $pitch + $size * .3 + 3.5;
             if ($height <= $this->contentHeight() - 30) {
-                $rest = $rowIndex === $keepFrom ? $keepRest : ($rowIndex > $keepFrom ? $keepLastWith : 0.0);
+                $rest = $rowIndex === $keepFrom ? $keepRest : ($rowIndex > $keepFrom ? $keepLastWith + $after : 0.0);
                 $tail = $keepLastWith > 0 && $height + $rest <= $this->contentHeight() - 30 ? $rest : 0.0;
                 $this->ensure($height + $tail);
                 $this->y -= $lead;
@@ -879,6 +881,11 @@ final class LetterheadPdf
                 }
                 $size -= .25;
             } while (true);
+            if ($needed > $this->width() && count($columns) > 1) {
+                // Vor dem Kürzen den Spaltenabstand bis 2,5 mm verringern.
+                $gap = max(2.5 * self::MM, ($this->width() - array_sum($natural)) / (count($columns) - 1));
+                $needed = array_sum($natural) + $gap * (count($columns) - 1);
+            }
             $scale = $needed > $this->width() ? ($this->width() - $gap * (count($columns) - 1)) / array_sum($natural) : 1.0;
             $spacing = count($columns) > 1 ? max($gap, ($this->width() - array_sum($natural) * $scale) / (count($columns) - 1)) : 0;
             $x = $this->left;
