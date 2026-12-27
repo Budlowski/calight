@@ -3104,7 +3104,7 @@ final readonly class BillingService
         $now = Clock::now();
         $impact = [];
         try {
-            $this->transaction(function () use ($id, $input, $actor, $mode, $reasonCode, $reasonText, $external, $replacement, $createdId, $replacementId, $file, $now, &$impact): void {
+            $this->transaction(function () use ($id, $input, $actor, $mode, $reasonCode, $reasonText, $external, $replacement, $createdId, $replacementId, $file, $now, $ownIssue, &$impact): void {
                 $row = $this->billings->find($id) ?? throw new OrderValidationException(['Abrechnung wurde nicht gefunden.']);
                 if ($row['status'] !== 'booked' || $row['kind'] === 'write_off' || $row['order_id'] === null) {
                     throw new OrderValidationException(['Korrigiert oder storniert werden können nur erfasste Rechnungen und Gutschriften.']);
