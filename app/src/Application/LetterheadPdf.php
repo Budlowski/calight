@@ -627,7 +627,8 @@ final class LetterheadPdf
         }
         $this->foldMarks();
         $this->addressField($recipient);
-        $infoBottom = $this->infoBlock(125 * self::MM, $this->right, self::top(50), $meta, 32 * self::MM);
+        // Informationsblock in der Zone ab 125 mm (DIN 5008), rechtsbündig am rechten Inhaltsrand.
+        $infoBottom = $this->infoBlock(125 * self::MM, $this->right, self::top(50), $meta) - 2.2;
         // Betreff (Dokumentart) zwei Leerzeilen unter dem Anschriftfeld (98,4 mm) bzw. unter dem Infoblock.
         $this->y = min(self::top(103.5), $infoBottom - 9 * self::MM);
         $this->title($documentLabel, $subtitle);
@@ -643,30 +644,32 @@ final class LetterheadPdf
         if ($this->settings['showHeader'] ?? true) {
             $headerBottom = min($headerBottom, $this->brand($this->left, self::top(11), 52 * self::MM, 14 * self::MM, false, 12.5));
         }
-        // Dokumentart rechts im Kopf; Logo und Firmenname stehen links.
+        // Dokumentart rechts im Kopf (5.7.4): Grundlinie auf der Unterkante von Logo bzw. Wortmarke, damit
+        // etwa 3 mm über der Trennlinie; ohne Logo und ohne Kopf gilt die Mindesthöhe des Kopfbereichs.
         $labelSize = 14.5;
         $label = $this->clip($documentLabel, 85 * self::MM, $labelSize, true);
-        $this->pdf->textRight($this->right, self::top(17.5), $labelSize, $label, true, $this->accent);
+        $this->pdf->textRight($this->right, $headerBottom, $labelSize, $label, true, $this->accent);
         $ruleY = $headerBottom - 3 * self::MM;
         $this->pdf->rule($this->left, $ruleY, $this->right, $ruleY, .5, self::RULE);
 
         $blockTop = $ruleY - 6.5 * self::MM;
         $split = $this->left + 90 * self::MM;
-        $recipientBottom = $blockTop + $this->font;
+        // Letzte Grundlinie je Spalte: der Abstand richtet sich nach der tatsächlich tieferen Spalte.
+        $recipientLast = $blockTop;
         if ($recipient !== []) {
             $y = $blockTop;
             foreach ($recipient as $index => $line) {
                 $size = $index === 0 ? $this->font + 1.5 : $this->font + .5;
                 foreach ($this->lines($line, $split - $this->left - 6 * self::MM, $size, $index === 0) as $part) {
                     $this->pdf->text($this->left, $y, $size, $part, $index === 0, self::TEXT);
+                    $recipientLast = $y;
                     $y -= $size * 1.32;
                 }
             }
-            $recipientBottom = $y;
         }
-        $metaBottom = $this->infoBlock($split, $this->right, $blockTop, $meta, 32 * self::MM);
-        // 5.7.2.1: etwas mehr Abstand zwischen Informationsblock und Projektüberschrift.
-        $this->y = min($recipientBottom, $metaBottom) - 7 * self::MM;
+        $metaLast = $this->infoBlock($split, $this->right, $blockTop, $meta);
+        // 5.7.4: etwa 10 mm von der letzten Zeile der Kopfangaben bis zur Grundlinie der Projektüberschrift.
+        $this->y = min($recipientLast, $metaLast) - 10 * self::MM;
         if (trim($subtitle) !== '') {
             $size = $this->font + 3;
             foreach ($this->lines($subtitle, $this->width(), $size, true) as $line) {
@@ -806,30 +809,53 @@ final class LetterheadPdf
     }
 
     /**
-     * Dokumentangaben als zweispaltiges Raster (Beschriftung, Wert); lange Werte brechen um.
+     * Dokumentangaben (5.7.4): rechtsbündiger Block, dessen rechte Kante mit dem rechten Inhaltsrand
+     * (Tabellen, Trennlinien) fluchtet. Beschriftungen linksbündig in eigener Spalte, Werte rechtsbündig an
+     * der gemeinsamen rechten Kante. Spaltenbreiten nach dem Inhalt; der Block beginnt frühestens bei $minX.
+     * Lange Beschriftungen und Werte brechen um, nichts wird gekürzt.
      *
      * @param list<array{0:string,1:string}> $meta
-     * @return float untere Kante (PDF-Koordinate)
+     * @return float Grundlinie der letzten Zeile (PDF-Koordinate)
      */
-    private function infoBlock(float $x, float $right, float $topBaseline, array $meta, float $labelWidth): float
+    private function infoBlock(float $minX, float $right, float $topBaseline, array $meta): float
     {
-        // Beschriftungsspalte nach der längsten Beschriftung (mindestens 22 mm, höchstens die Vorgabe).
-        $longest = 0.0;
+        if ($meta === []) {
+            return $topBaseline;
+        }
+        $labelSize = $this->font - 1;
+        $gap = 6 * self::MM;
+        $available = $right - $minX;
+        $labelWidth = 0.0;
         foreach ($meta as [$label]) {
-            $longest = max($longest, $this->pdf->measure((string) $label, $this->font - 1));
+            $labelWidth = max($labelWidth, $this->pdf->measure((string) $label, $labelSize));
         }
-        $labelWidth = max(22 * self::MM, min($labelWidth, $longest + 3 * self::MM));
-        $y = $topBaseline;
-        $pitch = $this->font * 1.3;
-        foreach ($meta as [$label, $value]) {
-            $this->pdf->text($x, $y, $this->font - 1, $this->clip((string) $label, $labelWidth - 4, $this->font - 1), false, self::MUTED);
-            foreach ($this->lines((string) $value, $right - $x - $labelWidth, $this->font) as $line) {
-                $this->pdf->text($x + $labelWidth, $y, $this->font, $line, false, self::TEXT);
-                $y -= $pitch;
+        // Beschriftungen höchstens 40 % der Zone (längere brechen um).
+        $labelWidth = min($labelWidth, $available * .4);
+        $valueMax = $available - $labelWidth - $gap;
+        $valueWidth = 0.0;
+        foreach ($meta as [, $value]) {
+            foreach ($this->lines((string) $value, $valueMax, $this->font) as $line) {
+                $valueWidth = max($valueWidth, $this->pdf->measure($line, $this->font));
             }
-            $y -= 2.2;
         }
-        return $y + $pitch;
+        $x = $right - $labelWidth - $gap - $valueWidth;
+        $pitch = $this->font * 1.3;
+        $y = $topBaseline;
+        $last = $topBaseline;
+        foreach ($meta as [$label, $value]) {
+            $labelLines = $this->lines((string) $label, $labelWidth + .5, $labelSize);
+            $valueLines = $this->lines((string) $value, $valueMax, $this->font);
+            foreach ($labelLines as $index => $line) {
+                $this->pdf->text($x, $y - $index * $pitch, $labelSize, $line, false, self::MUTED);
+            }
+            foreach ($valueLines as $index => $line) {
+                $this->pdf->textRight($right, $y - $index * $pitch, $this->font, $line, false, self::TEXT);
+            }
+            $rows = max(count($labelLines), count($valueLines), 1);
+            $last = $y - ($rows - 1) * $pitch;
+            $y = $last - $pitch - 2.2;
+        }
+        return $last;
     }
 
     /** Kompakter Kopf der Folgeseiten: Firmenname, Dokumentbezug und Empfänger, Trennlinie. */

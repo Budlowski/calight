@@ -406,6 +406,42 @@ final class PdfLayoutTest extends TestCase
     }
 
     /** @return array{0:float,1:float} */
+    /** 5.7.4: Informationsblock rechtsbündig, Dokumentart auf Logounterkante, Abstand zur Projektüberschrift. */
+    public function testInfoBlockAlignsRightAndHeaderSpacing(): void
+    {
+        $value = 'AU202612001 - Elektro-Rohinstallation fuer ein Einfamilienhaus mit sehr langer Auftragsbezeichnung Ende';
+        foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+            $pdf = new LetterheadPdf(self::COMPANY + ['logoData' => self::LOGO], null, 'service_statement', $template);
+            $pdf->begin('Leistungsaufstellung', 'Regiearbeiten - 22.12.2026 - Rapport RP202612001', ['Musterkunde GmbH', 'Musterstrasse 1', '12345 Musterstadt'],
+                [['Abrechnung', 'ABR202612004'], ['Datum', '27.12.2026'], ['Auftrag', $value]]);
+            $output = $pdf->output();
+            preg_match_all('/([0-9.]+) ([0-9.]+) Td \(((?:[^()\\\\]|\\\\.)*)\) Tj/', $output, $matches, PREG_SET_ORDER);
+            $metaLines = [];
+            foreach ($matches as [, $x, $y, $text]) {
+                $text = stripcslashes($text);
+                if (abs((float) $x + $pdf->pdf()->measure($text, $pdf->fontSize()) - $pdf->right()) < .1 && (float) $y < SimplePdf::HEIGHT - 30 * self::MM) {
+                    $metaLines[] = [(float) $y, $text];
+                }
+            }
+            $texts = implode(' ', array_column($metaLines, 1));
+            foreach (['ABR202612004', '27.12.2026', 'AU202612001', 'Auftragsbezeichnung Ende'] as $part) {
+                $this->assertTrue(str_contains($texts, $part), $template . ': Wert rechtsbündig am rechten Inhaltsrand und vollständig: ' . $part);
+            }
+            $this->assertTrue(count($metaLines) >= 4, $template . ': langer Wert bricht um.');
+            [$labelX] = $this->position($output, 'Abrechnung');
+            $this->assertTrue($labelX >= ($template === PdfTemplates::CLASSIC ? 125 : 108) * self::MM - .01, $template . ': Block bleibt in seiner Zone.');
+            [, $subtitleY] = $this->position($output, 'Regiearbeiten - 22.12.2026 - Rapport RP202612001');
+            $lowest = min(array_column($metaLines, 0));
+            $this->assertTrue($lowest - $subtitleY >= 8 * self::MM - .01, $template . ': Abstand zur Projektüberschrift ' . round(($lowest - $subtitleY) / self::MM, 1) . ' mm.');
+            if ($template === PdfTemplates::COMPACT) {
+                [, $labelY] = $this->position($output, 'Leistungsaufstellung');
+                preg_match_all('/ ([0-9.]+) m /', $output, $rules);
+                $near = array_filter($rules[1], static fn (string $y): bool => abs((float) $y - ($labelY - 3 * self::MM)) < .1);
+                $this->assertTrue($near !== [], 'Dokumentart 3 mm über der Trennlinie.');
+            }
+        }
+    }
+
     private function position(string $pdf, string $text): array
     {
         if (preg_match('/([0-9.]+) ([0-9.]+) Td \(' . preg_quote($text, '/') . '\) Tj/', $pdf, $match) !== 1) {
