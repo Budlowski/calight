@@ -3181,6 +3181,11 @@ final readonly class BillingService
                 $issuer = $root['kind'] === 'client_credit' ? self::customerIssuer($order) : '';
                 $external['external_issuer'] = $issuer;
                 $warnings = $this->externalWarnings($external, null, (string) $order['id']);
+                if ($ownIssue) {
+                    // Eigener Korrekturbeleg: Calight vergibt die Nummer selbst, und ein Storno spiegelt naturgemäß Betrag
+                    // und (oft) Datum des Ursprungs – der Doppelerfassungshinweis träfe hier immer nur den Ursprung selbst.
+                    $warnings = array_values(array_filter($warnings, static fn (array $warning): bool => $warning['key'] !== 'similar'));
+                }
                 $releaseValue = BigDecimal::zero();
                 foreach ($releases as $release) {
                     $releaseValue = $release['direction'] === 'release' ? $releaseValue->plus($release['amount'])->plus((string) ($release['discount_amount'] ?? '0')) : $releaseValue;
