@@ -495,7 +495,7 @@ final readonly class BillingService
     {
         $this->requireRead($actor);
         $file = $this->billings->file($billingId, $fileId) ?? throw new OrderValidationException(['Datei wurde nicht gefunden.']);
-        return ['contents' => $this->store->read((string) $file['storage_path']), 'name' => (string) $file['original_name'], 'mimeType' => (string) $file['mime_type']];
+        return ['contents' => $this->store->readVerified((string) $file['storage_path'], (string) $file['sha256'], 'billing_files:' . $file['id']), 'name' => (string) $file['original_name'], 'mimeType' => (string) $file['mime_type']];
     }
 
     // -------------------------------------------------------------------------

@@ -756,7 +756,7 @@ final readonly class WorkReportService
         }
         $mime = (string) $report['confirmation_evidence_mime'];
         return [
-            'contents' => $this->store->read((string) $report['confirmation_evidence_path']),
+            'contents' => $this->store->readVerified((string) $report['confirmation_evidence_path'], $report['confirmation_evidence_sha256'] !== null ? (string) $report['confirmation_evidence_sha256'] : null, 'work_reports.confirmation_evidence:' . $report['id']),
             'name' => (string) $report['confirmation_evidence_name'],
             'mimeType' => $mime,
             'inline' => in_array($mime, ['image/jpeg', 'image/png'], true),

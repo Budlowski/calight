@@ -161,9 +161,8 @@ final readonly class OfferJsonStore
 
     public function loadSubmittedPdf(string $projectId,string $offerId,string $expectedHash):string
     {
-        $path=$this->offerDirectory($projectId,$offerId).'/submitted.pdf';
-        if(!is_file($path)||!hash_equals($expectedHash,(string)hash_file('sha256',$path)))throw new RuntimeException('Archivierte Angebots-PDF fehlt oder wurde verändert.');
-        return(string)file_get_contents($path);
+        // Phase 5.7.5: einheitliche Integritätsprüfung (fehlend, abweichend, technisch nicht prüfbar).
+        return \App\Domain\Document\DocumentIntegrity::read($this->offerDirectory($projectId,$offerId).'/submitted.pdf',$expectedHash,'offers:'.$offerId);
     }
 
     public function stageDraftDeletion(string $projectId,string $offerId):string

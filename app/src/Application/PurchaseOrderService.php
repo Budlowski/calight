@@ -739,7 +739,7 @@ final readonly class PurchaseOrderService
             $this->require($actor, 'costs.read');
         }
         return [
-            'contents' => $this->store->read((string) $document['storage_path']),
+            'contents' => $this->store->readVerified((string) $document['storage_path'], (string) $document['sha256'], 'purchase_order_documents:' . $document['id']),
             'name' => (string) $document['original_name'],
             'mimeType' => (string) $document['mime_type'],
             'inline' => in_array($document['mime_type'], ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'], true),
@@ -802,7 +802,8 @@ final readonly class PurchaseOrderService
         if (!$this->canCosts($actor)) {
             throw new AccessDeniedException('costs.read');
         }
-        return ['pdf' => $this->store->read((string) $documents[0]['storage_path']), 'fileName' => (string) $documents[0]['original_name']];
+        return ['pdf' => $this->store->readVerified((string) $documents[0]['storage_path'], (string) $documents[0]['sha256'], 'purchase_order_documents:' . $documents[0]['id']),
+            'fileName' => (string) $documents[0]['original_name']];
     }
 
     // -------------------------------------------------------------------------

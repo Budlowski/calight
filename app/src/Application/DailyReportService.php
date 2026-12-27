@@ -498,14 +498,8 @@ final readonly class DailyReportService
         $report = $this->reports->find($reportId) ?? throw new DailyReportValidationException(['Tagesbericht wurde nicht gefunden.']);
         $this->assertReportAccess($report, $actor);
         $statement = $this->reports->statement($reportId, $statementId) ?? throw new DailyReportValidationException(['Die archivierte Fassung wurde nicht gefunden.']);
-        try {
-            $pdf = $this->store()->read((string) $statement['storage_path']);
-        } catch (Throwable) {
-            throw new DailyReportValidationException(['Die Datei des Tagesberichts ist nicht verfügbar.']);
-        }
-        if (!hash_equals((string) $statement['sha256'], hash('sha256', $pdf))) {
-            throw new DailyReportValidationException(['Die Datei des Tagesberichts ist beschädigt (Prüfsumme).']);
-        }
+        // Phase 5.7.5: einheitliche Integritätsprüfung aller archivierten Originale.
+        $pdf = $this->store()->readVerified((string) $statement['storage_path'], (string) $statement['sha256'], 'daily_report_statements:' . $statement['id']);
         return ['pdf' => $pdf, 'fileName' => (string) $statement['file_name']];
     }
 

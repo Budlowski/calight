@@ -20,6 +20,7 @@ final readonly class DocumentController
         $router->add('GET', '/documents', fn (): Response => $this->view->render('documents/index'));
         $router->add('GET', '/api/documents/reference-data', fn (): Response => Response::json(['data' => $this->service->referenceData($this->actor())]));
         $router->add('GET', '/api/documents', fn (Request $request): Response => Response::json(['data' => $this->service->page($request->query, $this->actor())]));
+        $router->add('GET', '/api/documents/integrity', fn (Request $request): Response => Response::json(['data' => $this->service->integrity((string) ($request->query['id'] ?? ''), $this->actor())]));
         $router->add('POST', '/api/attachments', fn (Request $request): Response => $this->upload($request));
         $router->add('GET', '/api/attachments/{id}', function (Request $request, array $parameters): Response {
             $file = $this->service->file($parameters['id'], $this->actor());

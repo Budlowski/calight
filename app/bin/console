@@ -254,6 +254,29 @@ try {
         exit($failed ? 1 : 0);
     }
 
+    if ($command === 'documents:verify') {
+        // Nur lesend: prüft jedes archivierte Original gegen seine Referenzprüfsumme (SHA-256). Keine Neuberechnung.
+        $options = consoleOptions(array_slice($argv, 2));
+        $type = isset($options['type']) ? trim((string) $options['type']) : null;
+        if ($type !== null && !isset(\App\Application\ArchiveIntegrityService::TYPES[$type])) {
+            throw new RuntimeException('Unbekannte Dokumentart. Zulaessig: ' . implode(', ', array_keys(\App\Application\ArchiveIntegrityService::TYPES)));
+        }
+        $service = new \App\Application\ArchiveIntegrityService($bootstrap->pdo, $bootstrap->config->documentsPath, $bootstrap->config->offersPath);
+        $issues = 0;
+        $counts = $service->verifyAll($type, static function (array $entry, string $status) use (&$issues): void {
+            if ($issues++ === 0) {
+                echo "Auffaelligkeiten:\n";
+            }
+            echo sprintf("  %-22s %-40s %s  %s\n", $entry['type'], $entry['number'], $entry['archiveId'], \App\Domain\Document\DocumentIntegrity::LABELS[$status]);
+        });
+        $labels = \App\Domain\Document\DocumentIntegrity::LABELS;
+        echo "Dokumente geprueft:          {$counts['checked']}\n";
+        foreach ($labels as $status => $label) {
+            echo sprintf("  %-26s %d\n", $label . ':', $counts[$status]);
+        }
+        exit($counts['error'] > 0 ? 2 : (($counts['mismatch'] + $counts['missing']) > 0 ? 1 : 0));
+    }
+
     echo "Verfuegbare Befehle:\n";
     echo "  migrate\n";
     echo "  contacts:backup                       Sicherung vor der Kontaktmigration\n";
@@ -262,6 +285,7 @@ try {
     echo "  contacts:migrate --discard --confirm  uebernommene Kontakte verwerfen (nur vor der Umschaltung)\n";
     echo "  contacts:status\n";
     echo "  storage:check\n";
+    echo "  documents:verify [--type=<Art>]       archivierte Originale gegen ihre SHA-256-Pruefsumme pruefen (nur lesend)\n";
     echo "  secrets:generate-key [--file=<Pfad>]   Schluessel fuer Zugangsdaten erzeugen (nie ueberschreiben)\n";
     echo "  secrets:status                        Schluesselzustand pruefen\n";
     echo "  secrets:reset --confirm               nach Schluesselverlust gespeicherte Passwoerter verwerfen\n";

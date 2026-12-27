@@ -74,6 +74,7 @@ final readonly class DocumentService
         private AttachmentRepository $attachments,
         private DocumentRepository $documents,
         private AttachmentStore $store,
+        private ?ArchiveIntegrityService $integrity = null,
     ) {
     }
 
@@ -447,6 +448,38 @@ final readonly class DocumentService
             'contents' => $contents, 'name' => (string) $attachment['original_name'], 'mimeType' => (string) $attachment['mime_type'],
             'inline' => in_array($attachment['mime_type'], ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'], true),
         ];
+    }
+
+    /**
+     * Integritätsprüfung eines archivierten Originals aus der Übersicht (Phase 5.7.5): ein Dokument, ein
+     * Dateivergleich gegen die bei der Archivierung gespeicherte SHA-256-Prüfsumme. Sichtbar nur für Dokumente,
+     * die der Benutzer in der Übersicht sehen darf; keine Speicherpfade in der Antwort.
+     *
+     * @param array<string,mixed> $actor
+     * @return array{id:string,archived:bool,entries:list<array<string,mixed>>,checkedAt:string}
+     */
+    public function integrity(string $id, array $actor): array
+    {
+        $this->require($actor, 'documents.read');
+        $visible = array_values(array_filter($this->visibleDocuments($actor), static fn (array $row): bool => $row['id'] === $id));
+        if ($visible === [] || $this->integrity === null) {
+            throw new DocumentValidationException(['Das Dokument wurde nicht gefunden.']);
+        }
+        $names = $this->pdo->prepare('SELECT display_name FROM users WHERE id = :id');
+        $entries = [];
+        foreach ($this->integrity->entriesFor($id, $this->can($actor, 'commercial.read')) as $entry) {
+            $status = $this->integrity->status($entry);
+            $creator = null;
+            if ($entry['createdBy'] !== null) {
+                $names->execute(['id' => $entry['createdBy']]);
+                $creator = $names->fetchColumn() ?: null;
+            }
+            $entries[] = [
+                'fileName' => $entry['number'], 'status' => $status, 'statusLabel' => \App\Domain\Document\DocumentIntegrity::LABELS[$status],
+                'archivedAt' => $entry['createdAt'], 'createdBy' => $creator, 'sha256' => $entry['sha256'],
+            ];
+        }
+        return ['id' => $id, 'archived' => $entries !== [], 'entries' => $entries, 'checkedAt' => (new DateTimeImmutable())->format(DATE_ATOM)];
     }
 
     /**

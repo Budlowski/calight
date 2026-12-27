@@ -59,6 +59,26 @@ final readonly class AttachmentStore
         }
     }
 
+    /**
+     * Archiviertes Original lesen und gegen die Referenzprüfsumme prüfen (Phase 5.7.5): ein abweichendes oder
+     * fehlendes Original wird nie ausgegeben (DocumentIntegrityException).
+     */
+    public function readVerified(string $relative, ?string $sha256, string $reference): string
+    {
+        return \App\Domain\Document\DocumentIntegrity::read($this->absolute($relative), $sha256, $reference);
+    }
+
+    /** Integritätsstatus einer abgelegten Datei (nur lesend). */
+    public function verify(string $relative, ?string $sha256): string
+    {
+        try {
+            $path = $this->absolute($relative);
+        } catch (RuntimeException) {
+            return \App\Domain\Document\DocumentIntegrity::ERROR;
+        }
+        return \App\Domain\Document\DocumentIntegrity::check($path, $sha256);
+    }
+
     public function read(string $relative): string
     {
         $path = $this->absolute($relative);

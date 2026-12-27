@@ -161,6 +161,14 @@ final readonly class Application
             return Response::json(['error' => $exception->getMessage(), 'details' => [$exception->getMessage()]], 409);
         } catch (DocumentValidationException $exception) {
             return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => $exception->errors], 422);
+        } catch (\App\Domain\Document\DocumentIntegrityException $exception) {
+            // Phase 5.7.5: Archivierte Originale werden nur unverändert ausgegeben; sonst eine verständliche Meldung
+            // (JSON für Anfragen der Oberfläche, eine kurze Seite für im Browser geöffnete Downloads).
+            if (str_contains((string) ($request->headers['accept'] ?? ''), 'application/json')) {
+                return Response::json(['error' => $exception->getMessage(), 'details' => [$exception->getMessage()], 'integrity' => $exception->status], $exception->httpStatus());
+            }
+            return new Response('<!doctype html><meta charset="utf-8"><title>Dokument nicht verfügbar</title><h1>Dokument nicht verfügbar</h1><p>'
+                . htmlspecialchars($exception->getMessage(), ENT_QUOTES, 'UTF-8') . '</p>', $exception->httpStatus(), ['Content-Type' => 'text/html; charset=utf-8']);
         } catch (CsrfException $exception) {
             return new Response('Sicherheitsprüfung fehlgeschlagen.', 419, ['Content-Type' => 'text/plain; charset=utf-8']);
         } catch (\PDOException $exception) {

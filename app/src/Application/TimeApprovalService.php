@@ -284,14 +284,8 @@ final readonly class TimeApprovalService
         $statement = $this->approvals->statement($id) ?? throw new DocumentValidationException(['Der Stundennachweis wurde nicht gefunden.']);
         // Eigene Nachweise oder Büro (resolveEmployee prüft timesheet.manage für fremde Mitarbeiter).
         $this->tracking->resolveEmployee((string) $statement['employee_id'], $actor);
-        try {
-            $pdf = $this->store->read((string) $statement['storage_path']);
-        } catch (Throwable) {
-            throw new DocumentValidationException(['Die Datei des Stundennachweises ist nicht verfügbar.']);
-        }
-        if (!hash_equals((string) $statement['sha256'], hash('sha256', $pdf))) {
-            throw new DocumentValidationException(['Die Datei des Stundennachweises ist beschädigt (Prüfsumme).']);
-        }
+        // Phase 5.7.5: einheitliche Integritätsprüfung aller archivierten Originale.
+        $pdf = $this->store->readVerified((string) $statement['storage_path'], (string) $statement['sha256'], 'time_statements:' . $statement['id']);
         return ['pdf' => $pdf, 'fileName' => (string) $statement['file_name']];
     }
 

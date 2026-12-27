@@ -34,7 +34,7 @@ final readonly class DocumentArchive
     {
         $existing = $this->documents->find($type, $entityId, $sourceHash);
         if ($existing !== null) {
-            return ['pdf' => $this->store->read((string) $existing['storage_path']), 'fileName' => (string) $existing['file_name'], 'archivedAt' => (string) $existing['created_at']];
+            return ['pdf' => $this->original($existing), 'fileName' => (string) $existing['file_name'], 'archivedAt' => (string) $existing['created_at']];
         }
         $pdf = $render();
         $id = Uuid::v4();
@@ -53,7 +53,7 @@ final readonly class DocumentArchive
             if ($winner === null) {
                 throw $exception;
             }
-            return ['pdf' => $this->store->read((string) $winner['storage_path']), 'fileName' => (string) $winner['file_name'], 'archivedAt' => (string) $winner['created_at']];
+            return ['pdf' => $this->original($winner), 'fileName' => (string) $winner['file_name'], 'archivedAt' => (string) $winner['created_at']];
         } catch (Throwable $exception) {
             $this->discard($path);
             throw $exception;
@@ -70,7 +70,7 @@ final readonly class DocumentArchive
     {
         $existing = $this->documents->find($type, $entityId, $sourceHash);
         return $existing === null ? null
-            : ['pdf' => $this->store->read((string) $existing['storage_path']), 'fileName' => (string) $existing['file_name'], 'archivedAt' => (string) $existing['created_at']];
+            : ['pdf' => $this->original($existing), 'fileName' => (string) $existing['file_name'], 'archivedAt' => (string) $existing['created_at']];
     }
 
     /**
@@ -101,7 +101,13 @@ final readonly class DocumentArchive
     public function byId(string $id): ?array
     {
         $row = $this->documents->byId($id);
-        return $row === null ? null : ['pdf' => $this->store->read((string) $row['storage_path']), 'fileName' => (string) $row['file_name'], 'sha256' => (string) $row['sha256']];
+        return $row === null ? null : ['pdf' => $this->original($row), 'fileName' => (string) $row['file_name'], 'sha256' => (string) $row['sha256']];
+    }
+
+    /** Gespeichertes Original, geprüft gegen seine Referenzprüfsumme (Phase 5.7.5). @param array<string,mixed> $row */
+    private function original(array $row): string
+    {
+        return $this->store->readVerified((string) $row['storage_path'], (string) $row['sha256'], 'generated_documents:' . $row['id']);
     }
 
     /** Datei einer zurückgerollten Ablage entfernen. */
