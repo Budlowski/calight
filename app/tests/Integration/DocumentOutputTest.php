@@ -185,9 +185,11 @@ final class DocumentOutputTest extends TestCase
             // Der konkrete Umbruch hängt von der verfügbaren Spaltenbreite ab. Entscheidend ist,
             // dass Einsatzort und automatisch erzeugte Auftragsbezeichnung vollständig enthalten
             // sind und nicht wie früher am rechten Rand abgeschnitten werden.
-            $this->assertTrue(substr_count($pdf, 'Werk 2,') >= 2
-                && substr_count($pdf, 'Produktionshalle') >= 2
-                && substr_count($pdf, '4) Tj') >= 2, 'Einsatzort und Auftragsbezeichnung werden vollständig umgebrochen.');
+            // Alle Textzeilen in Reihenfolge, Zeilenumbrüche als Leerzeichen: Der Einsatzort steht im Kopf und in der
+            // Auftragsbezeichnung jeweils vollständig (kein abgeschnittenes oder zeichenweise getrenntes Wort).
+            preg_match_all('/\((?:[^()\\\\]|\\\\.)*\) Tj/', $pdf, $texts);
+            $flow = preg_replace('/\s+/', ' ', implode(' ', array_map(static fn (string $tj): string => stripcslashes(substr($tj, 1, -4)), $texts[0])));
+            $this->assertTrue(substr_count((string) $flow, 'Werk 2, Produktionshalle 4') >= 2, 'Einsatzort und Auftragsbezeichnung werden vollständig umgebrochen.');
             $this->assertTrue(str_contains($pdf, '(Einsatzort) Tj'));
             $this->assertTrue(str_contains($pdf, iconv('UTF-8', 'Windows-1252', 'Regiearbeiten –')),
                 'Die automatisch erzeugte Auftragsbezeichnung ist vollständig vorhanden.');
