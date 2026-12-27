@@ -1066,6 +1066,8 @@ final readonly class PurchaseOrderService
             'title' => $row['title'],
             'expectedDeliveryDate' => $row['expected_delivery_date'] ?? null,
             'orderDate' => $row['order_date'],
+            // Für Listen und Dashboard (Sortierung nach letzter Änderung).
+            'updatedAt' => $row['updated_at'] ?? null,
             'orderId' => $row['order_id'],
             'jobNumber' => $row['order_id'] !== null ? $row['job_number'] : null,
             'jobTitle' => $row['order_id'] !== null ? $row['job_title'] : null,

@@ -132,6 +132,6 @@ final class PositionBillingStateTest extends TestCase
 
     private static function q(BigDecimal $value): string
     {
-        return (string) $value->stripTrailingZeros();
+        return (string) $value->strippedOfTrailingZeros();
     }
 }

@@ -418,7 +418,8 @@ final class PdfLayoutTest extends TestCase
             preg_match_all('/([0-9.]+) ([0-9.]+) Td \(((?:[^()\\\\]|\\\\.)*)\) Tj/', $output, $matches, PREG_SET_ORDER);
             $metaLines = [];
             foreach ($matches as [, $x, $y, $text]) {
-                $text = stripcslashes($text);
+                // PDF-Text ist Windows-1252; für die Breitenmessung zurück nach UTF-8.
+                $text = (string) iconv('Windows-1252', 'UTF-8', stripcslashes($text));
                 if (abs((float) $x + $pdf->pdf()->measure($text, $pdf->fontSize()) - $pdf->right()) < .1 && (float) $y < SimplePdf::HEIGHT - 30 * self::MM) {
                     $metaLines[] = [(float) $y, $text];
                 }

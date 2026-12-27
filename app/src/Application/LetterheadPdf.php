@@ -199,6 +199,7 @@ final class LetterheadPdf
                 $labelWidth = max($labelWidth, min($labelMax, $this->pdf->measure($label, $this->font - 1, false)));
             }
         }
+        $labelColumn = $labelWidth;
         $labelWidth += 4.5 * self::MM;
         $pitch = $this->font * 1.36;
         foreach ($pairs as [$label, $value]) {
@@ -206,7 +207,8 @@ final class LetterheadPdf
                 continue;
             }
             $lines = $this->lines($value, $this->width() - $labelWidth, $this->font);
-            $labels = $this->lines($label, $labelWidth - 4.5 * self::MM, $this->font - 1) ?: [''];
+            // Nur überlange Beschriftungen umbrechen (sonst bliebe ein Wort bei exakt passender Breite nicht ganz).
+            $labels = $this->pdf->measure($label, $this->font - 1, false) <= $labelColumn + .01 ? [$label] : ($this->lines($label, $labelColumn, $this->font - 1) ?: ['']);
             $count = max(count($lines), count($labels));
             $this->ensure($pitch * $count);
             for ($index = 0; $index < $count; $index++) {

@@ -14,11 +14,11 @@ final class WorkReportBillingStateTest extends TestCase
 
     public function testBillableQuantityFollowsModeAndOverride(): void
     {
-        $this->assertSame('6', (string) WorkReportBillingState::billableQuantity(self::ITEM, 'effort')->stripTrailingZeros());
-        $this->assertSame('4', (string) WorkReportBillingState::billableQuantity(['billable_quantity' => '4.000'] + self::ITEM, 'flat')->stripTrailingZeros());
+        $this->assertSame('6', (string) WorkReportBillingState::billableQuantity(self::ITEM, 'effort')->strippedOfTrailingZeros());
+        $this->assertSame('4', (string) WorkReportBillingState::billableQuantity(['billable_quantity' => '4.000'] + self::ITEM, 'flat')->strippedOfTrailingZeros());
         $this->assertSame('0', (string) WorkReportBillingState::billableQuantity(self::ITEM, 'goodwill'));
         $this->assertSame('0', (string) WorkReportBillingState::billableQuantity(['billing_mode' => 'warranty'] + self::ITEM, 'effort'));
-        $this->assertSame('6', (string) WorkReportBillingState::billableQuantity(['billing_mode' => 'effort'] + self::ITEM, 'included')->stripTrailingZeros(), 'Abweichung je Position.');
+        $this->assertSame('6', (string) WorkReportBillingState::billableQuantity(['billing_mode' => 'effort'] + self::ITEM, 'included')->strippedOfTrailingZeros(), 'Abweichung je Position.');
     }
 
     public function testStatusesAndAmounts(): void

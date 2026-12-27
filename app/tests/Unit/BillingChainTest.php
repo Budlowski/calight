@@ -92,8 +92,8 @@ final class BillingChainTest extends TestCase
             self::billing('k2', 'credit', '60.00', 'r', 'goodwill'),
             self::billing('s1', 'cancellation', '100.00', 'k1'),
         ]);
-        $this->assertSame('300', (string) $chain->remaining('r')->stripTrailingZeros());
-        $this->assertSame('0', (string) $chain->effective('k1')->stripTrailingZeros());
+        $this->assertSame('300', (string) $chain->remaining('r')->strippedOfTrailingZeros());
+        $this->assertSame('0', (string) $chain->effective('k1')->strippedOfTrailingZeros());
         $this->assertSame('corrected', $chain->state('r')['key']);
         $this->assertSame('cancelled', $chain->state('k1')['key']);
         $this->assertSame('r', $chain->root(self::billing('s1', 'cancellation', '100.00', 'k1'))['id'] ?? null);
