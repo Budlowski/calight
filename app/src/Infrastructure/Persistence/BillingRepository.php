@@ -299,6 +299,16 @@ final readonly class BillingRepository
         return $statement->rowCount() === 1;
     }
 
+    /**
+     * Datengrundlage der Leistungsaufstellung einmalig festschreiben (Phase 5.7.2.1); ändert die Version
+     * nicht und überschreibt nie einen vorhandenen Stand.
+     */
+    public function setStatementSnapshot(string $id, string $json): void
+    {
+        $this->pdo->prepare("UPDATE billings SET statement_snapshot = :snapshot WHERE id = :id AND status = 'prepared' AND statement_snapshot IS NULL")
+            ->execute(['id' => $id, 'snapshot' => $json]);
+    }
+
     /** @param list<array<string,mixed>> $lines */
     public function replaceLines(string $billingId, array $lines): void
     {

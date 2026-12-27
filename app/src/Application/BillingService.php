@@ -651,6 +651,11 @@ final readonly class BillingService
                 throw new BillingConflictException();
             }
             $this->billings->addEvent($id, 'prepared', (string) $actor['id'], $now, $positionNote);
+            // Phase 5.7.2.1: Datengrundlage der Leistungsaufstellung mit dem Vorbereiten festschreiben – spätere
+            // Änderungen an Auftrag, Objekt oder weiteren Rechnungen wirken nicht auf die Anlage.
+            if (self::statementBlocker(['status' => 'prepared'] + ($this->billings->find($id) ?? [])) === null) {
+                $this->billings->setStatementSnapshot($id, json_encode($this->buildStatementSource($id, $actor), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+            }
         });
         return $this->detail($id, $actor);
     }
@@ -1269,6 +1274,28 @@ final readonly class BillingService
         if ($blocker !== null) {
             throw new OrderValidationException([$blocker]);
         }
+        $snapshot = $row['status'] !== 'draft' && is_string($row['statement_snapshot'] ?? null) ? json_decode($row['statement_snapshot'], true) : null;
+        if (!is_array($snapshot)) {
+            // Entwurf bzw. vor 5.7.2.1 vorbereitete Abrechnung: Ermittlung aus dem aktuellen Stand.
+            return $this->buildStatementSource($id, $actor);
+        }
+        // Festgeschriebener Stand vom Vorbereiten; aktuell sind nur Status, Storno und die erfassten Rechnungsangaben.
+        $chain = new BillingChain($this->billings->forOrder((string) $row['order_id']));
+        $item = $this->listItem($row);
+        $snapshot['billing'] = ['status' => $row['status'], 'cancelled' => $chain->state($id)['key'] === 'cancelled',
+            'externalNumber' => $row['external_number'], 'externalDate' => $row['external_date'], 'externalNetTotal' => $row['external_net_total'],
+            'hasDifference' => $item['hasDifference'], 'difference' => $item['difference'], 'differenceKindLabel' => $item['differenceKindLabel']] + $snapshot['billing'];
+        $snapshot['conflicts'] = 0;
+        return $snapshot;
+    }
+
+    /**
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    private function buildStatementSource(string $id, array $actor): array
+    {
+        $row = $this->billings->find($id) ?? throw new OrderValidationException(['Abrechnung wurde nicht gefunden.']);
         $orderId = (string) $row['order_id'];
         $order = $this->billings->orderState($orderId) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
         $rows = $this->billings->forOrder($orderId);
@@ -1291,7 +1318,7 @@ final readonly class BillingService
                 if ($line['effect'] !== 'billed') {
                     continue;
                 }
-                $entry = ['kind' => (string) $line['line_kind'], 'description' => (string) $line['description'], 'quantity' => $line['quantity'], 'unit' => (string) $line['unit'],
+                $entry = ['lineId' => (string) $line['id'], 'kind' => (string) $line['line_kind'], 'description' => (string) $line['description'], 'quantity' => $line['quantity'], 'unit' => (string) $line['unit'],
                     'unitPrice' => $line['unit_price'], 'total' => Decimal::money(BigDecimal::of((string) $line['line_total'])), 'position' => null, 'reportId' => null,
                     'sourceKey' => null, 'sourceLabel' => ''];
                 if ($line['line_kind'] === 'position' && $context !== null) {
@@ -1318,22 +1345,68 @@ final readonly class BillingService
         };
         $own = $describe($lines, $id);
 
+        $byBilling = [];
+        $ownerOfLine = [];
+        $byId = $chain->byId();
+        if ($row['kind'] === 'final') {
+            foreach ($this->billings->linesForOrder($orderId) as $line) {
+                $byBilling[(string) $line['billing_id']][] = $line;
+                $ownerOfLine[(string) $line['id']] = $byId[(string) $line['billing_id']] ?? null;
+            }
+            // Verrechnete Abschläge mit Beleg (Rechnungsnummer und Datum der Abschlagsrechnung).
+            foreach ($lines as $index => $line) {
+                $owner = $line['line_kind'] === 'progress_deduction' && $line['related_line_id'] !== null ? ($ownerOfLine[(string) $line['related_line_id']] ?? null) : null;
+                if ($owner === null) {
+                    continue;
+                }
+                foreach ($own as $entryIndex => $entry) {
+                    if ($entry['kind'] === 'progress_deduction' && ($entry['lineId'] ?? null) === (string) $line['id']) {
+                        $own[$entryIndex]['document'] = self::statementDocument($owner);
+                    }
+                }
+            }
+        }
+
         // Frühere wirksame Rechnungen desselben Auftrags (für die Gesamtleistungsaufstellung der Schlussrechnung).
         $previous = [];
         if ($row['kind'] === 'final') {
-            $byBilling = [];
-            foreach ($this->billings->linesForOrder($orderId) as $line) {
-                $byBilling[(string) $line['billing_id']][] = $line;
+            // Leistungsfreigaben durch gebuchte Korrekturen je ursprünglichem Beleg: freigegebene (und ggf. erneut
+            // abgerechnete) Leistung zählt dort nicht mehr – keine Leistung erscheint doppelt.
+            $releases = [];
+            $statement = $this->pdo->prepare("SELECT r.* FROM billing_releases r JOIN billings c ON c.id = r.billing_id
+                WHERE r.order_id = :order AND c.status = 'booked' AND c.kind IN ('credit', 'cancellation') ORDER BY r.created_at, r.rowid");
+            $statement->execute(['order' => $orderId]);
+            $released = [];
+            foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $release) {
+                $releases[(string) $release['source_billing_id']][] = $release;
+                $value = BigDecimal::of((string) $release['amount'])->plus((string) ($release['discount_amount'] ?? '0'));
+                $released[(string) $release['source_billing_id']] = ($released[(string) $release['source_billing_id']] ?? BigDecimal::zero())
+                    ->plus($release['direction'] === 'release' ? $value : $value->negated());
             }
+            $allocated = $this->allocatedByBilling($orderId);
             foreach (array_reverse($rows) as $other) {
                 if ((string) $other['id'] === $id || $other['status'] !== 'booked' || !in_array($other['kind'], [...self::SERVICE_KINDS, 'replacement'], true)
                     || $chain->state((string) $other['id'])['key'] === 'cancelled') {
                     continue;
                 }
+                $otherLines = array_values(array_filter($describe($byBilling[(string) $other['id']] ?? [], (string) $other['id']),
+                    // Nur Leistungszeilen und Nachlässe; Beträge ohne Leistungszuordnung erscheinen in der Zusammenfassung.
+                    static fn (array $line): bool => in_array($line['kind'], [...BillingCalculator::PERFORMANCE_LINES, 'amount_correction'], true)));
+                // Phase 5.7.2.1: nachträglich eindeutig zugeordnete Positionen erscheinen als Einzelpositionen.
+                array_push($otherLines, ...$this->allocatedStatementLines((string) $other['id'], $context, $orderId, $actor, $measurements));
+                array_push($otherLines, ...self::releasedStatementLines($otherLines, $releases[(string) $other['id']] ?? []));
+                // Wirksame Leistung des Belegs wie in der Auftragsübersicht (BillingCalculator): eigene Leistungszeilen
+                // + nachträgliche Zuordnungen − Freigaben durch Korrekturen. Nicht einzeln aufgeführte Anteile
+                // (z. B. zugeordnete Rapportleistungen) weist die Zusammenfassung gesondert aus.
+                $amount = BigDecimal::of($allocated[(string) $other['id']] ?? '0')->minus($released[(string) $other['id']] ?? BigDecimal::zero());
+                foreach ($byBilling[(string) $other['id']] ?? [] as $line) {
+                    if ($line['effect'] === 'billed' && (in_array($line['line_kind'], BillingCalculator::PERFORMANCE_LINES, true)
+                        || ($line['line_kind'] === 'amount_correction' && ($line['target_source_type'] ?? null) !== null))) {
+                        $amount = $amount->plus((string) $line['line_total']);
+                    }
+                }
                 $previous[] = ['id' => (string) $other['id'], 'label' => self::documentName($other), 'number' => $other['billing_number'], 'date' => $other['external_date'],
-                    'lines' => array_values(array_filter($describe($byBilling[(string) $other['id']] ?? [], (string) $other['id']),
-                        // Nur Leistungszeilen und Nachlässe; Beträge ohne Leistungszuordnung erscheinen in der Zusammenfassung.
-                        static fn (array $line): bool => in_array($line['kind'], [...BillingCalculator::PERFORMANCE_LINES, 'amount_correction'], true)))];
+                    'document' => self::statementDocument($other), 'amount' => Decimal::money($amount), 'lines' => $otherLines];
             }
         }
 
@@ -1369,6 +1442,111 @@ final readonly class BillingService
             'final' => $row['kind'] === 'final' ? $this->finalView($row, $lines, $order, $actor) : null,
             'conflicts' => $conflicts,
         ];
+    }
+
+    /**
+     * Beleg in der Leistungsaufstellung: Art, maßgebliche Nummer (externe Rechnungsnummer, sonst
+     * Abrechnungsnummer) und Rechnungsdatum.
+     *
+     * @param array<string,mixed> $row
+     * @return array{kindLabel:string,number:string,date:?string}
+     */
+    private static function statementDocument(array $row): array
+    {
+        $external = trim((string) ($row['external_number'] ?? ''));
+        return ['kindLabel' => self::KIND_LABELS[$row['kind']] ?? 'Beleg', 'number' => $external !== '' ? $external : (string) $row['billing_number'],
+            'date' => $row['external_date'] ?? null];
+    }
+
+    /**
+     * Gegenzeilen für Leistungsfreigaben (Phase 5.3/5.5.3) einer früheren Rechnung: gleiche Position bzw.
+     * gleicher Rapport und Einheitspreis mit negativer Menge; der anteilige Nachlass wird mit zurückgegeben.
+     * Nicht eindeutig zuordenbare Freigaben bleiben in der Zusammenfassung als Korrektur sichtbar.
+     *
+     * @param list<array<string,mixed>> $lines Leistungszeilen der früheren Rechnung
+     * @param list<array<string,mixed>> $releases
+     * @return list<array<string,mixed>>
+     */
+    private static function releasedStatementLines(array $lines, array $releases): array
+    {
+        $result = [];
+        foreach ($releases as $release) {
+            $sign = $release['direction'] === 'release' ? -1 : 1;
+            $price = BigDecimal::of((string) $release['unit_price']);
+            $template = null;
+            foreach ($lines as $line) {
+                $matches = $release['target_kind'] === 'position'
+                    ? $line['kind'] === 'position' && ($line['position']['key'] ?? null) === $release['target_source_type'] . ':' . $release['target_source_id'] . ':' . $release['target_node_id']
+                        && ($line['position']['decisionId'] ?? null) === ($release['quantity_decision_id'] ?? null)
+                    : $line['kind'] === 'work_report_item' && $line['reportId'] === (string) $release['work_report_id'];
+                if ($matches && $line['unitPrice'] !== null && BigDecimal::of((string) $line['unitPrice'])->isEqualTo($price)) {
+                    $template = $line;
+                    break;
+                }
+            }
+            if ($template === null) {
+                continue;
+            }
+            $result[] = ['lineId' => 'release:' . $release['id'], 'quantity' => (string) BigDecimal::of((string) $release['quantity'])->multipliedBy($sign),
+                'total' => Decimal::money(BigDecimal::of((string) $release['amount'])->multipliedBy($sign))] + $template;
+            $discount = BigDecimal::of((string) ($release['discount_amount'] ?? '0'));
+            if (!$discount->isZero() && $template['sourceKey'] !== null) {
+                $result[] = ['lineId' => 'release-discount:' . $release['id'], 'kind' => 'amount_correction', 'description' => trim('Nachlass ' . $template['sourceLabel']),
+                    'quantity' => null, 'unit' => '', 'unitPrice' => null, 'total' => Decimal::money($discount->multipliedBy($sign)), 'position' => null, 'reportId' => null,
+                    'sourceKey' => $template['sourceKey'], 'sourceLabel' => $template['sourceLabel']];
+            }
+        }
+        return $result;
+    }
+
+    /**
+     * Nachträgliche Positionszuordnungen eines Belegs (Phase 5.4/5.5.4) als Leistungszeilen der
+     * Leistungsaufstellung: wirksame Zuordnungen (ohne aufgehobene) mit Herkunft aus dem Leistungsverzeichnis;
+     * anteiliger Nachlass je Grundlage als Nachlasszeile.
+     *
+     * @param array<string,mixed>|null $context
+     * @param array<string,mixed> $actor
+     * @param array<string,array<string,mixed>> $measurements
+     * @return list<array<string,mixed>>
+     */
+    private function allocatedStatementLines(string $billingId, ?array &$context, string $orderId, array $actor, array &$measurements): array
+    {
+        if ($this->positions === null) {
+            return [];
+        }
+        $allocations = array_values(array_filter($this->positionRepository->allocationsForBilling($billingId),
+            static fn (array $allocation): bool => $allocation['direction'] === 'allocate' && $allocation['reversed_by'] === null));
+        if ($allocations === []) {
+            return [];
+        }
+        $context ??= $this->positions->context($orderId, $actor);
+        $result = [];
+        $discounts = [];
+        foreach ($allocations as $allocation) {
+            $origin = $this->positions->origin($context, $allocation + ['quantity_decision_id' => null], []);
+            $numbers = [];
+            if ($allocation['measurement_id'] !== null) {
+                $measurements[(string) $allocation['measurement_id']] = ['number' => (string) $allocation['measurement_number'], 'date' => $allocation['measurement_date'],
+                    'title' => (string) $allocation['measurement_title']];
+                $numbers[] = (string) $allocation['measurement_number'];
+            }
+            $result[] = ['lineId' => 'allocation:' . $allocation['id'], 'kind' => 'position', 'description' => (string) $allocation['description'], 'quantity' => $allocation['quantity'],
+                'unit' => (string) $allocation['unit'], 'unitPrice' => $allocation['unit_price'], 'total' => Decimal::money(BigDecimal::of((string) $allocation['amount'])),
+                'position' => ['key' => $origin['key'], 'number' => $origin['number'], 'shortText' => $origin['shortText'] !== '' ? $origin['shortText'] : (string) $allocation['description'],
+                    'longText' => $origin['longText'], 'titles' => $origin['titles'], 'lvOrder' => $origin['lvOrder'], 'basis' => $origin['basis'],
+                    'decision' => $origin['decision']['label'] ?? null, 'decisionId' => $allocation['quantity_decision_id'], 'measurements' => $numbers],
+                'reportId' => null, 'sourceKey' => $origin['sourceKey'], 'sourceLabel' => $origin['sourceLabel']];
+            $discount = BigDecimal::of((string) $allocation['discount_amount']);
+            if (!$discount->isZero()) {
+                $discounts[$origin['sourceKey']] = ['label' => $origin['sourceLabel'], 'total' => ($discounts[$origin['sourceKey']]['total'] ?? BigDecimal::zero())->plus($discount)];
+            }
+        }
+        foreach ($discounts as $sourceKey => $discount) {
+            $result[] = ['lineId' => 'allocation-discount:' . $billingId . ':' . $sourceKey, 'kind' => 'amount_correction', 'description' => trim('Nachlass ' . $discount['label']),
+                'quantity' => null, 'unit' => '', 'unitPrice' => null, 'total' => Decimal::money($discount['total']), 'position' => null, 'reportId' => null,
+                'sourceKey' => $sourceKey, 'sourceLabel' => (string) $discount['label']];
+        }
+        return $result;
     }
 
     /**

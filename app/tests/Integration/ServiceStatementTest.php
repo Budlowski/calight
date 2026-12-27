@@ -49,7 +49,9 @@ final class ServiceStatementTest extends TestCase
             $this->assertSame([['Summe der Leistungen netto', '2419.14', 'total']], $model['summary'], 'Teilrechnung: nur die enthaltenen Leistungen, keine Umsatzsteuer.');
             $this->assertSame(1, count($model['sections']), 'Eine Leistungsgrundlage.');
             $this->assertTrue(str_starts_with($model['sections'][0]['label'], 'Auftragsgrundlage'), 'Grundlage benannt.');
-            $this->assertSame(2, count(array_filter($model['evidence'], static fn (string $line): bool => str_starts_with($line, 'Aufmaß '))), 'Aufmaße AM2 und AM3 als Nachweis.');
+            $evidence = array_combine(array_column($model['evidence'], 0), array_column($model['evidence'], 1));
+            $this->assertSame(2, count(explode(', ', $evidence['Aufmaße'] ?? '')), 'Aufmaße AM2 und AM3 als Nachweis, kompakt in einer Zeile.');
+            $this->assertSame(1, preg_match('/^AM\S+ vom 17\.12\.2026, AM\S+ vom 20\.12\.2026$/u', $evidence['Aufmaße']), 'Chronologisch mit vollständigem Datum: ' . $evidence['Aufmaße']);
             $this->assertSame(['1 Vorarbeiten und Schlitze', '2 Leitungen'], array_map(static fn (array $row): string => $row['number'] . ' ' . $row['text'],
                 array_values(array_filter($model['sections'][0]['rows'], static fn (array $row): bool => $row['type'] === 'title'))), 'LV-Struktur mit Titeln.');
 
@@ -59,23 +61,31 @@ final class ServiceStatementTest extends TestCase
 
             $total = $this->model($env, $final['id']);
             $this->assertSame(ServiceStatement::TOTAL, $total['variant'], 'Standard der Schlussrechnung: Gesamtleistung.');
-            $this->assertSame(['Gesamtleistung netto' => '5753.34', 'Bereits abgerechnet' => '-2419.14', 'Leistungen dieser Rechnung netto' => '3334.20',
-                'Verbleibender Rechnungsbetrag netto' => '3334.20'], $this->summary($total));
+            $partialNumber = (string) $env['billing']->statementSource($partial['id'], $env['office'])['billing']['externalNumber'];
+            $this->assertSame(['Gesamtleistung netto' => '5753.34', 'Teilrechnung ' . $partialNumber . ' vom 22.12.2026' => '-2419.14', 'Verbleibende Leistung netto' => '3334.20',
+                'Verbleibender Rechnungsbetrag netto' => '3334.20'], $this->summary($total), 'Frühere Rechnung einzeln mit Nummer, Datum und wirksamem Betrag.');
             $this->assertConsistent($total);
             // Gleiche Position aus zwei Aufmaßen zusammengefasst (1.02: 50 + 50 m); Mehrmenge mit eigener Preisgrundlage getrennt (1.03).
             $this->assertSame(['100.000'], array_column($this->positions($total, '1.02'), 'quantity'));
             $quantities = array_column($this->positions($total, '1.03'), 'quantity');
             $this->assertSame(2, count($quantities), 'Vertragsmenge und anerkannte Mehrmenge getrennt.');
+            $rows = $this->positions($total, '1.03');
+            $this->assertSame([false, true], array_column($rows, 'continuation'), 'Mehrmenge als zugehörige Folgezeile der Position.');
+            $this->assertSame(['', ''], [$rows[1]['number'], $rows[1]['detail']], 'Nummer und Langtext nur einmal.');
+            $this->assertTrue(str_starts_with($rows[1]['text'], 'Anerkannte Mehrmenge'), $rows[1]['text']);
             $this->assertSame('72.000', (string) array_reduce($quantities, static fn (BigDecimal $sum, string $q): BigDecimal => $sum->plus($q), BigDecimal::zero())->toScale(3));
             $reports = array_values(array_filter($total['sections'], static fn (array $section): bool => $section['kind'] === 'report'));
             $this->assertSame(['350.00'], array_column($reports, 'total'), 'Rapport als eigener Abschnitt.');
             $this->assertTrue(str_starts_with($reports[0]['label'], 'Rapport RP'), 'Rapportnummer im Abschnitt.');
-            $this->assertTrue(in_array(true, array_map(static fn (string $line): bool => str_starts_with($line, 'Berücksichtigt: Teilrechnung'), $total['evidence']), true));
+            $this->assertTrue(in_array(true, array_map(static fn (array $pair): bool => $pair[0] === 'Berücksichtigt' && str_starts_with($pair[1], 'Teilrechnung ' . $partialNumber . ' vom 22.12.2026'), $total['evidence']), true));
+            $this->assertSame(['Summe Auftragsgrundlage'], array_values(array_unique(array_column(array_filter($total['sections'], static fn (array $section): bool => $section['kind'] === 'positions'), 'sumLabel'))));
 
             $remaining = $this->model($env, $final['id'], ServiceStatement::REMAINING);
             $this->assertSame(['Leistungen dieser Rechnung netto' => '3334.20', 'Verbleibender Rechnungsbetrag netto' => '3334.20'], $this->summary($remaining));
             $this->assertSame(['50.000'], array_column($this->positions($remaining, '1.02'), 'quantity'), 'Restleistung: nur die Menge dieser Rechnung (AM1).');
-            $this->assertTrue(str_contains(implode(' ', $remaining['notes']), 'bereits abgerechnete Leistungen (2.419,14 € netto)'), 'Hinweis auf früher Abgerechnetes.');
+            $this->assertTrue(str_contains(implode(' ', $remaining['notes']), 'Bereits mit früheren Rechnungen abgerechnet: 2.419,14 € netto'), 'Hinweis auf früher Abgerechnetes.');
+            $this->assertSame($this->summary($total)['Verbleibender Rechnungsbetrag netto'], $this->summary($remaining)['Verbleibender Rechnungsbetrag netto'], 'Beide Varianten: gleicher Rechnungsbetrag.');
+            $this->assertSame([], array_values(array_filter($this->positions($total, '1.02'), static fn (array $row): bool => $row['quantity'] !== '100.000')), 'Keine Leistung doppelt.');
 
             $text = $total['text'];
             $this->assertSame(['3.334,20 €', '3334,20'], [$text['amount'], $text['amountPlain']]);
@@ -116,9 +126,11 @@ final class ServiceStatementTest extends TestCase
                 $model = $this->model($env, $final['id'], $variant);
                 $summary = $this->summary($model);
                 $this->assertSame('3253.34', $summary['Verbleibender Rechnungsbetrag netto'], $variant);
-                $this->assertSame(false, isset($summary['Bereits abgerechnet']), 'Keine frühere Rechnung: keine Nullzeile.');
-                $deductions = array_filter($summary, static fn (string $label): bool => str_starts_with($label, 'Verrechnet: '), ARRAY_FILTER_USE_KEY);
+                $this->assertSame(false, isset($summary['Verbleibende Leistung netto']), 'Keine frühere Rechnung: keine Nullzeile.');
+                $deductions = array_filter($summary, static fn (string $label): bool => str_starts_with($label, 'Abschlag'), ARRAY_FILTER_USE_KEY);
                 $this->assertSame(['-1000.00', '-1500.00'], array_values(array_map('strval', $deductions)), 'Abschläge mit Beleg, je einmal.');
+                $this->assertSame(1, count(array_filter(array_keys($deductions), static fn (string $label): bool => $label === 'Abschlag AB-2 vom 12.12.2026')), 'Belegnummer und Datum vollständig.');
+                $this->assertSame('-2500.00', $summary['Summe verrechneter Abschläge'] ?? null, 'Zwischensumme bei mehreren Abschlägen.');
                 $this->assertConsistent($model);
             }
             $this->assertSame('5753.34', $this->summary($this->model($env, $final['id']))['Gesamtleistung netto']);
@@ -139,9 +151,16 @@ final class ServiceStatementTest extends TestCase
             $this->assertTrue(str_contains($draftPdf, '(ENTWURF) Tj') && $this->archived($env) === 0, 'Entwurf: Vorschau, nicht archiviert.');
             $prepared = $env['billing']->prepare($final['id'], ['version' => $final['version'], 'confirm' => true], $env['office']);
             $this->assertSame('0.00', $this->summary($this->model($env, $final['id']))['Verbleibender Rechnungsbetrag netto'], 'Endsumme 0,00 € bleibt sichtbar.');
+            // 5.7.2.1: Die Datengrundlage ist mit dem Vorbereiten festgeschrieben, auch wenn die PDF erst später abgerufen wird.
+            $frozen = $env['billing']->statementSource($final['id'], $env['office']);
+            $this->assertTrue(is_string($env['pdo']->query("SELECT statement_snapshot FROM billings WHERE id = " . $env['pdo']->quote($final['id']))->fetchColumn()), 'Snapshot beim Vorbereiten.');
+            $env['pdo']->prepare('UPDATE projects SET name = :name WHERE id = (SELECT project_id FROM orders WHERE id = :order)')
+                ->execute(['name' => 'Nachträglich umbenanntes Objekt', 'order' => $env['orderId']]);
+            $this->assertSame($frozen['order'], $env['billing']->statementSource($final['id'], $env['office'])['order'], 'Spätere Stammdatenänderung wirkt nicht.');
 
             $original = $this->statements($env)->pdf($final['id'], $env['office']);
             $this->assertSame(1, $this->archived($env));
+            $this->assertTrue(!str_contains($original['pdf'], 'umbenanntes Objekt'), 'Erster Abruf nach Stammdatenänderung zeigt den Stand vom Vorbereiten.');
             $this->assertTrue(str_contains($original['fileName'], 'Leistungsaufstellung_Gesamtleistung') && str_contains($original['fileName'], (string) $prepared['number']), $original['fileName']);
             (new DocumentSettingsService(new DocumentSettingsRepository($env['pdo'])))->save(['companyName' => 'Geänderte Firma', 'accentColor' => '#aa0000', 'pdfTemplates' => ['service_statement' => 'classic']]);
             $this->assertSame($original['pdf'], $this->statements($env)->pdf($final['id'], $env['office'])['pdf'], 'Archiviertes Original bleibt trotz geänderter Einstellungen.');
@@ -199,10 +218,50 @@ final class ServiceStatementTest extends TestCase
             $final = $env['billing']->createDraft(['orderId' => $env['orderId'], 'kind' => 'final'], $env['office']);
             $model = $this->model($env, $final['id']);
             $summary = $this->summary($model);
-            $this->assertSame(['5753.34', '-1964.94'], [$summary['Gesamtleistung netto'], $summary['Bereits abgerechnet']]);
-            $this->assertSame('1964.94', $summary['Korrekturen und Beträge ohne Einzelaufstellung'] ?? null, 'Nacherfasster Betrag ohne Einzelaufstellung sichtbar, nicht verschwiegen.');
+            $this->assertSame(['5753.34', '-1964.94'], [$summary['Gesamtleistung netto'], $summary['Rechnung RE-ALT vom 18.12.2026'] ?? null]);
+            $this->assertSame(false, isset($summary['Leistungen früherer Rechnungen ohne Einzelaufstellung']), 'Nachträglich zugeordnete Positionen sind einzeln aufgeführt.');
+            $allocated = array_merge(...array_map(static fn (array $document): array => $document['lines'], $env['billing']->statementSource($final['id'], $env['office'])['previous']));
+            $this->assertSame('1964.94', (string) array_reduce($allocated, static fn (BigDecimal $sum, array $line): BigDecimal => $sum->plus($line['total']), BigDecimal::zero())->toScale(2),
+                'Zuordnung als Einzelpositionen mit Herkunft.');
+            $this->assertTrue(array_filter($allocated, static fn (array $line): bool => $line['kind'] === 'position' && ($line['position']['number'] ?? '') !== '') !== [], 'Mit Positionsnummer.');
             $this->assertConsistent($model);
             $this->assertSame([], array_filter($model['sections'], static fn (array $section): bool => $section['kind'] === 'other'), 'Kein „Betrag ohne Leistungszuordnung“ als Leistung.');
+        });
+    }
+
+    /**
+     * 5.7.2.1: Eine Korrektur gibt 20 m von 1.02 aus der Teilrechnung frei; die Schlussrechnung rechnet sie erneut ab.
+     * Die Gesamtleistungsaufstellung zeigt jede Menge genau einmal und die Teilrechnung mit ihrem wirksamen Betrag.
+     */
+    public function testReleasedQuantityIsNotCountedTwice(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $this->fullPractice($env);
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $partial = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'kind' => 'partial', 'items' => $this->items($view, $this->rootOf($view, '2026-12-17'))], $env['office']);
+            $this->assertSame('1964.94', $partial['draftNetTotal']);
+            $this->bookBilling($env, $partial, 'TR');
+            $item = null;
+            foreach ($env['billing']->detail($partial['id'], $env['office'])['correction']['items'] as $candidate) {
+                if ($candidate['kind'] === 'position' && str_starts_with((string) $candidate['itemId'], 'p:' . $env['keys']['1.02'] . '|')) {
+                    $item = $candidate;
+                }
+            }
+            $this->assertTrue($item !== null, '1.02 in der Teilrechnung.');
+            $env['billing']->correct($partial['id'], ['mode' => 'correct', 'reasonCode' => 'quantity_error', 'releaseMode' => 'partial', 'externalNetTotal' => '193.00',
+                'releases' => [['itemId' => $item['itemId'], 'quantity' => '20']], 'externalNumber' => 'GS-1', 'externalDate' => '2026-12-23', 'confirm' => true], null, $env['office']);
+
+            $final = $env['billing']->createDraft(['orderId' => $env['orderId'], 'kind' => 'final'], $env['office']);
+            $env['billing']->prepare($final['id'], ['version' => $final['version'], 'confirm' => true], $env['office']);
+            $total = $this->model($env, $final['id']);
+            $quantity = array_reduce($this->positions($total, '1.02'), static fn (BigDecimal $sum, array $row): BigDecimal => $sum->plus($row['quantity']), BigDecimal::zero());
+            $this->assertSame('100.000', (string) $quantity->toScale(3), 'Freigegebene und erneut abgerechnete Menge nur einmal.');
+            $summary = $this->summary($total);
+            $this->assertSame('5753.34', $summary['Gesamtleistung netto']);
+            $partialLabel = array_values(array_filter(array_keys($summary), static fn (string $label): bool => str_starts_with($label, 'Teilrechnung ')));
+            $this->assertSame(['-1771.94'], array_map(static fn (string $label): string => $summary[$label], $partialLabel), 'Teilrechnung mit wirksamem Betrag nach Korrektur.');
+            $this->assertConsistent($total);
+            $this->assertSame($summary['Verbleibender Rechnungsbetrag netto'], $this->summary($this->model($env, $final['id'], ServiceStatement::REMAINING))['Verbleibender Rechnungsbetrag netto']);
         });
     }
 
@@ -292,8 +351,15 @@ final class ServiceStatementTest extends TestCase
     {
         $result = [];
         foreach ($model['sections'] as $section) {
+            $inside = false;
             foreach ($section['rows'] as $row) {
-                if ($row['type'] === 'position' && $row['number'] === $number && $section['kind'] === 'positions') {
+                if ($row['type'] !== 'position' || $section['kind'] !== 'positions') {
+                    $inside = false;
+                    continue;
+                }
+                // Folgezeilen (Mehrmenge, abweichende Preisgrundlage) gehören zur vorangehenden Position.
+                $inside = $row['number'] === $number || ($inside && ($row['continuation'] ?? false));
+                if ($inside) {
                     $result[] = $row;
                 }
             }
@@ -301,17 +367,29 @@ final class ServiceStatementTest extends TestCase
         return $result;
     }
 
-    /** Summen der Schlussrechnung schlüssig: Abschnitte + Nachlässe + Restzeile = Gesamtleistung; Gesamtleistung − abgerechnet − Abschläge = Rest. */
+    /**
+     * Summen schlüssig: Abschnitte + Nachlässe/Zeilen ohne Einzelaufstellung = Gesamtleistung; Gesamtleistung − frühere
+     * Rechnungen = Leistung dieser Rechnung; diese − Abschläge = verbleibender Rechnungsbetrag.
+     */
     private function assertConsistent(array $model): void
     {
         $summary = $model['summary'];
         $sections = array_reduce($model['sections'], static fn (BigDecimal $sum, array $section): BigDecimal => $sum->plus($section['total']), BigDecimal::zero());
-        $muted = array_reduce(array_filter($summary, static fn (array $row): bool => $row[2] === 'muted'), static fn (BigDecimal $sum, array $row): BigDecimal => $sum->plus($row[1]), BigDecimal::zero());
         $values = $this->summary($model);
-        $deductions = array_reduce(array_filter($summary, static fn (array $row): bool => str_starts_with($row[0], 'Verrechnet: ')), static fn (BigDecimal $sum, array $row): BigDecimal => $sum->plus($row[1]), BigDecimal::zero());
+        $labels = array_column($summary, 0);
+        $deductions = array_reduce(array_filter($summary, static fn (array $row): bool => str_starts_with($row[0], 'Abschlag')), static fn (BigDecimal $sum, array $row): BigDecimal => $sum->plus($row[1]), BigDecimal::zero());
         if ($model['variant'] === ServiceStatement::TOTAL) {
-            $this->assertSame($values['Gesamtleistung netto'], (string) $sections->plus($muted)->toScale(2), 'Gesamtleistung = Abschnitte + Nachlässe/Korrekturen.');
-            $current = BigDecimal::of($values['Gesamtleistung netto'])->plus($values['Bereits abgerechnet'] ?? '0');
+            $at = (int) array_search('Gesamtleistung netto', $labels, true);
+            $before = array_reduce(array_slice($summary, 0, $at), static fn (BigDecimal $sum, array $row): BigDecimal => $row[2] === 'muted' ? $sum->plus($row[1]) : $sum, BigDecimal::zero());
+            $this->assertSame($values['Gesamtleistung netto'], (string) $sections->plus($before)->toScale(2), 'Gesamtleistung = Abschnitte + Nachlässe/Zeilen ohne Einzelaufstellung.');
+            $end = array_search('Verbleibende Leistung netto', $labels, true);
+            $current = BigDecimal::of($values['Gesamtleistung netto']);
+            if ($end !== false) {
+                foreach (array_slice($summary, $at + 1, (int) $end - $at - 1) as $row) {
+                    $current = $current->plus($row[1]);
+                }
+                $this->assertSame($values['Verbleibende Leistung netto'], (string) $current->toScale(2), 'Gesamtleistung − frühere Rechnungen = verbleibende Leistung.');
+            }
         } else {
             $current = BigDecimal::of($values['Leistungen dieser Rechnung netto']);
         }

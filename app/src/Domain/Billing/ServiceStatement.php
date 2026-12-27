@@ -96,7 +96,7 @@ final class ServiceStatement
         if ($kind === 'final' && !$total) {
             $previous = BigDecimal::of((string) ($source['final']['summary']['previousPerformance'] ?? '0'));
             if ($previous->isPositive()) {
-                $notes[] = 'Mit früheren Rechnungen bereits abgerechnete Leistungen (' . self::money($previous) . ' netto) sind nicht Bestandteil dieser Aufstellung; die Gesamtleistung zeigt die Gesamtleistungsaufstellung.';
+                $notes[] = 'Bereits mit früheren Rechnungen abgerechnet: ' . self::money($previous) . ' netto (nicht enthalten).';
             }
         }
         $warnings = [];
@@ -176,12 +176,19 @@ final class ServiceStatement
                 $merged[$key]['total'] = $merged[$key]['total']->plus((string) $line['total']);
                 $merged[$key]['measurementNumbers'] = array_values(array_unique([...$merged[$key]['measurementNumbers'], ...($position['measurements'] ?? [])]));
             }
+            // Vollständig freigegebene Leistungen früherer Rechnungen (Menge und Betrag 0) entfallen.
+            $merged = array_values(array_filter($merged, static fn (array $line): bool => !($line['quantity']->isZero() && $line['total']->isZero())));
+            if ($merged === []) {
+                continue;
+            }
             usort($merged, static fn (array $a, array $b): int => [(int) $a['position']['lvOrder'], (string) ($a['position']['decisionId'] ?? '')]
                 <=> [(int) $b['position']['lvOrder'], (string) ($b['position']['decisionId'] ?? '')]);
             $rows = [];
             $open = [];
             $sum = BigDecimal::zero();
             $numbers = [];
+            $previousKey = null;
+            $previousPrice = null;
             foreach ($merged as $line) {
                 $titles = array_values(array_map('strval', $line['position']['titles'] ?? []));
                 $common = 0;
@@ -199,27 +206,42 @@ final class ServiceStatement
                     $open[$index]['total'] = $title['total']->plus($value);
                 }
                 $sum = $sum->plus($value);
-                $notes = [];
-                if (($line['position']['decision'] ?? null) !== null) {
-                    $notes[] = (string) $line['position']['decision'];
-                } elseif (($line['position']['basis'] ?? null) === 'contract') {
-                    $notes[] = 'Abrechnung nach Vertragsmenge';
-                }
                 foreach ($line['measurementNumbers'] as $number) {
                     $numbers[$number] = true;
                 }
-                $rows[] = ['type' => 'position', 'depth' => count($titles), 'number' => (string) $line['position']['number'], 'text' => (string) $line['position']['shortText'],
-                    'detail' => trim((string) ($line['position']['longText'] ?? '')), 'note' => implode(' · ', $notes),
-                    'quantity' => self::quantity($line['quantity']), 'unit' => (string) $line['unit'], 'unitPrice' => self::price($line['unitPrice']), 'total' => self::amount($value)];
+                // Anerkannte Mehrmenge bzw. abweichende Preisgrundlage derselben Position: eigene, nachvollziehbare
+                // Zeile direkt unter der Position, ohne Nummer, Kurz- und Langtext zu wiederholen (5.7.2.1).
+                $key = (string) $line['position']['key'];
+                $price = self::price($line['unitPrice']);
+                $label = match (true) {
+                    ($line['position']['decisionId'] ?? null) !== null => 'Anerkannte Mehrmenge',
+                    ($line['position']['basis'] ?? null) === 'contract' => 'Abrechnung nach Vertragsmenge',
+                    default => '',
+                };
+                if ($key === $previousKey) {
+                    $text = $label !== '' ? $label : 'Weitere Menge';
+                    if ($price !== $previousPrice) {
+                        $text .= ' zu abweichendem Einheitspreis';
+                    }
+                    $rows[] = ['type' => 'position', 'continuation' => true, 'depth' => count($titles), 'number' => '', 'text' => $text, 'detail' => '', 'note' => '',
+                        'quantity' => self::quantity($line['quantity']), 'unit' => (string) $line['unit'], 'unitPrice' => $price, 'total' => self::amount($value)];
+                } else {
+                    $rows[] = ['type' => 'position', 'continuation' => false, 'depth' => count($titles), 'number' => (string) $line['position']['number'], 'text' => (string) $line['position']['shortText'],
+                        'detail' => trim((string) ($line['position']['longText'] ?? '')), 'note' => $label,
+                        'quantity' => self::quantity($line['quantity']), 'unit' => (string) $line['unit'], 'unitPrice' => $price, 'total' => self::amount($value)];
+                }
+                $previousKey = $key;
+                $previousPrice = $price;
             }
             self::closeTitles($rows, $open, 0);
-            $basis = [];
-            foreach (array_keys($numbers) as $number) {
-                $info = $measurementInfo[$number] ?? null;
-                $basis[] = $number . ($info !== null && ($info['date'] ?? null) ? ' vom ' . self::date((string) $info['date']) : '');
-            }
-            $sections[] = ['kind' => 'positions', 'label' => (string) ($sourceLines[0]['sourceLabel'] ?: 'Leistungen'),
-                'intro' => $basis !== [] ? 'Mengen nach ' . (count($basis) === 1 ? 'Aufmaß ' : 'Aufmaßen ') . self::join($basis) . '.' : '',
+            $numbers = array_keys($numbers);
+            usort($numbers, static fn (string $a, string $b): int => [(string) ($measurementInfo[$a]['date'] ?? ''), $a] <=> [(string) ($measurementInfo[$b]['date'] ?? ''), $b]);
+            $basis = array_map(static fn (string $number): string => $number . (($measurementInfo[$number]['date'] ?? null) ? ' vom ' . self::date((string) $measurementInfo[$number]['date']) : ''), $numbers);
+            $label = (string) ($sourceLines[0]['sourceLabel'] ?: 'Leistungen');
+            $sections[] = ['kind' => 'positions', 'label' => $label,
+                // „Summe Auftragsgrundlage“ genügt: Die Angebotsnummer steht bereits in der Überschrift.
+                'sumLabel' => 'Summe ' . trim(explode(' · ', $label)[0]),
+                'intro' => $basis !== [] ? (count($basis) === 1 ? 'Aufmaß ' : 'Aufmaße ') . self::join($basis) . '.' : '',
                 'rows' => $rows, 'total' => self::amount($sum)];
         }
 
@@ -236,6 +258,10 @@ final class ServiceStatement
                 $merged[$key]['sumQuantity'] = $merged[$key]['sumQuantity']->plus((string) ($line['quantity'] ?? '0'));
                 $merged[$key]['sumTotal'] = $merged[$key]['sumTotal']->plus((string) $line['total']);
             }
+            $merged = array_filter($merged, static fn (array $line): bool => !($line['sumQuantity']->isZero() && $line['sumTotal']->isZero()));
+            if ($merged === []) {
+                continue;
+            }
             $rows = [];
             $sum = BigDecimal::zero();
             $index = 0;
@@ -246,7 +272,7 @@ final class ServiceStatement
                     'unitPrice' => self::price($line['unitPrice']), 'total' => self::amount($line['sumTotal'])];
             }
             $period = self::period($info['from'] ?? null, $info['to'] ?? null);
-            $sections[] = ['kind' => 'report', 'label' => trim('Rapport ' . $info['number'] . ($period !== '' ? ' · ' . $period : '')),
+            $sections[] = ['kind' => 'report', 'label' => trim('Rapport ' . $info['number'] . ($period !== '' ? ' · ' . $period : '')), 'sumLabel' => trim('Summe Rapport ' . $info['number']),
                 'intro' => trim((string) ($info['description'] ?? '')), 'rows' => $rows, 'total' => self::amount($sum)];
         }
 
@@ -260,7 +286,7 @@ final class ServiceStatement
                     'quantity' => $line['quantity'] !== null ? self::quantity($line['quantity']) : '', 'unit' => (string) $line['unit'],
                     'unitPrice' => self::price($line['unitPrice']), 'total' => self::amount((string) $line['total'])];
             }
-            $sections[] = ['kind' => 'other', 'label' => 'Weitere Leistungen', 'intro' => '', 'rows' => $rows, 'total' => self::amount($sum)];
+            $sections[] = ['kind' => 'other', 'label' => 'Weitere Leistungen', 'sumLabel' => 'Summe weitere Leistungen', 'intro' => '', 'rows' => $rows, 'total' => self::amount($sum)];
         }
         return $sections;
     }
@@ -278,7 +304,7 @@ final class ServiceStatement
             $rows[] = ['type' => 'position', 'depth' => 0, 'number' => (string) (count($rows) + 1), 'text' => trim((string) $line['description']) !== '' ? (string) $line['description'] : 'Abschlag',
                 'detail' => '', 'note' => '', 'quantity' => '', 'unit' => '', 'unitPrice' => '', 'total' => self::amount((string) $line['total'])];
         }
-        return $rows === [] ? [] : [['kind' => 'progress', 'label' => 'Abschlag', 'intro' => '', 'rows' => $rows, 'total' => self::amount($sum)]];
+        return $rows === [] ? [] : [['kind' => 'progress', 'label' => 'Abschlag', 'sumLabel' => 'Summe Abschlag', 'intro' => '', 'rows' => $rows, 'total' => self::amount($sum)]];
     }
 
     /** @param list<array<string,mixed>> $rows @param list<array<string,mixed>> $open */
@@ -336,65 +362,105 @@ final class ServiceStatement
         $remaining = BigDecimal::of((string) ($final['remaining'] ?? $sum($own)));
         $totalPerformance = $previous->plus($currentValue);
         if ($total) {
-            // Abweichung zwischen den Zeilen früherer Rechnungen und dem abgerechneten Stand (Korrekturen,
-            // Gutschriften, Beträge ohne Einzelaufstellung): sichtbar statt stillschweigend.
-            $residual = $previous->minus($sum($previousLines));
-            if (!$residual->isZero()) {
-                $rows[] = ['Korrekturen und Beträge ohne Einzelaufstellung', self::amount($residual), 'muted'];
+            // Gesamtleistung, dann jede berücksichtigte frühere Rechnung einzeln mit Nummer, Datum und wirksamem
+            // Betrag (nach Korrekturen); ein nicht einzeln zuordenbarer Rest bleibt als eigene Zeile sichtbar.
+            $documents = array_values(array_filter($source['previous'] ?? [], static fn (array $document): bool => !BigDecimal::of((string) ($document['amount'] ?? '0'))->isZero()));
+            $listed = BigDecimal::zero();
+            $itemized = BigDecimal::zero();
+            foreach ($source['previous'] ?? [] as $document) {
+                $listed = $listed->plus((string) ($document['amount'] ?? $sum($document['lines'])));
+                $itemized = $itemized->plus($sum($document['lines']));
+            }
+            // Anteile früherer Rechnungen ohne Einzelzeilen (z. B. zugeordnete Rapportleistungen, nicht eindeutig
+            // zuordenbare Korrekturen): sichtbar vor der Gesamtleistung, damit Abschnitte + Zeile = Gesamtleistung.
+            $unlisted = $previous->minus($itemized);
+            if (!$unlisted->isZero()) {
+                $rows[] = [$unlisted->isPositive() ? 'Leistungen früherer Rechnungen ohne Einzelaufstellung' : 'Korrekturen früherer Rechnungen', self::amount($unlisted), 'muted'];
             }
             $rows[] = ['Gesamtleistung netto', self::amount($totalPerformance), 'subtotal'];
+            // Jede berücksichtigte frühere Rechnung einzeln mit Nummer, Datum und wirksamem Betrag (nach Korrekturen).
+            foreach ($documents as $document) {
+                $rows[] = [self::documentLabel($document['document'] ?? null, (string) ($document['label'] ?? 'Rechnung'), $document['date'] ?? null),
+                    self::amount(BigDecimal::of((string) $document['amount'])->negated()), 'normal'];
+            }
+            $other = $previous->minus($listed);
+            if (!$other->isZero()) {
+                $rows[] = ['Weitere Korrekturen früherer Rechnungen', self::amount($other->negated()), 'normal'];
+            }
             if (!$previous->isZero()) {
-                $rows[] = ['Bereits abgerechnet', self::amount($previous->negated()), 'normal'];
-                $rows[] = ['Leistungen dieser Rechnung netto', self::amount($currentValue), 'subtotal'];
+                $rows[] = ['Verbleibende Leistung netto', self::amount($currentValue), 'subtotal'];
             }
         } else {
             $rows[] = ['Leistungen dieser Rechnung netto', self::amount($currentValue), 'subtotal'];
         }
+        $deducted = BigDecimal::zero();
         foreach ($deductions as $deduction) {
-            $rows[] = ['Verrechnet: ' . (trim((string) $deduction['description']) !== '' ? (string) $deduction['description'] : 'Abschlag'), self::amount((string) $deduction['total']), 'normal'];
+            $deducted = $deducted->plus((string) $deduction['total']);
+            $rows[] = [self::documentLabel($deduction['document'] ?? null, trim((string) $deduction['description']) !== '' ? (string) $deduction['description'] : 'Abschlag', null, 'Abschlag'),
+                self::amount((string) $deduction['total']), 'normal'];
+        }
+        if (count($deductions) > 1) {
+            $rows[] = ['Summe verrechneter Abschläge', self::amount($deducted), 'muted'];
         }
         $rows[] = ['Verbleibender Rechnungsbetrag netto', self::amount($remaining), 'total'];
         return ['rows' => $rows, 'amount' => self::amount($remaining), 'previous' => self::amount($previous), 'current' => self::amount($currentValue), 'totalPerformance' => self::amount($totalPerformance)];
     }
 
     /**
+     * Beleg in der Zusammenfassung, vollständig: „Teilrechnung RE-2026-0398 vom 11.12.2026“.
+     *
+     * @param array{kindLabel?:string,number?:string,date?:?string}|null $document
+     */
+    private static function documentLabel(?array $document, string $fallback, mixed $fallbackDate, ?string $kindLabel = null): string
+    {
+        if ($document === null || trim((string) ($document['number'] ?? '')) === '') {
+            return trim($fallback . (is_string($fallbackDate) && $fallbackDate !== '' ? ' vom ' . self::date($fallbackDate) : ''));
+        }
+        $date = $document['date'] ?? null;
+        return trim(($kindLabel ?? (string) ($document['kindLabel'] ?? 'Rechnung')) . ' ' . $document['number'] . (is_string($date) && $date !== '' ? ' vom ' . self::date($date) : ''));
+    }
+
+    /**
      * @param array<string,mixed> $source
      * @param array<string,bool> $measurementNumbers
      * @param array<string,bool> $reportIds
-     * @return list<string>
+     * @return list<array{0:string,1:string}> Beschriftung und Belege (chronologisch)
      */
     private static function evidence(array $source, array $measurementNumbers, array $reportIds, bool $total): array
     {
         $result = [];
         $measurements = array_values(array_filter($source['measurements'] ?? [], static fn (array $m): bool => isset($measurementNumbers[(string) $m['number']])));
         usort($measurements, static fn (array $a, array $b): int => [(string) $a['date'], (string) $a['number']] <=> [(string) $b['date'], (string) $b['number']]);
+        $unique = [];
         foreach ($measurements as $measurement) {
-            $result[] = trim('Aufmaß ' . $measurement['number'] . (($measurement['date'] ?? null) ? ' vom ' . self::date((string) $measurement['date']) : '')
-                . (trim((string) ($measurement['title'] ?? '')) !== '' ? ' · ' . $measurement['title'] : ''));
+            $unique[(string) $measurement['number']] ??= trim($measurement['number'] . (($measurement['date'] ?? null) ? ' vom ' . self::date((string) $measurement['date']) : ''));
+        }
+        if ($unique !== []) {
+            $result[] = [count($unique) === 1 ? 'Aufmaß' : 'Aufmaße', implode(', ', $unique)];
         }
         $reports = array_intersect_key($source['reports'] ?? [], $reportIds);
         uasort($reports, static fn (array $a, array $b): int => [(string) $a['from'], (string) $a['number']] <=> [(string) $b['from'], (string) $b['number']]);
-        foreach ($reports as $report) {
-            $period = self::period($report['from'] ?? null, $report['to'] ?? null);
-            $result[] = trim('Rapport ' . $report['number'] . ($period !== '' ? ' · ' . $period : ''));
+        if ($reports !== []) {
+            $result[] = [count($reports) === 1 ? 'Rapport' : 'Rapporte', implode(', ', array_map(static function (array $report): string {
+                $period = self::period($report['from'] ?? null, $report['to'] ?? null);
+                return trim($report['number'] . ($period !== '' ? ' vom ' . $period : ''));
+            }, $reports))];
         }
-        if ($total) {
-            foreach ($source['previous'] ?? [] as $document) {
-                $result[] = trim('Berücksichtigt: ' . $document['label'] . ($document['date'] ? ' vom ' . self::date((string) $document['date']) : '')
-                    . ($document['number'] ? ' (Abrechnung ' . $document['number'] . ')' : ''));
-            }
+        if ($total && ($source['previous'] ?? []) !== []) {
+            $result[] = ['Berücksichtigt', implode(', ', array_map(static fn (array $document): string => self::documentLabel($document['document'] ?? null,
+                (string) $document['label'], $document['date'] ?? null)
+                . ($document['number'] && $document['number'] !== ($document['document']['number'] ?? null) ? ' (' . $document['number'] . ')' : ''), $source['previous']))];
         }
         return $result;
     }
 
     private static function intro(string $kind, ?string $variant, string $kindLabel): string
     {
-        $vat = 'Alle Beträge netto; Umsatzsteuer und Zahlungsangaben gemäß Rechnung.';
         return match (true) {
-            $kind === 'progress' => 'Anlage zur Abschlagsrechnung. Der Abschlag wird mit der Schlussrechnung verrechnet. ' . $vat,
-            $kind === 'final' && $variant === self::TOTAL => 'Anlage zur Schlussrechnung: Gesamtleistung bis einschließlich dieser Rechnung mit Abzug der bereits abgerechneten Leistungen und der verrechneten Abschläge. ' . $vat,
-            $kind === 'final' => 'Anlage zur Schlussrechnung: mit dieser Rechnung abgerechnete Leistungen und verrechnete Abschläge. ' . $vat,
-            default => 'Anlage zur ' . $kindLabel . ': mit dieser Rechnung abgerechnete Leistungen. ' . $vat,
+            $kind === 'progress' => 'Anlage zur Abschlagsrechnung. Der Abschlag wird mit der Schlussrechnung verrechnet. Alle Beträge netto.',
+            $kind === 'final' && $variant === self::TOTAL => 'Anlage zur Schlussrechnung: alle erbrachten Leistungen; bereits Abgerechnetes und Abschläge werden abgezogen. Alle Beträge netto.',
+            $kind === 'final' => 'Anlage zur Schlussrechnung: noch nicht abgerechnete Leistungen. Alle Beträge netto.',
+            default => 'Anlage zur ' . $kindLabel . ' mit den abgerechneten Leistungen. Alle Beträge netto.',
         };
     }
 
@@ -471,7 +537,8 @@ final class ServiceStatement
             }
             $deductions = array_values(array_filter($source['lines'], static fn (array $line): bool => $line['kind'] === 'progress_deduction'));
             if ($deductions !== []) {
-                $sentences[] = 'Abzüglich verrechneter Abschläge: ' . self::join(array_map(static fn (array $line): string => trim((string) $line['description']) . ' ('
+                $sentences[] = 'Abzüglich verrechneter Abschläge: ' . self::join(array_map(static fn (array $line): string => self::documentLabel($line['document'] ?? null,
+                    trim((string) $line['description']) !== '' ? trim((string) $line['description']) : 'Abschlag', null, 'Abschlag') . ' ('
                     . self::money(BigDecimal::of((string) $line['total'])->abs()) . ')', $deductions)) . '.';
             }
         }

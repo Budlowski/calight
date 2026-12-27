@@ -791,7 +791,7 @@
       <p class="muted">Vorschlag aus den Abrechnungsdaten. Vor dem Kopieren anpassbar; Änderungen werden nicht gespeichert.</p>
       ${field("Bezeichnung", `<div class="copy-field"><input name="title" maxlength="300">${copyButton("title", "Bezeichnung")}</div>`)}
       ${field("Beschreibung", `<div class="copy-field"><textarea name="description" rows="9"></textarea>${copyButton("description", "Beschreibung")}</div>`)}
-      ${field("Betrag netto", `<div class="copy-field"><input name="amount" inputmode="decimal">${copyButton("amount", "Betrag")}</div>`, { hint: "Ohne Währungszeichen und Tausendertrennzeichen." })}
+      ${field("Betrag netto", `<div class="copy-field"><input name="amount" readonly aria-readonly="true">${copyButton("amount", "Betrag")}</div>`, { hint: "Berechneter Betrag dieser Aufstellung; ohne Währungszeichen und Tausendertrennzeichen." })}
       <p class="muted small">Arbeitshilfe: Ob eine zusammengefasste Rechnungsposition im Einzelfall genügt, ist im Rechnungsprogramm zu prüfen; Umsatzsteuer und Pflichtangaben entstehen dort.</p>
       <p class="field-error" data-dialog-error hidden></p>`;
     const fill = () => {
@@ -799,7 +799,7 @@
       form.elements.description.value = text.description;
       form.elements.amount.value = text.amountPlain;
       const hint = form.elements.amount.closest("label")?.querySelector("small");
-      if (hint) hint.textContent = `Ohne Währungszeichen und Tausendertrennzeichen (${text.amount}).`;
+      if (hint) hint.textContent = `Berechneter Betrag dieser Aufstellung (${text.amount}); nicht änderbar, ohne Währungszeichen und Tausendertrennzeichen.`;
     };
     fill();
     form.addEventListener("change", async (event) => {

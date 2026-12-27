@@ -305,6 +305,82 @@ final class PdfLayoutTest extends TestCase
         $this->assertTrue($splits > 0, 'Mindestens ein Fall, in dem die Gruppe geschlossen auf die Folgeseite wechselt.');
     }
 
+    /**
+     * 5.7.2.1: Längere Titelgruppen wandern nur dann geschlossen auf die Folgeseite, wenn dabei höchstens 30 %
+     * der Seite frei blieben; sonst beginnt die Gruppe auf der aktuellen Seite (kein halb leeres Blatt).
+     */
+    public function testLongTitleGroupsUseAvailableSpace(): void
+    {
+        $columns = [['label' => 'Pos.', 'width' => 40], ['label' => 'Leistung', 'width' => 360, 'wrap' => 1], ['label' => 'Gesamt', 'width' => 100, 'align' => 'right']];
+        $started = 0;
+        for ($filler = 1; $filler <= 40; $filler++) {
+            $pdf = new LetterheadPdf(self::COMPANY, null, 'measurement_priced', 'classic');
+            $pdf->begin('Aufmaßnachweis', 'Test', ['Kunde'], [['Aufmaßnummer', 'AM-1']]);
+            $pdf->table($columns, array_map(static fn (int $index): array => ['cells' => ['1.' . $index, 'Füllposition ' . $index, '1,00 €']], range(1, $filler)));
+            if ($pdf->pdf()->pageCount() !== 1) {
+                break;
+            }
+            $free = $pdf->remaining();
+            $rows = [['cells' => ['3', 'Gruppentitel'], 'bold' => true]];
+            foreach (range(1, 14) as $index) {
+                $rows[] = ['cells' => ['3.' . $index, 'Gruppenposition ' . $index, '10,00 €'], 'indent' => 1];
+            }
+            $pdf->table($columns, $rows);
+            $output = $pdf->output();
+            $follow = strpos($output, '(' . SimplePdf::encode('Aufmaßnachweis · AM-1') . ') Tj');
+            $title = strpos($output, '(Gruppentitel) Tj');
+            $first = strpos($output, '(Gruppenposition 1) Tj');
+            $this->assertTrue($title !== false && $first !== false);
+            $titlePage = $follow === false || $title < $follow ? 1 : 2;
+            $this->assertSame($titlePage, $follow === false || $first < $follow ? 1 : 2, 'Titel bleibt bei der ersten Position (' . $filler . ').');
+            if ($titlePage === 2) {
+                $this->assertTrue($free <= $pdf->contentHeight() * .3 + 1, 'Verschoben nur bei wenig freiem Platz (' . $filler . ': ' . round($free) . ' pt frei).');
+            } elseif ($follow !== false && strpos($output, '(Gruppenposition 14) Tj') > $follow) {
+                $started++;
+            }
+        }
+        $this->assertTrue($started > 0, 'Mindestens ein Fall, in dem die Gruppe auf Seite 1 beginnt und fortgesetzt wird.');
+    }
+
+    /** 5.7.2.1: Eine kurze Tabelle wird nicht unter Verlust einer halben Seite zusammengehalten. */
+    public function testTableKeepDoesNotWastePage(): void
+    {
+        $columns = [['label' => 'Pos.', 'width' => 40], ['label' => 'Leistung', 'width' => 360, 'wrap' => 1], ['label' => 'Gesamt', 'width' => 100, 'align' => 'right']];
+        $rows = [['cells' => ['1', 'Titel'], 'bold' => true]];
+        foreach (range(1, 15) as $index) {
+            $rows[] = ['cells' => ['1.' . $index, 'Position ' . $index, '10,00 €'], 'indent' => 1];
+        }
+        $pdf = new LetterheadPdf(self::COMPANY, null, 'measurement_priced', 'classic');
+        $pdf->begin('Aufmaßnachweis', 'Test', ['Kunde'], [['Aufmaßnummer', 'AM-1']]);
+        $keep = $pdf->tableKeep($columns, $rows);
+        $pdf->down(max(0, $pdf->remaining() - $pdf->contentHeight() * .42));
+        $partial = $pdf->tableKeep($columns, $rows);
+        $this->assertTrue($partial < $keep || $keep < 100, 'Bei großem Restplatz nur Kopf, Titel und erste Position reservieren.');
+        $this->assertTrue($partial >= 40 && $partial < $pdf->contentHeight() * .2, 'Anfang der Tabelle: ' . round($partial) . ' pt.');
+        $pdf->down(max(0, $pdf->remaining() - $pdf->contentHeight() * .15));
+        $this->assertTrue($pdf->tableKeep($columns, $rows) > $partial, 'Bei wenig Restplatz die ganze kurze Tabelle zusammenhalten.');
+    }
+
+    /** 5.7.2.1: Belegnummern, Datumsangaben, Nummern und Beträge werden nie gekürzt. */
+    public function testLongReferencesAreNeverClipped(): void
+    {
+        $pdf = new LetterheadPdf(self::COMPANY, null, 'service_statement', 'compact');
+        $pdf->begin('Leistungsaufstellung', 'Test', ['Kunde'], [['Abrechnung', 'ABR-1']]);
+        $label = 'Abschlag RE-2026-0412-NACHTRAG-17 vom 12.12.2026 (Bauabschnitt Erdgeschoss und Obergeschoss)';
+        $short = [['Leistungen netto', '1.000,00 €', 'subtotal']];
+        $long = [['Leistungen netto', '1.000,00 €', 'subtotal'], [$label, '−1.000,00 €', 'normal'], ['Verbleibender Rechnungsbetrag netto', '0,00 €', 'total']];
+        $this->assertTrue($pdf->totalsHeight($long) - $pdf->totalsHeight($short) > 2 * ($pdf->fontSize() + .5) * 1.6, 'Lange Beschriftung mehrzeilig eingeplant.');
+        $pdf->totals($long);
+        $pdf->table([['label' => 'Pos.', 'width' => 20], ['label' => 'Leistung', 'width' => 360, 'wrap' => 1], ['label' => 'Menge', 'width' => 30, 'align' => 'right'], ['label' => 'Gesamt', 'width' => 50, 'align' => 'right']],
+            [['cells' => ['10.01.03.004', 'Position mit langer Nummer', '12.345,678', '1.234.567,89 €']]]);
+        $output = $pdf->output();
+        $text = implode(' ', array_map(static fn (string $part): string => stripcslashes($part), preg_match_all('/\(((?:[^()\\\\]|\\\\.)*)\) Tj/', $output, $matches) ? $matches[1] : []));
+        foreach (['RE-2026-0412-NACHTRAG-17', '12.12.2026', 'Obergeschoss)', '10.01.03.004', '12.345,678', '1.234.567,89'] as $part) {
+            $this->assertTrue(str_contains($text, SimplePdf::encode($part)), 'Vollständig: ' . $part);
+        }
+        $this->assertTrue(!str_contains($text, SimplePdf::encode('…')), 'Keine Auslassungspunkte.');
+    }
+
     /** 5.7.1.2: Kurztext hervorgehoben, Langtext regulär und etwas kleiner. */
     public function testShortAndLongTextHierarchy(): void
     {

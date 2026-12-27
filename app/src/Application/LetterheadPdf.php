@@ -43,6 +43,8 @@ final class LetterheadPdf
     private const SPACE_SECTION_BEFORE = 20.0;
     private const SPACE_SECTION_AFTER = 11.0;
     private const SPACE_BLOCK = 8.0;
+    /** Höchstens dieser Anteil einer Seite bleibt frei, um einen Block zusammenzuhalten (5.7.2.1). */
+    private const KEEP_WASTE = .3;
 
     /** Grundschrift in Punkt: Standard und zulässiger Bereich (kleinere frühere Werte werden angehoben). */
     public const BASE_FONT_DEFAULT = 9.0;
@@ -226,7 +228,7 @@ final class LetterheadPdf
      */
     public function table(array $columns, array $rows, float $keepLastWith = 0): void
     {
-        $columns = $this->scaleColumns($columns);
+        $columns = $this->scaleColumns($columns, $rows);
         $size = $this->font;
         $pitch = $size * 1.28;
         $count = count($columns);
@@ -267,8 +269,12 @@ final class LetterheadPdf
                 }
                 // Nach der letzten Zeile genügt ihre eigene Höhe (kein Abstand zur nächsten Zeile).
                 $group -= $size * .72 + 3.5;
-                if ($group <= $keepLimit) {
+                // Nur verschieben, wenn dabei wenig Platz frei bliebe; sonst die Gruppe hier beginnen und
+                // den Titel wenigstens mit der folgenden Zeile zusammenhalten (5.7.2.1).
+                if ($group <= $keepLimit && ($this->fits($group) || $this->remaining() <= $this->contentHeight() * self::KEEP_WASTE)) {
                     $this->ensure($group);
+                } elseif (isset($rows[$rowIndex + 1])) {
+                    $this->ensure($this->rowAdvance($columns, $row, $pitch, $rowIndex === 0) + $this->rowAdvance($columns, $rows[$rowIndex + 1], $pitch, false) - ($size * .72 + 3.5));
                 }
             }
             $detailFrom = null;
@@ -316,7 +322,8 @@ final class LetterheadPdf
     }
 
     /**
-     * Summenblock rechtsbündig; bleibt zusammen.
+     * Summenblock rechtsbündig; bleibt zusammen. Beschriftungen werden nie gekürzt: Sie nutzen die Breite
+     * bis zum Betrag und brechen bei Bedarf um (Belegnummern und Datumsangaben bleiben vollständig).
      *
      * @param list<array{0:string,1:string,2?:string}> $rows Beschriftung, Betrag, Art (normal|muted|subtotal|total)
      */
@@ -324,27 +331,30 @@ final class LetterheadPdf
     {
         $width = min($this->width(), $widthMm * self::MM);
         $x = $this->right - $width;
-        $this->ensure($this->totalsHeight($rows));
+        $this->ensure($this->totalsHeight($rows, $widthMm));
         $this->y -= 4;
         foreach ($rows as $row) {
             [$label, $value] = $row;
             $kind = $row[2] ?? 'normal';
-            if ($kind === 'total') {
+            $total = $kind === 'total';
+            $bold = $total || $kind === 'subtotal';
+            $size = $total ? $this->font + 2.5 : $this->font + .5;
+            $color = $kind === 'muted' ? self::MUTED : self::TEXT;
+            $pitch = $size * ($total ? 1.25 : 1.3);
+            if ($total) {
                 $this->y -= 3;
                 $this->pdf->rule($x, $this->y + $this->font + 3, $this->right, $this->y + $this->font + 3, .9, $this->accent);
                 $this->y -= 5;
-                $size = $this->font + 2.5;
-                $this->pdf->text($x, $this->y, $size, $this->clip($label, $width * .6, $size, true), true, self::TEXT);
-                $this->pdf->textRight($this->right, $this->y, $size, $value, true, $this->accent);
-                $this->y -= $size * 1.5;
-                continue;
             }
-            $bold = $kind === 'subtotal';
-            $color = $kind === 'muted' ? self::MUTED : self::TEXT;
-            $size = $this->font + .5;
-            $this->pdf->text($x, $this->y, $size, $this->clip($label, $width * .66, $size, $bold), $bold, $color);
-            $this->pdf->textRight($this->right, $this->y, $size, $value, $bold, $color);
-            $this->y -= $size * 1.6;
+            $lines = $this->totalsLabel($label, $value, $width, $size, $bold);
+            $this->pdf->textRight($this->right, $this->y, $size, $value, $bold, $total ? $this->accent : $color);
+            foreach ($lines as $index => $line) {
+                if ($index > 0) {
+                    $this->y -= $pitch;
+                }
+                $this->pdf->text($x, $this->y, $size, $line, $bold, $total ? self::TEXT : $color);
+            }
+            $this->y -= $size * ($total ? 1.5 : 1.6);
         }
         $this->y -= self::SPACE_BLOCK;
     }
@@ -354,31 +364,66 @@ final class LetterheadPdf
      *
      * @param list<array{0:string,1:string,2?:string}> $rows
      */
-    public function totalsHeight(array $rows): float
+    public function totalsHeight(array $rows, float $widthMm = 88): float
     {
+        $width = min($this->width(), $widthMm * self::MM);
         $height = 10.0;
         foreach ($rows as $row) {
-            $height += ($row[2] ?? 'normal') === 'total' ? 8 + ($this->font + 2.5) * 1.5 : ($this->font + .5) * 1.6;
+            $total = ($row[2] ?? 'normal') === 'total';
+            $bold = $total || ($row[2] ?? 'normal') === 'subtotal';
+            $size = $total ? $this->font + 2.5 : $this->font + .5;
+            $extra = (count($this->totalsLabel((string) $row[0], (string) $row[1], $width, $size, $bold)) - 1) * $size * ($total ? 1.25 : 1.3);
+            $height += ($total ? 8 + $size * 1.5 : $size * 1.6) + $extra;
         }
         return $height;
     }
 
+    /** @return list<string> Beschriftung, umbrochen auf die Breite links vom Betrag */
+    private function totalsLabel(string $label, string $value, float $width, float $size, bool $bold): array
+    {
+        $available = max($width * .4, $width - $this->pdf->measure($value, $size, $bold) - 4 * self::MM);
+        return $this->lines($label, $available, $size, $bold) ?: [''];
+    }
+
     /**
      * Platzbedarf, den eine Abschnittsüberschrift für die folgende Tabelle reservieren soll: die ganze Tabelle,
-     * wenn sie kurz ist (höchstens 45 % einer Seite), sonst Kopf und erste Zeilen.
+     * wenn sie kurz ist (höchstens 45 % einer Seite) und dafür nicht mehr als 30 % der aktuellen Seite frei
+     * blieben; sonst Kopf, führende Titel und die erste Position.
      *
      * @param list<array{label:string,width:float,align?:string,wrap?:int}> $columns
      * @param list<array<string,mixed>> $rows
      */
     public function tableKeep(array $columns, array $rows, float $minimum = 40): float
     {
-        $columns = $this->scaleColumns($columns);
+        $columns = $this->scaleColumns($columns, $rows);
         $pitch = $this->font * 1.28;
         $height = $this->headerSize() + 4 + $this->font * .74 + 4.5 - ($this->font * .72 + 3.5);
+        $start = null;
         foreach ($rows as $index => $row) {
             $height += $this->rowAdvance($columns, $row, $pitch, $index === 0);
+            // Anfang der Tabelle: Kopf, führende Titel und die erste Position.
+            if ($start === null && !$this->isTitleRow($row)) {
+                $start = $height;
+            }
         }
-        return $height <= $this->contentHeight() * .45 ? max($height, $minimum) : $minimum;
+        $start = max($start ?? $height, $minimum);
+        if ($height > $this->contentHeight() * .45) {
+            return $start;
+        }
+        // Kurze Tabelle zusammenhalten – aber nicht, wenn dafür ein großer Teil der Seite leer bliebe.
+        $available = $this->remaining() - (self::SPACE_SECTION_BEFORE + $this->sectionTopSpacing + $this->font * 1.3 + 7 + self::SPACE_SECTION_AFTER);
+        return $height <= $available || $available <= $this->contentHeight() * self::KEEP_WASTE ? max($height, $minimum) : $start;
+    }
+
+    /** Verbleibende Höhe bis zum Fußbereich der aktuellen Seite. */
+    public function remaining(): float
+    {
+        return $this->y - $this->bottom;
+    }
+
+    private function fits(float $height): bool
+    {
+        return $this->y - $height >= $this->bottom;
     }
 
     /** Schriftgröße der Tabellenköpfe. */
@@ -620,7 +665,8 @@ final class LetterheadPdf
             $recipientBottom = $y;
         }
         $metaBottom = $this->infoBlock($split, $this->right, $blockTop, $meta, 32 * self::MM);
-        $this->y = min($recipientBottom, $metaBottom) - 5 * self::MM;
+        // 5.7.2.1: etwas mehr Abstand zwischen Informationsblock und Projektüberschrift.
+        $this->y = min($recipientBottom, $metaBottom) - 7 * self::MM;
         if (trim($subtitle) !== '') {
             $size = $this->font + 3;
             foreach ($this->lines($subtitle, $this->width(), $size, true) as $line) {
@@ -911,11 +957,44 @@ final class LetterheadPdf
      * @param list<array<string,mixed>> $columns
      * @return list<array<string,mixed>>
      */
-    private function scaleColumns(array $columns): array
+    private function scaleColumns(array $columns, array $rows = []): array
     {
         $sum = array_sum(array_map(static fn (array $column): float => (float) $column['width'], $columns));
         $factor = $sum > 0 ? $this->width() / $sum : 1;
-        return array_map(static fn (array $column): array => ['width' => (float) $column['width'] * $factor] + $column, $columns);
+        $columns = array_map(static fn (array $column): array => ['width' => (float) $column['width'] * $factor] + $column, $columns);
+        // Einzeilige Spalten (Nummern, Mengen, Beträge) werden nie gekürzt: Reicht die Breite nicht, wird sie
+        // zulasten der ersten umbrechenden Spalte so weit wie nötig vergrößert (5.7.2.1).
+        $flexible = null;
+        foreach ($columns as $index => $column) {
+            if (isset($column['wrap'])) {
+                $flexible = $index;
+                break;
+            }
+        }
+        if ($flexible === null || $rows === []) {
+            return $columns;
+        }
+        $count = count($columns);
+        foreach ($columns as $index => $column) {
+            if (isset($column['wrap'])) {
+                continue;
+            }
+            $needed = $this->pdf->measure((string) $column['label'], $this->headerSize(), true);
+            foreach ($rows as $row) {
+                $value = (string) ($row['cells'][$index] ?? '');
+                if ($value !== '' && !($index === 0 && $this->isTitleRow($row))) {
+                    $needed = max($needed, $this->pdf->measure($value, $this->font, (bool) ($row['bold'] ?? false)));
+                }
+            }
+            $extra = $needed + $this->padding($index, $count) + .5 - $column['width'];
+            $spare = $columns[$flexible]['width'] - $this->width() * .3;
+            if ($extra > 0 && $spare > 0) {
+                $extra = min($extra, $spare);
+                $columns[$index]['width'] += $extra;
+                $columns[$flexible]['width'] -= $extra;
+            }
+        }
+        return $columns;
     }
 
     /**

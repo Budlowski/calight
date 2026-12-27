@@ -126,14 +126,16 @@ final readonly class ServiceStatementPdfService
                         ? ['cells' => [(string) $row['number'], (string) $row['text'], $numbers->money((string) $row['total'])]]
                         : ['cells' => [(string) $row['number'], (string) $row['text'], $row['quantity'] !== '' ? $numbers->quantity((string) $row['quantity']) : '',
                             (string) $row['unit'], $row['unitPrice'] !== '' ? $numbers->money((string) $row['unitPrice']) : '', $numbers->money((string) $row['total'])],
-                            'strong' => true, 'indent' => $depth,
+                            // Mehrmenge bzw. abweichende Preisgrundlage: Folgezeile der Position, eingerückt und nicht hervorgehoben.
+                            'strong' => !($row['continuation'] ?? false), 'indent' => $depth + (($row['continuation'] ?? false) ? 1 : 0),
                             'detail' => trim(implode("\n", array_filter([(string) $row['detail'], (string) $row['note']], static fn (string $text): bool => trim($text) !== '')))],
                 };
             }
             // Abschnittssumme, sofern mehrere Abschnitte (sonst steht sie in der Zusammenfassung).
             if (count($sections) > 1) {
-                $rows[] = ['cells' => $progress ? ['', 'Summe ' . $section['label'], $numbers->money((string) $section['total'])]
-                    : ['', 'Summe ' . $section['label'], '', '', '', $numbers->money((string) $section['total'])], 'bold' => true];
+                $sumLabel = (string) ($section['sumLabel'] ?? 'Summe ' . $section['label']);
+                $rows[] = ['cells' => $progress ? ['', $sumLabel, $numbers->money((string) $section['total'])]
+                    : ['', $sumLabel, '', '', '', $numbers->money((string) $section['total'])], 'bold' => true];
             }
             $pdf->section((string) $section['label'], $pdf->tableKeep($columns, $rows) + (trim((string) $section['intro']) !== '' ? 14 : 0));
             if (trim((string) $section['intro']) !== '') {
@@ -146,14 +148,12 @@ final readonly class ServiceStatementPdfService
         }
 
         $summary = array_map(static fn (array $row): array => [(string) $row[0], ServiceStatement::money((string) $row[1]), (string) $row[2]], $model['summary']);
-        $pdf->section('Zusammenfassung', $pdf->totalsHeight($summary) + 20);
+        $pdf->section('Zusammenfassung', $pdf->totalsHeight($summary, 140) + 20);
         $pdf->totals($summary, 140);
 
         if ($model['evidence'] !== []) {
             $pdf->section('Nachweise', 40);
-            foreach ($model['evidence'] as $line) {
-                $pdf->paragraph('• ' . $line, $pdf->fontSize() - .5, false, $pdf->textColor());
-            }
+            $pdf->facts(array_map(static fn (array $pair): array => [(string) $pair[0], (string) $pair[1]], $model['evidence']));
         }
         return $pdf->output();
     }
