@@ -36,7 +36,7 @@ final class SystemPurgePlanner
         'time' => ['business', 'Zeiterfassung einschließlich Abwesenheiten und Freigaben', true],
         'travel' => ['business', 'Reisekosten und Auslagen', true],
         'purchases' => ['business', 'Bestellungen einschließlich Belege, Lieferungen und Kostenverteilungen', false],
-        'billings' => ['business', 'Abrechnungen einschließlich erfasster Rechnungen, Rechnungs-PDFs und Verlauf', false],
+        'billings' => ['business', 'Abrechnungen einschließlich erfasster und eigener Rechnungen, Rechnungs-PDFs und Verlauf', false],
         'materials' => ['business', 'Materialanforderungen', false],
         'documents' => ['business', 'Sonstige Geschäftsdokumente', false],
         'employees' => ['master', 'Mitarbeiter', false],
@@ -67,7 +67,7 @@ final class SystemPurgePlanner
         'purchase_order_deliveries' => 'purchases', 'purchase_order_documents' => 'purchases', 'purchase_order_history' => 'purchases',
         'purchase_order_invoices' => 'purchases', 'purchase_order_items' => 'purchases', 'purchase_order_material_requests' => 'purchases',
         'purchase_order_payments' => 'purchases',
-        'billings' => 'billings', 'billing_lines' => 'billings', 'billing_events' => 'billings', 'billing_files' => 'billings', 'billing_allocations' => 'billings', 'billing_releases' => 'billings', 'billing_measurement_shares' => 'billings', 'billing_position_allocations' => 'billings', 'order_quantity_decisions' => 'billings',
+        'billings' => 'billings', 'billing_lines' => 'billings', 'billing_events' => 'billings', 'billing_files' => 'billings', 'billing_allocations' => 'billings', 'billing_releases' => 'billings', 'billing_measurement_shares' => 'billings', 'billing_position_allocations' => 'billings', 'billing_invoices' => 'billings', 'order_quantity_decisions' => 'billings',
         'material_requests' => 'materials',
         'attachments' => 'documents', 'attachment_links' => 'documents',
         'employees' => 'employees', 'suppliers' => 'suppliers', 'cost_items' => 'cost_items',
@@ -94,7 +94,7 @@ final class SystemPurgePlanner
         'purchase_order_deliveries' => 'Lieferungen', 'purchase_order_documents' => 'Bestellbelege', 'purchase_order_history' => 'Bestellprotokoll',
         'purchase_order_invoices' => 'Rechnungen und Gutschriften', 'purchase_order_items' => 'Bestellpositionen',
         'purchase_order_material_requests' => 'Verknüpfungen Bestellung–Materialanforderung', 'purchase_order_payments' => 'Zahlungen',
-        'billings' => 'Abrechnungen und erfasste Rechnungen', 'billing_lines' => 'Abrechnungspositionen', 'billing_events' => 'Abrechnungsverlauf', 'billing_files' => 'Rechnungs-PDFs', 'billing_allocations' => 'Nachträgliche Leistungszuordnungen', 'billing_releases' => 'Leistungsfreigaben durch Korrekturen', 'billing_measurement_shares' => 'Aufmaßanteile abgerechneter Positionen', 'billing_position_allocations' => 'Nachträgliche Positionszuordnungen', 'order_quantity_decisions' => 'Mengenentscheidungen (Mehr- und Mindermengen)',
+        'billings' => 'Abrechnungen und erfasste Rechnungen', 'billing_lines' => 'Abrechnungspositionen', 'billing_events' => 'Abrechnungsverlauf', 'billing_files' => 'Rechnungs-PDFs', 'billing_allocations' => 'Nachträgliche Leistungszuordnungen', 'billing_releases' => 'Leistungsfreigaben durch Korrekturen', 'billing_measurement_shares' => 'Aufmaßanteile abgerechneter Positionen', 'billing_position_allocations' => 'Nachträgliche Positionszuordnungen', 'billing_invoices' => 'In Calight erstellte Rechnungen und Korrekturbelege', 'order_quantity_decisions' => 'Mengenentscheidungen (Mehr- und Mindermengen)',
         'material_requests' => 'Materialanforderungen', 'attachments' => 'Dokumente', 'attachment_links' => 'Dokumentverknüpfungen',
         'generated_documents' => 'Archivierte PDF-Dokumente', 'document_locks' => 'Bearbeitungssperren', 'assigned_numbers' => 'Vergebene Nummern',
         'employees' => 'Mitarbeiter', 'suppliers' => 'Lieferanten', 'cost_items' => 'Artikel', 'service_templates' => 'Stammpositionen',
@@ -118,7 +118,7 @@ final class SystemPurgePlanner
     /** Vergabetyp in assigned_numbers => Tabelle des Datensatzes. */
     private const NUMBER_ENTITIES = [
         'customer' => 'customers', 'project' => 'projects', 'offer' => 'offers', 'change_order' => 'offers', 'order' => 'orders',
-        'measurement' => 'measurements', 'work_report' => 'work_reports', 'purchase_order' => 'purchase_orders', 'billing' => 'billings',
+        'measurement' => 'measurements', 'work_report' => 'work_reports', 'purchase_order' => 'purchase_orders', 'billing' => 'billings', 'invoice' => 'billings', 'invoice_correction' => 'billings',
         'service_template' => 'service_templates', 'supplier' => 'suppliers', 'cost_item' => 'cost_items',
     ];
 
@@ -394,10 +394,10 @@ final class SystemPurgePlanner
                 }
                 break;
             case 'billings':
-                foreach (['order_quantity_decisions', 'billing_measurement_shares', 'billing_position_allocations', 'billings', 'billing_lines', 'billing_events', 'billing_files', 'billing_allocations', 'billing_releases'] as $table) {
+                foreach (['order_quantity_decisions', 'billing_measurement_shares', 'billing_position_allocations', 'billings', 'billing_lines', 'billing_events', 'billing_files', 'billing_allocations', 'billing_releases', 'billing_invoices'] as $table) {
                     $this->add($table);
                 }
-                // Archivierte Leistungsaufstellungen (Phase 5.7.2).
+                // Archivierte Leistungsaufstellungen (Phase 5.7.2) und eigene Rechnungen (Phase 5.7.3).
                 $this->add('generated_documents', "document_type = 'billing'");
                 break;
             case 'materials':

@@ -217,14 +217,16 @@ final readonly class Bootstrap
                 new SystemPurgePlanner($this->pdo, $this->config->documentsPath, $this->config->offersPath),
                 new SystemPurgeBackup($this->pdo, $this->config->databasePath, $this->config->documentsPath, $this->config->offersPath,
                     $this->config->backupsPath !== '' ? $this->config->backupsPath : dirname($this->config->databasePath, 2) . '/backups'))),
-            new NumberRangeController($view, new NumberRangeService($this->pdo, $numberRanges)),
+            new NumberRangeController($view, new NumberRangeService($this->pdo, $numberRanges, $modules)),
             new \App\Security\LoginThrottle($this->pdo, $this->config->trustedProxies),
             new \App\Http\ContactController($view, $contactManagement, new ContactBookService($contactRepository, $cardDavSync, $cardDavBooks), $offerService, $orderService, $purchaseOrderService,
                 new ContactPickerService($this->pdo, new BusinessPartnerInfo($this->pdo), $contactManagementAccess, $contactService),
                 $this->cardDavConnections($root, $modules), $cardDavSync, $cardDavBooks),
             $dashboard,
             new \App\Http\BillingController($view, $billingService, new QuantityDecisionService($this->pdo, $quantityDecisions, $measurementService, $billingService, $modules, $positionBilling),
-                new ServiceStatementPdfService($billingService, $documentSettingsRepository, $documentArchive)),
+                new ServiceStatementPdfService($billingService, $documentSettingsRepository, $documentArchive),
+                // Phase 5.7.3: optionale eigene Rechnungserstellung (Modul „invoicing“).
+                new InvoiceService($this->pdo, $billingService, new \App\Infrastructure\Persistence\BillingRepository($this->pdo), $numberRanges, $documentSettingsRepository, $documentArchive, $modules)),
         );
     }
 }

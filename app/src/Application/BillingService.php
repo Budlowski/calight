@@ -191,7 +191,23 @@ final readonly class BillingService
             }
         }
         $isOfferOrder = $order !== null && ($order['order_type'] ?? '') === 'offer';
+        // Phase 5.7.3: eigene Rechnung bzw. eigener Korrekturbeleg (festgeschrieben) und Erstellung aus der vorbereiteten Abrechnung.
+        $ownInvoice = $this->billings->ownInvoice($id);
+        $invoicing = $this->modules->isEnabled('invoicing');
+        if ($ownInvoice !== null && isset($correction['permissions']['replace'])) {
+            $correction['permissions']['replace'] = false;
+        }
         return $item + [
+            'ownInvoice' => $ownInvoice === null ? null : [
+                'number' => $ownInvoice['invoice_number'], 'date' => $ownInvoice['invoice_date'], 'documentKind' => $ownInvoice['document_kind'],
+                'taxMode' => $ownInvoice['tax_mode'], 'taxModeLabel' => \App\Domain\Billing\InvoiceDocument::TAX_MODES[$ownInvoice['tax_mode']] ?? '',
+                'vatRate' => $ownInvoice['vat_rate'], 'netTotal' => $ownInvoice['net_total'], 'taxTotal' => $ownInvoice['tax_total'], 'grossTotal' => $ownInvoice['gross_total'],
+                'createdAt' => $ownInvoice['created_at'], 'userName' => $this->userName($ownInvoice['created_by_user_id']),
+                'pdfUrl' => '/api/billings/' . rawurlencode($id) . '/invoice-pdf',
+            ],
+            // Eigene Rechnungen: Korrekturen erstellt Calight selbst (eigene Nummer und PDF).
+            'ownCorrections' => $row['status'] === 'booked' && $ownInvoice !== null,
+            'invoicing' => ['enabled' => $invoicing],
             'positionConflicts' => $positionConflicts,
             'measurementEvidence' => $measurementEvidence,
             // Phase 5.6: Abschlagsverrechnung, Zusammenfassung und offene Restmengen einer Schlussrechnung.
@@ -266,10 +282,12 @@ final readonly class BillingService
                 'prepare' => $writable && $row['status'] === 'draft' && $orderOpen,
                 'delete' => $writable && $row['status'] === 'draft',
                 'book' => $completable,
+                'issueInvoice' => $writable && $invoicing && $row['status'] === 'prepared' && $row['origin'] === 'prepared'
+                    && in_array($row['kind'], \App\Domain\Billing\InvoiceDocument::KINDS, true),
                 'discard' => $completable,
                 // Berichtigung der Referenzdaten (keine Korrektur des Geschäftsvorfalls); Ausbuchungen haben keine.
-                'correct' => $writable && $row['status'] === 'booked' && $row['kind'] !== 'write_off',
-                'upload' => $writable && in_array($row['status'], ['prepared', 'booked'], true),
+                'correct' => $writable && $row['status'] === 'booked' && $row['kind'] !== 'write_off' && $ownInvoice === null,
+                'upload' => $writable && in_array($row['status'], ['prepared', 'booked'], true) && $ownInvoice === null,
                 // Phase 5.4: Rapporte übernehmen (Entwurf) bzw. nachträglich zuordnen (erfasste Rechnung, auch nach dem Abschluss).
                 'addWorkReports' => $writable && $row['status'] === 'draft' && $orderOpen && in_array($row['kind'], self::SERVICE_KINDS, true),
                 'addPositions' => $writable && $row['status'] === 'draft' && $orderOpen && $isOfferOrder && $this->positions !== null && in_array($row['kind'], self::SERVICE_KINDS, true),
@@ -3056,9 +3074,12 @@ final readonly class BillingService
      * @param array<string,mixed> $actor
      * @return array<string,mixed>
      */
-    public function correct(string $id, array $input, ?array $upload, array $actor): array
+    public function correct(string $id, array $input, ?array $upload, array $actor, bool $ownIssue = false, ?string $presetId = null): array
     {
         $this->requireWrite($actor);
+        if ($ownIssue && $upload !== null) {
+            throw new OrderValidationException(['Korrekturbelege eigener Rechnungen erstellt Calight selbst; ein hochgeladenes PDF ist nicht vorgesehen.']);
+        }
         $mode = (string) ($input['mode'] ?? 'correct');
         if (!in_array($mode, ['correct', 'cancel', 'cancel_replace'], true)) {
             throw new OrderValidationException(['Bitte wählen, ob der Beleg korrigiert oder storniert wird.']);
@@ -3077,7 +3098,7 @@ final readonly class BillingService
         if ($replacement !== null && $replacement['external_number_key'] === $external['external_number_key']) {
             throw new OrderValidationException(['Storno und Ersatzrechnung benötigen unterschiedliche Rechnungsnummern.']);
         }
-        $createdId = Uuid::v4();
+        $createdId = $presetId ?? Uuid::v4();
         $replacementId = $replacement !== null ? Uuid::v4() : null;
         $file = $upload !== null && !$dryRun ? $this->acceptFile($createdId, $upload, $actor) : null;
         $now = Clock::now();
@@ -3092,6 +3113,17 @@ final readonly class BillingService
                 $before = $this->summary($order);
                 $chain = new BillingChain($this->billings->forOrder((string) $order['id']));
                 $isCorrection = in_array($row['kind'], BillingCalculator::CORRECTION_KINDS, true);
+                // Phase 5.7.3: Korrekturen eigener Rechnungen nur als eigener Korrekturbeleg (Nummer, PDF und Steuer
+                // aus Calight); externe Belegnummern sind für sie ausgeschlossen, und umgekehrt.
+                $own = $this->billings->ownInvoice($id) !== null;
+                if ($own !== $ownIssue) {
+                    throw new OrderValidationException([$own
+                        ? 'Diese Rechnung wurde in Calight erstellt. Korrektur und Storno erstellt Calight als eigenen Beleg mit eigener Nummer; bitte „Rechnungskorrektur“ in der Abrechnung verwenden.'
+                        : 'Ein eigener Korrekturbeleg ist nur für in Calight erstellte Rechnungen vorgesehen.']);
+                }
+                if ($own && $mode === 'cancel_replace') {
+                    throw new OrderValidationException(['Eine eigene Rechnung wird storniert (mit Freigabe der Leistungen) und anschließend über eine neue Abrechnung neu erstellt. Bitte „Stornieren“ wählen.']);
+                }
                 if ($isCorrection && $mode !== 'cancel') {
                     throw new OrderValidationException(['Rechnungskorrekturen und Stornos können nur vollständig storniert werden. Für einen anderen Betrag bitte die Korrektur stornieren und neu erfassen.']);
                 }
@@ -4238,6 +4270,8 @@ final readonly class BillingService
                 if ($row['status'] !== 'booked' || $row['kind'] === 'write_off') {
                     throw new OrderValidationException(['Berichtigt werden können nur erfasste Rechnungen und Gutschriften.']);
                 }
+                // Phase 5.7.3: Eine in Calight erstellte Rechnung wird nie überschrieben (auch per Trigger gesichert).
+                $this->assertNotOwn($row);
                 // Der Aussteller ergibt sich aus der Belegart und bleibt bei der Berichtigung erhalten.
                 $external['external_issuer'] = (string) $row['external_issuer'];
                 $this->assertCorrectionAmount($row, $external['external_net_total']);
@@ -4332,6 +4366,7 @@ final readonly class BillingService
                 if (!in_array($row['status'], ['prepared', 'booked'], true)) {
                     throw new OrderValidationException(['Ein Rechnungs-PDF kann nur zu einer vorbereiteten oder erfassten Abrechnung hinterlegt werden.']);
                 }
+                $this->assertNotOwn($row);
                 $this->storeFile($row, $file, $this->text($input['reason'] ?? '', 500, 'Begründung'), $actor, $now);
             });
         } catch (Throwable $exception) {
@@ -5307,6 +5342,14 @@ final readonly class BillingService
                 $this->pdo->rollBack();
             }
             throw $exception;
+        }
+    }
+
+    /** @param array<string,mixed> $row */
+    private function assertNotOwn(array $row): void
+    {
+        if ($this->billings->ownInvoice((string) $row['id']) !== null) {
+            throw new OrderValidationException(['Diese Rechnung wurde in Calight erstellt und ist unveränderlich. Fehlerhafte Angaben bitte über „Rechnungskorrektur“ (Storno und neue Rechnung) berichtigen.']);
         }
     }
 

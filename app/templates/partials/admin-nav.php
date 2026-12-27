@@ -47,6 +47,7 @@ $groups = $adminArea === 'master-data'
         'Dokumente' => [
             ['key' => 'document', 'label' => 'Dokumentlayout', 'href' => '/settings#settings-document', 'settingsTab' => 'document', 'visible' => $can('settings.manage')],
             ['key' => 'terms', 'label' => 'Angebotsbedingungen', 'href' => '/settings#settings-terms', 'settingsTab' => 'terms', 'visible' => $can('settings.manage')],
+            ['key' => 'invoice-terms', 'label' => 'Rechnungsbedingungen', 'href' => '/settings#settings-invoice-terms', 'settingsTab' => 'invoice-terms', 'visible' => $can('settings.manage') && $moduleEnabled('invoicing')],
         ],
         'Fachmodule' => [
             ['key' => 'orders', 'label' => 'Auftragsabwicklung', 'href' => '/settings/orders', 'visible' => $can('operations.manage')],

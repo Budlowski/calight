@@ -21,6 +21,15 @@ final readonly class GeneratedDocumentRepository
         return is_array($row) ? $row : null;
     }
 
+    /** @return array<string,mixed>|null */
+    public function byId(string $id): ?array
+    {
+        $statement = $this->pdo->prepare('SELECT * FROM generated_documents WHERE id = :id');
+        $statement->execute(['id' => $id]);
+        $row = $statement->fetch();
+        return is_array($row) ? $row : null;
+    }
+
     /** @return list<array<string,mixed>> */
     public function forEntity(string $type, string $entityId): array
     {

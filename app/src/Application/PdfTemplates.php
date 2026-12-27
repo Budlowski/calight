@@ -34,12 +34,14 @@ final class PdfTemplates
         'purchase_order' => ['label' => 'Bestellung', 'default' => self::CLASSIC, 'footer' => 'full', 'module' => 'procurement'],
         'time_statement' => ['label' => 'Stundennachweis', 'default' => self::COMPACT, 'footer' => 'contact', 'module' => 'work_tracking'],
         'service_statement' => ['label' => 'Leistungsaufstellung', 'default' => self::COMPACT, 'footer' => 'contact', 'module' => 'billing'],
+        // Phase 5.7.3: eigene Rechnungen (optional); Pflichtangaben in Kopf und Fuß werden nie ausgeblendet.
+        'invoice' => ['label' => 'Rechnung', 'default' => self::CLASSIC, 'footer' => 'full', 'module' => 'invoicing'],
+        'invoice_correction' => ['label' => 'Rechnungskorrektur', 'default' => self::CLASSIC, 'footer' => 'full', 'module' => 'invoicing'],
     ];
 
-    /** Konzeptionell vorgesehen, noch ohne Oberfläche (5.7.3 und später). */
+    /** Konzeptionell vorgesehen, noch ohne Oberfläche. */
     public const PLANNED = [
         'order_confirmation' => ['label' => 'Auftragsbestätigung', 'default' => self::CLASSIC, 'footer' => 'full'],
-        'invoice' => ['label' => 'Rechnung', 'default' => self::CLASSIC, 'footer' => 'full'],
     ];
 
     /**

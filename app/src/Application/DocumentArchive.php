@@ -73,6 +73,43 @@ final readonly class DocumentArchive
             : ['pdf' => $this->store->read((string) $existing['storage_path']), 'fileName' => (string) $existing['file_name'], 'archivedAt' => (string) $existing['created_at']];
     }
 
+    /**
+     * Fertiges Original innerhalb der laufenden Datenbanktransaktion des Aufrufers ablegen (Phase 5.7.3:
+     * Rechnung bei der Erstellung, nicht erst beim ersten Abruf). Schlägt danach etwas fehl, muss der Aufrufer
+     * zurückrollen und die Datei mit discardStored() entfernen.
+     *
+     * @return array{id:string,path:string}
+     */
+    public function storeWithin(string $type, string $entityId, string $sourceHash, string $fileName, string $pdf, string $userId, string $folder): array
+    {
+        $id = Uuid::v4();
+        $path = $this->store->storeContents($pdf, $folder . '/' . $entityId, $id, 'pdf');
+        try {
+            $this->documents->insert([
+                'id' => $id, 'document_type' => $type, 'entity_id' => $entityId, 'source_sha256' => $sourceHash,
+                'file_name' => $fileName, 'storage_path' => $path, 'sha256' => hash('sha256', $pdf), 'size_bytes' => strlen($pdf),
+                'created_by_user_id' => $userId, 'created_at' => Clock::now(),
+            ]);
+        } catch (Throwable $exception) {
+            $this->discard($path);
+            throw $exception;
+        }
+        return ['id' => $id, 'path' => $path];
+    }
+
+    /** Archiviertes Dokument über seine ID (unverändertes Original). @return array{pdf:string,fileName:string,sha256:string}|null */
+    public function byId(string $id): ?array
+    {
+        $row = $this->documents->byId($id);
+        return $row === null ? null : ['pdf' => $this->store->read((string) $row['storage_path']), 'fileName' => (string) $row['file_name'], 'sha256' => (string) $row['sha256']];
+    }
+
+    /** Datei einer zurückgerollten Ablage entfernen. */
+    public function discardStored(string $path): void
+    {
+        $this->discard($path);
+    }
+
     private function discard(string $path): void
     {
         try {

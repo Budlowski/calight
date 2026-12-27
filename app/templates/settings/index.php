@@ -129,6 +129,21 @@
                 </div>
             </div>
         </section>
+<?php if (isset($moduleEnabled) && $moduleEnabled('invoicing')): ?>
+        <section id="settings-invoice-terms" class="tab-panel settings-panel" role="tabpanel" data-settings-panel="invoice-terms" hidden>
+            <div class="card settings-section">
+                <div class="settings-section-heading"><div><h2>Rechnungsbedingungen</h2><p class="muted">Vorgaben für in Calight erstellte Rechnungen. Sie können beim Erstellen jeder Rechnung angepasst werden; bereits erstellte Rechnungen bleiben unverändert.</p></div></div>
+                <div class="settings-grid">
+                    <label>Zahlungsziel in Tagen<input name="invoicePaymentDays" type="number" min="0" max="365"></label>
+                </div>
+                <div class="settings-text-grid">
+                    <label>Einleitung<textarea name="invoiceIntroText" rows="3"></textarea></label><label>Schlusstext<textarea name="invoiceClosingText" rows="3"></textarea></label>
+                    <label>Zahlungsbedingungen<textarea name="invoicePaymentTerms" rows="3" placeholder="z. B. Skontoregelung"></textarea></label><label>Hinweise<textarea name="invoiceNotes" rows="3"></textarea></label>
+                </div>
+                <p class="muted"><?= $escape(\App\Application\ModuleService::E_INVOICE_NOTE) ?></p>
+            </div>
+        </section>
+<?php endif; ?>
     </form>
 </div>
 </div>

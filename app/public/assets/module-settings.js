@@ -16,11 +16,12 @@
   const control = (module) => {
     if (module.core) return '<span class="module-state">Immer aktiv</span>';
     if (!module.implemented) return '<span class="module-state">In Planung</span>';
+    if (!module.available && !module.enabled) return `<span class="module-state" title="Setzt das Modul „${esc(module.requires || "")}“ voraus">Benötigt ${esc(module.requires || "")}</span>`;
     return `<label class="module-switch"><input type="checkbox" role="switch" data-module="${esc(module.key)}"${module.enabled ? " checked" : ""} aria-label="${esc(module.label)} aktiv"><span>${module.enabled ? "Aktiv" : "Inaktiv"}</span></label>`;
   };
   const row = (module) => `<li class="module-row${module.implemented ? "" : " is-planned"}">
       <span class="module-icon ui-icon icon-${esc(module.icon)}" aria-hidden="true"></span>
-      <div class="module-text"><strong>${esc(module.label)}</strong><small>${esc(module.description)}</small></div>
+      <div class="module-text"><strong>${esc(module.label)}</strong><small>${esc(module.description)}</small>${module.activeNote ? `<small class="module-note">${esc(module.activeNote)}</small>` : ""}</div>
       ${control(module)}</li>`;
   const render = (modules) => { box.innerHTML = `<ul class="module-rows card">${modules.map(row).join("")}</ul>`; };
 

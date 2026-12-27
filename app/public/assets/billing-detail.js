@@ -124,8 +124,11 @@
       p.prepare ? (billing.final?.prepared?.length
         ? '<button class="button" type="button" data-icon="check" disabled title="Erst möglich, wenn die übrigen vorbereiteten Abrechnungen erfasst oder verworfen sind (siehe Hinweis).">Vorbereiten</button>'
         : '<button class="button" type="button" data-prepare data-icon="check">Vorbereiten</button>') : "",
+      // Phase 5.7.3: mit aktivem Modul zwei Wege – eigene Rechnung erstellen oder externe Rechnung erfassen.
+      p.issueInvoice ? '<button class="button" type="button" data-issue-invoice data-icon="file-text">Rechnung erstellen</button>' : "",
+      billing.ownInvoice ? Calight.pdfButton(billing.ownInvoice.pdfUrl, billing.ownInvoice.documentKind === "correction" ? "Korrekturbeleg (PDF)" : "Rechnung (PDF)", { title: "Archiviertes Original", variants: false }) : "",
       ...statementActions(),
-      p.book ? '<button class="button" type="button" data-book data-icon="clipboard-check">Rechnung erfassen</button>' : "",
+      p.book ? `<button class="button${p.issueInvoice ? " button-light" : ""}" type="button" data-book data-icon="clipboard-check">${p.issueInvoice ? "Externe Rechnung erfassen" : "Rechnung erfassen"}</button>` : "",
       p.discard ? '<button class="button button-light" type="button" data-discard data-icon="x">Verwerfen</button>' : "",
       ...correctionActions(),
       moreMenu(moreActions()),
@@ -145,7 +148,8 @@
       else if (billing.preparedNetTotal !== null && billing.status !== "booked") facts.push(["Vorbereitet netto", esc(B.money(billing.preparedNetTotal))]);
     }
     if (billing.status === "booked") {
-      facts.push(["Rechnung", `${esc(billing.externalNumber)}<small>vom ${esc(format.date(billing.externalDate))}</small>`],
+      facts.push([billing.ownInvoice ? "In Calight erstellt" : "Rechnung", `${esc(billing.externalNumber)}<small>vom ${esc(format.date(billing.externalDate))}${billing.ownInvoice
+        ? ` · ${esc(billing.ownInvoice.taxModeLabel)}${billing.ownInvoice.taxMode === "standard" ? ` · USt ${esc(B.money(billing.ownInvoice.taxTotal))}` : ""}` : ""}</small>`],
         ["Rechnungsbetrag netto", `${esc(B.money(billing.externalNetTotal))}<small>${[billing.externalGrossTotal !== null ? `brutto ${esc(B.money(billing.externalGrossTotal))}` : "",
           billing.preparedNetTotal !== null ? `vorbereitet ${esc(B.money(billing.preparedNetTotal))}` : ""].filter(Boolean).join(" · ")}</small>`]);
       if (billing.hasDifference) {
@@ -1105,6 +1109,8 @@
         await prepare();
       } else if (target.matches("[data-invoice-text]")) {
         await B.invoiceTextDialog(billing);
+      } else if (target.matches("[data-issue-invoice]")) {
+        await B.invoiceDialog(billing, { onDone: () => reload("Rechnung erstellt und archiviert.").catch(fail) });
       } else if (target.matches("[data-book]")) {
         B.bookDialog(billing, { onDone: () => reload("Rechnung erfasst.").catch(fail) });
       } else if (target.matches("[data-discard]")) {

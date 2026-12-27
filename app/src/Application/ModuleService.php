@@ -27,7 +27,10 @@ final class ModuleService
 {
     public const CORE = 'core';
 
-    /** @var array<string,array{icon:string,label:string,description:string,implemented:bool,note?:string,default?:bool}> */
+    /** Hinweis bei aktiver eigener Rechnungserstellung (Phase 5.7.3). */
+    public const E_INVOICE_NOTE = 'Calight erstellt Rechnungen als PDF. Für Geschäftsvorgänge, die eine strukturierte E-Rechnung erfordern, verwenden Sie bitte eine geeignete externe Rechnungssoftware.';
+
+    /** @var array<string,array{icon:string,label:string,description:string,implemented:bool,note?:string,activeNote?:string,default?:bool,requires?:string}> */
     public const DEFINITIONS = [
         'core' => [
             'icon' => 'layout-dashboard', 'label' => 'Basissystem', 'implemented' => true,
@@ -46,6 +49,15 @@ final class ModuleService
             'icon' => 'badge-euro', 'label' => 'Abrechnung', 'implemented' => true,
             'description' => 'Abrechnungen vorbereiten, extern erstellte Rechnungen erfassen und Abschlagsrechnungen je Auftrag verfolgen.',
             'note' => 'Unabhängig von der Buchhaltungssoftware. Bei Deaktivierung bleiben erfasste Rechnungen lesbar; der kaufmännische Auftragsabschluss bleibt verfügbar.',
+        ],
+        // Phase 5.7.3: optionale eigene Rechnungserstellung (PDF) auf Grundlage der Abrechnung; standardmäßig aus.
+        // Ohne Modul bleiben eigene Rechnungen lesbar, abrufbar und korrigierbar (Korrekturen gehören zur Abrechnung).
+        'invoicing' => [
+            'icon' => 'file-text', 'label' => 'Eigene Rechnungen erstellen', 'implemented' => true, 'default' => false, 'requires' => 'billing',
+            'description' => 'Rechnungen aus vorbereiteten Abrechnungen direkt als PDF erstellen – mit eigener Rechnungsnummer, Umsatzsteuer und Zahlungsangaben. Ohne diese Funktion werden Rechnungen wie bisher in der Buchhaltungssoftware erstellt und in Calight erfasst.',
+            'note' => 'Setzt das Modul „Abrechnung“ voraus. Die Erfassung extern erstellter Rechnungen bleibt unverändert möglich.',
+            // Dezenter Hinweis, solange die Funktion aktiv ist (Einstellungen → Module).
+            'activeNote' => self::E_INVOICE_NOTE . ' Für die zulässige Rechnungsform und die steuerlichen Angaben bleiben Sie verantwortlich.',
         ],
         'job_costing' => [
             'icon' => 'chart-no-axes-column-increasing', 'label' => 'Nachkalkulation', 'implemented' => false,
@@ -105,6 +117,9 @@ final class ModuleService
     {
         $definition = self::DEFINITIONS[$module] ?? null;
         if ($definition === null || !$definition['implemented']) {
+            return false;
+        }
+        if (isset($definition['requires']) && !$this->isEnabled($definition['requires'])) {
             return false;
         }
         return $module === self::CORE || ($this->state()[$module] ?? ($definition['default'] ?? true));
@@ -180,6 +195,9 @@ final class ModuleService
                 'key' => $key, 'icon' => $definition['icon'], 'label' => $definition['label'], 'description' => $definition['description'],
                 'note' => $definition['note'] ?? null, 'implemented' => $definition['implemented'],
                 'core' => $key === self::CORE, 'enabled' => $isEnabled,
+                'requires' => isset($definition['requires']) ? self::DEFINITIONS[$definition['requires']]['label'] : null,
+                'available' => !isset($definition['requires']) || $this->isEnabled($definition['requires']),
+                'activeNote' => $isEnabled ? ($definition['activeNote'] ?? null) : null,
             ];
         }
         return $result;
@@ -208,6 +226,9 @@ final class ModuleService
         }
         if (!$definition['implemented']) {
             throw new DocumentValidationException([$definition['label'] . ' ist noch nicht verfügbar.']);
+        }
+        if ($enabled && isset($definition['requires']) && !$this->isEnabled($definition['requires'])) {
+            throw new DocumentValidationException([$definition['label'] . ' setzt das Modul „' . self::DEFINITIONS[$definition['requires']]['label'] . '“ voraus. Bitte zuerst dieses Modul aktivieren.']);
         }
         if (!$enabled && $this->isEnabled($module)) {
             $open = $this->openItems($module);

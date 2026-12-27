@@ -23,6 +23,7 @@ final readonly class NumberRangeService
         'business' => ['label' => 'Geschäftsvorgänge', 'codes' => [
             'offer' => 'Angebote', 'order' => 'Aufträge', 'change_order' => 'Nachträge',
             'measurement' => 'Aufmaße', 'work_report' => 'Rapporte', 'purchase_order' => 'Bestellungen', 'billing' => 'Abrechnungen',
+            'invoice' => 'Rechnungen', 'invoice_correction' => 'Rechnungskorrekturen',
         ]],
         'master_data' => ['label' => 'Stammdaten', 'codes' => [
             'customer' => 'Kunden', 'project' => 'Objekte', 'service_template' => 'Leistungspositionen',
@@ -32,7 +33,10 @@ final readonly class NumberRangeService
     private const MAX_PREFIX_LENGTH = 30;
     private const MAX_FORMAT_LENGTH = 100;
 
-    public function __construct(private PDO $pdo, private NumberRangeRepository $ranges)
+    /** Nummernkreise optionaler Funktionen erscheinen nur, solange die Funktion aktiv ist (Daten bleiben). */
+    private const MODULE_CODES = ['invoice' => 'invoicing', 'invoice_correction' => 'invoicing'];
+
+    public function __construct(private PDO $pdo, private NumberRangeRepository $ranges, private ?ModuleService $modules = null)
     {
     }
 
@@ -47,6 +51,7 @@ final readonly class NumberRangeService
         foreach (self::GROUPS as $key => $group) {
             $items = [];
             foreach ($group['codes'] as $code => $label) {
+                if (isset(self::MODULE_CODES[$code]) && ($this->modules === null || !$this->modules->isEnabled(self::MODULE_CODES[$code]))) continue;
                 if (isset($rows[$code])) $items[] = $this->present($rows[$code], $label, $now);
             }
             $result[] = ['key' => $key, 'label' => $group['label'], 'items' => $items];

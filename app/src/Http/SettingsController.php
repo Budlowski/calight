@@ -21,11 +21,12 @@ final readonly class SettingsController
     public function __construct(private View $view, private DocumentSettingsService $service, private ?OperationalSettingsService $operations = null, private ?ModuleService $modules = null, private ?OfferPdfService $offers = null) {}
     public function register(Router $router):void
     {
-        $router->add('GET','/settings',fn():Response=>$this->auth(fn()=> $this->view->render('settings/index',['pdfTypes'=>$this->pdfTypes(),'pdfTemplates'=>PdfTemplates::configured($this->service->get()),'pdfFonts'=>PdfFont::OPTIONS,'pdfSampleKinds'=>PdfSampleDocument::KINDS])));
+        $router->add('GET','/settings',fn():Response=>$this->auth(fn()=> $this->view->render('settings/index',['pdfTypes'=>$this->pdfTypes(),'pdfTemplates'=>PdfTemplates::configured($this->service->get()),'pdfFonts'=>PdfFont::OPTIONS,'pdfSampleKinds'=>$this->sampleKinds()])));
         // Vorschau beider PDF-Vorlagen mit Beispieldaten und den gespeicherten Unternehmensangaben (nichts wird gespeichert).
         $router->add('GET','/api/settings/pdf-preview',fn(Request $request):Response=>$this->auth(function()use($request):Response{
             $template=PdfTemplates::requested($request->query['layout']??null)??PdfTemplates::CLASSIC;
             $kind=PdfSampleDocument::kind($request->query['kind']??null)??'offer';
+            if(!isset($this->sampleKinds()[$kind]))$kind='offer';
             $pdf=PdfSampleDocument::render($this->service->get(),$template,['kind'=>$kind],$this->offers);
             $name='Muster_'.str_replace(['ß','ä','ö','ü',' ','(',')'],['ss','ae','oe','ue','_','',''],PdfSampleDocument::KINDS[$kind]).'_'.PdfTemplates::LABELS[$template].'.pdf';
             return new Response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'inline; filename="'.$name.'"','Cache-Control'=>'no-store']);
@@ -111,6 +112,17 @@ final readonly class SettingsController
      *
      * @return array<string,string>
      */
+    private function invoicing():bool
+    {
+        return $this->modules!==null&&$this->modules->isEnabled('invoicing');
+    }
+
+    /** Musterdokumente; Rechnungsmuster nur bei aktiver eigener Rechnungserstellung. @return array<string,string> */
+    private function sampleKinds():array
+    {
+        return $this->invoicing()?PdfSampleDocument::KINDS:array_filter(PdfSampleDocument::KINDS,static fn(string $kind):bool=>!str_starts_with($kind,'invoice'),ARRAY_FILTER_USE_KEY);
+    }
+
     private function pdfTypes():array
     {
         $types=[];

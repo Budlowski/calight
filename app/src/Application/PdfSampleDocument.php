@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application;
 
+use App\Domain\Billing\InvoiceDocument;
 use App\Domain\Billing\ServiceStatement;
 use App\Support\Uuid;
 use Brick\Math\BigDecimal;
@@ -30,6 +31,9 @@ final class PdfSampleDocument
         'work_report' => 'Rapport',
         'service_statement' => 'Leistungsaufstellung (Teilrechnung)',
         'service_statement_final' => 'Leistungsaufstellung (Schlussrechnung)',
+        'invoice' => 'Rechnung (Teilrechnung)',
+        'invoice_final' => 'Schlussrechnung mit Abschlag',
+        'invoice_correction' => 'Rechnungskorrektur',
     ];
 
     private const RECIPIENT = ['Musterbau Projektgesellschaft mbH', 'z. Hd. Frau Erika Mustermann', 'Beispielstraße 12', '12345 Musterstadt'];
@@ -95,8 +99,94 @@ final class PdfSampleDocument
             'work_report' => self::workReport($settings, $template, $recipient),
             'service_statement' => ServiceStatementPdfService::document(ServiceStatement::build(self::statementSource($recipient, false)), $settings, 'MUSTER', $template),
             'service_statement_final' => ServiceStatementPdfService::document(ServiceStatement::build(self::statementSource($recipient, true)), $settings, 'MUSTER', $template),
+            'invoice' => InvoicePdf::document(self::invoiceData($settings, $template, $recipient, false), $settings, 'MUSTER'),
+            'invoice_final' => InvoicePdf::document(self::invoiceData($settings, $template, $recipient, true), $settings, 'MUSTER'),
+            'invoice_correction' => InvoicePdf::document(self::correctionData($settings, $template, $recipient), $settings, 'MUSTER'),
             default => self::offer(self::offers($offers), $template, $recipient, false),
         };
+    }
+
+    /**
+     * Erfundene eigene Rechnung im Format der festgeschriebenen Rechnungsangaben (InvoiceService); Beträge
+     * und Steuer entstehen wie im Betrieb über ServiceStatement und InvoiceDocument. Optionen der
+     * Rechnungsbedingungen (Einleitung, Schluss, Zahlungsziel) stammen aus den Einstellungen.
+     *
+     * @param array<string,mixed> $settings
+     * @param list<string> $recipient
+     * @return array<string,mixed>
+     */
+    public static function invoiceData(array $settings, string $template, array $recipient, bool $final, string $mode = 'standard', string $rate = '19'): array
+    {
+        $source = self::statementSource($recipient, $final);
+        $model = ServiceStatement::build($source, $final ? ServiceStatement::TOTAL : null, false);
+        $lead = [];
+        $previous = [];
+        $deductions = [];
+        if ($final) {
+            foreach ($model['summary'] as $row) {
+                if ($row[0] === 'Gesamtleistung netto') {
+                    break;
+                }
+                $lead[] = $row;
+            }
+            $previous[] = ['label' => 'Teilrechnung RE202612001 vom 11.12.2026', 'net' => (string) $source['final']['summary']['previousPerformance']];
+            $deductions[] = ['label' => 'Abschlag RE202612002 vom 12.12.2026', 'net' => '1000.00'];
+            $total = (string) BigDecimal::of($source['final']['summary']['previousPerformance'])->plus($source['final']['summary']['currentServices'])->toScale(2);
+        } else {
+            $lead = array_slice($model['summary'], 0, -1);
+            $total = (string) $model['amount'];
+        }
+        $kind = $final ? 'final' : 'partial';
+        $number = $final ? 'RE202612003' : 'RE202612001';
+        $date = $final ? '2026-12-22' : '2026-12-11';
+        $totals = InvoiceDocument::closing($kind, $mode, $rate, $total, $previous, $deductions);
+        $days = (int) ($settings['invoicePaymentDays'] ?? 14);
+        $terms = trim((string) ($settings['invoicePaymentTerms'] ?? ''));
+        return [
+            'documentKind' => 'invoice', 'kind' => $kind, 'label' => InvoiceDocument::LABELS[$kind], 'number' => $number, 'date' => $date,
+            'title' => 'Elektro-Rohinstallation Kindertagesstätte', 'layout' => $template,
+            'recipient' => ['type' => 'business', 'lines' => $recipient],
+            'meta' => [['Rechnungsnummer', $number], ['Rechnungsdatum', ServiceStatement::date($date)],
+                ['Leistungszeitraum', $final ? '11.12.2026 – 21.12.2026' : '01.12.2026 – 10.12.2026'], ['Kundennummer', 'K-1042'], ['Auftrag', 'AU202612001']],
+            'facts' => [['Bezeichnung', 'Elektro-Rohinstallation Kindertagesstätte'], ['Auftrag', self::PROJECT], ['Objekt', self::OBJECT], ['Ausführungsort', self::SITE]],
+            'intro' => (string) ($settings['invoiceIntroText'] ?? ''),
+            'statement' => $model, 'leadSummary' => $lead, 'taxMode' => $mode, 'vatRate' => $rate, 'totals' => $totals,
+            'taxNotes' => array_values(array_filter([InvoiceDocument::taxNote($mode)])),
+            'payment' => ['lines' => array_values(array_filter(['Bitte zahlen Sie den Betrag von ' . ServiceStatement::money($totals['gross']) . ' bis zum '
+                . ServiceStatement::date(InvoiceDocument::dueDate($date, $days)) . ' (' . $days . ' Tage) ohne Abzug.', $terms])),
+                'bank' => [['Bank', (string) ($settings['bankName'] ?? '')], ['IBAN', (string) ($settings['iban'] ?? '')], ['BIC', (string) ($settings['bic'] ?? '')], ['Verwendungszweck', $number]]],
+            'notes' => (string) ($settings['invoiceNotes'] ?? ''),
+            'closingText' => (string) ($settings['invoiceClosingText'] ?? ''),
+            'evidence' => $model['evidence'],
+        ];
+    }
+
+    /**
+     * Erfundene Rechnungskorrektur (Teilbetrag) zur Musterrechnung.
+     *
+     * @param array<string,mixed> $settings
+     * @param list<string> $recipient
+     * @return array<string,mixed>
+     */
+    public static function correctionData(array $settings, string $template, array $recipient, string $kind = 'credit'): array
+    {
+        $cancel = $kind === 'cancellation';
+        $amounts = InvoiceDocument::correctionAmounts($cancel ? '2146.47' : '250.00', 'standard', '19', -1, $cancel ? ['net' => '2146.47', 'tax' => '407.83'] : null);
+        $label = InvoiceDocument::CORRECTION_LABELS[$kind];
+        return [
+            'documentKind' => 'correction', 'kind' => $kind, 'label' => $label, 'number' => 'RK202612001', 'date' => '2026-12-18',
+            'title' => $label . ' zur Teilrechnung RE202612001 vom 11.12.2026', 'layout' => $template,
+            'recipient' => ['type' => 'business', 'lines' => $recipient],
+            'meta' => [['Nummer', 'RK202612001'], ['Datum', '18.12.2026'], ['Bezug', 'Teilrechnung RE202612001'], ['Rechnungsdatum', '11.12.2026'],
+                ['Leistungszeitraum', '01.12.2026 – 10.12.2026'], ['Kundennummer', 'K-1042']],
+            'facts' => [], 'intro' => '',
+            'correction' => ['lines' => [($cancel ? 'Hiermit stornieren wir' : 'Hiermit korrigieren wir') . ' die Teilrechnung RE202612001 vom 11.12.2026.', 'Grund: ' . ($cancel ? 'Falscher Rechnungsempfänger' : 'Mängelabzug – Nacharbeiten Unterverteilung'),
+                'Ursprünglicher Betrag: 2.146,47 € netto, 2.554,30 € brutto.']],
+            'taxMode' => 'standard', 'vatRate' => '19', 'totals' => ['rows' => []] + $amounts,
+            'taxNotes' => [],
+            'payment' => ['lines' => ['Der Betrag von ' . ServiceStatement::money(BigDecimal::of($amounts['gross'])->abs()) . ' wird mit offenen Beträgen verrechnet bzw. erstattet.'], 'bank' => []],
+            'notes' => '', 'closingText' => '', 'evidence' => [],
+        ];
     }
 
     /**

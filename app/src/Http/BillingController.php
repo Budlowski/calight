@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Application\BillingService;
+use App\Application\InvoiceService;
 use App\Application\PdfTemplates;
 use App\Application\QuantityDecisionService;
 use App\Application\ServiceStatementPdfService;
@@ -15,7 +16,7 @@ use JsonException;
 /** Abrechnungen (Phase 5.2): Übersicht, Abrechnungsseite und JSON-API (Rechte siehe AuthorizationPolicy). */
 final readonly class BillingController
 {
-    public function __construct(private View $view, private BillingService $service, private ?QuantityDecisionService $quantities = null, private ?ServiceStatementPdfService $statements = null)
+    public function __construct(private View $view, private BillingService $service, private ?QuantityDecisionService $quantities = null, private ?ServiceStatementPdfService $statements = null, private ?InvoiceService $invoices = null)
     {
     }
 
@@ -87,6 +88,23 @@ final readonly class BillingController
         $router->add('GET', '/api/billings/{id}/statement-text', fn (Request $request, array $parameters): Response => Response::json(['data' =>
             ($this->statements ?? throw new \RuntimeException('PDF-Ausgabe ist nicht konfiguriert.'))->text($parameters['id'], $this->actor(),
                 is_string($request->query['variant'] ?? null) ? $request->query['variant'] : null)]));
+        // Phase 5.7.3: eigene Rechnung (optional, Modul „invoicing“) – Vorbelegung, Vorschau ohne Nummer, verbindliche
+        // Erstellung, archiviertes Original und eigener Korrekturbeleg.
+        if ($this->invoices !== null) {
+            $invoices = $this->invoices;
+            $router->add('GET', '/api/billings/{id}/invoice-form', fn (Request $request, array $parameters): Response => Response::json(['data' => $invoices->form($parameters['id'], $this->actor())]));
+            $router->add('POST', '/api/billings/{id}/invoice-preview', function (Request $request, array $parameters) use ($invoices): Response {
+                $this->verifyCsrf($request);
+                $document = $invoices->preview($parameters['id'], self::normalize($this->json($request)), $this->actor());
+                return FileResponse::pdf($document['pdf'], $document['fileName']);
+            });
+            $router->add('POST', '/api/billings/{id}/invoice', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $invoices->issue($parameters['id'], $data, $this->actor()), 201));
+            $router->add('GET', '/api/billings/{id}/invoice-pdf', function (Request $request, array $parameters) use ($invoices): Response {
+                $document = $invoices->pdf($parameters['id'], $this->actor());
+                return FileResponse::pdf($document['pdf'], $document['fileName']);
+            });
+            $router->add('POST', '/api/billings/{id}/invoice-corrections', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $invoices->correct($parameters['id'], $data, $this->actor())));
+        }
         $router->add('GET', '/api/billings/{id}/files/{file}', function (Request $request, array $parameters): Response {
             $file = $this->service->file($parameters['id'], $parameters['file'], $this->actor());
             return FileResponse::make($file['contents'], $file['name'], $file['mimeType'], ($request->query['download'] ?? '') !== '1');
@@ -111,7 +129,7 @@ final readonly class BillingController
     /** Formularwerte: Bestätigung kommt dort als Text. @param array<string,mixed> $data @return array<string,mixed> */
     private static function normalize(array $data): array
     {
-        foreach (['confirm', 'dryRun'] as $key) {
+        foreach (['confirm', 'dryRun', 'confirmIssue'] as $key) {
             if (array_key_exists($key, $data)) {
                 $data[$key] = in_array($data[$key], [true, 1, '1', 'true'], true);
             }

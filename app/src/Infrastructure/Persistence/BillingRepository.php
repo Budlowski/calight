@@ -309,6 +309,22 @@ final readonly class BillingRepository
             ->execute(['id' => $id, 'snapshot' => $json]);
     }
 
+    /** Festgeschriebene eigene Rechnung bzw. eigener Korrekturbeleg einer Abrechnung (Phase 5.7.3). @return array<string,mixed>|null */
+    public function ownInvoice(string $billingId): ?array
+    {
+        $statement = $this->pdo->prepare('SELECT * FROM billing_invoices WHERE billing_id = :id');
+        $statement->execute(['id' => $billingId]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        return is_array($row) ? $row : null;
+    }
+
+    /** @param array<string,mixed> $row */
+    public function insertOwnInvoice(array $row): void
+    {
+        $columns = array_keys($row);
+        $this->pdo->prepare('INSERT INTO billing_invoices (' . implode(', ', $columns) . ') VALUES (:' . implode(', :', $columns) . ')')->execute($row);
+    }
+
     /** @param list<array<string,mixed>> $lines */
     public function replaceLines(string $billingId, array $lines): void
     {

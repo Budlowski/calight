@@ -54,7 +54,14 @@
       return B.send(path, { ...fields, dryRun: true, confirm });
     });
     const content = document.createElement("div");
-    content.innerHTML = impactHtml(preview.impact);
+    // Phase 5.7.3: eigener Korrekturbeleg – voraussichtliche Nummer und Beträge mit Umsatzsteuer.
+    const own = preview.amounts ? `<div class="notice">${B.facts([
+      ["Nummer", `${esc(preview.numberPreview)} <small class="muted">(voraussichtlich; verbindlich erst beim Erstellen)</small>`],
+      ["Netto", esc(money(preview.amounts.net))],
+      preview.taxMode === "standard" ? ["Umsatzsteuer", esc(money(preview.amounts.tax))] : null,
+      ["Brutto", `<strong>${esc(money(preview.amounts.gross))}</strong>`],
+    ])}</div>` : "";
+    content.innerHTML = own + impactHtml(preview.impact);
     if (!await CalightModal.confirm({ title, content, confirmLabel })) throw new Error("Abgebrochen. Es wurde nichts gespeichert.");
     return B.send(path, { ...fields, dryRun: false, confirm: confirmed }, { file });
   }
@@ -90,6 +97,8 @@
     const info = billing.correction;
     const remaining = info.state.remainingNetTotal;
     const isCorrection = ["credit", "cancellation"].includes(billing.kind);
+    // Phase 5.7.3: In Calight erstellte Rechnung – Nummer, Datum und PDF des Korrekturbelegs erzeugt Calight.
+    const own = Boolean(billing.ownCorrections);
     const reasons = Object.entries(info.reasons);
     const consumption = info.items.some((item) => Number(item.releasableQuantity) > 0);
     const releaseAllowed = info.permissions.release;
@@ -113,10 +122,11 @@
       <div class="dialog-form-grid">
         ${B.field("Grund", `<select name="reasonCode" required><option value="">Bitte wählen</option>${reasons.map(([key, reason]) => `<option value="${esc(key)}">${esc(reason.label)}</option>`).join("")}</select>`, { required: true })}
         ${B.field("Begründung", '<input name="reasonText" maxlength="500" autocomplete="off">', { hint: "Bei „Sonstiges“ Pflicht" })}
-        <label><span class="field-label" data-label-number></span><input name="externalNumber" maxlength="100" autocomplete="off" required></label>
-        <label><span class="field-label" data-label-date></span><input name="externalDate" type="date" required value="${esc(B.today())}"></label>
+        <label${own ? " hidden" : ""}><span class="field-label" data-label-number></span><input name="externalNumber" maxlength="100" autocomplete="off" required></label>
+        <label${own ? " hidden" : ""}><span class="field-label" data-label-date></span><input name="externalDate" type="date" required value="${esc(B.today())}"></label>
         <label><span class="field-label" data-label-amount></span><input name="externalNetTotal" inputmode="decimal" required placeholder="0,00"><small class="muted">Positiv erfassen; die Wirkung ergibt sich aus dem Ursprungsbeleg.</small></label>
-        ${B.field("Beleg-PDF (optional)", '<input name="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp">')}
+        ${own ? '<p class="muted">Calight erstellt den Korrekturbeleg mit eigener Nummer, heutigem Datum, Bezug auf die Rechnung und Umsatzsteuer wie in der Rechnung; das PDF wird archiviert.</p>'
+          : B.field("Beleg-PDF (optional)", '<input name="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp">')}
       </div>
       <fieldset class="billing-choice" data-release-section${isCorrection ? " hidden" : ""}><legend>Leistungen erneut abrechnen?</legend>
         ${releaseOption("none", "Nein, nur den Betrag korrigieren", "z. B. Kulanz, Nachlass, Mängelabzug – Leistungen bleiben abgerechnet", "")}
@@ -141,7 +151,7 @@
       const texts = MODES[current];
       const mark = ' <span aria-hidden="true">*</span>';
       const hint = form.querySelector("[data-mode-hint]");
-      if (hint) hint.textContent = texts.hint;
+      if (hint) hint.textContent = own && current === "correct" ? "Rechnungskorrektur über einen Teilbetrag (mindert den Rechnungsbetrag)" : texts.hint;
       form.querySelector("[data-label-number]").innerHTML = esc(texts.number) + mark;
       form.querySelector("[data-label-date]").innerHTML = esc(texts.date) + mark;
       form.querySelector("[data-label-amount]").innerHTML = esc(isCorrection ? "Stornobetrag netto" : texts.amount) + mark;
@@ -206,8 +216,12 @@
         if (current === "cancel_replace") {
           fields.replacement = JSON.stringify({ externalNumber: el.replacementNumber.value.trim(), externalDate: el.replacementDate.value, externalNetTotal: B.amountInput(el.replacementNetTotal.value) });
         }
-        const result = await runWithImpact(`/api/billings/${encodeURIComponent(billing.id)}/corrections`, fields,
-          { file: el.file.files?.[0] ?? null, title: "Vorschau", confirmLabel: "Verbindlich erfassen" });
+        if (own) {
+          delete fields.externalNumber;
+          delete fields.externalDate;
+        }
+        const result = await runWithImpact(`/api/billings/${encodeURIComponent(billing.id)}/${own ? "invoice-corrections" : "corrections"}`, fields,
+          { file: own ? null : el.file.files?.[0] ?? null, title: "Vorschau", confirmLabel: own ? "Korrekturbeleg verbindlich erstellen" : "Verbindlich erfassen" });
         onDone?.(result);
       },
     });

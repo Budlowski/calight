@@ -1,7 +1,8 @@
 // Abrechnungen (Phase 5.2, überarbeitet in 5.2.1): gemeinsame Darstellung und Dialoge für
-// Übersicht, Abrechnungsseite und den Auftragsreiter „Abrechnung“. Calight erzeugt keine externen
-// Rechnungsnummern; erfasst werden Rechnungen aus beliebiger Buchhaltungssoftware oder manuell
-// erstellte Rechnungen. Kennzahlen stammen ausschließlich vom Server (BillingCalculator).
+// Übersicht, Abrechnungsseite und den Auftragsreiter „Abrechnung“. Standard ist die externe Rechnung
+// (beliebige Buchhaltungssoftware, manuell erstellte Rechnungen); optional erstellt Calight eigene
+// Rechnungen als PDF (Phase 5.7.3, Modul „Eigene Rechnungen erstellen“). Kennzahlen stammen
+// ausschließlich vom Server (BillingCalculator).
 (() => {
   "use strict";
 
@@ -829,7 +830,133 @@
     CalightModal.open({ title: "Rechnungstext", content: form, context: [billing.number, billing.kindLabel].filter(Boolean).join(" · "), actions: [{ label: "Schließen", value: null }] });
   }
 
+  // --- Eigene Rechnung (Phase 5.7.3, optional) --------------------------------
+  /**
+   * Rechnung zu einer vorbereiteten Abrechnung erstellen: Angaben vorbelegt, selten genutzte Felder
+   * eingeklappt, Vorschau mit „ENTWURF“ ohne Nummer, verbindliche Erstellung erst nach Bestätigung.
+   */
+  async function invoiceDialog(billing, { onDone }) {
+    const data = await api(`/api/billings/${encodeURIComponent(billing.id)}/invoice-form`);
+    const form = document.createElement("form");
+    form.className = "form-stack";
+    form.noValidate = true;
+    const options = (entries, selected) => Object.entries(entries).map(([value, label]) => `<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(label)}</option>`).join("");
+    const deductions = data.deductions.length ? `<fieldset class="form-stack"><legend>Verrechnete Abschläge – Zahlungseingang bestätigen</legend>
+        <p class="muted">Abgezogen werden dürfen nur tatsächlich vereinnahmte Abschläge. Bitte je Abschlag den Zahlungseingang bestätigen.</p>
+        <div class="measurement-table-wrap"><table class="measurement-totals"><thead><tr><th>Abschlag</th><th class="m-num">Verrechnet netto</th><th class="m-num">Rechnung brutto</th><th>Zahlungseingang</th><th class="m-num">Eingegangen brutto</th></tr></thead>
+        <tbody>${data.deductions.map((entry) => `<tr><td>${esc(entry.document)}</td><td class="m-num">${esc(money(entry.net))}</td><td class="m-num">${esc(money(entry.invoiceGross))}</td>
+          <td><select name="receiptStatus" data-line="${esc(entry.lineId)}" aria-label="Zahlungseingang"><option value="">Bitte wählen</option><option value="full">Vollständig bezahlt</option><option value="partial">Teilweise bezahlt</option><option value="none">Nicht bezahlt</option></select></td>
+          <td class="m-num"><input name="receiptAmount" data-line="${esc(entry.lineId)}" inputmode="decimal" placeholder="0,00" disabled aria-label="Eingegangener Betrag brutto"></td></tr>`).join("")}</tbody></table></div>
+      </fieldset>` : "";
+    form.innerHTML = `<div class="billing-book-head">
+        <p class="billing-book-title"><strong>${esc(data.label)}</strong> zu ${esc(data.billingNumber)}</p>
+        <p class="billing-book-facts"><span><span class="muted">Rechnungsbetrag netto</span> <strong>${esc(money(data.netTotal))}</strong></span>
+          <span><span class="muted">Rechnungsnummer</span> ${esc(data.numberPreview)} <small class="muted">(voraussichtlich; vergeben erst beim Erstellen)</small></span></p>
+      </div>
+      ${data.issuerMissing.length ? `<p class="notice notice-warning">Für eine Rechnung fehlen Unternehmensangaben: ${esc(data.issuerMissing.join(", "))}. Bitte unter Einstellungen → Unternehmen bzw. Steuern &amp; Bank ergänzen.</p>` : ""}
+      ${facts([["Rechnungsempfänger", `${esc(data.recipient.name)}${data.recipient.addressLines.map((line) => `<br>${esc(line)}`).join("")}<small class="muted">Aus der vorbereiteten Abrechnung. Für einen anderen Empfänger die Abrechnung verwerfen und im Entwurf ändern.</small>`]])}
+      <div class="dialog-form-grid">
+        ${field("Rechnungsdatum", `<input name="invoiceDate" type="date" required value="${esc(data.invoiceDate)}">`, { required: true })}
+        ${field("Bezeichnung", `<input name="title" maxlength="200" required value="${esc(data.title)}">`, { required: true })}
+        ${field("Leistungsdatum bzw. Beginn", `<input name="serviceFrom" type="date" required value="${esc(data.serviceFrom ?? "")}">`, { required: true })}
+        ${field("Ende des Leistungszeitraums", `<input name="serviceTo" type="date" value="${esc(data.serviceTo ?? "")}">`, { hint: "Leer bei einem einzelnen Leistungstag" })}
+        ${field("Rechnungsempfänger ist", `<select name="recipientType" required><option value="">Bitte wählen</option>${options(data.recipientTypes, "")}</select>`, { required: true, hint: "Keine automatische Einordnung" })}
+        ${field("Steuerliche Behandlung", `<select name="taxMode" required>${options(data.taxModes, data.taxMode)}</select>`, { required: true })}
+        ${field("Umsatzsteuer in %", `<input name="vatRate" inputmode="decimal" value="${esc(String(data.vatRate).replace(".", ","))}">`, { attributes: "data-vat-rate" })}
+        ${field("Zahlungsziel in Tagen", `<input name="paymentDays" type="number" min="0" max="365" value="${esc(String(data.paymentDays))}">`)}
+      </div>
+      <p class="muted" data-tax-hint hidden></p>
+      ${deductions}
+      ${moreSection(`<div class="form-stack">
+        ${field("USt-IdNr. des Leistungsempfängers (optional)", '<input name="recipientVatId" maxlength="40" autocomplete="off">')}
+        ${field("Einleitung", `<textarea name="introText" rows="3">${esc(data.introText)}</textarea>`)}
+        ${field("Zahlungsbedingungen", `<textarea name="paymentTerms" rows="2">${esc(data.paymentTerms)}</textarea>`)}
+        ${field("Hinweise", `<textarea name="notes" rows="2">${esc(data.notes)}</textarea>`)}
+        ${field("Schlusstext", `<textarea name="closingText" rows="3">${esc(data.closingText)}</textarea>`)}
+        ${field("PDF-Vorlage", `<select name="layout">${options(data.layouts, data.layout)}</select>`)}
+      </div>`)}
+      <p class="muted">${esc(data.eInvoiceNote)}</p>
+      <p><button class="button button-light" type="button" data-invoice-preview data-icon="eye">Vorschau (ENTWURF)</button></p>
+      <p class="field-error" data-dialog-error hidden></p>`;
+    const el = form.elements;
+    const applyTax = () => {
+      const standard = el.taxMode.value === "standard";
+      form.querySelector("[data-vat-rate]").hidden = !standard;
+      const hint = form.querySelector("[data-tax-hint]");
+      hint.hidden = standard;
+      hint.textContent = el.taxMode.value === "reverse_charge"
+        ? "Ohne Umsatzsteuerausweis; die Rechnung enthält den Hinweis „Steuerschuldnerschaft des Leistungsempfängers“. Ob § 13b UStG anwendbar ist, prüfen Sie bitte selbst."
+        : "Ohne Umsatzsteuerausweis; die Rechnung enthält den Hinweis auf § 19 UStG.";
+    };
+    form.addEventListener("change", (event) => {
+      if (event.target.name === "taxMode") applyTax();
+      if (event.target.name === "receiptStatus") {
+        const amount = form.querySelector(`[name=receiptAmount][data-line="${CSS.escape(event.target.dataset.line)}"]`);
+        amount.disabled = event.target.value !== "partial";
+      }
+    });
+    applyTax();
+    const fields = () => {
+      const receipts = {};
+      form.querySelectorAll("[name=receiptStatus]").forEach((select) => {
+        receipts[select.dataset.line] = { status: select.value, amount: amountInput(form.querySelector(`[name=receiptAmount][data-line="${CSS.escape(select.dataset.line)}"]`).value) };
+      });
+      return {
+        invoiceDate: el.invoiceDate.value, title: el.title.value.trim(), serviceFrom: el.serviceFrom.value, serviceTo: el.serviceTo.value,
+        recipientType: el.recipientType.value, taxMode: el.taxMode.value, vatRate: amountInput(el.vatRate.value), paymentDays: el.paymentDays.value,
+        recipientVatId: el.recipientVatId.value.trim(), introText: el.introText.value, paymentTerms: el.paymentTerms.value, notes: el.notes.value,
+        closingText: el.closingText.value, layout: el.layout.value, deductionReceipts: receipts,
+      };
+    };
+    const showError = (text) => {
+      const error = form.querySelector("[data-dialog-error]");
+      error.textContent = text;
+      error.hidden = !text;
+    };
+    // Vorschau: PDF mit Wasserzeichen in neuem Fenster; es wird keine Nummer vergeben und nichts gespeichert.
+    form.querySelector("[data-invoice-preview]").addEventListener("click", async () => {
+      showError("");
+      const target = window.open("", "_blank");
+      try {
+        const response = await fetch(`/api/billings/${encodeURIComponent(billing.id)}/invoice-preview`, { method: "POST", credentials: "same-origin",
+          headers: { "X-CSRF-Token": csrf(), "Content-Type": "application/json", Accept: "application/pdf, application/json" }, body: JSON.stringify(fields()) });
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}));
+          throw new Error((Array.isArray(result.details) ? result.details.join(" ") : "") || result.error || `Vorschau fehlgeschlagen (HTTP ${response.status}).`);
+        }
+        const url = URL.createObjectURL(await response.blob());
+        if (target) target.location.href = url;
+        else location.assign(url);
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } catch (exception) {
+        target?.close();
+        showError(exception.message);
+      }
+    });
+    Calight.createDialog({
+      title: "Rechnung erstellen",
+      form,
+      wide: true,
+      submitLabel: "Rechnung erstellen",
+      discardMessage: "Die Rechnungserstellung abbrechen? Es wurde nichts gespeichert.",
+      initialFocus: "[name=recipientType]",
+      submit: async () => {
+        const values = fields();
+        if (!values.recipientType) throw new Error("Bitte angeben, ob der Rechnungsempfänger Unternehmer bzw. juristische Person oder Privatperson ist.");
+        if (!values.serviceFrom) throw new Error("Bitte das Leistungsdatum bzw. den Leistungszeitraum angeben.");
+        const ok = await CalightModal.confirm({
+          title: "Rechnung verbindlich erstellen",
+          content: "Die Rechnung erhält jetzt eine fortlaufende Rechnungsnummer, alle Angaben werden festgeschrieben und das PDF wird archiviert. Danach ist sie nur noch über eine Rechnungskorrektur bzw. ein Storno änderbar.",
+          confirmLabel: "Verbindlich erstellen",
+        });
+        if (!ok) throw new Error("Abgebrochen. Es wurde nichts gespeichert.");
+        const result = await withConfirmation((confirm) => send(`/api/billings/${encodeURIComponent(billing.id)}/invoice`, { ...values, confirmIssue: true, confirm }));
+        onDone?.(result);
+      },
+    });
+  }
+
   globalThis.CalightBilling = Object.freeze({ href, money, amountInput, statusBadge, flags, amount, amountText, amountHtml, numberLabel, period, send,
     withConfirmation, field, facts, recipientHtml, today, recordDialog, newDraftDialog, bookDialog, correctDialog, discardDialog, classifyDifferenceDialog,
-    reportTable, bindReportSelection, selectedReports, reportBillingBadge, reportPeriod, quantityText, billReports, allocationDialog, workReportHref, invoiceTextDialog });
+    reportTable, bindReportSelection, selectedReports, reportBillingBadge, reportPeriod, quantityText, billReports, allocationDialog, workReportHref, invoiceTextDialog, invoiceDialog });
 })();

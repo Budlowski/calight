@@ -1809,6 +1809,7 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 .module-text { gap: 4px; }
 .module-text strong { font-size: 15px; }
 .module-text small { font-size: 13px; line-height: 1.4; }
+.module-text .module-note { margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--line, #d8dee6); }
 .module-row > :last-child { justify-self: start; }
 .module-state { display: inline-block; padding: 2px 8px; border-radius: 10px; background: var(--status-muted-bg); color: var(--status-muted-fg); font-weight: 600; }
 @media (max-width: 640px) { .module-row { grid-template-columns: 24px minmax(0, 1fr); padding: var(--space-3) var(--space-2); } .module-row > :last-child { grid-column: 2; } }

@@ -96,7 +96,6 @@ final readonly class ServiceStatementPdfService
      */
     public static function document(array $model, array $settings, ?string $watermark = null, ?string $layout = null): string
     {
-        $numbers = new PdfNumberFormatter();
         $pdf = new LetterheadPdf($settings, $watermark, 'service_statement', $layout);
         $subtitle = (string) $model['subtitle'] . ($model['variantLabel'] !== null ? ' · ' . $model['variantLabel'] : '');
         $pdf->begin((string) $model['label'], $subtitle, $model['recipient'], $model['meta']);
@@ -108,6 +107,28 @@ final readonly class ServiceStatementPdfService
             $pdf->paragraph((string) $note, $pdf->fontSize() - .5, false, $pdf->mutedColor());
         }
 
+        self::renderSections($pdf, $model);
+
+        $summary = array_map(static fn (array $row): array => [(string) $row[0], ServiceStatement::money((string) $row[1]), (string) $row[2]], $model['summary']);
+        $pdf->section('Zusammenfassung', $pdf->totalsHeight($summary, 140) + 20);
+        $pdf->totals($summary, 140);
+
+        if ($model['evidence'] !== []) {
+            $pdf->section('Nachweise', 40);
+            $pdf->facts(array_map(static fn (array $pair): array => [(string) $pair[0], (string) $pair[1]], $model['evidence']));
+        }
+        return $pdf->output();
+    }
+
+    /**
+     * Leistungsabschnitte (LV-Struktur, Titel, Positionen, Rapporte, Abschnittssummen). Gemeinsam für die
+     * Leistungsaufstellung und die eigene Rechnung (Phase 5.7.3).
+     *
+     * @param array<string,mixed> $model ServiceStatement::build
+     */
+    public static function renderSections(LetterheadPdf $pdf, array $model): void
+    {
+        $numbers = new PdfNumberFormatter();
         $progress = $model['kind'] === 'progress';
         $columns = $progress
             ? [['label' => 'Pos.', 'width' => 40], ['label' => 'Beschreibung', 'width' => 390, 'wrap' => 80], ['label' => 'Betrag', 'width' => 75, 'align' => 'right']]
@@ -146,16 +167,6 @@ final readonly class ServiceStatementPdfService
         if ($sections === []) {
             $pdf->paragraph('Keine Leistungen enthalten.', $pdf->fontSize(), false, $pdf->mutedColor());
         }
-
-        $summary = array_map(static fn (array $row): array => [(string) $row[0], ServiceStatement::money((string) $row[1]), (string) $row[2]], $model['summary']);
-        $pdf->section('Zusammenfassung', $pdf->totalsHeight($summary, 140) + 20);
-        $pdf->totals($summary, 140);
-
-        if ($model['evidence'] !== []) {
-            $pdf->section('Nachweise', 40);
-            $pdf->facts(array_map(static fn (array $pair): array => [(string) $pair[0], (string) $pair[1]], $model['evidence']));
-        }
-        return $pdf->output();
     }
 
     /** @param array<string,mixed> $source */

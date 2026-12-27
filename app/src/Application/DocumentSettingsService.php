@@ -17,9 +17,12 @@ final readonly class DocumentSettingsService
      */
     public const OBSOLETE = ['activeTemplate','logoPosition','logoWidth','logoHeight','marginLeft','marginRight','marginTop','marginBottom','addressMode'];
 
+    /** Rechnungsbedingungen der eigenen Rechnungserstellung (Phase 5.7.3); ohne Migration in den Dokumenteinstellungen. */
+    public const INVOICE_DEFAULTS = ['invoiceIntroText'=>'','invoiceClosingText'=>'','invoicePaymentDays'=>14,'invoicePaymentTerms'=>'','invoiceNotes'=>''];
+
     public function __construct(private DocumentSettingsRepository $repository) {}
     /** @return array<string,mixed> */
-    public function get(): array { return $this->repository->get(); }
+    public function get(): array { return $this->repository->get()+self::INVOICE_DEFAULTS; }
 
     /** @param array<string,mixed> $input @return array<string,mixed> */
     public function save(array $input): array
@@ -44,6 +47,12 @@ final readonly class DocumentSettingsService
         $days=filter_var($current['validityDays']??null,FILTER_VALIDATE_INT);
         if($days===false||$days<1||$days>3650)throw new InvalidArgumentException('Die Gültigkeitsdauer muss zwischen 1 und 3650 Tagen liegen.');
         $current['validityDays']=$days;
+        $paymentDays=filter_var($current['invoicePaymentDays']??null,FILTER_VALIDATE_INT);
+        if($paymentDays===false||$paymentDays<0||$paymentDays>365)throw new InvalidArgumentException('Das Zahlungsziel für Rechnungen muss zwischen 0 und 365 Tagen liegen.');
+        $current['invoicePaymentDays']=$paymentDays;
+        foreach(['invoiceIntroText','invoiceClosingText','invoicePaymentTerms','invoiceNotes'] as $key){
+            if(mb_strlen((string)$current[$key])>4000)throw new InvalidArgumentException('Die Rechnungstexte dürfen höchstens 4000 Zeichen lang sein.');
+        }
         // Grundschrift der PDF-Vorlagen: 9 bis 10,5 pt. Frühere kleinere Werte werden auf 9 pt angehoben.
         if(($input['baseFontSize']??null)==='')unset($input['baseFontSize']);
         if(array_key_exists('baseFontSize',$input)){

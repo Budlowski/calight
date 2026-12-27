@@ -148,6 +148,9 @@ final readonly class NumberRangeRepository
             'measurement' => 'measurements measurement_number',
             'work_report' => 'work_reports report_number',
             'purchase_order' => 'purchase_orders order_number',
+            // Phase 5.7.3: eigene Rechnungsnummern nie gleich einer bereits erfassten Rechnungsnummer (z. B. aus der
+            // Buchhaltungssoftware im Parallelbetrieb); solche Nummern werden übersprungen.
+            'invoice', 'invoice_correction' => 'billings external_number',
             default => null,
         };
     }

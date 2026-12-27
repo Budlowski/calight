@@ -28,6 +28,7 @@ namespace App\Tests\Integration;
 use App\Application\DailyReportPdfService;
 use App\Application\DocumentArchive;
 use App\Application\DocumentSettingsService;
+use App\Application\InvoicePdf;
 use App\Application\MeasurementPdfService;
 use App\Application\OfferPdfService;
 use App\Application\PdfSampleDocument;
@@ -192,6 +193,19 @@ final class PdfSamples extends TestCase
             $settings->save($base);
             foreach (PdfTemplates::LABELS as $template => $label) {
                 $this->sample("47_lange-Anschrift_{$label}", fn (): string => PdfSampleDocument::render($repository->get(), $template, ['kind' => 'offer', 'longAddress' => true], $offers));
+            }
+
+            // 5. Eigene Rechnungen (Phase 5.7.3): Steuerbehandlungen, Schlussrechnung mit Abschlag, Korrektur und Storno.
+            $recipient = ['Musterbau Projektgesellschaft mbH', 'z. Hd. Frau Erika Mustermann', 'Beispielstraße 12', '12345 Musterstadt'];
+            foreach (PdfTemplates::LABELS as $template => $label) {
+                $current = $repository->get();
+                $this->sample("50_Rechnung-19-Prozent_{$label}", fn (): string => InvoicePdf::document(PdfSampleDocument::invoiceData($current, $template, $recipient, false), $current));
+                $this->sample("51_Rechnung-13b_{$label}", fn (): string => InvoicePdf::document(PdfSampleDocument::invoiceData($current, $template, $recipient, false, 'reverse_charge', '0'), $current));
+                $this->sample("52_Rechnung-19-UStG_{$label}", fn (): string => InvoicePdf::document(PdfSampleDocument::invoiceData($current, $template, $recipient, false, 'small_business', '0'), $current));
+                $this->sample("53_Schlussrechnung_{$label}", fn (): string => InvoicePdf::document(PdfSampleDocument::invoiceData($current, $template, $recipient, true), $current));
+                $this->sample("54_Rechnungskorrektur_{$label}", fn (): string => InvoicePdf::document(PdfSampleDocument::correctionData($current, $template, $recipient), $current));
+                $this->sample("55_Stornorechnung_{$label}", fn (): string => InvoicePdf::document(PdfSampleDocument::correctionData($current, $template, $recipient, 'cancellation'), $current));
+                $this->sample("56_Rechnung-Entwurf_{$label}", fn (): string => InvoicePdf::document(PdfSampleDocument::invoiceData($current, $template, $recipient, false), $current, 'ENTWURF'));
             }
         });
         echo 'Beispiel-PDFs: ' . count($this->written) . ' erzeugt in ' . $this->target . PHP_EOL;
