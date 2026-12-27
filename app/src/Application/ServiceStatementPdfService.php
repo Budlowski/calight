@@ -107,11 +107,17 @@ final readonly class ServiceStatementPdfService
             $pdf->paragraph((string) $note, $pdf->fontSize() - .5, false, $pdf->mutedColor());
         }
 
-        self::renderSections($pdf, $model);
-
         $summary = array_map(static fn (array $row): array => [(string) $row[0], ServiceStatement::money((string) $row[1]), (string) $row[2]], $model['summary']);
-        $pdf->section('Zusammenfassung', $pdf->totalsHeight($summary, 140) + 20);
-        $pdf->totals($summary, 140);
+        // Phase 5.7.4: Nur eine abschließende Nettosumme → Summenzeile direkt unter der letzten Tabelle;
+        // mit Nachlässen, früheren Rechnungen oder Abschlägen bleibt die ausführliche Zusammenfassung.
+        $simple = $model['sections'] !== [] && count($summary) === 1 && $summary[0][2] === 'total';
+        self::renderSections($pdf, $model, $simple ? $pdf->sumLineHeight() : 0.0);
+        if ($simple) {
+            $pdf->sumLine($summary[0][0], $summary[0][1]);
+        } else {
+            $pdf->section('Zusammenfassung', $pdf->totalsHeight($summary, 140) + 20);
+            $pdf->totals($summary, 140);
+        }
 
         if ($model['evidence'] !== []) {
             $pdf->section('Nachweise', 40);
@@ -126,7 +132,7 @@ final readonly class ServiceStatementPdfService
      *
      * @param array<string,mixed> $model ServiceStatement::build
      */
-    public static function renderSections(LetterheadPdf $pdf, array $model): void
+    public static function renderSections(LetterheadPdf $pdf, array $model, float $keepLastWith = 0.0): void
     {
         $numbers = new PdfNumberFormatter();
         $progress = $model['kind'] === 'progress';
@@ -135,7 +141,7 @@ final readonly class ServiceStatementPdfService
             : [['label' => 'Pos.', 'width' => 46], ['label' => 'Leistung', 'width' => 205, 'wrap' => 44], ['label' => 'Menge', 'width' => 58, 'align' => 'right'],
                 ['label' => 'Einh.', 'width' => 36], ['label' => 'EP netto', 'width' => 72, 'align' => 'right'], ['label' => 'Gesamt netto', 'width' => 78, 'align' => 'right']];
         $sections = $model['sections'];
-        foreach ($sections as $section) {
+        foreach ($sections as $sectionIndex => $section) {
             $rows = [];
             foreach ($section['rows'] as $row) {
                 $depth = min((int) $row['depth'], 3);
@@ -162,7 +168,7 @@ final readonly class ServiceStatementPdfService
             if (trim((string) $section['intro']) !== '') {
                 $pdf->paragraph((string) $section['intro'], $pdf->fontSize() - .5, false, $pdf->mutedColor());
             }
-            $pdf->table($columns, $rows);
+            $pdf->table($columns, $rows, $sectionIndex === array_key_last($sections) ? $keepLastWith : 0.0);
         }
         if ($sections === []) {
             $pdf->paragraph('Keine Leistungen enthalten.', $pdf->fontSize(), false, $pdf->mutedColor());

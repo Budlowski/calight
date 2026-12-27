@@ -190,17 +190,32 @@ final class LetterheadPdf
     /** @param list<array{0:string,1:string}> $pairs Beschriftung und Wert (leere Werte entfallen) */
     public function facts(array $pairs): void
     {
-        $labelWidth = 32 * self::MM;
+        // Beschriftungsspalte so breit wie die längste vorhandene Beschriftung des Blocks, dann 4,5 mm bis zum Wert
+        // (Phase 5.7.4); höchstens 40 % des Satzspiegels, längere Beschriftungen brechen um.
+        $labelMax = .4 * $this->width();
+        $labelWidth = 0.0;
+        foreach ($pairs as [$label, $value]) {
+            if (trim($value) !== '') {
+                $labelWidth = max($labelWidth, min($labelMax, $this->pdf->measure($label, $this->font - 1, false)));
+            }
+        }
+        $labelWidth += 4.5 * self::MM;
         $pitch = $this->font * 1.36;
         foreach ($pairs as [$label, $value]) {
             if (trim($value) === '') {
                 continue;
             }
             $lines = $this->lines($value, $this->width() - $labelWidth, $this->font);
-            $this->ensure($pitch * count($lines));
-            $this->pdf->text($this->left, $this->y, $this->font - 1, $label, false, self::MUTED);
-            foreach ($lines as $line) {
-                $this->pdf->text($this->left + $labelWidth, $this->y, $this->font, $line, false, self::TEXT);
+            $labels = $this->lines($label, $labelWidth - 4.5 * self::MM, $this->font - 1) ?: [''];
+            $count = max(count($lines), count($labels));
+            $this->ensure($pitch * $count);
+            for ($index = 0; $index < $count; $index++) {
+                if (isset($labels[$index])) {
+                    $this->pdf->text($this->left, $this->y, $this->font - 1, $labels[$index], false, self::MUTED);
+                }
+                if (isset($lines[$index])) {
+                    $this->pdf->text($this->left + $labelWidth, $this->y, $this->font, $lines[$index], false, self::TEXT);
+                }
                 $this->y -= $pitch;
             }
             $this->y -= 1;
@@ -357,6 +372,39 @@ final class LetterheadPdf
             $this->y -= $size * ($total ? 1.5 : 1.6);
         }
         $this->y -= self::SPACE_BLOCK;
+    }
+
+    /**
+     * Einzelne Summenzeile direkt unter der letzten Tabelle (Phase 5.7.4), statt eines Abschnitts
+     * „Zusammenfassung“ mit nur einer Zeile: dezente Trennlinie, Beschriftung und Betrag (fett, Akzentfarbe)
+     * rechtsbündig an der Betragsspalte. Mit table(…, sumLineHeight()) bleibt sie bei der letzten Position.
+     */
+    public function sumLine(string $label, string $value): void
+    {
+        $size = $this->font + 2.5;
+        if (!$this->atPageTop()) {
+            // Blockabstand der Tabelle zurücknehmen: Die Summe gehört zur Tabelle.
+            $this->y += self::SPACE_BLOCK - 4;
+        }
+        $this->ensure($this->sumLineHeight());
+        $ruleY = $this->y + $this->font * .74 + 3.6;
+        $this->pdf->rule($this->left, $ruleY, $this->right, $ruleY, .7, self::MUTED);
+        $this->y -= 3;
+        $valueWidth = $this->pdf->measure($value, $size, true);
+        $lines = $this->lines($label, max(40 * self::MM, $this->width() - $valueWidth - 6 * self::MM), $size, true) ?: [''];
+        $this->pdf->textRight($this->right, $this->y, $size, $value, true, $this->accent);
+        foreach ($lines as $index => $line) {
+            if ($index > 0) {
+                $this->y -= $size * 1.25;
+            }
+            $this->pdf->textRight($this->right - $valueWidth - 6 * self::MM, $this->y, $size, $line, true, self::TEXT);
+        }
+        $this->y -= $size * 1.5 + self::SPACE_BLOCK;
+    }
+
+    public function sumLineHeight(): float
+    {
+        return ($this->font + 2.5) * 1.5 + 6;
     }
 
     /**

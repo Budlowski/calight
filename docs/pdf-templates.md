@@ -128,3 +128,7 @@ Die Musterdokumente werden mit einer isolierten Testdatenbank und fiktiven Daten
 - **Dokumentart (Kompakt)**: rechtsbündig, Grundlinie auf der Unterkante von Logo bzw. Wortmarke und damit 3 mm über der Trennlinie; ohne Logo bzw. ohne Kopf gilt die Mindesthöhe des Kopfbereichs (24 mm).
 - **Projektüberschrift (Kompakt)**: Grundlinie 10 mm unter der letzten Zeile der tieferen Spalte (Empfänger bzw. Informationsblock).
 - Keine neuen Einstellungen; Schriftgrößen, Farben, Logoabmessungen und Briefgeometrie unverändert. Archivierte PDFs bleiben unverändert.
+
+## Inhaltsblöcke und Summenzeile (Phase 5.7.4)
+- **Angabenblöcke im Inhalt** (`facts()`, z. B. Auftrag/Objekt, Nachweise): Die Beschriftungsspalte ist so breit wie die längste tatsächlich vorhandene Beschriftung des Blocks (höchstens 40 % des Satzspiegels, darüber Umbruch), danach 4,5 mm bis zum Wert; Werte stehen linksbündig untereinander. Der Informationsblock im Kopf ist davon unberührt.
+- **Einfache Leistungsaufstellung**: Besteht die Zusammenfassung nur aus der abschließenden Nettosumme, entfällt die Überschrift „Zusammenfassung“. Die Zeile „Summe der Leistungen netto“ steht direkt unter der letzten Tabelle (dezente Trennlinie, Betrag fett in Akzentfarbe, rechtsbündig zur Spalte „Gesamt netto“) und bleibt mit der letzten Position zusammen. Mit Nachlässen, früheren Rechnungen oder Abschlägen bleibt die ausführliche Zusammenfassung.

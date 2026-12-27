@@ -442,6 +442,31 @@ final class PdfLayoutTest extends TestCase
         }
     }
 
+    /** Phase 5.7.4: Beschriftungsspalte nach der längsten Beschriftung; einzelne Summenzeile ohne Zusammenfassung. */
+    public function testFactsLabelWidthAndSingleSumLine(): void
+    {
+        foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+            $pdf = new LetterheadPdf(self::COMPANY, null, 'service_statement', $template);
+            $pdf->begin('Leistungsaufstellung', 'Regiearbeiten', ['Musterkunde GmbH'], [['Abrechnung', 'ABR1']]);
+            $pdf->facts([['Auftrag', 'Regiearbeiten - 22.12.2026'], ['Objekt', 'Musterhaus']]);
+            $columns = [['label' => 'Pos.', 'width' => 46], ['label' => 'Leistung', 'width' => 300, 'wrap' => 60], ['label' => 'Gesamt netto', 'width' => 78, 'align' => 'right']];
+            $pdf->table($columns, [['cells' => ['1', 'Elektroarbeiten', '120,00']]], $pdf->sumLineHeight());
+            $pdf->sumLine('Summe der Leistungen netto', '120,00 EUR');
+            $output = $pdf->output();
+            [$labelX] = $this->position($output, 'Auftrag');
+            [$valueX] = $this->position($output, 'Regiearbeiten - 22.12.2026');
+            [$objectX] = $this->position($output, 'Musterhaus');
+            $gap = $valueX - $labelX - $pdf->pdf()->measure('Auftrag', $pdf->fontSize() - 1);
+            $this->assertTrue(abs($gap - 4.5 * self::MM) < .1, $template . ': 4,5 mm nach der längsten Beschriftung, nicht ' . round($gap / self::MM, 1) . ' mm.');
+            $this->assertTrue(abs($valueX - $objectX) < .01, $template . ': Werte linksbündig untereinander.');
+            $this->assertTrue(!str_contains($output, '(Zusammenfassung)'), $template . ': keine eigene Überschrift.');
+            [$sumX, $sumY] = $this->position($output, '120,00 EUR');
+            [, $rowY] = $this->position($output, '120,00');
+            $this->assertTrue(abs($sumX + $pdf->pdf()->measure('120,00 EUR', $pdf->fontSize() + 2.5, true) - $pdf->right()) < .1, $template . ': Betrag rechtsbündig zur Spalte Gesamt netto.');
+            $this->assertTrue($rowY - $sumY < 14 * self::MM, $template . ': Summe direkt unter der letzten Position.');
+        }
+    }
+
     private function position(string $pdf, string $text): array
     {
         if (preg_match('/([0-9.]+) ([0-9.]+) Td \(' . preg_quote($text, '/') . '\) Tj/', $pdf, $match) !== 1) {
