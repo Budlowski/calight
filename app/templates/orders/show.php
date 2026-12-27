@@ -235,8 +235,8 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
     ?>
     <?php if($kpis!==[]): ?>
     <section class="order-ledger kpis-<?= count($kpis) ?>" aria-label="Kennzahlen">
-        <?php foreach($kpis as $kpi): [$label,$value,$hint,$target]=$kpi; $title=$kpi[4]??$hint; ?>
-        <button class="order-kpi" type="button" <?= $target==='!services'?'data-services-open':'data-order-tab-link="'.$escape($target).'"' ?>><span class="order-kpi-label"><?= $escape($label) ?></span><strong class="order-kpi-value"><?= $escape($value) ?></strong><span class="order-kpi-hint" title="<?= $escape($title) ?>"><?= $escape($hint) ?></span></button>
+        <?php foreach($kpis as $kpi): [$label,$value,$hint,$target]=$kpi; $kpiTip=$kpi[4]??$hint; ?>
+        <button class="order-kpi" type="button" <?= $target==='!services'?'data-services-open':'data-order-tab-link="'.$escape($target).'"' ?>><span class="order-kpi-label"><?= $escape($label) ?></span><strong class="order-kpi-value"><?= $escape($value) ?></strong><span class="order-kpi-hint" title="<?= $escape($kpiTip) ?>"><?= $escape($hint) ?></span></button>
         <?php endforeach; ?>
     </section>
     <?php endif; ?>
