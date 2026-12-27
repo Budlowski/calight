@@ -773,7 +773,63 @@
     });
   }
 
+  /**
+   * Rechnungstext für die externe Rechnung (Phase 5.7.2): Vorschlag aus den Abrechnungsdaten, vor dem Kopieren
+   * anpassbar (nicht gespeichert). Bezeichnung, Beschreibung und Nettobetrag einzeln kopierbar; der Betrag ohne
+   * Währungszeichen und Tausendertrennzeichen für die direkte Eingabe.
+   */
+  async function invoiceTextDialog(billing) {
+    const url = (variant) => `/api/billings/${encodeURIComponent(billing.id)}/statement-text${variant ? `?variant=${encodeURIComponent(variant)}` : ""}`;
+    let text = await api(url(billing.statement?.defaultVariant));
+    const form = document.createElement("form");
+    form.className = "form-stack invoice-text";
+    form.noValidate = true;
+    const copyButton = (name, label) => `<button class="button button-light button-small" type="button" data-copy-field="${name}" data-icon="copy" title="${esc(label)} kopieren">Kopieren</button>`;
+    const variants = Object.entries(text.variants || {});
+    form.innerHTML = `${variants.length ? field("Grundlage", `<select name="variant">${variants.map(([value, label]) => `<option value="${esc(value)}"${value === text.variant ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>`,
+        { hint: "Passend zur beigefügten Leistungsaufstellung wählen." }) : ""}
+      <p class="muted">Vorschlag aus den Abrechnungsdaten. Vor dem Kopieren anpassbar; Änderungen werden nicht gespeichert.</p>
+      ${field("Bezeichnung", `<div class="copy-field"><input name="title" maxlength="300">${copyButton("title", "Bezeichnung")}</div>`)}
+      ${field("Beschreibung", `<div class="copy-field"><textarea name="description" rows="9"></textarea>${copyButton("description", "Beschreibung")}</div>`)}
+      ${field("Betrag netto", `<div class="copy-field"><input name="amount" inputmode="decimal">${copyButton("amount", "Betrag")}</div>`, { hint: "Ohne Währungszeichen und Tausendertrennzeichen." })}
+      <p class="muted small">Arbeitshilfe: Ob eine zusammengefasste Rechnungsposition im Einzelfall genügt, ist im Rechnungsprogramm zu prüfen; Umsatzsteuer und Pflichtangaben entstehen dort.</p>
+      <p class="field-error" data-dialog-error hidden></p>`;
+    const fill = () => {
+      form.elements.title.value = text.title;
+      form.elements.description.value = text.description;
+      form.elements.amount.value = text.amountPlain;
+      const hint = form.elements.amount.closest("label")?.querySelector("small");
+      if (hint) hint.textContent = `Ohne Währungszeichen und Tausendertrennzeichen (${text.amount}).`;
+    };
+    fill();
+    form.addEventListener("change", async (event) => {
+      if (event.target.name !== "variant") return;
+      try {
+        text = await api(url(event.target.value));
+        fill();
+      } catch (exception) {
+        const error = form.querySelector("[data-dialog-error]");
+        error.textContent = exception.message;
+        error.hidden = false;
+      }
+    });
+    form.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-copy-field]");
+      if (!button) return;
+      try {
+        await Calight.copyText(form.elements[button.dataset.copyField].value);
+        button.classList.add("is-copied");
+        button.textContent = "Kopiert";
+        setTimeout(() => { button.classList.remove("is-copied"); button.textContent = "Kopieren"; }, 1500);
+      } catch (exception) {
+        Calight.notify(form.querySelector("[data-dialog-error]"), exception.message);
+      }
+    });
+    form.addEventListener("submit", (event) => event.preventDefault());
+    CalightModal.open({ title: "Rechnungstext", content: form, context: [billing.number, billing.kindLabel].filter(Boolean).join(" · "), actions: [{ label: "Schließen", value: null }] });
+  }
+
   globalThis.CalightBilling = Object.freeze({ href, money, amountInput, statusBadge, flags, amount, amountText, amountHtml, numberLabel, period, send,
     withConfirmation, field, facts, recipientHtml, today, recordDialog, newDraftDialog, bookDialog, correctDialog, discardDialog, classifyDifferenceDialog,
-    reportTable, bindReportSelection, selectedReports, reportBillingBadge, reportPeriod, quantityText, billReports, allocationDialog, workReportHref });
+    reportTable, bindReportSelection, selectedReports, reportBillingBadge, reportPeriod, quantityText, billReports, allocationDialog, workReportHref, invoiceTextDialog });
 })();

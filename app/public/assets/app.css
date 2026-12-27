@@ -3593,3 +3593,11 @@ td.cell-action, th.cell-action { width: 1%; white-space: nowrap; text-align: rig
 .settings-switches-single { grid-template-columns: minmax(0, 1fr); }
 .settings-logo-layout-compact { grid-template-columns: minmax(0, 1fr) minmax(150px, .8fr); gap: var(--space-3); }
 @media (max-width: 720px) { .settings-logo-layout-compact { grid-template-columns: 1fr; } }
+
+/* Rechnungstext für die externe Rechnung (Phase 5.7.2): Feld und Kopierschaltfläche nebeneinander. */
+.copy-field { display: flex; align-items: flex-start; gap: var(--space-2); width: 100%; }
+.copy-field > input, .copy-field > textarea { flex: 1 1 auto; min-width: 0; }
+.copy-field > button { flex: 0 0 auto; min-width: 6.5rem; justify-content: center; }
+.copy-field > button.is-copied { color: var(--success, #2f7d32); }
+.invoice-text textarea[name="description"] { min-height: 11rem; }
+@media (max-width: 560px) { .copy-field { flex-direction: column; align-items: stretch; } }

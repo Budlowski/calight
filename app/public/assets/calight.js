@@ -678,16 +678,19 @@
   /**
    * Geteilte PDF-Schaltfläche (Phase 5.7.1): Klick = Standardvorlage aus den Einstellungen; das Menü erzeugt
    * die Ausgabe einmalig als „Klassisch“ oder „Kompakt“ (ändert keine Einstellungen; archivierte Originale
-   * bleiben unverändert). Ohne `variants` nur die einfache Schaltfläche.
+   * bleiben unverändert). Ohne `variants` nur die einfache Schaltfläche. `outputs` (Phase 5.7.2) ergänzt
+   * weitere Ausgaben desselben Dokuments ({ href, label }), z. B. Rest- oder Gesamtleistungsaufstellung.
    */
-  function pdfButton(href, label, { small = false, title = "", variants = true, newTab = true } = {}) {
+  function pdfButton(href, label, { small = false, title = "", variants = true, newTab = true, outputs = [] } = {}) {
     const size = small ? " button-small" : "";
     const target = newTab ? ' target="_blank" rel="noopener"' : "";
     const main = `<a class="button button-light${size}" href="${esc(href)}"${target} data-icon="file-down"${title ? ` title="${esc(title)}"` : ""}>${esc(label)}</a>`;
-    if (!variants) return main;
+    if (!variants && !outputs.length) return main;
     const join = String(href).includes("?") ? "&" : "?";
     const item = (value, text) => `<a href="${esc(`${href}${join}layout=${value}`)}"${target}>${text}</a>`;
-    return `<span class="pdf-split">${main}<details class="context-menu pdf-split-menu"><summary class="button button-light${size} pdf-split-toggle" aria-label="${esc(label)}: Vorlage einmalig wählen" title="Vorlage einmalig wählen"></summary><div class="context-menu-panel"><span class="pdf-split-heading">Einmalig als</span>${item("classic", "Klassisch")}${item("compact", "Kompakt")}</div></details></span>`;
+    const extra = outputs.length ? `<span class="pdf-split-heading">Ausgabe</span>${outputs.map((output) => `<a href="${esc(output.href)}"${target}>${esc(output.label)}</a>`).join("")}` : "";
+    const layouts = variants ? `<span class="pdf-split-heading">Einmalig als</span>${item("classic", "Klassisch")}${item("compact", "Kompakt")}` : "";
+    return `<span class="pdf-split">${main}<details class="context-menu pdf-split-menu"><summary class="button button-light${size} pdf-split-toggle" aria-label="${esc(label)}: weitere Ausgaben" title="Weitere Ausgaben und Vorlage"></summary><div class="context-menu-panel">${extra}${layouts}</div></details></span>`;
   }
 
   globalThis.Calight = Object.freeze({ pdfButton, ui, paths, autosize, partnerLink, contactCard, moduleReadOnly, readOnly, esc, api, format, exact, collator, normalize, matches, notify, createDialog, suggest, searchableSelect, suggestPlacement,

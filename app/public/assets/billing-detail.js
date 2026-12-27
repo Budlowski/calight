@@ -64,6 +64,25 @@
       c.rebillReleased ? '<button class="button" type="button" data-rebill-draft data-icon="plus">Freigegebene Leistungen abrechnen</button>' : "",
     ];
   }
+  /**
+   * Phase 5.7.2: Leistungsaufstellung (Anlage zur externen Rechnung) und Rechnungstext. Schlussrechnung:
+   * Standard Gesamtleistung, Restleistung im Menü; mit erfasster Rechnung zusätzlich mit Rechnungsangaben.
+   */
+  function statementActions() {
+    const s = billing.statement;
+    if (!s?.available) return [];
+    const base = `/api/billings/${encodeURIComponent(billing.id)}/statement-pdf`;
+    const href = (params) => (Object.keys(params).length ? `${base}?${new URLSearchParams(params)}` : base);
+    const main = s.defaultVariant ? { variant: s.defaultVariant } : {};
+    const outputs = Object.entries(s.variants || {}).filter(([value]) => value !== s.defaultVariant).map(([value, label]) => ({ href: href({ variant: value }), label }));
+    if (s.withInvoice) outputs.push({ href: href({ ...main, invoice: "1" }), label: "Mit Rechnungsnummer" });
+    const label = s.preview ? "Leistungsaufstellung (Vorschau)" : "Leistungsaufstellung";
+    const title = s.defaultVariant ? `${s.variants[s.defaultVariant]} (Standard)` : "";
+    return [
+      Calight.pdfButton(href(main), label, { title, outputs }),
+      s.text ? '<button class="button button-light" type="button" data-invoice-text data-icon="copy">Rechnungstext</button>' : "",
+    ];
+  }
   function moreActions() {
     const p = billing.permissions;
     return [
@@ -105,6 +124,7 @@
       p.prepare ? (billing.final?.prepared?.length
         ? '<button class="button" type="button" data-icon="check" disabled title="Erst möglich, wenn die übrigen vorbereiteten Abrechnungen erfasst oder verworfen sind (siehe Hinweis).">Vorbereiten</button>'
         : '<button class="button" type="button" data-prepare data-icon="check">Vorbereiten</button>') : "",
+      ...statementActions(),
       p.book ? '<button class="button" type="button" data-book data-icon="clipboard-check">Rechnung erfassen</button>' : "",
       p.discard ? '<button class="button button-light" type="button" data-discard data-icon="x">Verwerfen</button>' : "",
       ...correctionActions(),
@@ -1083,6 +1103,8 @@
         await save().catch(showDraftError);
       } else if (target.matches("[data-prepare]")) {
         await prepare();
+      } else if (target.matches("[data-invoice-text]")) {
+        await B.invoiceTextDialog(billing);
       } else if (target.matches("[data-book]")) {
         B.bookDialog(billing, { onDone: () => reload("Rechnung erfasst.").catch(fail) });
       } else if (target.matches("[data-discard]")) {
