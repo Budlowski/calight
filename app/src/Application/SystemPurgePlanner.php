@@ -397,6 +397,8 @@ final class SystemPurgePlanner
                 foreach (['order_quantity_decisions', 'billing_measurement_shares', 'billing_position_allocations', 'billings', 'billing_lines', 'billing_events', 'billing_files', 'billing_allocations', 'billing_releases'] as $table) {
                     $this->add($table);
                 }
+                // Archivierte Leistungsaufstellungen (Phase 5.7.2).
+                $this->add('generated_documents', "document_type = 'billing'");
                 break;
             case 'materials':
                 $this->add('material_requests');

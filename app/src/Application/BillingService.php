@@ -285,6 +285,15 @@ final readonly class BillingService
                 'classifyDifference' => $writable && $row['status'] === 'booked' && BillingCalculator::differs($row),
             ],
             'differenceKinds' => BillingCalculator::DIFFERENCE_KINDS,
+            // Phase 5.7.2: Leistungsaufstellung (Vorschau im Entwurf) und Rechnungstext (ab „Vorbereitet“).
+            'statement' => self::statementBlocker($row) === null ? [
+                'available' => true,
+                'preview' => $row['status'] === 'draft',
+                'variants' => $row['kind'] === 'final' ? \App\Domain\Billing\ServiceStatement::VARIANT_LABELS : [],
+                'defaultVariant' => \App\Domain\Billing\ServiceStatement::variant((string) $row['kind'], null),
+                'text' => in_array($row['status'], ['prepared', 'booked'], true) && $correction['state']['key'] !== 'cancelled',
+                'withInvoice' => $row['status'] === 'booked',
+            ] : ['available' => false, 'reason' => self::statementBlocker($row)],
         ];
     }
 
@@ -1221,6 +1230,144 @@ final readonly class BillingService
             'prepared' => $prepared,
             'missing' => $draft ? $this->missingInFinal($order, (string) $row['id'], $lines, $actor) : null,
             'remainders' => $remainders,
+        ];
+    }
+
+    /** Belegarten mit Leistungsaufstellung (Phase 5.7.2): in Calight vorbereitete Rechnungen eines Auftrags. */
+    public const STATEMENT_KINDS = ['invoice', 'partial', 'progress', 'final'];
+
+    /**
+     * Ob und warum es zu einer Abrechnung eine Leistungsaufstellung gibt (Phase 5.7.2). Nacherfasste Belege
+     * haben keine Einzelpositionen; Korrekturen, Storni und Ausbuchungen sind keine Rechnungsanlagen.
+     *
+     * @param array<string,mixed> $row
+     */
+    public static function statementBlocker(array $row): ?string
+    {
+        return match (true) {
+            !in_array($row['kind'], self::STATEMENT_KINDS, true) => 'Für diese Belegart gibt es keine Leistungsaufstellung.',
+            $row['origin'] !== 'prepared' => 'Nacherfasste Rechnungen enthalten keine Einzelpositionen; eine Leistungsaufstellung gibt es nur für in Calight vorbereitete Abrechnungen.',
+            $row['order_id'] === null => 'Die Abrechnung ist keinem Auftrag zugeordnet.',
+            default => null,
+        };
+    }
+
+    /**
+     * Datengrundlage der Leistungsaufstellung (Phase 5.7.2): die gespeicherten Abrechnungszeilen mit ihrer
+     * Herkunft (Leistungsverzeichnis, Aufmaße, Rapporte), der Empfänger-Snapshot und – bei Schlussrechnungen –
+     * die Zusammenfassung aus finalView sowie die Zeilen der früheren wirksamen Rechnungen. Es wird nichts
+     * neu berechnet; Summen entstehen ausschließlich aus gespeicherten Zeilenbeträgen bzw. finalView.
+     *
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function statementSource(string $id, array $actor): array
+    {
+        $this->requireRead($actor);
+        $row = $this->billings->find($id) ?? throw new OrderValidationException(['Abrechnung wurde nicht gefunden.']);
+        $blocker = self::statementBlocker($row);
+        if ($blocker !== null) {
+            throw new OrderValidationException([$blocker]);
+        }
+        $orderId = (string) $row['order_id'];
+        $order = $this->billings->orderState($orderId) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
+        $rows = $this->billings->forOrder($orderId);
+        $chain = new BillingChain($rows);
+        $lines = $this->billings->lines($id);
+        $context = null;
+        $measurements = [];
+        $reports = [];
+        $describe = function (array $billingLines, string $billingId) use (&$context, &$measurements, &$reports, $orderId, $actor): array {
+            $shares = [];
+            if (array_filter($billingLines, static fn (array $line): bool => in_array($line['line_kind'], ['position', 'amount_correction'], true)) !== []) {
+                if ($context === null && $this->positions !== null) {
+                    $context = $this->positions->context($orderId, $actor);
+                }
+                $shares = $this->positionRepository->sharesForBilling($billingId);
+            }
+            $result = [];
+            foreach ($billingLines as $line) {
+                // Nicht berechnete Mengen (Verzicht) sind keine abgerechnete Leistung.
+                if ($line['effect'] !== 'billed') {
+                    continue;
+                }
+                $entry = ['kind' => (string) $line['line_kind'], 'description' => (string) $line['description'], 'quantity' => $line['quantity'], 'unit' => (string) $line['unit'],
+                    'unitPrice' => $line['unit_price'], 'total' => Decimal::money(BigDecimal::of((string) $line['line_total'])), 'position' => null, 'reportId' => null,
+                    'sourceKey' => null, 'sourceLabel' => ''];
+                if ($line['line_kind'] === 'position' && $context !== null) {
+                    $origin = $this->positions->origin($context, $line, $shares[(string) $line['id']] ?? []);
+                    foreach ($origin['measurements'] as $measurement) {
+                        $measurements[(string) $measurement['id']] = ['number' => (string) $measurement['number'], 'date' => $measurement['date'], 'title' => (string) $measurement['title']];
+                    }
+                    $entry['position'] = ['key' => $origin['key'], 'number' => $origin['number'], 'shortText' => $origin['shortText'] !== '' ? $origin['shortText'] : (string) $line['description'],
+                        'longText' => $origin['longText'], 'titles' => $origin['titles'], 'lvOrder' => $origin['lvOrder'], 'basis' => $origin['basis'],
+                        'decision' => $origin['decision']['label'] ?? null, 'decisionId' => $line['quantity_decision_id'],
+                        'measurements' => array_values(array_unique(array_column($origin['measurements'], 'number')))];
+                    $entry['sourceKey'] = $origin['sourceKey'];
+                    $entry['sourceLabel'] = $origin['sourceLabel'];
+                } elseif ($line['line_kind'] === 'amount_correction' && ($line['target_source_type'] ?? null) !== null) {
+                    $entry['sourceKey'] = $line['target_source_type'] . ':' . $line['target_source_id'];
+                    $entry['sourceLabel'] = (string) ($context['sourceLabels'][$entry['sourceKey']] ?? '');
+                } elseif ($line['line_kind'] === 'work_report_item') {
+                    $entry['reportId'] = (string) $line['work_report_id'];
+                    $reports[(string) $line['work_report_id']] = true;
+                }
+                $result[] = $entry;
+            }
+            return $result;
+        };
+        $own = $describe($lines, $id);
+
+        // Frühere wirksame Rechnungen desselben Auftrags (für die Gesamtleistungsaufstellung der Schlussrechnung).
+        $previous = [];
+        if ($row['kind'] === 'final') {
+            $byBilling = [];
+            foreach ($this->billings->linesForOrder($orderId) as $line) {
+                $byBilling[(string) $line['billing_id']][] = $line;
+            }
+            foreach (array_reverse($rows) as $other) {
+                if ((string) $other['id'] === $id || $other['status'] !== 'booked' || !in_array($other['kind'], [...self::SERVICE_KINDS, 'replacement'], true)
+                    || $chain->state((string) $other['id'])['key'] === 'cancelled') {
+                    continue;
+                }
+                $previous[] = ['id' => (string) $other['id'], 'label' => self::documentName($other), 'number' => $other['billing_number'], 'date' => $other['external_date'],
+                    'lines' => array_values(array_filter($describe($byBilling[(string) $other['id']] ?? [], (string) $other['id']),
+                        // Nur Leistungszeilen und Nachlässe; Beträge ohne Leistungszuordnung erscheinen in der Zusammenfassung.
+                        static fn (array $line): bool => in_array($line['kind'], [...BillingCalculator::PERFORMANCE_LINES, 'amount_correction'], true)))];
+            }
+        }
+
+        $reportRows = [];
+        foreach ($this->reportBilling->reports(array_keys($reports)) as $report) {
+            $reportRows[(string) $report['id']] = ['number' => (string) $report['report_number'], 'from' => $report['labor_from'] ?? $report['work_date'],
+                'to' => $report['labor_to'] ?? $report['work_date_to'], 'description' => (string) $report['description']];
+        }
+        $site = $this->pdo->prepare('SELECT site_street, site_house_number, site_postal_code, site_city FROM projects WHERE id = :id');
+        $site->execute(['id' => (string) ($order['project_id'] ?? '')]);
+        $siteRow = $site->fetch(PDO::FETCH_ASSOC) ?: [];
+        $siteLine = trim(trim((string) ($siteRow['site_street'] ?? '') . ' ' . (string) ($siteRow['site_house_number'] ?? '')) . ', '
+            . trim((string) ($siteRow['site_postal_code'] ?? '') . ' ' . (string) ($siteRow['site_city'] ?? '')), ', ');
+        $conflicts = $row['status'] === 'draft' ? count($this->detail($id, $actor)['positionConflicts']) : 0;
+        $item = $this->listItem($row);
+        $state = $chain->state($id);
+        return [
+            'billing' => [
+                'id' => $id, 'number' => $row['billing_number'], 'kind' => $row['kind'], 'kindLabel' => self::KIND_LABELS[$row['kind']] ?? $row['kind'],
+                'status' => $row['status'], 'cancelled' => $state['key'] === 'cancelled', 'title' => (string) $row['title'],
+                'periodFrom' => $row['period_from'], 'periodTo' => $row['period_to'], 'preparedAt' => $row['prepared_at'], 'createdAt' => $row['created_at'],
+                'externalNumber' => $row['external_number'], 'externalDate' => $row['external_date'], 'externalNetTotal' => $row['external_net_total'],
+                'preparedNetTotal' => $row['prepared_net_total'], 'hasDifference' => $item['hasDifference'], 'difference' => $item['difference'],
+                'differenceKindLabel' => $item['differenceKindLabel'],
+            ],
+            'recipient' => $this->recipientView($row),
+            'order' => ['number' => (string) $order['order_number'], 'title' => (string) $order['title'], 'customerNumber' => (string) ($order['customer_number'] ?? ''),
+                'projectNumber' => (string) ($order['project_number'] ?? ''), 'projectName' => (string) ($order['project_name'] ?? ''), 'site' => $siteLine],
+            'lines' => $own,
+            'previous' => $previous,
+            'reports' => $reportRows,
+            'measurements' => $measurements,
+            'final' => $row['kind'] === 'final' ? $this->finalView($row, $lines, $order, $actor) : null,
+            'conflicts' => $conflicts,
         ];
     }
 

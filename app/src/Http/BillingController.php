@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Application\BillingService;
+use App\Application\PdfTemplates;
 use App\Application\QuantityDecisionService;
+use App\Application\ServiceStatementPdfService;
 use App\Domain\Order\OrderValidationException;
 use App\View\View;
 use JsonException;
@@ -13,7 +15,7 @@ use JsonException;
 /** Abrechnungen (Phase 5.2): Übersicht, Abrechnungsseite und JSON-API (Rechte siehe AuthorizationPolicy). */
 final readonly class BillingController
 {
-    public function __construct(private View $view, private BillingService $service, private ?QuantityDecisionService $quantities = null)
+    public function __construct(private View $view, private BillingService $service, private ?QuantityDecisionService $quantities = null, private ?ServiceStatementPdfService $statements = null)
     {
     }
 
@@ -75,6 +77,16 @@ final readonly class BillingController
         $router->add('POST', '/api/billings/{id}/files', fn (Request $request, array $parameters): Response => $this->event($request, function (array $data, ?array $upload) use ($parameters): array {
             return $this->service->addFile($parameters['id'], $data, $upload ?? throw new OrderValidationException(['Bitte eine Datei auswählen.']), $this->actor());
         }, 201));
+        // Phase 5.7.2: Leistungsaufstellung (Anlage zur externen Rechnung) und Vorschlag für den Rechnungstext.
+        $router->add('GET', '/api/billings/{id}/statement-pdf', function (Request $request, array $parameters): Response {
+            $document = ($this->statements ?? throw new \RuntimeException('PDF-Ausgabe ist nicht konfiguriert.'))->pdf($parameters['id'], $this->actor(),
+                is_string($request->query['variant'] ?? null) ? $request->query['variant'] : null, PdfTemplates::requested($request->query['layout'] ?? null),
+                ($request->query['invoice'] ?? '') === '1');
+            return FileResponse::pdf($document['pdf'], $document['fileName']);
+        });
+        $router->add('GET', '/api/billings/{id}/statement-text', fn (Request $request, array $parameters): Response => Response::json(['data' =>
+            ($this->statements ?? throw new \RuntimeException('PDF-Ausgabe ist nicht konfiguriert.'))->text($parameters['id'], $this->actor(),
+                is_string($request->query['variant'] ?? null) ? $request->query['variant'] : null)]));
         $router->add('GET', '/api/billings/{id}/files/{file}', function (Request $request, array $parameters): Response {
             $file = $this->service->file($parameters['id'], $parameters['file'], $this->actor());
             return FileResponse::make($file['contents'], $file['name'], $file['mimeType'], ($request->query['download'] ?? '') !== '1');

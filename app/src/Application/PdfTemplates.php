@@ -33,12 +33,12 @@ final class PdfTemplates
         'daily_report' => ['label' => 'Tagesbericht', 'default' => self::COMPACT, 'footer' => 'contact', 'module' => 'work_tracking'],
         'purchase_order' => ['label' => 'Bestellung', 'default' => self::CLASSIC, 'footer' => 'full', 'module' => 'procurement'],
         'time_statement' => ['label' => 'Stundennachweis', 'default' => self::COMPACT, 'footer' => 'contact', 'module' => 'work_tracking'],
+        'service_statement' => ['label' => 'Leistungsaufstellung', 'default' => self::COMPACT, 'footer' => 'contact', 'module' => 'billing'],
     ];
 
-    /** Konzeptionell vorgesehen, noch ohne Oberfläche (5.7.2/5.7.3). */
+    /** Konzeptionell vorgesehen, noch ohne Oberfläche (5.7.3 und später). */
     public const PLANNED = [
         'order_confirmation' => ['label' => 'Auftragsbestätigung', 'default' => self::CLASSIC, 'footer' => 'full'],
-        'service_statement' => ['label' => 'Leistungsaufstellung', 'default' => self::COMPACT, 'footer' => 'contact'],
         'invoice' => ['label' => 'Rechnung', 'default' => self::CLASSIC, 'footer' => 'full'],
     ];
 

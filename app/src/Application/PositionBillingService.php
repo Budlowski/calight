@@ -489,8 +489,8 @@ final class PositionBillingService
                 'withinQuantity' => self::quantity($within), 'overrunQuantity' => self::quantity($quantity->minus($within))];
         }
         return [
-            'key' => $key, 'number' => $position['number'] ?? '', 'shortText' => $position['shortText'] ?? '', 'unitPrice' => $position['unitPrice'] ?? null,
-            'sourceKey' => $sourceKey, 'sourceLabel' => $context['sourceLabels'][$sourceKey] ?? '', 'titles' => $context['titles'][$key] ?? [],
+            'key' => $key, 'number' => $position['number'] ?? '', 'shortText' => $position['shortText'] ?? '', 'longText' => $position['longText'] ?? '',
+            'unitPrice' => $position['unitPrice'] ?? null, 'sourceKey' => $sourceKey, 'sourceLabel' => $context['sourceLabels'][$sourceKey] ?? '', 'titles' => $context['titles'][$key] ?? [],
             // Reihenfolge im Leistungsverzeichnis (Grundlagen und Titel nacheinander), damit jeder Titel im Editor genau
             // einmal erscheint, auch wenn Leistungen später ergänzt wurden (Phase 5.5.4, Abschnitt 22).
             'lvOrder' => self::lvOrder($context)[$key] ?? PHP_INT_MAX,

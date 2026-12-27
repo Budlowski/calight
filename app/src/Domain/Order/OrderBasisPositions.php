@@ -104,6 +104,8 @@ final readonly class OrderBasisPositions
                 'nodeId' => $id,
                 'number' => $numbers[$id] ?? '',
                 'shortText' => (string) ($node['shortText'] ?? ''),
+                // Langtext nur für kundenseitige Ausgaben (Leistungsaufstellung, Phase 5.7.2).
+                'longText' => (string) ($node['longText'] ?? ''),
                 'unit' => (string) ($node['unit'] ?? ''),
                 'agreedQuantity' => (string) ($node['quantity'] ?? '0'),
                 'unitPrice' => (string) $unitPrice,

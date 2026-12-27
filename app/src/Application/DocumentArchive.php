@@ -20,7 +20,7 @@ use Throwable;
  */
 final readonly class DocumentArchive
 {
-    private const FOLDERS = ['work_report' => 'work-reports', 'measurement' => 'measurements'];
+    private const FOLDERS = ['work_report' => 'work-reports', 'measurement' => 'measurements', 'billing' => 'billing-statements'];
 
     public function __construct(private GeneratedDocumentRepository $documents, private AttachmentStore $store)
     {
@@ -59,6 +59,18 @@ final readonly class DocumentArchive
             throw $exception;
         }
         return ['pdf' => $pdf, 'fileName' => $fileName, 'archivedAt' => $now];
+    }
+
+    /**
+     * Bereits archivierter Stand, ohne einen neuen anzulegen (z. B. für verworfene oder stornierte Abrechnungen).
+     *
+     * @return array{pdf:string,fileName:string,archivedAt:string}|null
+     */
+    public function find(string $type, string $entityId, string $sourceHash): ?array
+    {
+        $existing = $this->documents->find($type, $entityId, $sourceHash);
+        return $existing === null ? null
+            : ['pdf' => $this->store->read((string) $existing['storage_path']), 'fileName' => (string) $existing['file_name'], 'archivedAt' => (string) $existing['created_at']];
     }
 
     private function discard(string $path): void
