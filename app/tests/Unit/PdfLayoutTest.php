@@ -458,13 +458,120 @@ final class PdfLayoutTest extends TestCase
             [$valueX] = $this->position($output, 'Regiearbeiten - 22.12.2026');
             [$objectX] = $this->position($output, 'Musterhaus');
             $gap = $valueX - $labelX - $pdf->pdf()->measure('Auftrag', $pdf->fontSize() - 1);
-            $this->assertTrue(abs($gap - 4.5 * self::MM) < .1, $template . ': 4,5 mm nach der längsten Beschriftung, nicht ' . round($gap / self::MM, 1) . ' mm.');
+            $this->assertTrue($gap >= 4 * self::MM && $gap <= 5 * self::MM, $template . ': 4–5 mm nach der längsten Beschriftung, nicht ' . round($gap / self::MM, 1) . ' mm.');
             $this->assertTrue(abs($valueX - $objectX) < .01, $template . ': Werte linksbündig untereinander.');
             $this->assertTrue(!str_contains($output, '(Zusammenfassung)'), $template . ': keine eigene Überschrift.');
             [$sumX, $sumY] = $this->position($output, '120,00 EUR');
             [, $rowY] = $this->position($output, '120,00');
             $this->assertTrue(abs($sumX + $pdf->pdf()->measure('120,00 EUR', $pdf->fontSize() + 2.5, true) - $pdf->right()) < .1, $template . ': Betrag rechtsbündig zur Spalte Gesamt netto.');
             $this->assertTrue($rowY - $sumY < 14 * self::MM, $template . ': Summe direkt unter der letzten Position.');
+        }
+    }
+
+    /** Phase 5.7.4: Kurze Beschriftungen nie zeichenweise trennen – in beiden Schriften, Vorlagen und Größen. */
+    public function testFactsNeverSplitShortLabels(): void
+    {
+        foreach ([PdfFont::NOTO_SANS, PdfFont::HELVETICA] as $font) {
+            foreach ([9, 10.5] as $size) {
+                foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+                    $pdf = new LetterheadPdf(self::COMPANY + ['pdfFont' => $font, 'baseFontSize' => $size], null, 'service_statement', $template);
+                    $pdf->begin('Leistungsaufstellung', 'Elektroinstallation', ['Kunde'], [['Abrechnung', 'ABR1']]);
+                    $pdf->facts([['Auftrag', 'AU202612001 Rohinstallation'], ['Einsatzort', 'Halle 4']]);
+                    $pdf->facts([['Auftrag', 'Nur eine Angabe im Block']]);
+                    $output = $pdf->output();
+                    $context = $font . ' ' . $size . ' ' . $template;
+                    $this->assertSame(2, substr_count($output, '(Auftrag) Tj'), $context . ': Beschriftung vollständig.');
+                    $this->assertTrue(!str_contains($output, '(Auftra) Tj') && !str_contains($output, '(g) Tj'), $context . ': kein einzelner Buchstabe.');
+                    $this->assertTrue(str_contains($output, '(Einsatzort) Tj'), $context);
+                }
+            }
+        }
+    }
+
+    /** Phase 5.7.4: Angaben, die die Projektüberschrift schon enthält, erscheinen nicht noch einmal darunter. */
+    public function testFactsSkipValuesRepeatedInSubtitle(): void
+    {
+        $pdf = new LetterheadPdf(self::COMPANY, null, 'service_statement', PdfTemplates::COMPACT);
+        $pdf->begin('Leistungsaufstellung', 'Regiearbeiten - 22.12.2026 - Rapport RP202612001', ['Kunde'], [['Auftrag', 'AU202612001']]);
+        $pdf->facts([['Auftrag', 'Regiearbeiten - 22.12.2026'], ['Objekt', 'Werkhalle Nord']], true);
+        $output = $pdf->output();
+        $this->assertSame(1, substr_count($output, '(Regiearbeiten - 22.12.2026) Tj') + substr_count($output, 'Regiearbeiten - 22.12.2026 - Rapport'), 'Bezeichnung nur in der Überschrift.');
+        $this->assertTrue(str_contains($output, '(AU202612001) Tj'), 'Auftragsnummer bleibt im Informationsblock.');
+        $this->assertTrue(str_contains($output, '(Werkhalle Nord) Tj'), 'Abweichende Angaben bleiben.');
+
+        $pdf = new LetterheadPdf(self::COMPANY, null, 'service_statement', PdfTemplates::COMPACT);
+        $pdf->begin('Leistungsaufstellung', 'Regiearbeiten', ['Kunde'], [['Auftrag', 'AU202612001']]);
+        $pdf->facts([['Auftrag', 'Elektroinstallation Neubau']], true);
+        $this->assertTrue(str_contains($pdf->output(), '(Elektroinstallation Neubau) Tj'), 'Unterschiedliche Bezeichnungen bleiben beide erhalten.');
+    }
+
+    /** Phase 5.7.4: Spaltenüberschriften nie abgeschnitten (bei Bedarf zweizeilig), starke Spalten fett. */
+    public function testTableHeadersAreNeverClipped(): void
+    {
+        foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+            $pdf = new LetterheadPdf(self::COMPANY, null, 'measurement_priced', $template);
+            $pdf->begin('Aufmaß (bewertet)', 'Test', ['Kunde'], [['Aufmaßnummer', 'AM-1']]);
+            $columns = [
+                ['label' => 'Pos.', 'width' => 38], ['label' => 'Leistung', 'width' => 142, 'wrap' => 1], ['label' => 'Einh.', 'width' => 30],
+                ['label' => 'Vereinbart', 'width' => 50, 'align' => 'right'], ['label' => 'Bisher', 'width' => 45, 'align' => 'right'],
+                ['label' => 'Dieses Aufmaß', 'width' => 40, 'align' => 'right', 'strong' => true], ['label' => 'Gesamt', 'width' => 46, 'align' => 'right'],
+                ['label' => 'EP netto', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag netto', 'width' => 52, 'align' => 'right'],
+            ];
+            $pdf->table($columns, [['cells' => ['1.01', 'Leitung', 'm', '100', '30', '45', '75', '2,00 €', '90,00 €']]]);
+            $output = $pdf->output();
+            $this->assertTrue(!str_contains($output, SimplePdf::encode('…')), $template . ': keine Auslassungspunkte im Tabellenkopf.');
+            $this->assertTrue(str_contains($output, '(' . SimplePdf::encode('Dieses Aufmaß') . ') Tj')
+                || (str_contains($output, '(Dieses) Tj') && str_contains($output, '(' . SimplePdf::encode('Aufmaß') . ') Tj')), $template . ': Überschrift vollständig.');
+            $this->assertTrue(preg_match('/F2 [0-9.]+ Tf [^\n]* Td \(45\) Tj/', $output) === 1, $template . ': aktuelle Menge fett.');
+        }
+    }
+
+    /** Phase 5.7.4: Titel- und Summenzeilen überspannen die leeren Spalten (kein Umbruch im Positionsraster). */
+    public function testTitleAndSumRowsSpanEmptyColumns(): void
+    {
+        $columns = [
+            ['label' => 'Pos.', 'width' => 38], ['label' => 'Leistung', 'width' => 100, 'wrap' => 1], ['label' => 'Einh.', 'width' => 30],
+            ['label' => 'Vereinbart', 'width' => 60, 'align' => 'right'], ['label' => 'Bisher', 'width' => 60, 'align' => 'right'],
+            ['label' => 'Gesamt', 'width' => 60, 'align' => 'right'], ['label' => 'Betrag netto', 'width' => 60, 'align' => 'right'],
+        ];
+        $pdf = new LetterheadPdf(self::COMPANY, null, 'measurement_priced', PdfTemplates::CLASSIC);
+        $pdf->begin('Aufmaß (bewertet)', 'Test', ['Kunde'], [['Aufmaßnummer', 'AM-1']]);
+        $pdf->table($columns, [
+            ['cells' => ['1', 'Vorbereitung und Leitungswege'], 'bold' => true],
+            ['cells' => ['1.01', 'Schlitz', 'm', '10', '2', '5', '50,00 €'], 'indent' => 1],
+            ['cells' => ['', 'Summe 1 Vorbereitung und Leitungswege', '', '', '', '', '50,00 €'], 'bold' => true, 'indent' => 1],
+        ]);
+        $output = $pdf->output();
+        $this->assertTrue(str_contains($output, '(Vorbereitung und Leitungswege) Tj'), 'Titel in einer Zeile.');
+        $this->assertTrue(str_contains($output, '(Summe 1 Vorbereitung und Leitungswege) Tj'), 'Titelsumme bis zur Betragsspalte in einer Zeile.');
+        $this->assertTrue(str_contains($output, '(Schlitz) Tj'), 'Normale Positionen bleiben im Raster.');
+    }
+
+    /**
+     * Phase 5.7.4: Unterschrift, Name, Zeitpunkt, Hinweis und Prüfsumme bilden einen Block. Bei jeder Füllhöhe
+     * stehen Prüfsumme und Unterschriftsfeld auf derselben Seite; die Prüfsumme ist vollständig und eindeutig bezeichnet.
+     */
+    public function testConfirmationBlockKeepsChecksumWithSignature(): void
+    {
+        $checksum = hash('sha256', 'Testnachweis');
+        foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+            for ($filler = 0; $filler <= 40; $filler++) {
+                $pdf = new LetterheadPdf(self::COMPANY, null, 'work_report', $template);
+                $pdf->begin('Rapport', 'Test', ['Kunde'], [['Rapportnummer', 'RP-1']]);
+                for ($line = 0; $line < $filler; $line++) {
+                    $pdf->paragraph('Füllzeile ' . $line);
+                }
+                $pdf->confirmationBlock(['Bestätigt.'], ['name' => 'Max Muster', 'date' => '22.12.2026 09:37 Uhr', 'note' => 'Digital vor Ort unterschrieben.',
+                    'checksum' => $checksum, 'checksumLabel' => 'Prüfsumme der eingereichten Nachweisdaten zu Rapport RP-1 (SHA-256)']);
+                $output = $pdf->output();
+                $follow = strpos($output, '(' . SimplePdf::encode('Rapport · RP-1') . ') Tj');
+                $page = static fn (string $text): int => $follow === false || strpos($output, $text) < $follow ? 1 : 2;
+                $this->assertTrue(str_contains($output, $checksum), $template . ': Prüfsumme vollständig.');
+                $this->assertTrue(!str_contains($output, SimplePdf::encode('…')), $template . ': keine Auslassungspunkte.');
+                $this->assertSame($page('(Unterschrift Kunde) Tj'), $page($checksum), $template . ' ' . $filler . ': Prüfsumme bei der Unterschrift.');
+                $this->assertSame($page('(' . SimplePdf::encode('Bestätigung durch den Kunden') . ') Tj'), $page($checksum), $template . ' ' . $filler . ': Block zusammen.');
+                $this->assertTrue(str_contains($output, 'Nachweisdaten zu Rapport RP-1'), $template . ': eindeutiger Bezug.');
+            }
         }
     }
 

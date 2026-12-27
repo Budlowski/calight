@@ -191,6 +191,10 @@ final class DocumentOutputTest extends TestCase
             $flow = preg_replace('/\s+/', ' ', implode(' ', array_map(static fn (string $tj): string => stripcslashes(substr($tj, 1, -4)), $texts[0])));
             $this->assertTrue(substr_count((string) $flow, 'Werk 2, Produktionshalle 4') >= 2, 'Einsatzort und Auftragsbezeichnung werden vollständig umgebrochen.');
             $this->assertTrue(str_contains($pdf, '(Einsatzort) Tj'));
+            // Phase 5.7.4: Rapportnummer nur einmal (kein zusätzliches „Nr. …“ unter der Dokumentart), Auftrag im
+            // Informationsblock nur mit Nummer, Bezeichnung als Projektüberschrift.
+            $this->assertSame(1, substr_count($pdf, '(' . $submitted['reportNumber'] . ') Tj'), 'Rapportnummer einmal im Informationsblock.');
+            $this->assertTrue(!str_contains($pdf, '(Nr. ' . $submitted['reportNumber'] . ') Tj'), 'Keine doppelte Rapportnummer.');
             $this->assertTrue(str_contains($pdf, iconv('UTF-8', 'Windows-1252', 'Regiearbeiten –')),
                 'Die automatisch erzeugte Auftragsbezeichnung ist vollständig vorhanden.');
             $this->assertTrue(!str_contains($pdf, iconv('UTF-8', 'Windows-1252', '(Tätigkeit) Tj')), 'Leere Spalte Tätigkeit entfällt.');
