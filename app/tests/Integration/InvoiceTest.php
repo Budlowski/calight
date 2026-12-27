@@ -278,7 +278,7 @@ final class InvoiceTest extends TestCase
             $this->assertSame('Stornorechnung', json_decode((string) $row['data_json'], true)['label']);
             // Bei deaktiviertem Modul bleibt die Korrektur möglich (hier: Storno des Stornos).
             $env['modules']->setEnabled('invoicing', false, false, $env['admin']);
-            $again = $env['invoices']->correct($cancel['createdIds'][0], ['reasonCode' => 'other', 'reasonText' => 'Storno irrtümlich', 'releaseMode' => 'none', 'releases' => '[]', 'mode' => 'cancel', 'externalNetTotal' => '100.03'], $env['office']);
+            $again = $env['invoices']->correct($cancel['createdIds'][0], ['reasonCode' => 'other', 'reasonText' => 'Storno irrtümlich', 'releaseMode' => 'none', 'releases' => '[]', 'mode' => 'cancel', 'externalNetTotal' => '100.03', 'confirm' => true], $env['office']);
             $row = $env['pdo']->query('SELECT * FROM billing_invoices WHERE billing_id = ' . $env['pdo']->quote($again['createdIds'][0]))->fetch(PDO::FETCH_ASSOC);
             $this->assertSame(['100.03', '19.01', '119.04'], [$row['net_total'], $row['tax_total'], $row['gross_total']]);
         });
