@@ -68,7 +68,8 @@ final class ServiceStatementTest extends TestCase
             // Gleiche Position aus zwei Aufmaßen zusammengefasst (1.02: 50 + 50 m); Mehrmenge mit eigener Preisgrundlage getrennt (1.03).
             $this->assertSame(['100.000'], array_column($this->positions($total, '1.02'), 'quantity'));
             $quantities = array_column($this->positions($total, '1.03'), 'quantity');
-            $this->assertSame(2, count($quantities), 'Vertragsmenge und anerkannte Mehrmenge getrennt.');
+            $this->assertSame(2, count($quantities), 'Vertragsmenge und anerkannte Mehrmenge getrennt: '
+                . json_encode(array_map(static fn (array $row): array => [$row['number'], $row['text'], $row['note'] ?? '', $row['quantity'], $row['unitPrice']], $this->positions($total, '1.03')), JSON_UNESCAPED_UNICODE));
             $rows = $this->positions($total, '1.03');
             $this->assertSame([false, true], array_column($rows, 'continuation'), 'Mehrmenge als zugehörige Folgezeile der Position.');
             $this->assertSame(['', ''], [$rows[1]['number'], $rows[1]['detail']], 'Nummer und Langtext nur einmal.');
@@ -114,7 +115,7 @@ final class ServiceStatementTest extends TestCase
             $this->assertSame(['progress', '1000.00', [['Abschlag netto', '1000.00', 'total']]], [$model['kind'], $model['amount'], $model['summary']]);
             $this->assertSame(1, count($model['sections'][0]['rows']), 'Abschlag: schlanke Darstellung ohne künstliche Leistungen.');
             $this->assertTrue(str_starts_with($model['text']['description'], 'Abschlagsrechnung zu Auftrag '), $model['text']['description']);
-            $recorded = (string) $env['billing']->record(['orderId' => $env['orderId'], 'kind' => 'progress', 'externalNumber' => 'AB-2', 'externalDate' => '2026-12-12',
+            $recorded = (string) $env['billing']->record(['orderId' => $env['orderId'], 'kind' => 'progress', 'externalNumber' => 'AB-NACH', 'externalDate' => '2026-12-12',
                 'externalNetTotal' => '1500.00', 'confirm' => true], null, $env['office'])['id'];
             $this->assertThrows(OrderValidationException::class, fn () => $env['billing']->statementSource($recorded, $env['office']), 'Nacherfasst: keine Einzelpositionen.');
             $this->assertSame(false, $env['billing']->detail($recorded, $env['office'])['statement']['available']);
@@ -129,7 +130,7 @@ final class ServiceStatementTest extends TestCase
                 $this->assertSame(false, isset($summary['Verbleibende Leistung netto']), 'Keine frühere Rechnung: keine Nullzeile.');
                 $deductions = array_filter($summary, static fn (string $label): bool => str_starts_with($label, 'Abschlag'), ARRAY_FILTER_USE_KEY);
                 $this->assertSame(['-1000.00', '-1500.00'], array_values(array_map('strval', $deductions)), 'Abschläge mit Beleg, je einmal.');
-                $this->assertSame(1, count(array_filter(array_keys($deductions), static fn (string $label): bool => $label === 'Abschlag AB-2 vom 12.12.2026')), 'Belegnummer und Datum vollständig.');
+                $this->assertSame(1, count(array_filter(array_keys($deductions), static fn (string $label): bool => $label === 'Abschlag AB-NACH vom 12.12.2026')), 'Belegnummer und Datum vollständig.');
                 $this->assertSame('-2500.00', $summary['Summe verrechneter Abschläge'] ?? null, 'Zwischensumme bei mehreren Abschlägen.');
                 $this->assertConsistent($model);
             }

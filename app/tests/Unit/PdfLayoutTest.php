@@ -320,7 +320,8 @@ final class PdfLayoutTest extends TestCase
             if ($pdf->pdf()->pageCount() !== 1) {
                 break;
             }
-            $free = $pdf->remaining();
+            // Die Schwelle gilt an der Titelzeile, also nach Tabellenkopf (Linie, Abstände) und Blockabstand.
+            $free = $pdf->remaining() - 30;
             $rows = [['cells' => ['3', 'Gruppentitel'], 'bold' => true]];
             foreach (range(1, 14) as $index) {
                 $rows[] = ['cells' => ['3.' . $index, 'Gruppenposition ' . $index, '10,00 €'], 'indent' => 1];
