@@ -1310,7 +1310,7 @@ Das Ergebnis der Prüfung:
   - Optimiert wurde nichts, da lokal keine Messung möglich ist.
   - Schreibgeschützte Messung auf OMV: `php bin/billing-performance-check.php` (öffnet die Datenbank mit OPEN_READONLY; gibt Datenumfang, Laufzeit und ab PHP 8.5 die Zahl der SQL-Anweisungen je Auftrag aus).
 
-## 26. Entscheidungen für Phase 5.7 (5.7.1 und 5.7.2 umgesetzt, 5.7.3–5.7.4 nur dokumentiert)
+## 26. Entscheidungen für Phase 5.7 (5.7.1–5.7.3 umgesetzt, 5.7.4 nur dokumentiert)
 
 ### 26.1 (5.7.1) Gemeinsame PDF-Seitenvorlagen
 **Umgesetzt.** Technik, Geometrie, geprüfte Normangaben und Archivregeln: [`pdf-templates.md`](pdf-templates.md).
@@ -1423,8 +1423,61 @@ Eine spätere eigene Rechnung (5.7.3) kann dasselbe Modell verwenden und um Rech
 - **Grundlage:** dieselbe Dokumentgrundlage wie die Leistungsaufstellung; Nummernkreisverwaltung und Abrechnungslogik werden wiederverwendet.
 - **Bei der späteren Konzeption zu klären:** Rechnungsnummer, Rechnungsdatum, steuerliche Angaben, Zahlungsbedingungen, Pflichtangaben, unveränderliche Ablage und Korrekturen.
 - **Ausgeschlossen in dieser Phase:** E-Rechnung, ZUGFeRD, XRechnung (später möglich), Buchhaltung, Zahlungsverwaltung, Bankanbindung, Mahnwesen und steuerliche Auswertungen.
+- **Umsetzung:** siehe Abschnitt 27.
 
 ### 26.4 (5.7.4) Bestehende PDF-Dokumente
 - Die bestehenden PDF-Dokumente werden auf die gemeinsame Gestaltung überführt.
 - Gesamtaufmaß und abrechnungsbezogene Leistungsnachweise werden überarbeitet (Vormerkungen aus 5.3.1 und 5.5.2.1).
 - Archivierte Dokumente bleiben unverändert.
+
+## 27. Umsetzung Phase 5.7.3 – Optionale eigene Rechnungserstellung
+
+Calight bleibt standardmäßig die Vorbereitung für externe Rechnungen. Optional erstellt Calight zu einer vorbereiteten Abrechnung eine vollständige Rechnung als PDF. Die Umsetzung erhebt keinen Anspruch auf Rechtskonformität; Rechnungsform, Steuerbehandlung und Pflichtangaben verantwortet der Anwender. Grundlage der Pflichtangaben sind § 14 Abs. 4 und 5 UStG, § 14a Abs. 5 UStG, § 33 und § 34a UStDV (Stand der amtlichen Fassung auf gesetze-im-internet.de, ohne Datumsangabe abgerufen am 27.12.2026).
+
+### 27.1 Grundentscheidungen
+- **Modul `invoicing`** („Eigene Rechnungen erstellen“, Einstellungen → Module): standardmäßig aus, setzt `billing` voraus (Aktivieren ohne Abrechnung wird abgewiesen; wird `billing` deaktiviert, gilt `invoicing` als inaktiv). Ausgeschaltet ist die Oberfläche unverändert; erstellte Rechnungen bleiben abrufbar, Korrekturen und Stornos bleiben möglich; das Umschalten ändert keine Daten. Bei aktivem Modul zeigt die Modulseite den E-Rechnungs-Hinweis.
+- **Keine zweite Abrechnungslogik:** Eine eigene Rechnung ist die vorbereitete Abrechnung, gebucht über `BillingService::book()` – `external_number` = eigene Rechnungsnummer, `external_issuer` leer (eigener Betrieb), `external_system` „Calight“, `external_net_total` = vorbereiteter Betrag, `external_gross_total` = Zahlbetrag brutto. Kennzahlen, Ketten, Doppelschutz, Leistungsverbrauch und kaufmännischer Abschluss bleiben unverändert.
+- **Festschreibung:** Tabelle `billing_invoices` (Migration `0082`) je Abrechnung höchstens einmal mit Nummer, Datum, Steuerbehandlung, Satz, Netto/Steuer/Brutto, allen für das Original maßgeblichen Angaben (`data_json` mit SHA-256) und Verweis auf das archivierte PDF (`generated_documents`, Typ `billing`, Ordner `invoices`). Trigger: unveränderlich, nicht löschbar (außer Datenbereinigung), nur zu gebuchten Abrechnungen mit derselben Nummer, und die `external_*`-Felder einer eigenen Rechnung sind gesperrt.
+- **Verlauf:** Die Verlaufseinträge sind die vorhandenen Ereignisse „gebucht“ bzw. „erfasst“ der Buchung und Korrektur (die Ereignisliste von `billing_events` ist per CHECK fest; ein Tabellenumbau wäre nicht abwärtskompatibel). Die Kennzeichnung „In Calight erstellt“ ergibt sich aus `billing_invoices`.
+
+### 27.2 Ablauf
+- Bei einer vorbereiteten Abrechnung (Rechnung, Teilrechnung, Abschlagsrechnung, Schlussrechnung; Herkunft „vorbereitet“) stehen in der Aktionsleiste „Rechnung erstellen“ und „Externe Rechnung erfassen“; Leistungsaufstellung und Rechnungstext bleiben.
+- Dialog: Empfänger und Anschrift aus dem Snapshot der Vorbereitung (nur lesend; anderer Empfänger = verwerfen und neu vorbereiten), Rechnungsdatum (heute; nicht in der Zukunft, nicht vor dem Vorbereiten), voraussichtliche Nummer, Leistungsdatum bzw. -zeitraum (Pflicht), Bezeichnung, Art des Empfängers (Unternehmer/Privatperson – Pflicht, keine automatische Einordnung), Steuerbehandlung und Satz, Zahlungsziel; eingeklappt: USt-IdNr. des Empfängers, Einleitung, Zahlungsbedingungen, Hinweise, Schlusstext, PDF-Vorlage. Vorbelegung aus „Rechnungsbedingungen“.
+- **Vorschau:** PDF mit Wasserzeichen „ENTWURF“ und Nummer „Entwurf“; keine Nummer, keine Buchung, keine Ablage.
+- **Verbindliche Erstellung** (`InvoiceService::issue`, nach Bestätigung): eine Transaktion (`BEGIN IMMEDIATE`) mit Nummernvergabe, Pflichtprüfung, PDF-Erzeugung, Ablage, Buchung und Festschreibung. Fehler (auch beim Schreiben der Datei) rollen alles zurück; die abgelegte Datei wird entfernt; keine Nummer wird verbraucht. Doppelklick, parallele Fenster und Wiederholungen liefern die bereits erstellte Rechnung (Prüfung unter der Schreibsperre, zusätzlich eindeutiger Schlüssel je Abrechnung).
+- Pflichtangaben des Ausstellers: Firmenname, Straße, PLZ, Ort und Steuernummer oder USt-IdNr.; fehlen sie, wird mit Verweis auf die Einstellungen abgewiesen.
+
+### 27.3 Nummern
+- Neue Nummernkreise `invoice` (Präfix RE, `{K}{JJJJ}{MM}{NR}`, z. B. RE202612001) und `invoice_correction` (RK); getrennt von `billing` (ABR). Vergabe ausschließlich bei der verbindlichen Erstellung, keine Wiederverwendung, keine nachträgliche Änderung. Unter Einstellungen → Nummernkreise nur bei aktivem Modul sichtbar.
+- Kollisionen: Bereits erfasste externe Rechnungsnummern (`billings.external_number`) werden bei der Vergabe übersprungen. Ähnelt die nächste Nummer einer erfassten (ohne Trennzeichen gleich), wird die Erstellung mit Empfehlung eines eigenen Präfixes abgewiesen. Empfehlung bei parallelem Einsatz einer externen Rechnungssoftware: getrennte Präfixe bzw. Zählerbereiche.
+
+### 27.4 Steuer
+- `standard`: Umsatzsteuer je Betrag = Netto × Satz, kaufmännisch auf Cent gerundet. Satz > 0 Pflicht.
+- `reverse_charge`: kein Steuerausweis, Hinweis „Steuerschuldnerschaft des Leistungsempfängers“ (§ 14a Abs. 5 UStG); nur mit Empfänger „Unternehmer“.
+- `small_business`: kein Steuerausweis, Hinweis auf § 19 UStG.
+- Beide sind eigene Behandlungen, kein Satz von 0 % (Datenbank-CHECK: Steuer nur bei `standard`).
+- Privatperson als Empfänger: Hinweis auf die Aufbewahrungspflicht (§ 14 Abs. 4 Satz 1 Nr. 9, § 14b Abs. 1 Satz 5 UStG).
+- Calight ordnet Kunden oder Leistungen steuerlich nicht automatisch ein.
+
+### 27.5 Belegarten, Schlussrechnung und Abschläge
+- Rechnung, Teilrechnung (abgeschlossene, abgrenzbare Leistungen aus der vorbereiteten Abrechnung), Abschlagsrechnung (nur manueller Betrag, wie bisher), Schlussrechnung (Gesamtleistungsaufstellung).
+- **Schlussrechnung:** Rechnungsabschluss mit Gesamtleistung (Netto, Steuer, Brutto), jeder früheren Rechnung und jedem verrechneten Abschlag einzeln mit Nummer und Datum (negativ) und dem Zahlbetrag. Steuer: Steuer der Gesamtleistung minus Steuer jedes abgezogenen Betrags; dadurch ergeben Gesamtleistung − Abzüge exakt den Zahlbetrag, ohne doppelte Anrechnung von Netto- oder Steuerbeträgen (Praxisbeispiel: 5.753,34 / 1.093,13 / 6.846,47 − 2.500,00 / 475,00 / 2.975,00 = 3.253,34 / 618,13 / 3.871,47).
+- **Vereinnahmte Abschläge:** Je verrechnetem Abschlag wird der Zahlungseingang bestätigt (vollständig, teilweise mit Betrag, nicht). Abgezogen wird ausschließlich der in der Abrechnung vorbereitete Betrag. Weicht der eingegangene Bruttobetrag davon ab oder ist der Abschlag nicht bezahlt, wird mit Begründung und Ausweg (Abrechnung verwerfen, Verrechnung im Entwurf anpassen, erneut vorbereiten) abgewiesen. Die Bestätigung wird festgeschrieben.
+- **Unklare Steuer früherer Belege sperrt:** Eigene Belege müssen dieselbe Steuerbehandlung und denselben Satz haben; extern erfasste Belege brauchen einen Bruttobetrag, der Netto + Steuer zum gewählten Satz entspricht. Sonst Abweisung mit Ausweg („Referenzdaten berichtigen“ bzw. Schlussrechnung extern erstellen). Abweichende Steuersätze in einer Schlussrechnung werden nicht unterstützt.
+- Schlussrechnung über 0,00 € ist möglich (vollständig durch Abschläge gedeckt; Hinweis „kein Betrag mehr zu zahlen“).
+
+### 27.6 Korrekturen und Stornos eigener Rechnungen
+- Nur über „Rechnungskorrektur“ an der eigenen Rechnung (`InvoiceService::correct` → `BillingService::correct` mit `ownIssue`): eigener Beleg mit Nummer aus `invoice_correction`, heutigem Datum, Bezug auf das Original, eigenem archiviertem PDF, Steuerbehandlung und Satz aus dem Original. Bezeichnung „Rechnungskorrektur“ bzw. „Stornorechnung“, nie „Gutschrift“ (§ 14 Abs. 4 Satz 1 Nr. 10 UStG reserviert den Begriff für das Gutschriftsverfahren).
+- Steuer: Teilkorrektur Netto × Satz; vollständiges Storno eines unveränderten Belegs übernimmt dessen Steuer exakt. Leistungsfreigaben wie in Phase 5.5.3.
+- „Stornieren und Ersatzrechnung erfassen“ ist für eigene Rechnungen gesperrt: stornieren (mit Freigabe der Leistungen), neu abrechnen, neue Rechnung erstellen. So werden auch Empfänger- oder Zeitraumfehler berichtigt.
+- „Referenzdaten berichtigen“ und das Ersetzen des Rechnungs-PDF sind für eigene Rechnungen gesperrt (Dienst und Trigger). Umgekehrt ist der eigene Korrekturbeleg für extern erfasste Rechnungen nicht verfügbar.
+- Korrekturen bleiben bei deaktiviertem Modul möglich (Recht `billing.write`, aktives Abrechnungsmodul).
+
+### 27.7 PDF, Einstellungen, Archiv, Rechte
+- `InvoicePdf` auf `LetterheadPdf` (Klassisch/Kompakt, Logo, voller Fuß mit Steuernummer, USt-IdNr. und Bank); Kopf und Fuß werden für Rechnungen unabhängig von den allgemeinen Ausblendoptionen gezeigt. Leistungsteil über `ServiceStatementPdfService::renderSections` (LV-Struktur, Mehrmengen, Rapporte, Nachträge). Zahlbetrag hervorgehoben, Zahlungsziel mit Fälligkeitsdatum und Bankverbindung, Verwendungszweck = Rechnungsnummer.
+- Ausstellerangaben werden mit der Rechnung festgeschrieben; spätere Änderungen von Firmendaten, Texten, Logo oder Vorlagen verändern das archivierte Original nicht. Der Abruf liefert immer das Original (Prüfsumme wird kontrolliert).
+- Einstellungen: Dokumentarten „Rechnung“ und „Rechnungskorrektur“ (Standard Klassisch) mit Mustervorschau; Bereich „Rechnungsbedingungen“ (Einleitung, Schluss, Zahlungsziel 0–365 Tage, Zahlungsbedingungen, Hinweise; in `document_settings`, keine Migration). Beides nur bei aktivem Modul sichtbar.
+- Rechte: Erstellen `billing.write` + `commercial.read` und aktives Modul; Abruf `billing.read` + `commercial.read`. Monteure haben keinen Zugriff. Datenbereinigung: `billing_invoices` gehört zum Bereich „Abrechnungen“, Nummernvergaben `invoice`/`invoice_correction` ebenfalls.
+
+### 27.8 Nicht unterstützt
+E-Rechnung (XRechnung, ZUGFeRD, XML), Buchhaltung, Kontierung, Zahlungsverwaltung, offene Posten, Mahnwesen, Bankanbindung, automatischer Versand, Lexware-Schnittstelle, auftragsübergreifende Sammelrechnungen, abweichende Steuersätze innerhalb einer Rechnung, Kleinbetragsrechnungen nach § 33 UStDV als eigene Form, innergemeinschaftliche Lieferungen und sonstige Leistungen ins Ausland, Gutschriftsverfahren, Fremdwährungen, Skontoberechnung (nur als Text), Rechnungen ohne vorbereitete Abrechnung, Anzahlungsrechnungen mit Steuer auf nicht vereinnahmte Beträge, Teilzahlungs- und Ratenpläne.
