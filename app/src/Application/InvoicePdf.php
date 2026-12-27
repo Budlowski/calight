@@ -42,7 +42,7 @@ final class InvoicePdf
         $pdf->begin((string) $data['label'], (string) $data['title'], array_map('strval', $data['recipient']['lines'] ?? []), $data['meta']);
         $facts = array_values(array_filter($data['facts'] ?? [], static fn (array $pair): bool => trim((string) $pair[1]) !== '' && trim((string) $pair[1]) !== trim((string) $data['title'])));
         if ($facts !== []) {
-            $pdf->facts($facts);
+            $pdf->facts($facts, true);
         }
         if (trim((string) ($data['intro'] ?? '')) !== '') {
             $pdf->paragraph((string) $data['intro']);

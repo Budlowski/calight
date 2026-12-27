@@ -99,7 +99,8 @@ final readonly class ServiceStatementPdfService
         $pdf = new LetterheadPdf($settings, $watermark, 'service_statement', $layout);
         $subtitle = (string) $model['subtitle'] . ($model['variantLabel'] !== null ? ' · ' . $model['variantLabel'] : '');
         $pdf->begin((string) $model['label'], $subtitle, $model['recipient'], $model['meta']);
-        $pdf->facts(array_values(array_filter($model['facts'], static fn (array $pair): bool => trim((string) $pair[1]) !== '' && trim((string) $pair[1]) !== trim($subtitle))));
+        // Phase 5.7.4: Angaben, die die Projektüberschrift bereits vollständig enthält (z. B. die Auftragsbezeichnung), entfallen.
+        $pdf->facts(array_values(array_filter($model['facts'], static fn (array $pair): bool => trim((string) $pair[1]) !== '' && trim((string) $pair[1]) !== trim($subtitle))), true);
         foreach ($model['warnings'] as $warning) {
             $pdf->paragraph((string) $warning, $pdf->fontSize(), true, $pdf->accent());
         }

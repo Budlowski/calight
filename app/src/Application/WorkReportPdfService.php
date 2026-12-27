@@ -64,33 +64,32 @@ final readonly class WorkReportPdfService
         $numbers = new PdfNumberFormatter();
         $pdf = new LetterheadPdf($this->settings->get(), $watermark, 'work_report', $layout);
         $pdf->sectionTopSpacing(8);
-        // Kurze Einsatzorte stehen im Kopfblock; längere vollständig über den ausgeführten Arbeiten.
+        // Phase 5.7.4: Im Informationsblock nur Nummern und Daten; die Auftragsbezeichnung steht als Projektüberschrift
+        // unter der Dokumentart, Objekt, Einsatzort und Ansprechpartner kompakt im Inhalt. Die Rapportnummer steht
+        // nur einmal (im Informationsblock).
         $location = trim((string) ($report['workLocation'] ?? ''));
-        $longLocation = mb_strlen($location) > 34;
         // Historische Rapporte (Positionen ohne eigenes Datum) behalten ihr Leistungsdatum im Kopf;
         // neue Rapporte zeigen das Einreichungsdatum und das Leistungsdatum je Stundenposition.
         $dated = $report['labor'] !== [] && array_filter($report['labor'], static fn (array $row): bool => ($row['workDate'] ?? null) === null) === [];
         $period = $dated ? '' : self::date((string) $report['workDate']) . ($report['workDateTo'] ? ' – ' . self::date((string) $report['workDateTo']) : '');
         $pdf->begin(
             'Rapport – Leistungsnachweis',
-            $report['reportNumber'] ? 'Nr. ' . $report['reportNumber'] : 'Entwurf, noch nicht eingereicht',
+            $report['orderId'] ? (string) $report['orderTitle'] : ($report['reportNumber'] ? '' : 'Entwurf, noch nicht eingereicht'),
             [(string) $report['customerName'], ...array_map('trim', explode(',', (string) ($report['customerAddress'] ?? '')))],
             [
                 ['Rapportnummer', (string) ($report['reportNumber'] ?? '')],
                 ['Eingereicht am', $report['submittedAt'] ? self::localDate((string) $report['submittedAt']) : ''],
                 ['Leistungsdatum', $period],
                 ['Kundennummer', (string) ($report['customerNumber'] ?? '')],
-                ['Auftrag', $report['orderId'] ? trim($report['orderNumber'] . ' · ' . $report['orderTitle']) : ''],
-                ['Objekt', $report['projectNumber'] ? trim($report['projectNumber'] . ' · ' . $report['projectName']) : ''],
-                ['Einsatzort', $longLocation ? '' : $location],
-                ['Ansprechpartner', (string) ($report['contactPerson'] ?? '')],
+                ['Auftrag', $report['orderId'] ? (string) $report['orderNumber'] : ''],
+                ['Objekt', (string) ($report['projectNumber'] ?? '')],
             ],
         );
-
-        if ($longLocation) {
-            $pdf->section('Einsatzort');
-            $pdf->paragraph($location);
-        }
+        $pdf->facts([
+            ['Objekt', trim((string) ($report['projectName'] ?? ''))],
+            ['Einsatzort', $location],
+            ['Ansprechpartner', (string) ($report['contactPerson'] ?? '')],
+        ]);
         $pdf->section('Ausgeführte Arbeiten');
         $pdf->paragraph(trim((string) $report['description']) !== '' ? (string) $report['description'] : '–');
 
@@ -157,11 +156,13 @@ final readonly class WorkReportPdfService
         $confirmed = $report['confirmationStatus'] === 'confirmed';
         $note = '';
         if ($confirmed) {
-            $note = (self::KIND_NOTES[(string) $report['confirmationKind']] ?? 'Bestätigt') . ' am ' . self::dateTime((string) $report['confirmedAt'])
-                . ' durch ' . $report['confirmedByName'] . '.';
+            // Name und Zeitpunkt stehen im Unterschriftsfeld; der Hinweis nennt nur die Art der Bestätigung.
+            $note = (self::KIND_NOTES[(string) $report['confirmationKind']] ?? 'Bestätigt') . '.';
         }
         $pdf->confirmationBlock($statement, [
+            // Die Prüfsumme bildet die eingereichten Nachweisdaten ab (fachlicher Stand), nicht die PDF-Datei.
             'checksum' => (string) ($report['submittedSha256'] ?? ''),
+            'checksumLabel' => 'Prüfsumme der eingereichten Nachweisdaten' . ($report['reportNumber'] ? ' zu Rapport ' . $report['reportNumber'] : '') . ' (SHA-256)',
             'signature' => $signature,
             'name' => $confirmed ? (string) $report['confirmedByName'] : '',
             'date' => $confirmed ? self::dateTime((string) $report['confirmedAt']) : '',

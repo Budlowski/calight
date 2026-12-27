@@ -124,35 +124,49 @@ final readonly class MeasurementPdfService
             ['Auftrag', (string) $measurement['orderTitle']],
             ['Objekt', $this->objectText($context)],
             ['Einsatzort', $this->siteText($context)],
-        ]);
-        $pdf->paragraph('„Bisher“ umfasst die vor diesem Aufmaß abgeschlossenen Aufmaße, „Gesamt“ den Stand einschließlich dieses Aufmaßes. Aufgeführt sind nur Positionen mit Menge in diesem Aufmaß.', null, false, '.35 .4 .45');
+        ], true);
+        $pdf->paragraph('Nur Positionen mit Menge in diesem Aufmaß. „Bisher“: frühere abgeschlossene Aufmaße, „Gesamt“: einschließlich dieses Aufmaßes.', $pdf->fontSize() - .5, false, $pdf->mutedColor());
         if (trim((string) ($measurement['notes'] ?? '')) !== '') {
             $pdf->paragraph((string) $measurement['notes']);
         }
 
+        // Phase 5.7.4: gleiche Bezeichnungen und Reihenfolge in beiden Fassungen; „Dieses Aufmaß“ ist die wesentliche
+        // Angabe (fett, Überschrift bei Bedarf zweizeilig statt gekürzt); Preis- und Betragsspalten wie in der Leistungsaufstellung.
         $columns = $priced
             ? [
                 ['label' => 'Pos.', 'width' => 38], ['label' => 'Leistung', 'width' => 142, 'wrap' => 30], ['label' => 'Einh.', 'width' => 30],
                 ['label' => 'Vereinbart', 'width' => 50, 'align' => 'right'], ['label' => 'Bisher', 'width' => 45, 'align' => 'right'],
-                ['label' => 'Dieses Aufm.', 'width' => 52, 'align' => 'right'], ['label' => 'Gesamt', 'width' => 46, 'align' => 'right'],
-                ['label' => 'EP', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag', 'width' => 52, 'align' => 'right'],
+                ['label' => 'Dieses Aufmaß', 'width' => 52, 'align' => 'right', 'strong' => true], ['label' => 'Gesamt', 'width' => 46, 'align' => 'right'],
+                ['label' => 'EP netto', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag netto', 'width' => 52, 'align' => 'right'],
             ]
             : [
-                ['label' => 'Pos.', 'width' => 45], ['label' => 'Leistung', 'width' => 185, 'wrap' => 40], ['label' => 'Einheit', 'width' => 40],
+                ['label' => 'Pos.', 'width' => 45], ['label' => 'Leistung', 'width' => 185, 'wrap' => 40], ['label' => 'Einh.', 'width' => 40],
                 ['label' => 'Vereinbart', 'width' => 60, 'align' => 'right'], ['label' => 'Bisher', 'width' => 55, 'align' => 'right'],
-                ['label' => 'Dieses Aufmaß', 'width' => 60, 'align' => 'right'], ['label' => 'Gesamt', 'width' => 60, 'align' => 'right'],
+                ['label' => 'Dieses Aufmaß', 'width' => 60, 'align' => 'right', 'strong' => true], ['label' => 'Gesamt', 'width' => 60, 'align' => 'right'],
             ];
+        $tables = [];
         foreach ($measurement['sources'] as $source) {
             [$rows] = $this->rows($source['nodes'], 0, $numbers, $priced);
-            if ($rows === []) {
-                continue;
+            if ($rows !== []) {
+                $tables[] = [(string) $source['label'], $rows];
             }
+        }
+        // Eine Grundlage ohne Nachlass/Aufschlag: keine eigene Summenübersicht, die Nettosumme steht direkt unter der
+        // Tabelle (wie in der Leistungsaufstellung). Mehrere Grundlagen bzw. Nachträge behalten die Übersicht.
+        $single = $priced && count($measurement['totals']) === 1 && count($tables) <= 1
+            && BigDecimal::of((string) $measurement['totals'][0]['adjustmentAmount'])->isZero();
+        foreach ($tables as $index => [$label, $rows]) {
+            $keep = $single && $index === count($tables) - 1 ? $pdf->sumLineHeight() : 0.0;
             // Kurze Abschnitte vollständig zusammenhalten, lange mit Kopf und ersten Zeilen.
-            $pdf->section((string) $source['label'], $pdf->tableKeep($columns, $rows));
-            $pdf->table($columns, $rows);
+            $pdf->section($label, $pdf->tableKeep($columns, $rows));
+            $pdf->table($columns, $rows, $keep);
         }
 
-        if ($priced && $measurement['totals'] !== []) {
+        if ($single) {
+            $net = $measurement['netTotal'] ?? $measurement['totals'][0]['netTotal'];
+            $pdf->sumLine('Nettosumme dieses Aufmaßes', $numbers->money((string) $net));
+            $pdf->paragraph('Bewertet zu den Einzelpreisen der Auftragsgrundlage; zuzüglich gesetzlicher Umsatzsteuer.', $pdf->fontSize() - .5, false, $pdf->mutedColor());
+        } elseif ($priced && $measurement['totals'] !== []) {
             $pdf->section('Summen', 60);
             $rows = [];
             foreach ($measurement['totals'] as $total) {
@@ -163,8 +177,8 @@ final readonly class MeasurementPdfService
             }
             $net = $measurement['netTotal'] ?? $this->sum(array_column($measurement['totals'], 'netTotal'));
             $rows[] = ['cells' => ['Nettosumme dieses Aufmaßes', $numbers->money((string) $net)], 'bold' => true];
-            $pdf->table([['label' => 'Grundlage', 'width' => 400, 'wrap' => 85], ['label' => 'Netto', 'width' => 105, 'align' => 'right']], $rows);
-            $pdf->paragraph('Bewertung zu den verbindlichen Einzelpreisen der Auftragsgrundlage bzw. der angenommenen Nachträge. Beträge zuzüglich gesetzlicher Umsatzsteuer.', null, false, '.35 .4 .45');
+            $pdf->table([['label' => 'Grundlage', 'width' => 400, 'wrap' => 85], ['label' => 'Betrag netto', 'width' => 105, 'align' => 'right']], $rows);
+            $pdf->paragraph('Bewertet zu den Einzelpreisen der Auftragsgrundlage bzw. der angenommenen Nachträge; zuzüglich gesetzlicher Umsatzsteuer.', $pdf->fontSize() - .5, false, $pdf->mutedColor());
         }
         return $pdf->output();
     }
@@ -207,10 +221,10 @@ final readonly class MeasurementPdfService
                 ['label' => 'Pos.', 'width' => 38], ['label' => 'Leistung', 'width' => 152, 'wrap' => 32], ['label' => 'Einh.', 'width' => 30],
                 ['label' => 'Vereinbart', 'width' => 52, 'align' => 'right'], ['label' => 'Aufgem.', 'width' => 52, 'align' => 'right'],
                 ['label' => 'Rest', 'width' => 42, 'align' => 'right'], ['label' => 'Mehr', 'width' => 37, 'align' => 'right'],
-                ['label' => 'EP', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag', 'width' => 52, 'align' => 'right'],
+                ['label' => 'EP netto', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag netto', 'width' => 52, 'align' => 'right'],
             ]
             : [
-                ['label' => 'Pos.', 'width' => 45], ['label' => 'Leistung', 'width' => 200, 'wrap' => 42], ['label' => 'Einheit', 'width' => 40],
+                ['label' => 'Pos.', 'width' => 45], ['label' => 'Leistung', 'width' => 200, 'wrap' => 42], ['label' => 'Einh.', 'width' => 40],
                 ['label' => 'Vereinbart', 'width' => 60, 'align' => 'right'], ['label' => 'Aufgemessen', 'width' => 60, 'align' => 'right'],
                 ['label' => 'Rest', 'width' => 50, 'align' => 'right'], ['label' => 'Mehr', 'width' => 50, 'align' => 'right'],
             ];
@@ -235,7 +249,7 @@ final readonly class MeasurementPdfService
                 $rows[] = ['cells' => ['Ausgeführte Bedarfs-/Alternativpositionen', $numbers->money($totals['optionalValue'])]];
             }
             $rows[] = ['cells' => ['Aufgemessener Wert gesamt (netto)', $numbers->money($totals['measuredValue'])], 'bold' => true];
-            $pdf->table([['label' => 'Wert', 'width' => 400, 'wrap' => 85], ['label' => 'Netto', 'width' => 105, 'align' => 'right']], $rows);
+            $pdf->table([['label' => 'Wert', 'width' => 400, 'wrap' => 85], ['label' => 'Betrag netto', 'width' => 105, 'align' => 'right']], $rows);
             $pdf->paragraph('Bewertung zu den verbindlichen Einzelpreisen der Auftragsgrundlage bzw. der angenommenen Nachträge. Die Zusammenfassung ist keine Rechnung; Beträge zuzüglich gesetzlicher Umsatzsteuer.', null, false, '.35 .4 .45');
         }
         if ($signatures) {

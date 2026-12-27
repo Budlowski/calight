@@ -45,6 +45,8 @@ final class LetterheadPdf
     private const SPACE_BLOCK = 8.0;
     /** Höchstens dieser Anteil einer Seite bleibt frei, um einen Block zusammenzuhalten (5.7.2.1). */
     private const KEEP_WASTE = .3;
+    /** Sicherheitsreserve dynamisch bemessener Beschriftungsspalten (Rundung, Unterschneidung), Punkt. */
+    private const LABEL_RESERVE = 2.0;
 
     /** Grundschrift in Punkt: Standard und zulässiger Bereich (kleinere frühere Werte werden angehoben). */
     public const BASE_FONT_DEFAULT = 9.0;
@@ -67,6 +69,8 @@ final class LetterheadPdf
     private string $documentLabel = '';
     private string $reference = '';
     private string $recipientName = '';
+    /** Projektüberschrift unter der Dokumentart (für das Vermeiden doppelter Angaben in facts()). */
+    private string $subtitle = '';
     private bool $addressOverflow = false;
     /** Beginn des Inhalts auf Seite 1 (keine Abstände vor einer ersten Überschrift). */
     private float $contentStart = -1;
@@ -139,6 +143,7 @@ final class LetterheadPdf
         $recipient = array_values(array_filter(array_map('trim', $recipient), static fn (string $line): bool => $line !== ''));
         $meta = array_values(array_filter($meta, static fn (array $pair): bool => trim((string) $pair[1]) !== ''));
         $this->documentLabel = $documentLabel;
+        $this->subtitle = trim($subtitle);
         $this->recipientName = $recipient[0] ?? '';
         if ($this->reference === '' && $meta !== []) {
             $this->reference = trim((string) $meta[0][1]);
@@ -187,11 +192,17 @@ final class LetterheadPdf
         $this->y -= self::SPACE_BLOCK - 2;
     }
 
-    /** @param list<array{0:string,1:string}> $pairs Beschriftung und Wert (leere Werte entfallen) */
-    public function facts(array $pairs): void
+    /**
+     * @param list<array{0:string,1:string}> $pairs Beschriftung und Wert (leere Werte entfallen)
+     * @param bool $skipRepeated Angaben auslassen, die die Projektüberschrift bereits vollständig enthält
+     */
+    public function facts(array $pairs, bool $skipRepeated = false): void
     {
-        // Beschriftungsspalte so breit wie die längste vorhandene Beschriftung des Blocks, dann 4,5 mm bis zum Wert
-        // (Phase 5.7.4); höchstens 40 % des Satzspiegels, längere Beschriftungen brechen um.
+        // Beschriftungsspalte so breit wie die längste vorhandene Beschriftung des Blocks (gemessen in der Schrift
+        // und Größe des Dokuments) plus kleiner Sicherheitsreserve, dann 4 mm bis zum Wert (Phase 5.7.4);
+        // höchstens 40 % des Satzspiegels, längere Beschriftungen brechen um. Angaben, die die Projektüberschrift
+        // bereits vollständig enthält, entfallen auf Wunsch des Aufrufers (keine doppelte Auftragsbezeichnung).
+        $pairs = array_values(array_filter($pairs, fn (array $pair): bool => trim((string) $pair[1]) !== '' && !($skipRepeated && $this->repeatsSubtitle((string) $pair[1]))));
         $labelMax = .4 * $this->width();
         $labelWidth = 0.0;
         foreach ($pairs as [$label, $value]) {
@@ -199,8 +210,8 @@ final class LetterheadPdf
                 $labelWidth = max($labelWidth, min($labelMax, $this->pdf->measure($label, $this->font - 1, false)));
             }
         }
-        $labelColumn = $labelWidth;
-        $labelWidth += 4.5 * self::MM;
+        $labelColumn = $labelWidth + self::LABEL_RESERVE;
+        $labelWidth = $labelColumn + 4 * self::MM;
         $pitch = $this->font * 1.36;
         foreach ($pairs as [$label, $value]) {
             if (trim($value) === '') {
@@ -208,7 +219,7 @@ final class LetterheadPdf
             }
             $lines = $this->lines($value, $this->width() - $labelWidth, $this->font);
             // Nur überlange Beschriftungen umbrechen (sonst bliebe ein Wort bei exakt passender Breite nicht ganz).
-            $labels = $this->pdf->measure($label, $this->font - 1, false) <= $labelColumn + .01 ? [$label] : ($this->lines($label, $labelColumn, $this->font - 1) ?: ['']);
+            $labels = $this->pdf->measure($label, $this->font - 1, false) <= $labelColumn ? [$label] : ($this->lines($label, $labelColumn, $this->font - 1) ?: ['']);
             $count = max(count($lines), count($labels));
             $this->ensure($pitch * $count);
             for ($index = 0; $index < $count; $index++) {
@@ -223,6 +234,13 @@ final class LetterheadPdf
             $this->y -= 1;
         }
         $this->y -= self::SPACE_BLOCK - 2;
+    }
+
+    /** Wert ist bereits vollständig Teil der Projektüberschrift (nur längere Angaben, keine zufälligen Treffer). */
+    private function repeatsSubtitle(string $value): bool
+    {
+        $value = trim($value);
+        return $this->subtitle !== '' && mb_strlen($value) >= 8 && str_contains($this->subtitle, $value);
     }
 
     /**
@@ -250,14 +268,19 @@ final class LetterheadPdf
         $pitch = $size * 1.28;
         $count = count($columns);
         $header = function () use ($columns, $count): void {
+            // Spaltenüberschriften nie abschneiden: Reicht die Breite nicht, höchstens zweizeilig und unten bündig.
             $size = $this->headerSize();
+            $labels = $this->headerLines($columns);
+            $rows = max(array_map('count', $labels));
             $x = $this->left;
             foreach ($columns as $index => $column) {
-                $label = $this->clip((string) $column['label'], $column['width'] - $this->padding($index, $count), $size, true);
-                $this->cell($x, $column, $index, $count, $label, $size, true, self::MUTED, $this->y);
+                $offset = $rows - count($labels[$index]);
+                foreach ($labels[$index] as $line => $label) {
+                    $this->cell($x, $column, $index, $count, $label, $size, true, self::MUTED, $this->y - ($offset + $line) * $size * 1.15);
+                }
                 $x += $column['width'];
             }
-            $this->y -= 4;
+            $this->y -= ($rows - 1) * $size * 1.15 + 4;
             $this->pdf->rule($this->left, $this->y, $this->right, $this->y, .8, $this->accent);
             $this->y -= $this->font * .74 + 4.5;
         };
@@ -401,7 +424,8 @@ final class LetterheadPdf
             }
             $this->pdf->textRight($this->right - $valueWidth - 6 * self::MM, $this->y, $size, $line, true, self::TEXT);
         }
-        $this->y -= $size * 1.5 + self::SPACE_BLOCK;
+        // Kompakter Abschluss: der folgende Abschnitt bringt seinen eigenen Abstand mit.
+        $this->y -= $size * 1.2;
     }
 
     public function sumLineHeight(): float
@@ -447,7 +471,8 @@ final class LetterheadPdf
     {
         $columns = $this->scaleColumns($columns, $rows);
         $pitch = $this->font * 1.28;
-        $height = $this->headerSize() + 4 + $this->font * .74 + 4.5 - ($this->font * .72 + 3.5);
+        $height = $this->headerSize() + 4 + $this->font * .74 + 4.5 - ($this->font * .72 + 3.5)
+            + (max(array_map('count', $this->headerLines($columns))) - 1) * $this->headerSize() * 1.15;
         $start = null;
         foreach ($rows as $index => $row) {
             $height += $this->rowAdvance($columns, $row, $pitch, $index === 0);
@@ -501,50 +526,81 @@ final class LetterheadPdf
 
     /**
      * Bestätigungsbereich: entweder gespeicherte Unterschrift mit Angaben oder leere Felder für eine
-     * handschriftliche Unterschrift.
+     * handschriftliche Unterschrift. Text, Unterschrift, Name, Zeitpunkt, Hinweis und Prüfsumme bilden einen
+     * Block: Er wird vorab vollständig vermessen und wandert bei Platzmangel als Ganzes auf die Folgeseite
+     * (Phase 5.7.4; nie eine Seite nur mit der Prüfsumme).
      *
      * @param list<string> $statement Bestätigungstext
-     * @param array{signature?:?string,name?:string,date?:string,note?:string,checksum?:string} $confirmation
+     * @param array{signature?:?string,name?:string,date?:string,note?:string,checksum?:string,checksumLabel?:string} $confirmation
      */
     public function confirmationBlock(array $statement, array $confirmation): void
     {
         $this->repeatHeader = null;
-        $this->ensure(210);
-        $this->section('Bestätigung durch den Kunden', 170);
+        $width = $this->width();
+        $pitch = $this->font * 1.34;
+        $height = 0.0;
+        foreach ($statement as $text) {
+            $height += count($this->lines($text, $width, $this->font)) * $pitch + self::SPACE_BLOCK - 2;
+        }
+        $note = trim((string) ($confirmation['note'] ?? ''));
+        $noteSize = $this->font - .5;
+        $height += 6 + 76 + 22;
+        if ($note !== '') {
+            $height += count($this->lines($note, $width, $noteSize)) * $noteSize * 1.34 + self::SPACE_BLOCK - 2;
+        }
+        $checksum = (string) ($confirmation['checksum'] ?? '');
+        $checksumSize = 6.5;
+        $checksumLines = $checksum !== '' ? $this->checksumLines((string) ($confirmation['checksumLabel'] ?? 'Prüfsumme (SHA-256)'), $checksum, $checksumSize) : [];
+        $height += $checksumLines !== [] ? 4 + count($checksumLines) * $checksumSize * 1.35 : 0;
+        $this->section('Bestätigung durch den Kunden', $height);
         foreach ($statement as $text) {
             $this->paragraph($text, $this->font, false, '0 0 0');
         }
         $this->y -= 6;
         $lineY = $this->y - 76;
-        $width = ($this->width() - 24) / 2;
-        $nameX = $this->left + $width + 24;
+        $half = ($width - 24) / 2;
+        $nameX = $this->left + $half + 24;
         $signature = $confirmation['signature'] ?? null;
         if (is_string($signature) && $signature !== '') {
-            $this->pdf->imageContained($signature, $this->left + 6, $lineY + 6, $width - 12, 64);
+            $this->pdf->imageContained($signature, $this->left + 6, $lineY + 6, $half - 12, 64);
         }
-        $this->pdf->rule($this->left, $lineY, $this->left + $width, $lineY, .6, self::MUTED);
+        $this->pdf->rule($this->left, $lineY, $this->left + $half, $lineY, .6, self::MUTED);
         $this->pdf->rule($nameX, $lineY, $this->right, $lineY, .6, self::MUTED);
         $this->pdf->text($this->left, $lineY - 10, $this->font - 1, 'Unterschrift Kunde', false, self::MUTED);
         $this->pdf->text($nameX, $lineY - 10, $this->font - 1, 'Name in Druckbuchstaben, Datum', false, self::MUTED);
         if (($confirmation['name'] ?? '') !== '') {
-            $this->pdf->text($nameX, $lineY + 20, $this->font + 1.5, $this->clip((string) $confirmation['name'], $width, $this->font + 1.5, true), true, self::TEXT);
+            $this->pdf->text($nameX, $lineY + 20, $this->font + 1.5, $this->clip((string) $confirmation['name'], $half, $this->font + 1.5, true), true, self::TEXT);
             if (($confirmation['date'] ?? '') !== '') {
                 $this->pdf->text($nameX, $lineY + 7, $this->font, (string) $confirmation['date'], false, self::TEXT);
             }
         }
-        $this->y = $lineY - 26;
-        if (($confirmation['note'] ?? '') !== '') {
-            $this->paragraph((string) $confirmation['note'], $this->font - .5, false, self::MUTED);
+        $this->y = $lineY - 22;
+        if ($note !== '') {
+            $this->paragraph($note, $noteSize, false, self::MUTED);
         }
-        // Prüfsumme vollständig, aber dezent und ohne eigene Seite.
-        $checksum = (string) ($confirmation['checksum'] ?? '');
-        if ($checksum !== '') {
-            $this->y -= 2;
-            $this->ensure(18);
-            $this->pdf->text($this->left, $this->y, 6, 'Prüfsumme des eingereichten Leistungsnachweises (SHA-256):', false, self::FAINT);
-            $this->pdf->text($this->left, $this->y - 8, 6, $checksum, false, self::FAINT);
-            $this->y -= 16;
+        // Prüfsumme vollständig, dezent, mit eindeutigem Bezug; bei Bedarf kontrolliert umbrochen.
+        if ($checksumLines !== []) {
+            $this->y -= 4;
+            foreach ($checksumLines as $line) {
+                $this->pdf->text($this->left, $this->y, $checksumSize, $line, false, self::MUTED);
+                $this->y -= $checksumSize * 1.35;
+            }
         }
+    }
+
+    /**
+     * Beschriftung und vollständige Prüfsumme: wenn möglich in einer Zeile, sonst Beschriftung und Wert getrennt;
+     * der Wert wird nur bei sehr schmalem Satzspiegel (hart, ohne Auslassung) umbrochen.
+     *
+     * @return list<string>
+     */
+    public function checksumLines(string $label, string $checksum, float $size): array
+    {
+        $line = $label . ': ' . $checksum;
+        if ($this->pdf->measure($line, $size) <= $this->width()) {
+            return [$line];
+        }
+        return [...$this->lines($label . ':', $this->width(), $size), ...$this->lines($checksum, $this->width(), $size)];
     }
 
     public function output(): string
@@ -1055,11 +1111,12 @@ final class LetterheadPdf
             if (isset($column['wrap'])) {
                 continue;
             }
-            $needed = $this->pdf->measure((string) $column['label'], $this->headerSize(), true);
+            // Überschrift: das längste Wort muss passen (mehrere Wörter dürfen zweizeilig stehen).
+            $needed = max(array_map(fn (string $word): float => $this->pdf->measure($word, $this->headerSize(), true), preg_split('/ +/', (string) $column['label']) ?: ['']));
             foreach ($rows as $row) {
                 $value = (string) ($row['cells'][$index] ?? '');
                 if ($value !== '' && !($index === 0 && $this->isTitleRow($row))) {
-                    $needed = max($needed, $this->pdf->measure($value, $this->font, (bool) ($row['bold'] ?? false)));
+                    $needed = max($needed, $this->pdf->measure($value, $this->font, (bool) ($row['bold'] ?? false) || ($column['strong'] ?? false)));
                 }
             }
             $extra = $needed + $this->padding($index, $count) + .5 - $column['width'];
@@ -1084,11 +1141,17 @@ final class LetterheadPdf
         $detailFrom = null;
         $bold = (bool) ($row['bold'] ?? false);
         $textColumn = $this->textColumn($columns);
+        $span = $this->spanEnd($columns, $row);
         foreach ($columns as $index => $column) {
             $value = (string) ($row['cells'][$index] ?? '');
             $indent = $index === 1 ? min((int) ($row['indent'] ?? 0), 4) * 7 : 0;
             $available = $column['width'] - $this->padding($index, count($columns)) - $indent;
-            $strong = $bold || ($index === $textColumn && ($row['strong'] ?? false));
+            if ($index === $textColumn && $span > $textColumn) {
+                // Titel- und Summenzeilen: Der Text überspannt die folgenden leeren Spalten (Phase 5.7.4).
+                $width = array_sum(array_map(static fn (array $spanned): float => (float) $spanned['width'], array_slice($columns, $textColumn, $span - $textColumn + 1)));
+                $available = $width - ($textColumn > 0 ? 3.0 : 0.0) - ($span < count($columns) - 1 ? 3.0 : 0.0) - $indent;
+            }
+            $strong = $bold || ($index === $textColumn && ($row['strong'] ?? false)) || ($column['strong'] ?? false);
             $wrapped[$index] = isset($column['wrap'])
                 ? ($this->lines($value, $available, $this->font, $strong) ?: [''])
                 : [$this->clip($value, $available, $this->font, $strong)];
@@ -1098,6 +1161,71 @@ final class LetterheadPdf
             }
         }
         return $wrapped;
+    }
+
+    /**
+     * Zeilen der Spaltenüberschriften (höchstens zwei; nur wenn auch zwei nicht reichen, wird gekürzt).
+     *
+     * @param list<array<string,mixed>> $columns
+     * @return list<list<string>>
+     */
+    private function headerLines(array $columns): array
+    {
+        $size = $this->headerSize();
+        $count = count($columns);
+        $result = [];
+        foreach ($columns as $index => $column) {
+            $available = $column['width'] - $this->padding($index, $count);
+            $label = (string) $column['label'];
+            $lines = $this->pdf->measure($label, $size, true) <= $available ? [$label] : self::wordLines($label, $available, $size, $this->pdf->font());
+            if (count($lines) > 2) {
+                $lines = [$lines[0], $this->clip(implode(' ', array_slice($lines, 1)), $available, $size, true)];
+            }
+            $result[$index] = $lines ?: [''];
+        }
+        return $result;
+    }
+
+    /**
+     * Umbruch nur an Leerzeichen (Überschriften): ein Wort wird nie zeichenweise getrennt, sondern notfalls gekürzt.
+     *
+     * @return list<string>
+     */
+    private static function wordLines(string $text, float $width, float $size, ?PdfFont $font): array
+    {
+        $measure = self::measurer($font);
+        $lines = [];
+        $current = '';
+        foreach (preg_split('/ +/', trim($text)) ?: [] as $word) {
+            $candidate = $current === '' ? $word : $current . ' ' . $word;
+            if ($current !== '' && $measure($candidate, $size, true) > $width) {
+                $lines[] = $current;
+                $current = $word;
+                continue;
+            }
+            $current = $candidate;
+        }
+        $lines[] = $current;
+        return array_map(static fn (string $line): string => self::fit($line, $width, $size, true, $font), $lines);
+    }
+
+    /**
+     * Letzte Spalte, bis zu der der Text einer fetten Zeile (Titel, Summe) bzw. einer Zeile ohne weitere Angaben
+     * reicht: alle folgenden leeren Zellen bis vor die nächste gefüllte.
+     *
+     * @param list<array<string,mixed>> $columns
+     * @param array<string,mixed> $row
+     */
+    private function spanEnd(array $columns, array $row): int
+    {
+        $textColumn = $this->textColumn($columns);
+        $cells = $row['cells'] ?? [];
+        $after = array_filter(array_slice($cells, $textColumn + 1, null, true), static fn ($cell): bool => trim((string) $cell) !== '');
+        if (!($row['bold'] ?? false) && $after !== []) {
+            return $textColumn;
+        }
+        $next = $after === [] ? count($columns) : (int) array_key_first($after);
+        return max($textColumn, $next - 1);
     }
 
     /** @param list<array<string,mixed>> $columns Index der ersten umbrechenden Spalte (Beschreibung) */
@@ -1160,7 +1288,7 @@ final class LetterheadPdf
                     // Ausführliche Beschreibung: regulär, etwas kleiner, gedämpft.
                     $this->cell($x, $column, $index, count($columns), $text, $size - .5, false, self::MUTED, $this->y, $index === 1 ? $indent : 0);
                 } else {
-                    $strong = $bold || ($index === $textColumn && ($row['strong'] ?? false));
+                    $strong = $bold || ($index === $textColumn && ($row['strong'] ?? false)) || ($column['strong'] ?? false);
                     $this->cell($x, $column, $index, count($columns), $text, $size, $strong, $color, $this->y, $index === 1 ? $indent : 0);
                 }
             }

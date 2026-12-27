@@ -307,18 +307,18 @@ final class PdfSampleDocument
             ['Kundennummer', 'K-10042'], ['Auftrag', 'AU-2026-0031'], ['Angebot', 'AG-2026-0815'],
         ]);
         $pdf->facts([['Auftrag', self::PROJECT], ['Objekt', self::OBJECT], ['Einsatzort', self::SITE]]);
-        $pdf->paragraph('„Bisher“ umfasst die vor diesem Aufmaß abgeschlossenen Aufmaße, „Gesamt“ den Stand einschließlich dieses Aufmaßes. Aufgeführt sind nur Positionen mit Menge in diesem Aufmaß.', null, false, self::MUTED_TEXT);
+        $pdf->paragraph('Nur Positionen mit Menge in diesem Aufmaß. „Bisher“: frühere abgeschlossene Aufmaße, „Gesamt“: einschließlich dieses Aufmaßes.', $pdf->fontSize() - .5, false, self::MUTED_TEXT);
         $columns = $priced
             ? [
                 ['label' => 'Pos.', 'width' => 38], ['label' => 'Leistung', 'width' => 142, 'wrap' => 1], ['label' => 'Einh.', 'width' => 30],
                 ['label' => 'Vereinbart', 'width' => 50, 'align' => 'right'], ['label' => 'Bisher', 'width' => 45, 'align' => 'right'],
-                ['label' => 'Dieses Aufm.', 'width' => 52, 'align' => 'right'], ['label' => 'Gesamt', 'width' => 46, 'align' => 'right'],
-                ['label' => 'EP', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag', 'width' => 52, 'align' => 'right'],
+                ['label' => 'Dieses Aufmaß', 'width' => 52, 'align' => 'right', 'strong' => true], ['label' => 'Gesamt', 'width' => 46, 'align' => 'right'],
+                ['label' => 'EP netto', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag netto', 'width' => 52, 'align' => 'right'],
             ]
             : [
-                ['label' => 'Pos.', 'width' => 45], ['label' => 'Leistung', 'width' => 185, 'wrap' => 1], ['label' => 'Einheit', 'width' => 40],
+                ['label' => 'Pos.', 'width' => 45], ['label' => 'Leistung', 'width' => 185, 'wrap' => 1], ['label' => 'Einh.', 'width' => 40],
                 ['label' => 'Vereinbart', 'width' => 60, 'align' => 'right'], ['label' => 'Bisher', 'width' => 55, 'align' => 'right'],
-                ['label' => 'Dieses Aufmaß', 'width' => 60, 'align' => 'right'], ['label' => 'Gesamt', 'width' => 60, 'align' => 'right'],
+                ['label' => 'Dieses Aufmaß', 'width' => 60, 'align' => 'right', 'strong' => true], ['label' => 'Gesamt', 'width' => 60, 'align' => 'right'],
             ];
         $rows = [];
         $net = 0.0;
@@ -348,15 +348,12 @@ final class PdfSampleDocument
             }
             $net += $sum;
         }
+        // Eine Auftragsgrundlage: Nettosumme direkt unter der Tabelle (wie im echten Aufmaß, Phase 5.7.4).
         $pdf->section('Auftrag AU-2026-0031', $pdf->tableKeep($columns, $rows));
-        $pdf->table($columns, $rows);
+        $pdf->table($columns, $rows, $priced ? $pdf->sumLineHeight() : 0.0);
         if ($priced) {
-            $pdf->section('Summen', 60);
-            $pdf->table([['label' => 'Grundlage', 'width' => 400, 'wrap' => 1], ['label' => 'Netto', 'width' => 105, 'align' => 'right']], [
-                ['cells' => ['Auftrag AU-2026-0031', self::money($net)]],
-                ['cells' => ['Nettosumme dieses Aufmaßes', self::money($net)], 'bold' => true],
-            ]);
-            $pdf->paragraph('Bewertung zu den verbindlichen Einzelpreisen der Auftragsgrundlage bzw. der angenommenen Nachträge. Beträge zuzüglich gesetzlicher Umsatzsteuer.', null, false, self::MUTED_TEXT);
+            $pdf->sumLine('Nettosumme dieses Aufmaßes', self::money($net));
+            $pdf->paragraph('Bewertet zu den Einzelpreisen der Auftragsgrundlage; zuzüglich gesetzlicher Umsatzsteuer.', $pdf->fontSize() - .5, false, self::MUTED_TEXT);
         }
         return $pdf->output();
     }
@@ -407,11 +404,11 @@ final class PdfSampleDocument
             ['label' => 'Pos.', 'width' => 38], ['label' => 'Leistung', 'width' => 152, 'wrap' => 1], ['label' => 'Einh.', 'width' => 30],
             ['label' => 'Vereinbart', 'width' => 52, 'align' => 'right'], ['label' => 'Aufgem.', 'width' => 52, 'align' => 'right'],
             ['label' => 'Rest', 'width' => 42, 'align' => 'right'], ['label' => 'Mehr', 'width' => 37, 'align' => 'right'],
-            ['label' => 'EP', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag', 'width' => 52, 'align' => 'right'],
+            ['label' => 'EP netto', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag netto', 'width' => 52, 'align' => 'right'],
         ], $rows);
         $within = $measured - $overrun;
         $pdf->section('Zusammenfassung', 80);
-        $pdf->table([['label' => 'Wert', 'width' => 400, 'wrap' => 1], ['label' => 'Netto', 'width' => 105, 'align' => 'right']], [
+        $pdf->table([['label' => 'Wert', 'width' => 400, 'wrap' => 1], ['label' => 'Betrag netto', 'width' => 105, 'align' => 'right']], [
             ['cells' => ['Vertragswert (Normalpositionen)', self::money($contract)]],
             ['cells' => ['davon ausgeführt (innerhalb der vereinbarten Mengen)', self::money($within)]],
             ['cells' => ['davon noch offen', self::money($contract - $within)], 'muted' => true],
@@ -431,10 +428,12 @@ final class PdfSampleDocument
     {
         $pdf = new LetterheadPdf($settings, 'MUSTER', 'work_report', $template);
         $pdf->sectionTopSpacing(8);
-        $pdf->begin('Rapport – Leistungsnachweis', 'Nr. RP-2026-0233', $recipient, [
-            ['Rapportnummer', 'RP-2026-0233'], ['Eingereicht am', date('d.m.Y')], ['Kundennummer', 'K-10042'],
-            ['Auftrag', 'AU-2026-0031 · Elektroinstallation'], ['Objekt', self::OBJECT], ['Einsatzort', 'Gruppenraum 1.04'], ['Ansprechpartner', 'Herr Max Beispiel'],
+        // Wie der echte Rapport (Phase 5.7.4): Nummern im Informationsblock, Auftragsbezeichnung als Projektüberschrift,
+        // Objekt, Einsatzort und Ansprechpartner kompakt im Inhalt.
+        $pdf->begin('Rapport – Leistungsnachweis', self::PROJECT, $recipient, [
+            ['Rapportnummer', 'RP-2026-0233'], ['Eingereicht am', date('d.m.Y')], ['Kundennummer', 'K-10042'], ['Auftrag', 'AU-2026-0031'],
         ]);
+        $pdf->facts([['Objekt', self::OBJECT], ['Einsatzort', 'Gruppenraum 1.04'], ['Ansprechpartner', 'Herr Max Beispiel']]);
         $pdf->section('Ausgeführte Arbeiten');
         $pdf->paragraph('Zusätzliche Steckdosenstromkreise im Gruppenraum 1.04 nach Nutzerwunsch hergestellt: Schlitze gestemmt, Leitungen verlegt, Unterputzdosen gesetzt und an die Unterverteilung UV-EG angeschlossen. Anschließend Messung und Funktionsprüfung.');
         $pdf->section('Arbeitsstunden');
@@ -454,7 +453,11 @@ final class PdfSampleDocument
             ['cells' => ['6', 'Stk', 'Steckdose 2-fach, reinweiß, mit erhöhtem Berührungsschutz']],
             ['cells' => ['2', 'Stk', 'LS-Schalter B16, 1-polig']],
         ]);
-        $pdf->confirmationBlock(['Die aufgeführten Arbeiten, Stunden und Materialien werden bestätigt.'], []);
+        // Bestätigter Stand mit Name, Zeitpunkt, Art und Prüfsumme der eingereichten Nachweisdaten (Beispielwert).
+        $pdf->confirmationBlock(['Die aufgeführten Arbeiten, Stunden und Materialien werden bestätigt.'], [
+            'name' => 'Max Beispiel', 'date' => date('d.m.Y') . ' 16:40 Uhr', 'note' => 'Digital vor Ort unterschrieben.',
+            'checksum' => hash('sha256', 'Musterdokument'), 'checksumLabel' => 'Prüfsumme der eingereichten Nachweisdaten zu Rapport RP-2026-0233 (SHA-256)',
+        ]);
         return $pdf->output();
     }
 
