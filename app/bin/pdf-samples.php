@@ -9,7 +9,7 @@ declare(strict_types=1);
  * Jede Dokumentart entsteht mit denselben Daten in beiden Vorlagen (Dateinamen enden auf _Klassisch bzw.
  * _Kompakt), dazu Varianten für Logo (breit, hoch, transparentes PNG, ohne), Schrift (Noto Sans,
  * Helvetica), Schriftgröße, lange Anschrift und Graustufen. 0x: Einstellungsvorschau (Musterdaten),
- * 1x–3x: echte Dokumentdienste mit dem Testdatenbestand, 4x: Varianten.
+ * 1x–3x: echte Dokumentdienste mit dem Testdatenbestand (25–29: Leistungsaufstellungen, Phase 5.7.2), 4x: Varianten.
  *
  * Arbeitet ausschließlich in einer temporären, isolierten Datenbank mit erfundenen Testdaten (gemeinsamer
  * Praxisfall der Tests). Die Produktionsdatenbank, Dokumenteinstellungen und Archive werden weder gelesen
@@ -33,6 +33,7 @@ use App\Application\OfferPdfService;
 use App\Application\PdfSampleDocument;
 use App\Application\PdfTemplates;
 use App\Application\PurchaseOrderPdfService;
+use App\Application\ServiceStatementPdfService;
 use App\Application\WorkReportPdfService;
 use App\Domain\Calculation\PriceCalculator;
 use App\Domain\Offer\OfferCalculator;
@@ -119,6 +120,46 @@ final class PdfSamples extends TestCase
                 $this->sample("22_Gesamtaufmass_bewertet_{$label}", fn (): string => $measurementPdf->orderSummary($env['orderId'], $env['office'], true, ['layout' => $template, 'signatures' => true])['pdf']);
                 $this->sample("23_Gesamtaufmass_ohne-Preise_{$label}", fn (): string => $measurementPdf->orderSummary($env['orderId'], $env['office'], false, ['layout' => $template])['pdf']);
                 $this->sample("24_Rapport_{$label}", fn (): string => $workReportPdf->render($env['reports']->detail((string) $report['id'], $env['office']), null, null, $template));
+            }
+
+            // 2b. Leistungsaufstellungen (Phase 5.7.2) aus dem Praxisfall über BillingService und denselben Renderer wie
+            // im Betrieb: Teilrechnung AM2 + AM3 (2.419,14 €), Abschlag 1.000 €, Schlussrechnung (Gesamt- und Restleistung).
+            try {
+                $this->recognize($env, ['1.03', '2.01']);
+                $this->complete($env, [['1.04', '60'], ['2.04', '20']], '2026-12-20');
+                $statements = new ServiceStatementPdfService($env['billing'], $repository, $archive);
+                $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+                $root = static function (string $date) use ($view): string {
+                    foreach ($view['measurements'] as $entry) {
+                        if (($entry['date'] ?? '') === $date) {
+                            return (string) $entry['id'];
+                        }
+                    }
+                    throw new \RuntimeException('Aufmaß nicht gefunden: ' . $date);
+                };
+                $book = function (array $draft, string $number) use ($env): void {
+                    $prepared = $env['billing']->prepare($draft['id'], ['version' => $draft['version'], 'confirm' => true], $env['office']);
+                    $env['billing']->book($draft['id'], ['version' => $prepared['version'], 'externalNumber' => $number, 'externalDate' => '2026-12-22',
+                        'externalNetTotal' => $prepared['preparedNetTotal'], 'confirm' => true], null, $env['office']);
+                };
+                $partial = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'kind' => 'partial',
+                    'items' => [...$this->items($view, $root('2026-12-17')), ...$this->items($view, $root('2026-12-20'))]], $env['office']);
+                $book($partial, 'RE-2026-0398');
+                $progress = $env['billing']->createDraft(['orderId' => $env['orderId'], 'kind' => 'progress', 'amount' => '1000'], $env['office']);
+                $book($progress, 'RE-2026-0412');
+                $final = $env['billing']->createDraft(['orderId' => $env['orderId'], 'kind' => 'final'], $env['office']);
+                $finalPrepared = $env['billing']->prepare($final['id'], ['version' => $final['version'], 'confirm' => true], $env['office']);
+                foreach (PdfTemplates::LABELS as $template => $label) {
+                    $this->sample("25_Leistungsaufstellung_Teilrechnung_{$label}", fn (): string => $statements->pdf($partial['id'], $env['office'], null, $template)['pdf']);
+                    $this->sample("26_Leistungsaufstellung_Abschlag_{$label}", fn (): string => $statements->pdf($progress['id'], $env['office'], null, $template)['pdf']);
+                    $this->sample("27_Leistungsaufstellung_Schluss_Gesamtleistung_{$label}", fn (): string => $statements->pdf($final['id'], $env['office'], 'total', $template)['pdf']);
+                    $this->sample("28_Leistungsaufstellung_Schluss_Restleistung_{$label}", fn (): string => $statements->pdf($final['id'], $env['office'], 'remaining', $template)['pdf']);
+                }
+                $this->sample('29_Leistungsaufstellung_mit-Rechnungsangaben_Kompakt', fn (): string => $statements->pdf($partial['id'], $env['office'], null, PdfTemplates::COMPACT, true)['pdf']);
+                $text = $statements->text($final['id'], $env['office']);
+                echo "Rechnungstext-Vorschlag (Schlussrechnung " . $finalPrepared['number'] . "):\n" . $text['title'] . "\n\n" . $text['description'] . "\n\nBetrag netto: " . $text['amount'] . ' (' . $text['amountPlain'] . ")\n\n";
+            } catch (Throwable $exception) {
+                $this->failed[] = 'Leistungsaufstellungen: ' . $exception->getMessage() . ' (' . basename($exception->getFile()) . ':' . $exception->getLine() . ')';
             }
 
             // 3. Tagesbericht und Bestellung (synthetische Datenstände).

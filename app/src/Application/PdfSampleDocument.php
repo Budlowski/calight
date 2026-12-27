@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Application;
 
+use App\Domain\Billing\ServiceStatement;
 use App\Support\Uuid;
+use Brick\Math\BigDecimal;
 
 /**
  * Musterdokumente für die Vorschau der PDF-Vorlagen (Einstellungen) und die Prüfausgabe auf dem Server.
@@ -26,6 +28,8 @@ final class PdfSampleDocument
         'measurement_priced' => 'Aufmaß (bewertet)',
         'measurement_summary' => 'Gesamtaufmaß (bewertet)',
         'work_report' => 'Rapport',
+        'service_statement' => 'Leistungsaufstellung (Teilrechnung)',
+        'service_statement_final' => 'Leistungsaufstellung (Schlussrechnung)',
     ];
 
     private const RECIPIENT = ['Musterbau Projektgesellschaft mbH', 'z. Hd. Frau Erika Mustermann', 'Beispielstraße 12', '12345 Musterstadt'];
@@ -89,8 +93,68 @@ final class PdfSampleDocument
             'measurement_priced' => self::measurement($settings, $template, $recipient, true),
             'measurement_summary' => self::summary($settings, $template, $recipient),
             'work_report' => self::workReport($settings, $template, $recipient),
+            'service_statement' => ServiceStatementPdfService::document(ServiceStatement::build(self::statementSource($recipient, false)), $settings, 'MUSTER', $template),
+            'service_statement_final' => ServiceStatementPdfService::document(ServiceStatement::build(self::statementSource($recipient, true)), $settings, 'MUSTER', $template),
             default => self::offer(self::offers($offers), $template, $recipient, false),
         };
+    }
+
+    /**
+     * Erfundene Datengrundlage einer Leistungsaufstellung im Format von BillingService::statementSource;
+     * Gliederung, Summen und Rechnungstext entstehen wie im Betrieb über ServiceStatement.
+     *
+     * @param list<string> $recipient
+     * @return array<string,mixed>
+     */
+    private static function statementSource(array $recipient, bool $final): array
+    {
+        $order = 'AU202612001';
+        $long = 'Leitung im Rohbau in vorhandenen Schlitzen und auf Putz verlegen, einschließlich Befestigungsmaterial. Abrechnung nach Aufmaß.';
+        $position = static fn (string $number, string $text, string $title, int $order, string $quantity, string $unit, string $price, array $measurements, string $longText = '', ?string $decision = null): array => [
+            'kind' => 'position', 'description' => $text, 'quantity' => $quantity, 'unit' => $unit, 'unitPrice' => $price,
+            'total' => (string) BigDecimal::of($quantity)->multipliedBy($price)->toScale(2, \Brick\Math\RoundingMode::HalfUp), 'reportId' => null,
+            'sourceKey' => 'order:muster', 'sourceLabel' => 'Auftragsgrundlage · Angebot AG202611004',
+            'position' => ['key' => 'order:muster:' . $number, 'number' => $number, 'shortText' => $text, 'longText' => $longText, 'titles' => [$title], 'lvOrder' => $order,
+                'basis' => 'measured', 'decision' => $decision, 'decisionId' => $decision !== null ? 'd-' . $number : null, 'measurements' => $measurements],
+        ];
+        $first = [
+            $position('1.02', 'Installationsschlitze im Mauerwerk', '1 Vorarbeiten und Schlitze', 2, '50.000', 'm', '9.65', ['AM202612001']),
+            $position('2.01', 'NYM-J 3×1,5 mm²', '2 Leitungen', 5, '300.000', 'm', '3.29', ['AM202612001'], $long),
+        ];
+        $lines = [
+            $position('1.02', 'Installationsschlitze im Mauerwerk', '1 Vorarbeiten und Schlitze', 2, '50.000', 'm', '9.65', ['AM202612002']),
+            $position('1.03', 'Unterputzdosen bohren und setzen', '1 Vorarbeiten und Schlitze', 3, '54.000', 'Stk', '16.82', ['AM202612001', 'AM202612002']),
+            $position('1.03', 'Unterputzdosen bohren und setzen', '1 Vorarbeiten und Schlitze', 3, '18.000', 'Stk', '16.82', ['AM202612002'], '', 'Mehrmenge (anerkannt)'),
+            $position('2.01', 'NYM-J 3×1,5 mm²', '2 Leitungen', 5, '50.000', 'm', '3.29', ['AM202612002'], $long, 'Mehrmenge (anerkannt)'),
+            $position('2.03', 'NYM-J 3×2,5 mm²', '2 Leitungen', 7, '140.000', 'm', '3.88', ['AM202612002'], $long),
+            ['kind' => 'work_report_item', 'description' => 'Arbeitszeit Monteur', 'quantity' => '5.000', 'unit' => 'h', 'unitPrice' => '60.00', 'total' => '300.00', 'reportId' => 'rp', 'sourceKey' => null, 'sourceLabel' => '', 'position' => null],
+            ['kind' => 'work_report_item', 'description' => 'Zusätzliche Schalterdosen', 'quantity' => '10.000', 'unit' => 'Stk', 'unitPrice' => '5.00', 'total' => '50.00', 'reportId' => 'rp', 'sourceKey' => null, 'sourceLabel' => '', 'position' => null],
+        ];
+        $sum = static fn (array $rows): BigDecimal => array_reduce($rows, static fn (BigDecimal $carry, array $line): BigDecimal => $carry->plus($line['total']), BigDecimal::zero());
+        $services = $sum($lines);
+        $previous = $sum($first);
+        if ($final) {
+            $lines[] = ['kind' => 'progress_deduction', 'description' => 'Abschlagsrechnung RE-2026-0412 vom 12.12.2026', 'quantity' => null, 'unit' => '', 'unitPrice' => null,
+                'total' => '-1000.00', 'reportId' => null, 'sourceKey' => null, 'sourceLabel' => '', 'position' => null];
+        }
+        return [
+            'billing' => ['id' => 'muster', 'number' => $final ? 'ABR202612004' : 'ABR202612003', 'kind' => $final ? 'final' : 'partial', 'kindLabel' => $final ? 'Schlussrechnung' : 'Teilrechnung',
+                'status' => 'prepared', 'cancelled' => false, 'title' => 'Elektro-Rohinstallation Kindertagesstätte', 'periodFrom' => '2026-12-01', 'periodTo' => '2026-12-22',
+                'preparedAt' => date('Y-m-d') . 'T08:00:00Z', 'createdAt' => null, 'externalNumber' => null, 'externalDate' => null, 'externalNetTotal' => null,
+                'preparedNetTotal' => null, 'hasDifference' => false, 'difference' => '0.00', 'differenceKindLabel' => null],
+            'recipient' => ['name' => $recipient[0], 'number' => 'K-1042', 'addressLines' => array_slice($recipient, 1)],
+            'order' => ['number' => $order, 'title' => self::PROJECT, 'customerNumber' => 'K-1042', 'projectNumber' => 'OBJ-0042', 'projectName' => 'Kindertagesstätte Sonnenwiese', 'site' => self::SITE],
+            'lines' => $lines,
+            'previous' => $final ? [['id' => 'tr', 'label' => 'Teilrechnung RE-2026-0398', 'number' => 'ABR202612002', 'date' => '2026-12-11', 'lines' => $first]] : [],
+            'reports' => ['rp' => ['number' => 'RP202612002', 'from' => '2026-12-21', 'to' => '2026-12-21', 'description' => 'Zusätzliche Schalterdosen im Gruppenraum']],
+            'measurements' => [
+                ['number' => 'AM202612001', 'date' => '2026-12-10', 'title' => 'Teilaufmaß Erdgeschoss'],
+                ['number' => 'AM202612002', 'date' => '2026-12-17', 'title' => 'Teilaufmaß Obergeschoss'],
+            ],
+            'final' => $final ? ['summary' => ['previousPerformance' => (string) $previous->toScale(2), 'currentServices' => (string) $services->toScale(2),
+                'remaining' => (string) $services->minus('1000')->toScale(2), 'preparedPerformance' => '0.00']] : null,
+            'conflicts' => 0,
+        ];
     }
 
     private static function offers(?OfferPdfService $offers): OfferPdfService
