@@ -88,7 +88,7 @@ Eine vollständige Normkonformität wird nicht behauptet. Ein Probedruck in 100 
 
 ### Einstellungen und Export
 
-- Unter **Einstellungen → PDF-Vorlagen** wird je Dokumentart die Standardvorlage gewählt (gespeichert in `document_settings` unter `pdfTemplates`, keine Migration). Voreinstellung: Angebot, Nachtrag, Bestellung → Klassisch; Aufmaßnachweis, bewertetes Aufmaß, Gesamtaufmaß, Rapport, Tagesbericht, Stundennachweis → Kompakt. Auftragsbestätigung, Leistungsaufstellung und Rechnung sind vorgemerkt und erscheinen erst mit ihrer Funktion.
+- Unter **Einstellungen → PDF-Vorlagen** wird je Dokumentart die Standardvorlage gewählt (gespeichert in `document_settings` unter `pdfTemplates`, keine Migration). Voreinstellung: Angebot, Nachtrag, Bestellung → Klassisch; Aufmaßnachweis, bewertetes Aufmaß, Gesamtaufmaß, Rapport, Tagesbericht, Stundennachweis → Kompakt. Leistungsaufstellung (Phase 5.7.2) → Kompakt; sie erscheint nur bei aktivem Abrechnungsmodul. Auftragsbestätigung und Rechnung sind vorgemerkt und erscheinen erst mit ihrer Funktion.
 - Die Vorschau mit Beispieldaten (`/api/settings/pdf-preview?kind=…&layout=classic|compact`) bietet Angebot, mehrseitiges Angebot, Aufmaßnachweis, bewertetes Aufmaß, Gesamtaufmaß und Rapport mit jeweils dokumenttypischem Aufbau (z. B. Aufmaße ohne Anrede und ohne Zahlungsbedingungen) und denselben Daten in beiden Vorlagen. Sie verwendet erfundene Empfänger- und Projektdaten mit den gespeicherten Firmenangaben und ist als „MUSTER“ gekennzeichnet.
 - PDF-Schaltflächen sind geteilt: Ein Klick verwendet die Standardvorlage; das Menü „Einmalig als“ bietet Klassisch oder Kompakt, ohne die Einstellung zu ändern. Technisch hängt es `?layout=classic|compact` an.
 
@@ -112,3 +112,11 @@ Die Musterdokumente werden mit einer isolierten Testdatenbank und fiktiven Daten
 - `2x`: Aufmaßnachweis, bewertetes Aufmaß, Gesamtaufmaß (bewertet und ohne Preise), Rapport;
 - `3x`: Tagesbericht, Bestellung;
 - `4x`: Varianten (transparentes PNG-Logo, hohes Logo, ohne Logo mit langem bzw. kurzem Namen, Helvetica, 10 pt, Graustufen, lange Anschrift).
+
+### Leistungsaufstellung (5.7.2)
+
+- Dokumentart `service_statement` (Standard Kompakt, Fußzeile Unternehmen und Kontakt), Renderer `ServiceStatementPdfService` auf `LetterheadPdf`; Inhalt aus dem Modell `Domain\Billing\ServiceStatement` (fachlich: `BILLING_MEASUREMENT_CONCEPT.md` 26.2.1).
+- Archiv: `generated_documents` mit `document_type = 'billing'` (Migration 0080, Neuaufbau nur der Archivtabelle mit erweiterter Prüfbedingung; Bestand unverändert kopiert). Ablage unter `billing-statements/<Abrechnung>/`. Die Systembereinigung „Abrechnungen“ entfernt diese Einträge mit.
+- Dateiname nach der Dateinamenvorlage: `{DOKUMENTTYP}` = „Leistungsaufstellung“ (Schlussrechnung: „…_Gesamtleistung“ bzw. „…_Restleistung“), `{DOKUMENTNUMMER}` = ABR-Nummer, Datum = Vorbereitung.
+- Mustervorschau in den Einstellungen: „Leistungsaufstellung (Teilrechnung)“ und „(Schlussrechnung)“ mit erfundenen Daten über dasselbe Modell und denselben Renderer.
+- `bin/pdf-samples.php`: 25–29 aus dem Praxisfall (Teilrechnung AM2 + AM3, Abschlag, Schlussrechnung als Gesamt- und Restleistung, Ausgabe mit Rechnungsnummer); das Skript gibt zusätzlich den Rechnungstext-Vorschlag aus.

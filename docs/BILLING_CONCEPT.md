@@ -978,7 +978,7 @@ PHP-Tests werden vom Projektinhaber auf OMV ausgeführt. Je Teilphase sind neue 
 | E14 | Freigebende Korrekturen nach kaufmännischem Abschluss nur nach Wiedereröffnung oder mit atomarer gleichzeitiger Ersatzrechnung | 5.3 |
 | E15 | Nachträge an kaufmännisch abgeschlossenen Aufträgen gesperrt (Anlage, Revision, Abgabe, Annahme) | 5.1 |
 | E16 | „Abrechnungen“ unter Auftragsabwicklung; keine Gruppe „Kaufmännisch“ | 5.2 |
-| E17 | Leistungsnachweis mit Anlagenverzeichnis; einzelne PDFs, optional ZIP-Download; keine zusätzliche Abhängigkeit | 5.7 |
+| E17 | Leistungsnachweis mit Anlagenverzeichnis; einzelne PDFs, optional ZIP-Download; keine zusätzliche Abhängigkeit. Umgesetzt in 5.7.2 als Leistungsaufstellung mit Nachweisverzeichnis, ohne ZIP (`BILLING_MEASUREMENT_CONCEPT.md` 26.2.1) | 5.7 |
 | E18 | Verrechnungssätze für Regieleistungen später; eigener offener Roadmap-Punkt | später |
 
 Ergänzend korrigiert (20.12.2026): Vorzeichen- und Grenzregeln aller Belegarten inklusive Auftraggebergutschrift (8.4, 9.1, 9.3), Leistungsarten ohne Doppelzählung (8.1), Trennung mengenmäßig offener Leistung und finanziell abrechenbarer Beträge bei Abschlägen (8.2, 8.4a), Darstellung unbekannter Beträge (8.3), kein Spiegelwert `orders.billing_state` (6.2, 16).

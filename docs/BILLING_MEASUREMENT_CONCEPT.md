@@ -1310,7 +1310,7 @@ Das Ergebnis der Prüfung:
   - Optimiert wurde nichts, da lokal keine Messung möglich ist.
   - Schreibgeschützte Messung auf OMV: `php bin/billing-performance-check.php` (öffnet die Datenbank mit OPEN_READONLY; gibt Datenumfang, Laufzeit und ab PHP 8.5 die Zahl der SQL-Anweisungen je Auftrag aus).
 
-## 26. Entscheidungen für Phase 5.7 (5.7.1 umgesetzt, 5.7.2–5.7.4 nur dokumentiert)
+## 26. Entscheidungen für Phase 5.7 (5.7.1 und 5.7.2 umgesetzt, 5.7.3–5.7.4 nur dokumentiert)
 
 ### 26.1 (5.7.1) Gemeinsame PDF-Seitenvorlagen
 **Umgesetzt.** Technik, Geometrie, geprüfte Normangaben und Archivregeln: [`pdf-templates.md`](pdf-templates.md).
@@ -1352,6 +1352,59 @@ Der Standardablauf bleibt die externe Rechnung (z. B. Lexware Office: Rechnung, 
 - mit nachvollziehbarer Archivierung.
 
 Sämtliche Einzelpositionen müssen in Lexware nicht doppelt erfasst werden. Die Inhalte aus 25.9 gelten weiter.
+
+#### 26.2.1 Umsetzung (Phase 5.7.2)
+**Arbeitsablauf:** Abrechnung zusammenstellen → vorbereiten → Leistungsaufstellung herunterladen → Rechnungstext kopieren → Rechnung im Rechnungsprogramm erstellen und die PDF als Anlage beifügen → Rechnungsnummer, Datum und Betrag wie bisher mit „Rechnung erfassen“ in Calight eintragen. Keine Lexware-API, keine eigene Rechnung, keine Umsatzsteuer- oder Zahlungsangaben in der Anlage.
+
+**Architektur (vorbereitet für 5.7.3):**
+
+| Baustein | Aufgabe |
+|---|---|
+| `BillingService::statementSource` | Datengrundlage: gespeicherte Abrechnungszeilen mit Herkunft (`PositionBillingService::origin`: Nummer, Kurz-/Langtext, Titelpfad, LV-Reihenfolge, Preisgrundlage, Aufmaße), Rapporte, Empfänger-Snapshot, Auftrag/Objekt/Ausführungsort, bei Schlussrechnungen `finalView` und die Zeilen der früheren wirksamen Rechnungen. Rechteprüfung wie `detail` (`billing.read` + `commercial.read`). |
+| `Domain\Billing\ServiceStatement` | Reines Dokumentmodell ohne Datenbank: Gliederung, Zusammenfassung, Nachweise, Rechnungstext. Addiert nur gespeicherte Zeilenbeträge bzw. übernimmt die Werte aus `finalView`; keine eigene Abrechnungslogik. |
+| `ServiceStatementPdfService` | Ausgabe mit `LetterheadPdf` (Dokumentart `service_statement`, Standard „Kompakt“), Archivierung über `DocumentArchive`, Dateiname nach der Dateinamenvorlage, Rechnungstext. |
+
+Eine spätere eigene Rechnung (5.7.3) kann dasselbe Modell verwenden und um Rechnungsnummer, Steuer und Zahlungsangaben ergänzen.
+
+**Verfügbarkeit:** für in Calight vorbereitete Rechnung, Teilrechnung, Abschlags- und Schlussrechnung eines Auftrags (`BillingService::statementBlocker`). Nacherfasste Belege haben keine Einzelpositionen und erhalten keine Leistungsaufstellung; Korrekturen, Storni und Ausbuchungen sind keine Rechnungsanlagen.
+
+**Darstellung:**
+- Kopf: Empfänger (Snapshot beim Vorbereiten), Abrechnungsnummer (ABR), Datum (Vorbereitung), Abrechnungsart, Auftrag, Kundennummer, Leistungszeitraum, Objekt, Ausführungsort; die externe Rechnungsnummer nur, wenn sie bei der Ausgabe bereits erfasst ist. Leere Angaben entfallen.
+- Je Leistungsgrundlage (Auftragsgrundlage, je Nachtrag) ein Abschnitt in LV-Reihenfolge mit Titeln, ursprünglichen Positionsnummern und Titelsummen; Kurztext fett, Langtext zurückhaltend darunter (5.7.1.2).
+- Gleiche Position mit gleicher Preisgrundlage, gleichem Einzelpreis und gleicher Mengenentscheidung wird über mehrere Aufmaße zusammengefasst; anerkannte Mehrmengen (eigene Preisgrundlage) und abweichende Preise bleiben eigene Zeilen mit Hinweis („Mehrmenge (anerkannt)“, „Abrechnung nach Vertragsmenge“).
+- Die Aufmaßnummern stehen einmal je Abschnitt („Mengen nach Aufmaßen …“) und im Nachweisverzeichnis, nicht in jeder Zeile.
+- Rapporte: je Rapport ein Abschnitt mit Nummer, Leistungsdatum bzw. -zeitraum und Beschreibung. Freie Positionen und Pauschalen: „Weitere Leistungen“.
+- Nachlässe je Grundlage (`amount_correction`) stehen in der Zusammenfassung. Nicht berechnete Mengen (Verzicht) erscheinen nicht.
+- Keine internen Werte: nur Verkaufspreise aus den Abrechnungszeilen; keine Kosten, Deckungsbeiträge, Bemerkungen, Prognosen oder Statusangaben.
+
+**Abrechnungsarten:**
+- *Rechnung, Teilrechnung:* genau die Zeilen dieser Abrechnung; Summe der Leistungen netto.
+- *Abschlagsrechnung:* der erfasste Abschlag als eine Zeile mit Auftragsbezug; keine Prozente, Mengen oder Leistungsstände.
+- *Schlussrechnung:* zwei Varianten, Standard **Gesamtleistungsaufstellung** (prüfbare Schlussrechnung im Sinne der Praxis: Gesamtleistung mit Abzug des bereits Abgerechneten). Die **Restleistungsaufstellung** ist im Menü der PDF-Schaltfläche erreichbar.
+
+| Gesamtleistungsaufstellung | Restleistungsaufstellung |
+|---|---|
+| Leistungen aller früheren wirksamen (nicht stornierten) Rechnungen und dieser Rechnung, zusammengeführt im LV | nur die Leistungen dieser Rechnung, mit Hinweis auf den früher abgerechneten Betrag |
+| Gesamtleistung netto → Bereits abgerechnet → Leistungen dieser Rechnung → verrechnete Abschläge (Beleg, Datum) → Verbleibender Rechnungsbetrag | Leistungen dieser Rechnung → verrechnete Abschläge → Verbleibender Rechnungsbetrag |
+
+- Die Werte stammen aus `finalView` (bereits abgerechnet = `billedPerformanceNetTotal`, also mit wirksamen Korrekturen; Abschläge aus den Verrechnungszeilen, je Abschlag genau einmal). Weichen die Zeilen der früheren Rechnungen davon ab (Korrekturen, Gutschriften, nacherfasste Beträge ohne Einzelaufstellung, nachträgliche Zuordnungen), steht der Unterschied als eigene Zeile „Korrekturen und Beträge ohne Einzelaufstellung“ – nichts verschwindet stillschweigend.
+- Nicht ausgeführte LV-Positionen erscheinen nie: Grundlage sind ausschließlich abgerechnete Zeilen, nicht das LV.
+- Nullzeilen entfallen (z. B. „Bereits abgerechnet“ ohne frühere Rechnung); der verbleibende Rechnungsbetrag erscheint immer, auch mit 0,00 €.
+
+**Status und Archiv:**
+- Entwurf: Vorschau mit Wasserzeichen „ENTWURF“, nie archiviert; bei ungeklärten Aufmaßzuordnungen mit Hinweis, dass die Vorschau keine vollständige Aufstellung ist (Vorbereiten bleibt gesperrt).
+- Vorbereitet bzw. Rechnung erfasst: Beim ersten Abruf wird die Standardausgabe erzeugt und in `generated_documents` archiviert (`document_type = 'billing'`, Migration 0080). Prüfwert: Abrechnung, ABR-Nummer, Vorbereitungszeitpunkt, Variante – ohne Vorlage und Status. Spätere Änderungen an Stammdaten, Preisen, Texten, Logo, Vorlagen, Auftrag oder späteren Leistungen ändern das Original nicht; Erfassen der Rechnung erzeugt keine neue Datei. Gesamt- und Restleistungsaufstellung sind je ein Original.
+- Zusätzliche, nicht archivierte Ausgaben: einmalige Vorlage („Klassisch“/„Kompakt“) und „Mit Rechnungsnummer“ (nach dem Erfassen; mit Hinweis auf eine Abweichung des erfassten Betrags).
+- Verworfen bzw. storniert: Das archivierte Original bleibt abrufbar; ohne Original nur eine als „VERWORFEN“ bzw. „STORNIERT“ gekennzeichnete, nicht archivierte Ausgabe.
+- **Abweichender Rechnungsbetrag:** Die Anlage bleibt beim vorbereiteten Betrag. Die Abweichung wird wie bisher beim Erfassen eingeordnet (Differenzlogik, `difference_kind`) und erscheint in der Abrechnung sowie in der Ausgabe „Mit Rechnungsnummer“.
+
+**Rechnungstext:** Schaltfläche „Rechnungstext“ ab „Vorbereitet“ (nicht bei stornierten Rechnungen). Der Dialog schlägt Bezeichnung (Titel der Abrechnung), Beschreibung und Nettobetrag vor – je Abrechnungsart formuliert, aus den vorhandenen Daten (Auftrag, Objekt, Hauptgliederung, Nachträge, Rapportnummern, Leistungszeitraum, früher Abgerechnetes, verrechnete Abschläge, ABR-Anlage). Die Felder sind vor dem Kopieren änderbar (nicht gespeichert, keine neuen Felder) und einzeln kopierbar; der Betrag ohne Währungszeichen und Tausendertrennzeichen („3334,20“). Ein Hinweis stellt klar, dass eine zusammengefasste Rechnungsposition eine Arbeitshilfe ist.
+
+**Bedienung:** In der Abrechnungsansicht neben „Rechnung erfassen“: geteilte PDF-Schaltfläche „Leistungsaufstellung“ (im Entwurf „(Vorschau)“) mit Menü für Restleistung, „Mit Rechnungsnummer“ und einmalige Vorlage; dazu „Rechnungstext“. Kein neuer Menüpunkt. Aufmaß- und Rapport-PDFs bleiben unter „Leistungsnachweise“ erreichbar.
+
+**Bewusst nicht umgesetzt:**
+- Gemeinsamer Download der Nachweise (ZIP oder zusammengeführtes PDF): `SimplePdf` kann keine PDFs zusammenführen; ein ZIP bräuchte `ZipArchive` im Image und eine eigene Archivierungsfrage. Die Leistungsaufstellung enthält stattdessen ein Nachweisverzeichnis; die Einzel-PDFs bleiben je Nachweis abrufbar [E17].
+- Einzelzeilen nachträglich zugeordneter Leistungen früherer, nacherfasster Rechnungen erscheinen in der Gesamtleistungsaufstellung nur als Betrag (siehe oben), nicht positionsgenau.
 
 ### 26.3 (5.7.3) Optionale einfache Rechnungserstellung
 - **Aktivierung:** für Anwender ohne externe Rechnungssoftware; über die Einstellungen, standardmäßig deaktiviert.
