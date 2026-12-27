@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit;
 
 use App\Application\InvoicePdf;
+use App\Application\InvoiceService;
 use App\Application\PdfSampleDocument;
 use App\Application\PdfTemplates;
 use App\Domain\Billing\InvoiceDocument;
@@ -84,7 +85,7 @@ final class InvoiceDocumentTest extends TestCase
                 $this->assertTrue(str_starts_with($pdf, '%PDF-'), 'PDF erzeugt.');
                 // Kopf und Fuß werden für Rechnungen unabhängig von „ausblenden“ gezeigt (Steuernummer, Bank).
                 $this->assertTrue(str_contains($pdf, 'St.-Nr. 12/345/67890'), 'Steuernummer im Fuß (' . $template . ').');
-                $this->assertTrue(str_contains($pdf, 'DE02120300000000202051'), 'Bankverbindung.');
+                $this->assertTrue(str_contains($pdf, 'DE02 1203 0000 0000 2020 51'), 'Bankverbindung, IBAN in Vierergruppen.');
                 $this->assertTrue(str_contains($pdf, $data['number']), 'Rechnungsnummer.');
             }
             $small = PdfSampleDocument::invoiceData(self::COMPANY, $template, ['Musterkunde GmbH', 'Kundenweg 2', '54321 Kundenstadt'], false, 'small_business', '0');
@@ -92,5 +93,58 @@ final class InvoiceDocumentTest extends TestCase
             $correction = InvoicePdf::document(PdfSampleDocument::correctionData(self::COMPANY, $template, ['Musterkunde GmbH', 'Kundenweg 2', '54321 Kundenstadt']), self::COMPANY);
             $this->assertTrue(!str_contains($correction, 'Gutschrift'), 'Korrekturbeleg ohne „Gutschrift“.');
         }
+    }
+
+    /** Phase 5.7.3.1: festgeschriebene Steuer früherer Belege wird exakt abgesetzt, nicht neu gerechnet. */
+    public function testFrozenTaxOfEarlierDocumentsIsDeductedExactly(): void
+    {
+        // Eigene Rechnung 100,03 (19,01) mit Korrektur −50,01 (−9,50): wirksam 50,02 netto mit 9,51 Steuer;
+        // neu gerechnet wären es 9,50. Abgesetzt wird der festgeschriebene Betrag.
+        $closing = InvoiceDocument::closing('final', 'standard', '19', '1000.00', [], [['label' => 'Abschlag', 'net' => '50.02', 'tax' => '9.51']]);
+        $this->assertSame(['-50.02', '-9.51', '-59.53'], [$closing['rows'][1]['net'], $closing['rows'][1]['tax'], $closing['rows'][1]['gross']]);
+        $this->assertSame(['949.98', '180.49', '1130.47'], [$closing['net'], $closing['tax'], $closing['gross']]);
+        $computed = InvoiceDocument::closing('final', 'standard', '19', '1000.00', [], [['label' => 'Abschlag', 'net' => '50.02', 'tax' => null]]);
+        $this->assertSame('180.50', $computed['tax'], 'Ohne Festschreibung: Netto × Satz.');
+        $exempt = InvoiceDocument::closing('final', 'small_business', '0', '1000.00', [], [['label' => 'Abschlag', 'net' => '50.02', 'tax' => '9.51']]);
+        $this->assertSame('0.00', $exempt['tax'], 'Ohne Steuerausweis wird keine Steuer abgesetzt.');
+    }
+
+    public function testCompactTotalsAndIban(): void
+    {
+        $this->assertSame(false, InvoiceDocument::hasSettlement(InvoiceDocument::closing('invoice', 'standard', '19', '100.00')));
+        $this->assertSame(false, InvoiceDocument::hasSettlement(InvoiceDocument::closing('final', 'standard', '19', '100.00')), 'Schlussrechnung ohne Abzüge: kompakter Block.');
+        $this->assertSame(true, InvoiceDocument::hasSettlement(InvoiceDocument::closing('final', 'standard', '19', '100.00', [], [['label' => 'Abschlag', 'net' => '10.00']])));
+        $this->assertSame('DE02 1203 0000 0000 2020 51', InvoiceDocument::formatIban('de02120300000000202051'));
+        $this->assertSame('DE02 1203 0000 0000 2020 51', InvoiceDocument::formatIban('DE02 1203 0000 0000 2020 51'));
+        $this->assertSame('keine IBAN', InvoiceDocument::formatIban('keine IBAN'), 'Andere Angaben bleiben unverändert.');
+
+        $recipient = ['Musterkunde GmbH', 'Kundenweg 2', '54321 Kundenstadt'];
+        foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+            $simple = InvoicePdf::document(PdfSampleDocument::invoiceData(self::COMPANY, $template, $recipient, false), self::COMPANY);
+            $this->assertTrue(str_contains($simple, 'Summe netto') && str_contains($simple, 'Gesamtbetrag brutto'), 'Kompakter Summenblock (' . $template . ').');
+            $this->assertTrue(!str_contains($simple, 'Rechnungsabschluss') && !str_contains($simple, '(Verrechnung)'), 'Keine Verrechnungstabelle ohne Verrechnung.');
+            $final = InvoicePdf::document(PdfSampleDocument::invoiceData(self::COMPANY, $template, $recipient, true), self::COMPANY);
+            $this->assertTrue(str_contains($final, 'Zahlbetrag brutto') && !str_contains($final, 'Rechnungsabschluss'), 'Schlussrechnung mit Verrechnung, ohne doppelte Überschrift.');
+        }
+    }
+
+    /** Phase 5.7.3.1: Leistungszeitraum aus allen Quellen; Aufmaßdatum ist kein Leistungsdatum. */
+    public function testServicePeriodFromSources(): void
+    {
+        $row = ['kind' => 'invoice', 'period_from' => '2026-12-22', 'period_to' => '2026-12-22'];
+        $withPeriod = InvoiceService::derivePeriod($row, [['measurement_number' => 'AM1', 'measurement_date' => '2026-12-20', 'service_from' => '2026-12-18', 'service_to' => '2026-12-20']],
+            [['number' => 'RP1', 'from' => '2026-12-22', 'to' => '2026-12-22']]);
+        $this->assertSame(['2026-12-18', '2026-12-22', []], [$withPeriod['from'], $withPeriod['to'], $withPeriod['hints']], 'Aufmaß- und Rapportzeiträume zusammen.');
+        $this->assertSame(2, count($withPeriod['sources']));
+
+        $without = InvoiceService::derivePeriod($row, [['measurement_number' => 'AM1', 'measurement_date' => '2026-12-20', 'service_from' => null, 'service_to' => null]],
+            [['number' => 'RP1', 'from' => '2026-12-22', 'to' => null]]);
+        $this->assertSame(['2026-12-22', '2026-12-22'], [$without['from'], $without['to']], 'Kein Datum aus dem Aufmaßdatum erfunden.');
+        $this->assertTrue(count($without['hints']) === 1 && str_contains($without['hints'][0], 'AM1') && str_contains($without['hints'][0], 'Aufmaßdatum 20.12.2026'), 'Fehlender Zeitraum kenntlich.');
+
+        $none = InvoiceService::derivePeriod(['kind' => 'invoice', 'period_from' => null, 'period_to' => null], [], []);
+        $this->assertSame([null, null, 1], [$none['from'], $none['to'], count($none['hints'])], 'Ohne Angaben leer mit Hinweis.');
+        $final = InvoiceService::derivePeriod(['kind' => 'final', 'period_from' => '2026-12-01', 'period_to' => '2026-12-22'], [], [['number' => 'RP1', 'from' => '2026-12-05', 'to' => '2026-12-05']]);
+        $this->assertSame(['2026-12-01', '2026-12-22'], [$final['from'], $final['to']], 'Schlussrechnung: Zeitraum des Gesamtauftrags.');
     }
 }
