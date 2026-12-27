@@ -23,6 +23,7 @@
       mode,
       ...(mode === "period" ? { from: form.elements.from.value, to: form.elements.to.value } : {}),
       resetNumbers: mode === "all" && Boolean(form.elements.resetNumbers?.checked),
+      issuedInvoices: Boolean(form.elements.issuedInvoices?.checked),
     };
   }
 
@@ -87,6 +88,7 @@
             <p class="muted">Standardmäßig erhalten.</p>
             ${master.map(areaCheckbox).join("")}
             <legend class="system-purge-sublegend">Zusätzliche Option</legend>
+            <label class="check-inline"><input type="checkbox" name="issuedInvoices"><span>Ausgestellte Testrechnungen einschließen<br><small class="muted">Nur wenn in Calight erstellte Rechnungen ausschließlich Testdaten sind. Ohne diese Auswahl sperrt die Vorschau.</small></span></label>
             <label class="check-inline"><input type="checkbox" name="resetNumbers"><span>Nummernkreis-Zählerstände zurücksetzen<br><small class="muted">Nur bei vollständiger Bereinigung und nur für Kreise, deren vergebene Nummern vollständig entfernt werden.</small></span></label>
           </fieldset>
         </div>

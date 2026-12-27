@@ -3602,3 +3602,60 @@ td.cell-action, th.cell-action { width: 1%; white-space: nowrap; text-align: rig
 .copy-field > button.is-copied { color: var(--success, #2f7d32); }
 .invoice-text textarea[name="description"] { min-height: 11rem; }
 @media (max-width: 560px) { .copy-field { flex-direction: column; align-items: stretch; } }
+
+/* Eigene Rechnung erstellen (Phase 5.7.3.1): breiter Dialog, gruppierte Angaben, Summenübersicht,
+   Aktionsleiste mit PDF-Vorschau links. Die Fußleiste des Dialogs bleibt immer sichtbar (nur der Inhalt scrollt). */
+.global-modal.is-size-invoice { width: min(1040px, calc(100vw - 48px)); }
+.global-modal-panel > footer .modal-action-start { margin-right: auto; }
+.invoice-dialog { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-5); align-items: start; }
+.invoice-dialog .span-all { grid-column: 1 / -1; }
+.invoice-dialog > *, .invoice-dialog label, .invoice-row > *, .invoice-tax > * { min-width: 0; }
+.invoice-dialog input:not([type="checkbox"]):not([type="radio"]), .invoice-dialog select, .invoice-dialog textarea { width: 100%; max-width: 100%; box-sizing: border-box; }
+.invoice-dialog small { overflow-wrap: anywhere; }
+.invoice-dialog label:not(.check-inline) { display: grid; gap: var(--space-1); align-content: start; }
+.invoice-dialog .field-label { font-size: 13px; font-weight: 600; }
+.invoice-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.invoice-head p { margin: 0; }
+.invoice-number-preview { padding: 2px 8px; border: 1px dashed var(--border); border-radius: 999px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.invoice-number-preview small { margin-left: 4px; text-transform: uppercase; letter-spacing: .04em; font-size: 10px; }
+.invoice-group { display: grid; gap: var(--space-2); align-content: start; margin: 0; padding: var(--space-3) 0 0; border-top: 1px solid var(--hairline); }
+.invoice-group > h3 { margin: 0; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.invoice-group-hint { margin: 0; font-size: var(--font-small); }
+.invoice-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.invoice-recipient { display: grid; gap: 1px; line-height: 1.35; }
+.invoice-recipient .muted { font-size: 13px; }
+.invoice-tax { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.4fr) minmax(0, .6fr) minmax(0, 1fr); gap: var(--space-3); align-items: start; }
+.invoice-choice { display: grid; gap: 2px; margin: 0; padding: 0; border: 0; }
+.invoice-choice .check-inline { min-height: 28px; }
+.input-suffix { display: flex; align-items: center; gap: 6px; }
+.input-suffix > input { flex: 1 1 auto; min-width: 0; }
+.input-suffix > span { color: var(--muted); font-size: 13px; }
+.invoice-field-error { font-size: var(--font-small); }
+.invoice-hint { color: var(--warning); font-size: var(--font-small); }
+.invoice-deductions { display: grid; gap: var(--space-2); }
+.invoice-deduction { display: grid; grid-template-columns: minmax(0, 1fr) 200px 150px; gap: var(--space-1) var(--space-3); align-items: center; padding: var(--space-2) 0; border-bottom: 1px solid var(--hairline); }
+.invoice-deduction-doc { display: grid; }
+.invoice-deduction .span-row { grid-column: 1 / -1; }
+.invoice-summary { justify-self: end; width: min(100%, 560px); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: #f7f9fa; font-variant-numeric: tabular-nums; }
+.invoice-summary-row { display: flex; justify-content: space-between; gap: var(--space-4); padding: 2px 0; }
+.invoice-summary-row.is-total { margin-top: 4px; padding-top: 6px; border-top: 2px solid var(--primary); font-size: 1.05rem; font-weight: 700; }
+.invoice-summary-note { margin: 4px 0 0; font-size: var(--font-small); }
+.invoice-settlement { width: 100%; margin-bottom: var(--space-2); border-collapse: collapse; font-size: 13px; }
+.invoice-settlement th { color: var(--muted); font-weight: 600; text-align: right; }
+.invoice-settlement td { padding: 2px 0 2px 8px; text-align: right; white-space: nowrap; }
+.invoice-settlement td:first-child { padding-left: 0; text-align: left; white-space: normal; }
+.invoice-settlement tr.is-subtotal td { font-weight: 700; }
+.invoice-more-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-5); margin-top: var(--space-3); align-items: end; }
+.invoice-more-grid textarea { min-height: 4.6rem; }
+.invoice-einvoice { margin: 0; color: var(--muted); font-size: var(--font-small); line-height: 1.35; }
+@media (max-width: 900px) {
+    .invoice-tax { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+    .invoice-dialog, .invoice-more-grid, .invoice-tax { grid-template-columns: 1fr; }
+    .invoice-deduction { grid-template-columns: 1fr; }
+    .invoice-summary { justify-self: stretch; padding: var(--space-2) var(--space-3); overflow-x: auto; }
+    .invoice-settlement { font-size: 11.5px; }
+    .invoice-settlement td { padding-left: 4px; }
+    .global-modal-panel > footer .modal-action-start { margin-right: 0; flex-basis: 100%; }
+}

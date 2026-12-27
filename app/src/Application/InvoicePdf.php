@@ -32,6 +32,10 @@ final class InvoicePdf
                 $settings[$key] = $value;
             }
         }
+        // IBAN lesefreundlich in Vierergruppen, auch im Fuß (nur Darstellung; festgeschrieben bleibt die Eingabe).
+        if (is_string($settings['iban'] ?? null)) {
+            $settings['iban'] = InvoiceDocument::formatIban($settings['iban']);
+        }
         $correction = ($data['documentKind'] ?? 'invoice') === 'correction';
         $pdf = new LetterheadPdf($settings, $watermark, $correction ? 'invoice_correction' : 'invoice', (string) ($data['layout'] ?? '') ?: null);
         $pdf->reference((string) $data['number']);
@@ -61,42 +65,57 @@ final class InvoicePdf
             }
         }
 
-        $amountLabel = $correction ? ((string) $data['kind'] === 'cancellation' ? 'Stornobetrag' : 'Korrekturbetrag') : 'Rechnungsbetrag';
-        if (!$correction && $data['kind'] === 'final') {
-            // Schlussrechnung: Gesamtleistung, frühere Rechnungen und vereinnahmte Abschläge mit Netto, Steuer, Brutto.
+        if ($correction) {
+            $label = (string) $data['kind'] === 'cancellation' ? 'Stornobetrag' : 'Korrekturbetrag';
+            $amounts = self::amountRows($totals, $mode, $taxLabel, $label . ' netto', $label . ' brutto', $label);
+            $pdf->ensure($pdf->totalsHeight($amounts, 100));
+            $pdf->totals($amounts, 100);
+        } elseif ($data['kind'] === 'final' && InvoiceDocument::hasSettlement($totals)) {
+            // Schlussrechnung mit Verrechnung: Gesamtleistung, frühere Rechnungen und vereinnahmte Abschläge mit
+            // Netto, Steuer und Brutto; darunter der Zahlbetrag. Ohne Verrechnung genügt der kompakte Summenblock.
             $rows = array_slice($totals['rows'], 0, -1);
             $columns = $mode === 'standard'
-                ? [['label' => 'Rechnungsabschluss', 'width' => 235, 'wrap' => 60], ['label' => 'Netto', 'width' => 90, 'align' => 'right'],
+                ? [['label' => '', 'width' => 235, 'wrap' => 60], ['label' => 'Netto', 'width' => 90, 'align' => 'right'],
                     ['label' => $taxLabel, 'width' => 90, 'align' => 'right'], ['label' => 'Brutto', 'width' => 90, 'align' => 'right']]
-                : [['label' => 'Rechnungsabschluss', 'width' => 415, 'wrap' => 90], ['label' => 'Betrag', 'width' => 90, 'align' => 'right']];
+                : [['label' => '', 'width' => 415, 'wrap' => 90], ['label' => 'Betrag', 'width' => 90, 'align' => 'right']];
             $tableRows = array_map(static fn (array $row): array => [
                 'cells' => $mode === 'standard'
                     ? [(string) $row['label'], ServiceStatement::money($row['net']), ServiceStatement::money($row['tax']), ServiceStatement::money($row['gross'])]
                     : [(string) $row['label'], ServiceStatement::money($row['net'])],
-                'bold' => $row['style'] === 'subtotal' && $mode === 'standard',
+                'bold' => $row['style'] === 'subtotal',
             ], $rows);
-            $pdf->section('Rechnungsabschluss', $pdf->tableKeep($columns, $tableRows));
-            $pdf->table($columns, $tableRows, $pdf->totalsHeight(self::amountRows($totals, $mode, $taxLabel, 'Zahlbetrag'), 100));
-            $pdf->totals(self::amountRows($totals, $mode, $taxLabel, 'Zahlbetrag'), 100);
+            $amounts = self::amountRows($totals, $mode, $taxLabel, 'Zahlbetrag netto', 'Zahlbetrag brutto', 'Zahlbetrag');
+            $pdf->section('Verrechnung', $pdf->tableKeep($columns, $tableRows));
+            $pdf->table($columns, $tableRows, $pdf->totalsHeight($amounts, 100));
+            $pdf->totals($amounts, 100);
         } else {
-            $amounts = self::amountRows($totals, $mode, $taxLabel, $amountLabel);
-            $pdf->section($correction ? $amountLabel : 'Rechnungsbetrag', $pdf->totalsHeight($amounts, 100) + 10);
+            $amounts = self::amountRows($totals, $mode, $taxLabel, 'Summe netto', 'Gesamtbetrag brutto', 'Gesamtbetrag');
+            $pdf->ensure($pdf->totalsHeight($amounts, 100));
             $pdf->totals($amounts, 100);
         }
 
-        foreach ($data['taxNotes'] ?? [] as $note) {
-            $pdf->paragraph((string) $note, $pdf->fontSize(), true);
+        foreach (array_values($data['taxNotes'] ?? []) as $index => $note) {
+            // Steuerhinweis (§ 13b/§ 19) deutlich; der Aufbewahrungshinweis lesbar, aber zurückhaltend.
+            $retention = str_contains((string) $note, '14b');
+            $pdf->paragraph((string) $note, $retention ? $pdf->fontSize() - .5 : $pdf->fontSize(), !$retention, $retention ? $pdf->mutedColor() : '0 0 0');
         }
 
         $payment = $data['payment'] ?? null;
         if (is_array($payment)) {
-            $pdf->section('Zahlung', 50);
             foreach ($payment['lines'] ?? [] as $line) {
-                $pdf->paragraph((string) $line);
+                $pdf->paragraph((string) $line, $pdf->fontSize() + .5);
             }
-            $bank = array_values(array_filter($payment['bank'] ?? [], static fn (array $pair): bool => trim((string) $pair[1]) !== ''));
-            if ($bank !== []) {
-                $pdf->facts($bank);
+            // Bankverbindung kompakt in einer Zeile, IBAN in Vierergruppen, Verwendungszweck = Rechnungsnummer.
+            $parts = [];
+            foreach ($payment['bank'] ?? [] as $pair) {
+                $value = trim((string) $pair[1]);
+                if ($value === '') {
+                    continue;
+                }
+                $parts[] = (string) $pair[0] === 'IBAN' ? 'IBAN ' . InvoiceDocument::formatIban($value) : ((string) $pair[0] === 'Bank' ? $value : $pair[0] . ' ' . $value);
+            }
+            if ($parts !== []) {
+                $pdf->paragraph(implode('  ·  ', $parts), $pdf->fontSize());
             }
         }
         if (trim((string) ($data['notes'] ?? '')) !== '') {
@@ -106,8 +125,9 @@ final class InvoicePdf
             $pdf->paragraph((string) $data['closingText']);
         }
         if (($data['evidence'] ?? []) !== []) {
-            $pdf->section('Nachweise', 40);
-            $pdf->facts(array_map(static fn (array $pair): array => [(string) $pair[0], (string) $pair[1]], $data['evidence']));
+            // Nachweise knapp als Fußnote (die Abschnitte nennen Aufmaße und Rapporte bereits).
+            $pdf->paragraph('Nachweise: ' . implode('; ', array_map(static fn (array $pair): string => trim((string) $pair[0] . ' ' . (string) $pair[1]), $data['evidence'])),
+                $pdf->fontSize() - .5, false, $pdf->mutedColor());
         }
         return $pdf->output();
     }
@@ -118,15 +138,15 @@ final class InvoicePdf
      * @param array<string,mixed> $totals
      * @return list<array{0:string,1:string,2:string}>
      */
-    private static function amountRows(array $totals, string $mode, string $taxLabel, string $label): array
+    private static function amountRows(array $totals, string $mode, string $taxLabel, string $netLabel, string $grossLabel, string $plainLabel): array
     {
         if ($mode !== 'standard') {
-            return [[$label, ServiceStatement::money((string) $totals['net']), 'total']];
+            return [[$plainLabel, ServiceStatement::money((string) $totals['net']), 'total']];
         }
         return [
-            [$label . ' netto', ServiceStatement::money((string) $totals['net']), 'normal'],
+            [$netLabel, ServiceStatement::money((string) $totals['net']), 'normal'],
             [$taxLabel, ServiceStatement::money((string) $totals['tax']), 'normal'],
-            [$label . ' brutto', ServiceStatement::money((string) $totals['gross']), 'total'],
+            [$grossLabel, ServiceStatement::money((string) $totals['gross']), 'total'],
         ];
     }
 }

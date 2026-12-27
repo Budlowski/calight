@@ -54,8 +54,11 @@ final class InvoiceDocument
      * Rechnung, Teilrechnung, Abschlag: eine Zeile über den Rechnungsbetrag. Schlussrechnung: Gesamtleistung,
      * jede frühere Rechnung und jeder verrechnete Abschlag (negativ), Zahlbetrag.
      *
-     * @param list<array{label:string,net:string}> $previous frühere Rechnungen (wirksamer Nettobetrag, positiv)
-     * @param list<array{label:string,net:string}> $deductions verrechnete Abschläge (Nettobetrag, positiv)
+     * Ist für einen früheren Beleg der Steuerbetrag festgeschrieben (eigene Rechnung samt Korrekturen bzw.
+     * erfasster Bruttobetrag, Phase 5.7.3.1), wird genau dieser Betrag abgesetzt („tax“); sonst Netto × Satz.
+     *
+     * @param list<array{label:string,net:string,tax?:?string}> $previous frühere Rechnungen (wirksamer Nettobetrag, positiv)
+     * @param list<array{label:string,net:string,tax?:?string}> $deductions verrechnete Abschläge (Nettobetrag, positiv)
      * @return array{rows:list<array{label:string,net:string,tax:string,gross:string,style:string}>,net:string,tax:string,gross:string}
      */
     public static function closing(string $kind, string $mode, string $rate, string $totalNet, array $previous = [], array $deductions = []): array
@@ -74,7 +77,7 @@ final class InvoiceDocument
         $tax = $totalTax;
         foreach ([...$previous, ...$deductions] as $entry) {
             $value = BigDecimal::of($entry['net']);
-            $entryTax = self::tax($value, $mode, $rate);
+            $entryTax = $mode === 'standard' && isset($entry['tax']) && is_string($entry['tax']) ? BigDecimal::of($entry['tax'])->toScale(2) : self::tax($value, $mode, $rate);
             $rows[] = $row($entry['label'], $value->negated(), $entryTax->negated(), 'normal');
             $net = $net->minus($value);
             $tax = $tax->minus($entryTax);
@@ -126,6 +129,22 @@ final class InvoiceDocument
     {
         $text = rtrim(rtrim((string) BigDecimal::of($rate)->toScale(2, RoundingMode::HalfUp), '0'), '.');
         return str_replace('.', ',', $text);
+    }
+
+    /** Werden frühere Belege oder Abschläge verrechnet? Sonst genügt ein kompakter Summenblock. */
+    public static function hasSettlement(array $totals): bool
+    {
+        return count($totals['rows'] ?? []) > 2;
+    }
+
+    /** IBAN lesefreundlich in Vierergruppen („DE12 3456 7890 …“); andere Angaben unverändert. */
+    public static function formatIban(string $iban): string
+    {
+        $compact = strtoupper((string) preg_replace('/\s+/', '', $iban));
+        if (preg_match('/^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$/', $compact) !== 1) {
+            return trim($iban);
+        }
+        return trim(chunk_split($compact, 4, ' '));
     }
 
     /** Fälligkeit: Rechnungsdatum + Zahlungsziel in Tagen. */

@@ -6,7 +6,7 @@
   const message=document.querySelector('#settings-message');
   const file=document.querySelector('#company-logo');
   const preview=document.querySelector('#logo-preview');
-  const booleanNames=['showEmptyTitles','showHeader','showFooter','showProjectInfo','showTitleSummary'];
+  const booleanNames=['showEmptyTitles','showHeader','showFooter','showProjectInfo','showTitleSummary','invoiceShowLongTexts'];
   let logoData=null;
   // Ungespeicherte Änderungen wie auf den anderen Bearbeitungsseiten schützen; doppeltes Absenden verhindern.
   let dirty=false,saving=false;
@@ -76,7 +76,7 @@
   // Reine Ansichtsauswahl: kein Formularwert, löst keine Warnung vor ungespeicherten Änderungen aus.
   previewKind?.addEventListener('change',event=>{event.stopPropagation();updatePreviewLinks();});
   form.onsubmit=async event=>{
-    event.preventDefault();if(saving)return;const data=Object.fromEntries(new FormData(form));booleanNames.forEach(name=>data[name]=form.elements[name].checked);data.validityDays=form.elements.validityDays.value;data.validityDate=form.elements.validityDate.value;data.vatRate=form.elements.vatRate.value;data.logoData=logoData;
+    event.preventDefault();if(saving)return;const data=Object.fromEntries(new FormData(form));booleanNames.forEach(name=>{if(form.elements[name])data[name]=form.elements[name].checked;});data.validityDays=form.elements.validityDays.value;data.validityDate=form.elements.validityDate.value;data.vatRate=form.elements.vatRate.value;data.logoData=logoData;
     // Standardvorlage je Dokumentart (nur angezeigte, d. h. verfügbare Dokumentarten).
     data.pdfTemplates=Object.fromEntries([...form.querySelectorAll('[data-pdf-template]')].map(select=>[select.dataset.pdfTemplate,select.value]));
     saving=true;saveButtons.forEach(button=>button.disabled=true);

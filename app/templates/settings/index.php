@@ -135,6 +135,7 @@
                 <div class="settings-section-heading"><div><h2>Rechnungsbedingungen</h2><p class="muted">Vorgaben für in Calight erstellte Rechnungen. Sie können beim Erstellen jeder Rechnung angepasst werden; bereits erstellte Rechnungen bleiben unverändert.</p></div></div>
                 <div class="settings-grid">
                     <label>Zahlungsziel in Tagen<input name="invoicePaymentDays" type="number" min="0" max="365"></label>
+                    <label class="check-inline"><input type="checkbox" name="invoiceShowLongTexts"><span>Positionslangtexte auf Rechnungen anzeigen<br><small class="muted">Kurztexte, Positionsnummern, Mengen, Einheiten und Preise bleiben immer erhalten. Gilt nur für eigene Rechnungen; beim Erstellen einmalig änderbar.</small></span></label>
                 </div>
                 <div class="settings-text-grid">
                     <label>Einleitung<textarea name="invoiceIntroText" rows="3"></textarea></label><label>Schlusstext<textarea name="invoiceClosingText" rows="3"></textarea></label>

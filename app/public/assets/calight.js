@@ -257,8 +257,9 @@
       wide,
       size,
       actions: [
+        ...extraActions.filter((action) => action.start).map((action) => ({ ...action, onClick: () => action.onClick(run) })),
         { label: "Abbrechen", value: null },
-        ...extraActions.map((action) => ({ ...action, onClick: () => action.onClick(run) })),
+        ...extraActions.filter((action) => !action.start).map((action) => ({ ...action, onClick: () => action.onClick(run) })),
         { label: submitLabel, primary: true, validate: true, onClick: () => run(submit) },
       ],
     });

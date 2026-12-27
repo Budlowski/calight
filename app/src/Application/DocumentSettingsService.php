@@ -18,7 +18,7 @@ final readonly class DocumentSettingsService
     public const OBSOLETE = ['activeTemplate','logoPosition','logoWidth','logoHeight','marginLeft','marginRight','marginTop','marginBottom','addressMode'];
 
     /** Rechnungsbedingungen der eigenen Rechnungserstellung (Phase 5.7.3); ohne Migration in den Dokumenteinstellungen. */
-    public const INVOICE_DEFAULTS = ['invoiceIntroText'=>'','invoiceClosingText'=>'','invoicePaymentDays'=>14,'invoicePaymentTerms'=>'','invoiceNotes'=>''];
+    public const INVOICE_DEFAULTS = ['invoiceIntroText'=>'','invoiceClosingText'=>'','invoicePaymentDays'=>14,'invoicePaymentTerms'=>'','invoiceNotes'=>'','invoiceShowLongTexts'=>true];
 
     public function __construct(private DocumentSettingsRepository $repository) {}
     /** @return array<string,mixed> */
@@ -28,7 +28,7 @@ final readonly class DocumentSettingsService
     public function save(array $input): array
     {
         $current=$this->get();
-        $booleans=['showEmptyTitles','showHeader','showFooter','showProjectInfo','showTitleSummary'];
+        $booleans=['showEmptyTitles','showHeader','showFooter','showProjectInfo','showTitleSummary','invoiceShowLongTexts'];
         foreach(self::OBSOLETE as $key)unset($current[$key]);
         foreach(array_keys($current) as $key){
             if(in_array($key,['logoData','pdfTemplates','pdfFont','baseFontSize'],true)||!array_key_exists($key,$input))continue;

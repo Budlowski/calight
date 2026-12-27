@@ -830,91 +830,238 @@
     CalightModal.open({ title: "Rechnungstext", content: form, context: [billing.number, billing.kindLabel].filter(Boolean).join(" · "), actions: [{ label: "Schließen", value: null }] });
   }
 
-  // --- Eigene Rechnung (Phase 5.7.3, optional) --------------------------------
+  // --- Eigene Rechnung (Phase 5.7.3, optional; Gestaltung 5.7.3.1) ---------------
   /**
-   * Rechnung zu einer vorbereiteten Abrechnung erstellen: Angaben vorbelegt, selten genutzte Felder
-   * eingeklappt, Vorschau mit „ENTWURF“ ohne Nummer, verbindliche Erstellung erst nach Bestätigung.
+   * Rechnung zu einer vorbereiteten Abrechnung erstellen. Gruppiert in Rechnung, Leistung und Steuer;
+   * Summenübersicht vom Server (dieselbe Berechnung wie bei der Erstellung); Fehler am betroffenen Feld,
+   * sobald die Eingabe gültig ist, verschwinden sie. Die Aktionsleiste bleibt sichtbar: links PDF-Vorschau
+   * (ENTWURF, ohne Nummer), rechts Abbrechen und Rechnung erstellen (mit bewusster Bestätigung).
+   * Die serverseitige Prüfung bleibt vollständig erhalten; steuerlich eingeordnet wird nichts automatisch.
    */
   async function invoiceDialog(billing, { onDone }) {
     const data = await api(`/api/billings/${encodeURIComponent(billing.id)}/invoice-form`);
     const form = document.createElement("form");
-    form.className = "form-stack";
+    form.className = "invoice-dialog";
     form.noValidate = true;
     const options = (entries, selected) => Object.entries(entries).map(([value, label]) => `<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(label)}</option>`).join("");
-    const deductions = data.deductions.length ? `<fieldset class="form-stack"><legend>Verrechnete Abschläge – Zahlungseingang bestätigen</legend>
-        <p class="muted">Abgezogen werden dürfen nur tatsächlich vereinnahmte Abschläge. Bitte je Abschlag den Zahlungseingang bestätigen.</p>
-        <div class="measurement-table-wrap"><table class="measurement-totals"><thead><tr><th>Abschlag</th><th class="m-num">Verrechnet netto</th><th class="m-num">Rechnung brutto</th><th>Zahlungseingang</th><th class="m-num">Eingegangen brutto</th></tr></thead>
-        <tbody>${data.deductions.map((entry) => `<tr><td>${esc(entry.document)}</td><td class="m-num">${esc(money(entry.net))}</td><td class="m-num">${esc(money(entry.invoiceGross))}</td>
-          <td><select name="receiptStatus" data-line="${esc(entry.lineId)}" aria-label="Zahlungseingang"><option value="">Bitte wählen</option><option value="full">Vollständig bezahlt</option><option value="partial">Teilweise bezahlt</option><option value="none">Nicht bezahlt</option></select></td>
-          <td class="m-num"><input name="receiptAmount" data-line="${esc(entry.lineId)}" inputmode="decimal" placeholder="0,00" disabled aria-label="Eingegangener Betrag brutto"></td></tr>`).join("")}</tbody></table></div>
-      </fieldset>` : "";
-    form.innerHTML = `<div class="billing-book-head">
-        <p class="billing-book-title"><strong>${esc(data.label)}</strong> zu ${esc(data.billingNumber)}</p>
-        <p class="billing-book-facts"><span><span class="muted">Rechnungsbetrag netto</span> <strong>${esc(money(data.netTotal))}</strong></span>
-          <span><span class="muted">Rechnungsnummer</span> ${esc(data.numberPreview)} <small class="muted">(voraussichtlich; vergeben erst beim Erstellen)</small></span></p>
+    const fieldError = (name) => `<small class="field-error invoice-field-error" data-error-for="${esc(name)}" hidden></small>`;
+    const singleDay = !data.serviceTo || data.serviceTo === data.serviceFrom;
+    const recipientAddress = data.recipient.addressLines.filter(Boolean).join(", ");
+    const deductions = data.deductions.length ? `<section class="invoice-group span-all"><h3>Verrechnete Abschläge</h3>
+        <p class="muted invoice-group-hint">Abgezogen werden nur tatsächlich vereinnahmte Abschläge – bitte je Abschlag den Zahlungseingang bestätigen.</p>
+        <div class="invoice-deductions">${data.deductions.map((entry) => `<div class="invoice-deduction" data-deduction="${esc(entry.lineId)}">
+          <div class="invoice-deduction-doc"><strong>${esc(entry.document)}</strong><small class="muted">verrechnet ${esc(money(entry.net))} netto${entry.invoiceGross ? ` · Rechnung ${esc(money(entry.invoiceGross))} brutto` : ""}</small></div>
+          <select name="receiptStatus" data-line="${esc(entry.lineId)}" aria-label="Zahlungseingang ${esc(entry.document)}"><option value="">Zahlungseingang wählen</option><option value="full">Vollständig bezahlt</option><option value="partial">Teilweise bezahlt</option><option value="none">Nicht bezahlt</option></select>
+          <input name="receiptAmount" data-line="${esc(entry.lineId)}" inputmode="decimal" placeholder="Eingang brutto" hidden aria-label="Eingegangener Betrag brutto">
+          <small class="field-error invoice-field-error span-row" data-error-for="receipt:${esc(entry.lineId)}" hidden></small>
+        </div>`).join("")}</div></section>` : "";
+    form.innerHTML = `
+      <div class="invoice-head span-all">
+        <p><strong>${esc(data.label)}</strong> <span class="muted">zu ${esc(data.billingNumber)}</span></p>
+        <span class="invoice-number-preview" title="Wird erst beim Erstellen vergeben">Nr. ${esc(data.numberPreview)} <small>Vorschau</small></span>
       </div>
-      ${data.issuerMissing.length ? `<p class="notice notice-warning">Für eine Rechnung fehlen Unternehmensangaben: ${esc(data.issuerMissing.join(", "))}. Bitte unter Einstellungen → Unternehmen bzw. Steuern &amp; Bank ergänzen.</p>` : ""}
-      ${facts([["Rechnungsempfänger", `${esc(data.recipient.name)}${data.recipient.addressLines.map((line) => `<br>${esc(line)}`).join("")}<small class="muted">Aus der vorbereiteten Abrechnung. Für einen anderen Empfänger die Abrechnung verwerfen und im Entwurf ändern.</small>`]])}
-      <div class="dialog-form-grid">
-        ${field("Rechnungsdatum", `<input name="invoiceDate" type="date" required value="${esc(data.invoiceDate)}">`, { required: true })}
-        ${field("Bezeichnung", `<input name="title" maxlength="200" required value="${esc(data.title)}">`, { required: true })}
-        ${field("Leistungsdatum bzw. Beginn", `<input name="serviceFrom" type="date" required value="${esc(data.serviceFrom ?? "")}">`, { required: true })}
-        ${field("Ende des Leistungszeitraums", `<input name="serviceTo" type="date" value="${esc(data.serviceTo ?? "")}">`, { hint: "Leer bei einem einzelnen Leistungstag" })}
-        ${field("Rechnungsempfänger ist", `<select name="recipientType" required><option value="">Bitte wählen</option>${options(data.recipientTypes, "")}</select>`, { required: true, hint: "Keine automatische Einordnung" })}
-        ${field("Steuerliche Behandlung", `<select name="taxMode" required>${options(data.taxModes, data.taxMode)}</select>`, { required: true })}
-        ${field("Umsatzsteuer in %", `<input name="vatRate" inputmode="decimal" value="${esc(String(data.vatRate).replace(".", ","))}">`, { attributes: "data-vat-rate" })}
-        ${field("Zahlungsziel in Tagen", `<input name="paymentDays" type="number" min="0" max="365" value="${esc(String(data.paymentDays))}">`)}
-      </div>
-      <p class="muted" data-tax-hint hidden></p>
+      ${data.issuerMissing.length ? `<p class="notice notice-warning span-all">Für eine Rechnung fehlen Unternehmensangaben: ${esc(data.issuerMissing.join(", "))}. Bitte unter Einstellungen → Unternehmen ergänzen.</p>` : ""}
+      <label class="span-all"><span class="field-label">Bezeichnung <span aria-hidden="true">*</span></span><input name="title" maxlength="200" value="${esc(data.title)}">${fieldError("title")}</label>
+
+      <section class="invoice-group">
+        <h3>Rechnung</h3>
+        <div class="invoice-recipient"><span class="field-label">Empfänger</span><strong>${esc(data.recipient.name)}</strong>${recipientAddress ? `<span class="muted">${esc(recipientAddress)}</span>` : ""}${data.recipient.number ? `<small class="muted">Kunden-Nr. ${esc(data.recipient.number)}</small>` : ""}</div>
+        <div class="invoice-row">
+          <label><span class="field-label">Rechnungsdatum <span aria-hidden="true">*</span></span><input name="invoiceDate" type="date" value="${esc(data.invoiceDate)}">${fieldError("invoiceDate")}</label>
+          <label><span class="field-label">Zahlungsziel</span><span class="input-suffix"><input name="paymentDays" type="number" min="0" max="365" value="${esc(String(data.paymentDays))}"><span>Tage</span></span>${fieldError("paymentDays")}</label>
+        </div>
+      </section>
+
+      <section class="invoice-group">
+        <h3>Leistung</h3>
+        <div class="invoice-row">
+          <label><span class="field-label" data-from-label>${singleDay ? "Leistungsdatum" : "Beginn"} <span aria-hidden="true">*</span></span><input name="serviceFrom" type="date" value="${esc(data.serviceFrom ?? "")}"></label>
+          <label data-service-to${singleDay ? " hidden" : ""}><span class="field-label">Ende</span><input name="serviceTo" type="date" value="${esc(singleDay ? "" : data.serviceTo ?? "")}"></label>
+        </div>
+        <label class="check-inline"><input type="checkbox" name="singleDay"${singleDay ? " checked" : ""}> Einzelner Leistungstag</label>
+        ${fieldError("service")}
+        ${data.periodSources.length ? `<small class="muted">Aus ${esc(data.periodSources.join(" · "))}</small>` : ""}
+        ${data.periodHints.map((hint) => `<small class="invoice-hint">${esc(hint)}</small>`).join("")}
+      </section>
+
+      <section class="invoice-group span-all">
+        <h3>Steuer</h3>
+        <div class="invoice-tax">
+          <fieldset class="invoice-choice"><legend class="field-label">Rechnungsempfänger ist <span aria-hidden="true">*</span></legend>
+            ${Object.entries(data.recipientTypes).map(([value, label]) => `<label class="check-inline"><input type="radio" name="recipientType" value="${esc(value)}" > ${esc(label)}</label>`).join("")}
+            ${fieldError("recipientType")}
+          </fieldset>
+          <label><span class="field-label">Steuerliche Behandlung</span><select name="taxMode">${options(data.taxModes, data.taxMode)}</select>${fieldError("taxMode")}</label>
+          <label data-vat-rate><span class="field-label">Umsatzsteuer</span><span class="input-suffix"><input name="vatRate" inputmode="decimal" value="${esc(String(data.vatRate).replace(".", ","))}"><span>%</span></span>${fieldError("vatRate")}</label>
+          <label data-vat-id hidden><span class="field-label">USt-IdNr. des Empfängers</span><input name="recipientVatId" maxlength="40" autocomplete="off" placeholder="optional"></label>
+        </div>
+        <small class="muted" data-tax-hint hidden></small>
+      </section>
+
       ${deductions}
-      ${moreSection(`<div class="form-stack">
-        ${field("USt-IdNr. des Leistungsempfängers (optional)", '<input name="recipientVatId" maxlength="40" autocomplete="off">')}
-        ${field("Einleitung", `<textarea name="introText" rows="3">${esc(data.introText)}</textarea>`)}
-        ${field("Zahlungsbedingungen", `<textarea name="paymentTerms" rows="2">${esc(data.paymentTerms)}</textarea>`)}
-        ${field("Hinweise", `<textarea name="notes" rows="2">${esc(data.notes)}</textarea>`)}
-        ${field("Schlusstext", `<textarea name="closingText" rows="3">${esc(data.closingText)}</textarea>`)}
-        ${field("PDF-Vorlage", `<select name="layout">${options(data.layouts, data.layout)}</select>`)}
-      </div>`)}
-      <p class="muted">${esc(data.eInvoiceNote)}</p>
-      <p><button class="button button-light" type="button" data-invoice-preview data-icon="eye">Vorschau (ENTWURF)</button></p>
-      <p class="field-error" data-dialog-error hidden></p>`;
+
+      <section class="invoice-summary span-all" aria-live="polite" data-invoice-summary></section>
+
+      <details class="billing-more invoice-more span-all"><summary>Weitere Angaben (optional)</summary>
+        <div class="invoice-more-grid">
+          ${field("Einleitung", `<textarea name="introText" rows="3">${esc(data.introText)}</textarea>`)}
+          ${field("Schlusstext", `<textarea name="closingText" rows="3">${esc(data.closingText)}</textarea>`)}
+          ${field("Zahlungsbedingungen", `<textarea name="paymentTerms" rows="3">${esc(data.paymentTerms)}</textarea>`)}
+          ${field("Hinweise", `<textarea name="notes" rows="3">${esc(data.notes)}</textarea>`)}
+          ${field("PDF-Vorlage", `<select name="layout">${options(data.layouts, data.layout)}</select>`)}
+          <label class="check-inline"><input type="checkbox" name="showLongTexts"${data.showLongTexts ? " checked" : ""}> Positionslangtexte anzeigen</label>
+        </div>
+      </details>
+
+      <p class="invoice-einvoice span-all"><span aria-hidden="true">ⓘ</span> ${esc(data.eInvoiceNote)}</p>
+      <p class="field-error span-all" data-dialog-error hidden></p>`;
+
     const el = form.elements;
-    const applyTax = () => {
+    const $ = (selector) => form.querySelector(selector);
+    const setError = (name, text) => {
+      const target = form.querySelector(`[data-error-for="${CSS.escape(name)}"]`);
+      if (!target) return;
+      target.textContent = text || "";
+      target.hidden = !text;
+    };
+    const recipientType = () => form.querySelector("[name=recipientType]:checked")?.value ?? "";
+    const receiptLines = () => [...form.querySelectorAll("[name=receiptStatus]")];
+    const receiptAmount = (line) => form.querySelector(`[name=receiptAmount][data-line="${CSS.escape(line)}"]`);
+
+    // Unzulässige Kombinationen gar nicht erst anbieten: § 13b nur bei Unternehmern, USt-IdNr. nur bei Unternehmern.
+    const applyRules = () => {
+      const consumer = recipientType() === "consumer";
+      const reverse = el.taxMode.querySelector('option[value="reverse_charge"]');
+      if (reverse) {
+        reverse.disabled = consumer;
+        if (consumer && el.taxMode.value === "reverse_charge") el.taxMode.value = "standard";
+      }
+      $("[data-vat-id]").hidden = recipientType() !== "business";
       const standard = el.taxMode.value === "standard";
-      form.querySelector("[data-vat-rate]").hidden = !standard;
-      const hint = form.querySelector("[data-tax-hint]");
+      $("[data-vat-rate]").hidden = !standard;
+      const hint = $("[data-tax-hint]");
       hint.hidden = standard;
       hint.textContent = el.taxMode.value === "reverse_charge"
-        ? "Ohne Umsatzsteuerausweis; die Rechnung enthält den Hinweis „Steuerschuldnerschaft des Leistungsempfängers“. Ob § 13b UStG anwendbar ist, prüfen Sie bitte selbst."
-        : "Ohne Umsatzsteuerausweis; die Rechnung enthält den Hinweis auf § 19 UStG.";
+        ? "Ohne Umsatzsteuerausweis, mit Hinweis „Steuerschuldnerschaft des Leistungsempfängers“. Ob § 13b UStG anwendbar ist, prüfen Sie bitte selbst."
+        : "Ohne Umsatzsteuerausweis, mit Hinweis auf § 19 UStG.";
+      const single = el.singleDay.checked;
+      $("[data-service-to]").hidden = single;
+      $("[data-from-label]").firstChild.textContent = single ? "Leistungsdatum " : "Beginn ";
+      if (single) el.serviceTo.value = "";
+      receiptLines().forEach((select) => { receiptAmount(select.dataset.line).hidden = select.value !== "partial"; });
     };
-    form.addEventListener("change", (event) => {
-      if (event.target.name === "taxMode") applyTax();
-      if (event.target.name === "receiptStatus") {
-        const amount = form.querySelector(`[name=receiptAmount][data-line="${CSS.escape(event.target.dataset.line)}"]`);
-        amount.disabled = event.target.value !== "partial";
+
+    // Feldprüfung im Dialog (ergänzend; maßgeblich bleibt der Server). touched: nur bereits bearbeitete Felder melden.
+    const touched = new Set();
+    const validate = (all = false) => {
+      const show = (name, text) => { if (all || touched.has(name)) setError(name, text); else if (!text) setError(name, ""); };
+      const problems = {};
+      if (!el.title.value.trim()) problems.title = "Bitte eine Bezeichnung angeben.";
+      if (!el.invoiceDate.value) problems.invoiceDate = "Bitte das Rechnungsdatum angeben.";
+      else if (el.invoiceDate.value > today()) problems.invoiceDate = "Das Rechnungsdatum darf nicht in der Zukunft liegen.";
+      const days = Number(el.paymentDays.value);
+      if (el.paymentDays.value === "" || !Number.isInteger(days) || days < 0 || days > 365) problems.paymentDays = "0 bis 365 Tage.";
+      if (!el.serviceFrom.value) problems.service = "Bitte das Leistungsdatum bzw. den Leistungszeitraum angeben.";
+      else if (!el.singleDay.checked && el.serviceTo.value && el.serviceTo.value < el.serviceFrom.value) problems.service = "Das Ende liegt vor dem Beginn.";
+      if (!recipientType()) problems.recipientType = "Bitte angeben, ob der Empfänger Unternehmer bzw. juristische Person oder Privatperson ist.";
+      if (el.taxMode.value === "standard" && !/^(0|[1-9]\d?)([.,]\d{1,2})?$/.test(el.vatRate.value.trim()) || el.taxMode.value === "standard" && Number(amountInput(el.vatRate.value)) <= 0) {
+        problems.vatRate = "Bitte einen Satz über 0 % angeben.";
       }
-    });
-    applyTax();
+      for (const name of ["title", "invoiceDate", "paymentDays", "service", "recipientType", "vatRate"]) show(name, problems[name] ?? "");
+      receiptLines().forEach((select) => {
+        const key = `receipt:${select.dataset.line}`;
+        let text = summaryIssues[select.dataset.line] ?? "";
+        if (!select.value) text = "Bitte den Zahlungseingang bestätigen.";
+        else if (select.value === "partial" && !/^\d+([.,]\d{1,2})?$/.test(amountInput(receiptAmount(select.dataset.line).value))) text = "Bitte den eingegangenen Betrag (brutto) angeben.";
+        if (text) problems[key] = text;
+        show(key, text);
+      });
+      return problems;
+    };
+
+    // Summenübersicht vom Server (dieselbe Berechnung wie bei der Erstellung).
+    let summaryIssues = {};
+    let summaryRequest = 0;
+    let summaryTimer = null;
+    const summaryBox = $("[data-invoice-summary]");
+    const renderSummary = (result) => {
+      if (!result.valid) {
+        summaryBox.innerHTML = `<p class="muted">${esc(result.error || "Rechnungsbetrag wird nach gültiger Eingabe angezeigt.")}</p>`;
+        return;
+      }
+      const standard = result.taxMode === "standard";
+      const line = (label, value, cls = "") => `<div class="invoice-summary-row ${cls}"><span>${esc(label)}</span><span>${esc(money(value))}</span></div>`;
+      let html = "";
+      if (result.settlement) {
+        // Schlussrechnung mit Verrechnung: Gesamtleistung und jeder Abzug mit Netto (und Steuer), dann Zahlbetrag.
+        html += `<table class="invoice-settlement"><thead><tr><th></th><th>Netto</th>${standard ? `<th>USt</th><th>Brutto</th>` : ""}</tr></thead><tbody>`
+          + result.rows.slice(0, -1).map((row) => `<tr class="${row.style === "subtotal" ? "is-subtotal" : ""}"><td>${esc(row.label)}</td><td>${esc(money(row.net))}</td>${standard ? `<td>${esc(money(row.tax))}</td><td>${esc(money(row.gross))}</td>` : ""}</tr>`).join("")
+          + "</tbody></table>";
+      }
+      const label = result.settlement ? "Zahlbetrag" : "Rechnungsbetrag";
+      html += standard
+        ? line(`${label} netto`, result.net) + line(result.taxLabel, result.tax) + line(`${label} brutto`, result.gross, "is-total")
+        : line(label, result.net, "is-total") + `<p class="muted invoice-summary-note">${esc(result.taxNote)}</p>`;
+      summaryBox.innerHTML = html;
+      summaryIssues = result.issues ?? {};
+      if (summaryIssues.general) summaryBox.insertAdjacentHTML("beforeend", `<p class="invoice-hint">${esc(summaryIssues.general)}</p>`);
+    };
+    renderSummary({ ...data.totals });
+    const refreshSummary = () => {
+      clearTimeout(summaryTimer);
+      summaryTimer = setTimeout(async () => {
+        const request = ++summaryRequest;
+        try {
+          const result = await send(`/api/billings/${encodeURIComponent(billing.id)}/invoice-totals`, {
+            taxMode: el.taxMode.value, vatRate: amountInput(el.vatRate.value), deductionReceipts: fields().deductionReceipts });
+          if (request !== summaryRequest) return;
+          renderSummary(result);
+          validate();
+        } catch (exception) {
+          if (request === summaryRequest) summaryBox.innerHTML = `<p class="field-error">${esc(exception.message)}</p>`;
+        }
+      }, 250);
+    };
+
     const fields = () => {
       const receipts = {};
-      form.querySelectorAll("[name=receiptStatus]").forEach((select) => {
-        receipts[select.dataset.line] = { status: select.value, amount: amountInput(form.querySelector(`[name=receiptAmount][data-line="${CSS.escape(select.dataset.line)}"]`).value) };
+      receiptLines().forEach((select) => {
+        receipts[select.dataset.line] = { status: select.value, amount: amountInput(receiptAmount(select.dataset.line).value) };
       });
       return {
-        invoiceDate: el.invoiceDate.value, title: el.title.value.trim(), serviceFrom: el.serviceFrom.value, serviceTo: el.serviceTo.value,
-        recipientType: el.recipientType.value, taxMode: el.taxMode.value, vatRate: amountInput(el.vatRate.value), paymentDays: el.paymentDays.value,
-        recipientVatId: el.recipientVatId.value.trim(), introText: el.introText.value, paymentTerms: el.paymentTerms.value, notes: el.notes.value,
-        closingText: el.closingText.value, layout: el.layout.value, deductionReceipts: receipts,
+        invoiceDate: el.invoiceDate.value, title: el.title.value.trim(), serviceFrom: el.serviceFrom.value, serviceTo: el.singleDay.checked ? "" : el.serviceTo.value,
+        recipientType: recipientType(), taxMode: el.taxMode.value, vatRate: amountInput(el.vatRate.value), paymentDays: el.paymentDays.value,
+        recipientVatId: recipientType() === "business" ? el.recipientVatId.value.trim() : "", introText: el.introText.value, paymentTerms: el.paymentTerms.value, notes: el.notes.value,
+        closingText: el.closingText.value, layout: el.layout.value, showLongTexts: el.showLongTexts.checked, deductionReceipts: receipts,
       };
     };
+    const fieldKey = (target) => (target.name === "serviceFrom" || target.name === "serviceTo" || target.name === "singleDay" ? "service"
+      : target.name === "receiptStatus" || target.name === "receiptAmount" ? `receipt:${target.dataset.line}` : target.name);
+    const onEdit = (event) => {
+      touched.add(fieldKey(event.target));
+      if (event.target.name === "serviceTo" && event.target.value && event.target.value === el.serviceFrom.value) el.singleDay.checked = true;
+      applyRules();
+      validate();
+      $("[data-dialog-error]").hidden = true;
+      if (["taxMode", "vatRate", "recipientType", "receiptStatus", "receiptAmount"].includes(event.target.name)) refreshSummary();
+    };
+    form.addEventListener("input", onEdit);
+    form.addEventListener("change", onEdit);
+    applyRules();
+
     const showError = (text) => {
-      const error = form.querySelector("[data-dialog-error]");
+      const error = $("[data-dialog-error]");
       error.textContent = text;
       error.hidden = !text;
     };
-    // Vorschau: PDF mit Wasserzeichen in neuem Fenster; es wird keine Nummer vergeben und nichts gespeichert.
-    form.querySelector("[data-invoice-preview]").addEventListener("click", async () => {
+    const firstProblem = (problems) => {
+      const key = Object.keys(problems)[0];
+      if (!key) return false;
+      form.querySelector(`[data-error-for="${CSS.escape(key)}"]`)?.closest("label, fieldset, .invoice-deduction, section")?.scrollIntoView({ block: "center", behavior: "smooth" });
+      return true;
+    };
+    // PDF-Vorschau: Wasserzeichen ENTWURF, keine Nummer, nichts gespeichert.
+    const preview = async () => {
       showError("");
       const target = window.open("", "_blank");
       try {
@@ -932,18 +1079,19 @@
         target?.close();
         showError(exception.message);
       }
-    });
+      return false;
+    };
     Calight.createDialog({
       title: "Rechnung erstellen",
       form,
-      wide: true,
+      size: "invoice",
       submitLabel: "Rechnung erstellen",
       discardMessage: "Die Rechnungserstellung abbrechen? Es wurde nichts gespeichert.",
       initialFocus: "[name=recipientType]",
+      extraActions: [{ label: "PDF-Vorschau", start: true, icon: "eye", onClick: () => preview() }],
       submit: async () => {
+        if (firstProblem(validate(true))) throw new Error("Bitte die markierten Angaben prüfen.");
         const values = fields();
-        if (!values.recipientType) throw new Error("Bitte angeben, ob der Rechnungsempfänger Unternehmer bzw. juristische Person oder Privatperson ist.");
-        if (!values.serviceFrom) throw new Error("Bitte das Leistungsdatum bzw. den Leistungszeitraum angeben.");
         const ok = await CalightModal.confirm({
           title: "Rechnung verbindlich erstellen",
           content: "Die Rechnung erhält jetzt eine fortlaufende Rechnungsnummer, alle Angaben werden festgeschrieben und das PDF wird archiviert. Danach ist sie nur noch über eine Rechnungskorrektur bzw. ein Storno änderbar.",

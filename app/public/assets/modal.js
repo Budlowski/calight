@@ -82,7 +82,7 @@
     // Breitere Variante für Verwaltungsformulare mit zweispaltigem Raster.
     const variant = size ?? (wide ? "lg" : "md");
     dialog.classList.toggle("is-wide", variant === "lg");
-    for (const name of ["sm", "lg", "xl", "fit", "select"]) dialog.classList.toggle(`is-size-${name}`, variant === name);
+    for (const name of ["sm", "lg", "xl", "fit", "select", "invoice"]) dialog.classList.toggle(`is-size-${name}`, variant === name);
     previousFocus = document.activeElement;
     outsideCloses = closeOnOutside;
     closeGuard = confirmClose;
@@ -115,6 +115,9 @@
       button.type = "button";
       button.className = action.primary ? "button" : "button button-light";
       if (action.danger) button.classList.add("button-danger-light");
+      // Aktion am linken Rand der Aktionsleiste (z. B. „PDF-Vorschau“), Abbrechen/Bestätigen bleiben rechts.
+      if (action.start) button.classList.add("modal-action-start");
+      if (action.icon) button.dataset.icon = action.icon;
       button.textContent = action.label;
       button.disabled = action.disabled === true;
       if (action.primary) button.dataset.modalPrimary = "";

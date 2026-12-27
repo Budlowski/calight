@@ -65,7 +65,7 @@ final readonly class InvoiceService
         $this->requireIssue($actor);
         $row = $this->preparedRow($id);
         $source = $this->billing->statementSource($id, $actor);
-        $settings = $this->settings->get();
+        $settings = $this->settings();
         $today = self::today();
         $recipient = $source['recipient'] ?? [];
         $kind = (string) $row['kind'];
@@ -76,6 +76,9 @@ final readonly class InvoiceService
                 'invoiceGross' => $deduction['invoiceGross'],
             ];
         }
+        $period = $this->servicePeriod($row, $source);
+        $taxMode = ($settings['taxMode'] ?? 'standard') === 'exempt' ? 'small_business' : 'standard';
+        $vatRate = (string) ($settings['vatRate'] ?? '19');
         return [
             'billingId' => $id,
             'billingNumber' => (string) $row['billing_number'],
@@ -83,16 +86,20 @@ final readonly class InvoiceService
             'label' => InvoiceDocument::LABELS[$kind],
             'numberPreview' => $this->ranges->preview($this->ranges->range('invoice'), new DateTimeImmutable())['number'],
             'invoiceDate' => $today,
-            'serviceFrom' => $row['period_from'],
-            'serviceTo' => $row['period_to'],
+            'serviceFrom' => $period['from'],
+            'serviceTo' => $period['to'],
+            'periodSources' => $period['sources'],
+            'periodHints' => $period['hints'],
             'title' => (string) $row['title'],
             'recipient' => [
                 'name' => (string) ($recipient['name'] ?? ''), 'number' => (string) ($recipient['number'] ?? ''),
                 'addressLines' => array_values(array_map('strval', $recipient['addressLines'] ?? [])),
             ],
             'taxModes' => InvoiceDocument::TAX_MODES,
-            'taxMode' => ($settings['taxMode'] ?? 'standard') === 'exempt' ? 'small_business' : 'standard',
-            'vatRate' => (string) ($settings['vatRate'] ?? '19'),
+            'taxMode' => $taxMode,
+            'vatRate' => $vatRate,
+            'showLongTexts' => self::flag($settings['invoiceShowLongTexts'] ?? true),
+            'totals' => $this->summaryView($row, $source, $taxMode, $vatRate, []),
             'recipientTypes' => InvoiceDocument::RECIPIENT_TYPES,
             'paymentDays' => (int) ($settings['invoicePaymentDays'] ?? 14),
             'paymentTerms' => (string) ($settings['invoicePaymentTerms'] ?? ''),
@@ -109,6 +116,55 @@ final readonly class InvoiceService
     }
 
     /**
+     * Rechnungsbetrag für die Summenübersicht im Dialog (Phase 5.7.3.1): dieselbe Berechnung wie bei der
+     * Erstellung (InvoiceDocument::closing über finalEntries), ohne Pflichtfeldprüfung. Probleme bei
+     * Zahlungseingängen bzw. Steuerangaben früherer Belege werden als Hinweise je Abschlag zurückgegeben;
+     * die verbindliche Erstellung prüft sie unverändert serverseitig.
+     *
+     * @param array<string,mixed> $input taxMode, vatRate, deductionReceipts
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function totals(string $id, array $input, array $actor): array
+    {
+        $this->requireIssue($actor);
+        $row = $this->preparedRow($id);
+        $source = $this->billing->statementSource($id, $actor);
+        $mode = (string) ($input['taxMode'] ?? 'standard');
+        if (!isset(InvoiceDocument::TAX_MODES[$mode])) {
+            throw new OrderValidationException(['Bitte die steuerliche Behandlung wählen.']);
+        }
+        $rate = '0';
+        if ($mode === 'standard') {
+            $rate = str_replace(',', '.', trim((string) ($input['vatRate'] ?? '')));
+            if (!preg_match('/^(0|[1-9]\d?)(\.\d{1,2})?$/', $rate) || BigDecimal::of($rate)->isZero()) {
+                return ['valid' => false, 'error' => 'Bitte einen Umsatzsteuersatz über 0 % angeben.', 'field' => 'vatRate'];
+            }
+        }
+        return $this->summaryView($row, $source, $mode, $rate, $input);
+    }
+
+    /**
+     * @param array<string,mixed> $row
+     * @param array<string,mixed> $source
+     * @param array<string,mixed> $input
+     * @return array<string,mixed>
+     */
+    private function summaryView(array $row, array $source, string $mode, string $rate, array $input): array
+    {
+        $issues = [];
+        if ((string) $row['kind'] === 'final') {
+            [$previous, $deductions, $totalNet, $issues] = $this->finalEntries($source, $row, $mode, $rate, $input, false);
+        } else {
+            [$previous, $deductions, $totalNet] = [[], [], Decimal::money(BigDecimal::of((string) $row['prepared_net_total']))];
+        }
+        $totals = InvoiceDocument::closing((string) $row['kind'], $mode, $rate, $totalNet, $previous, $deductions);
+        return ['valid' => true, 'taxMode' => $mode, 'vatRate' => $rate, 'taxLabel' => InvoiceDocument::taxLabel($mode, $rate), 'taxNote' => InvoiceDocument::taxNote($mode),
+            'settlement' => InvoiceDocument::hasSettlement($totals), 'rows' => $totals['rows'], 'net' => $totals['net'], 'tax' => $totals['tax'], 'gross' => $totals['gross'],
+            'issues' => $issues];
+    }
+
+    /**
      * Vorschau mit Wasserzeichen „ENTWURF“: keine Nummer, keine Buchung, keine Ablage.
      *
      * @param array<string,mixed> $input
@@ -119,7 +175,7 @@ final readonly class InvoiceService
     {
         $this->requireIssue($actor);
         $row = $this->preparedRow($id);
-        $settings = $this->settings->get();
+        $settings = $this->settings();
         $data = $this->invoiceData($row, $input, $actor, $settings, 'Entwurf');
         return ['pdf' => InvoicePdf::document($data, $settings, 'ENTWURF'), 'fileName' => $this->fileName($settings, $data, 'Rechnung', 'Entwurf')];
     }
@@ -138,7 +194,7 @@ final readonly class InvoiceService
         if (($input['confirmIssue'] ?? false) !== true) {
             throw new OrderValidationException(['Bitte die verbindliche Erstellung der Rechnung bestätigen.']);
         }
-        $settings = $this->settings->get();
+        $settings = $this->settings();
         $stored = null;
         $this->pdo->exec('BEGIN IMMEDIATE');
         try {
@@ -235,7 +291,7 @@ final readonly class InvoiceService
         }
         $amount = Decimal::money(BigDecimal::of(str_replace(',', '.', $amount)));
         $amounts = self::correctionAmounts($origin, $amount, $mode);
-        $settings = $this->settings->get();
+        $settings = $this->settings();
         $createdId = Uuid::v4();
         $stored = null;
         $this->pdo->exec('BEGIN IMMEDIATE');
@@ -366,6 +422,10 @@ final readonly class InvoiceService
         // Positionen und Beträge aus der festgeschriebenen Datengrundlage der Leistungsaufstellung.
         $final = $kind === 'final';
         $model = ServiceStatement::build($source, $final ? ServiceStatement::TOTAL : null, false);
+        $showLongTexts = array_key_exists('showLongTexts', $input) ? self::flag($input['showLongTexts']) : self::flag($settings['invoiceShowLongTexts'] ?? true);
+        if (!$showLongTexts) {
+            $model = self::withoutLongTexts($model);
+        }
         $prepared = BigDecimal::of((string) $row['prepared_net_total']);
         if (!BigDecimal::of((string) $model['amount'])->isEqualTo($prepared)) {
             throw new OrderValidationException(['Die Positionen ergeben ' . ServiceStatement::money((string) $model['amount']) . ' netto, vorbereitet sind ' . ServiceStatement::money($prepared)
@@ -375,7 +435,7 @@ final readonly class InvoiceService
         $deductions = [];
         $lead = [];
         if ($final) {
-            [$previous, $deductions, $totalNet] = $this->finalEntries($source, $row, $mode, $rate, $input);
+            [$previous, $deductions, $totalNet] = $this->finalEntries($source, $row, $mode, $rate, $input, true);
             foreach ($model['summary'] as $summaryRow) {
                 if ($summaryRow[0] === 'Gesamtleistung netto') {
                     break;
@@ -446,6 +506,7 @@ final readonly class InvoiceService
             'facts' => [['Bezeichnung', $title], ['Auftrag', (string) $order['title']], ['Objekt', $object], ['Ausführungsort', (string) ($order['site'] ?? '')]],
             'intro' => $texts['introText'],
             'statement' => $model,
+            'showLongTexts' => $showLongTexts,
             'leadSummary' => $lead,
             'taxMode' => $mode,
             'vatRate' => $rate,
@@ -466,18 +527,26 @@ final readonly class InvoiceService
      * Schlussrechnung: frühere Rechnungen und verrechnete Abschläge mit gleicher Steuerbehandlung, vom
      * Anwender bestätigte Zahlungseingänge der Abschläge. Unklare Angaben sperren mit Begründung.
      *
+     * Abgesetzt wird je früherem Beleg die festgeschriebene Umsatzsteuer, wenn sie eindeutig ist (eigene
+     * Rechnung samt eigener Korrekturbelege bzw. erfasster Bruttobetrag ohne spätere Korrektur); sonst
+     * Netto × Satz (Phase 5.7.3.1).
+     *
+     * Mit $strict = false (Summenübersicht im Dialog) wird nichts abgewiesen: Probleme kommen als Hinweise
+     * zurück (je Abschlagszeile bzw. unter „general“), die Beträge entsprechen der vorbereiteten Abrechnung.
+     *
      * @param array<string,mixed> $source
      * @param array<string,mixed> $row
      * @param array<string,mixed> $input
-     * @return array{0:list<array<string,mixed>>,1:list<array<string,mixed>>,2:string}
+     * @return array{0:list<array<string,mixed>>,1:list<array<string,mixed>>,2:string,3:array<string,string>}
      */
-    private function finalEntries(array $source, array $row, string $mode, string $rate, array $input): array
+    private function finalEntries(array $source, array $row, string $mode, string $rate, array $input, bool $strict = true): array
     {
         $summary = $source['final']['summary'] ?? [];
         $previousPerformance = BigDecimal::of((string) ($summary['previousPerformance'] ?? '0'));
         $current = BigDecimal::of((string) ($summary['currentServices'] ?? '0'));
         $totalNet = Decimal::money($previousPerformance->plus($current));
         $errors = [];
+        $issues = [];
         $previous = [];
         $listed = BigDecimal::zero();
         foreach ($source['previous'] ?? [] as $document) {
@@ -489,9 +558,10 @@ final readonly class InvoiceService
             $other = $this->billings->find((string) $document['id']);
             if ($other !== null && ($problem = $this->taxMismatch($other, $mode, $rate)) !== null) {
                 $errors[] = $problem;
+                $issues['general'] = trim(($issues['general'] ?? '') . ' ' . $problem);
             }
             $previous[] = ['label' => self::documentLabel($document['document'] ?? null, (string) ($document['label'] ?? 'Rechnung')), 'net' => Decimal::money($amount),
-                'billingId' => (string) $document['id']];
+                'tax' => $other !== null && $mode === 'standard' ? $this->frozenTax($other, $amount) : null, 'billingId' => (string) $document['id']];
         }
         $rest = $previousPerformance->minus($listed);
         if (!$rest->isZero()) {
@@ -502,17 +572,21 @@ final readonly class InvoiceService
         $deductions = [];
         foreach ($this->deductionRows((string) $row['id']) as $deduction) {
             $progress = $deduction['progressBilling'];
+            $lineId = $deduction['lineId'];
+            $label = 'Abschlag ' . $deduction['document'];
+            $net = BigDecimal::of($deduction['net']);
+            $fixed = $progress !== null && $mode === 'standard' ? $this->frozenTax($progress, $net) : null;
+            $entry = ['label' => $label, 'net' => Decimal::money($net), 'tax' => $fixed, 'billingId' => $progress !== null ? (string) $progress['id'] : null, 'lineId' => $lineId];
             if ($progress === null) {
-                $errors[] = 'Ein verrechneter Abschlag ist keiner Abschlagsrechnung zugeordnet. Bitte die Abrechnung verwerfen und die Abschlagsverrechnung im Entwurf prüfen.';
+                $errors[] = $issues[$lineId] = 'Ein verrechneter Abschlag ist keiner Abschlagsrechnung zugeordnet. Bitte die Abrechnung verwerfen und die Abschlagsverrechnung im Entwurf prüfen.';
+                $deductions[] = $entry;
                 continue;
             }
-            $label = 'Abschlag ' . $deduction['document'];
             if (($problem = $this->taxMismatch($progress, $mode, $rate)) !== null) {
-                $errors[] = $problem;
+                $errors[] = $issues[$lineId] = $problem;
             }
-            $net = BigDecimal::of($deduction['net']);
-            $gross = $net->plus(InvoiceDocument::tax($net, $mode, $rate));
-            $receipt = is_array($receipts[$deduction['lineId']] ?? null) ? $receipts[$deduction['lineId']] : [];
+            $gross = $net->plus($fixed !== null ? BigDecimal::of($fixed) : InvoiceDocument::tax($net, $mode, $rate));
+            $receipt = is_array($receipts[$lineId] ?? null) ? $receipts[$lineId] : [];
             $status = (string) ($receipt['status'] ?? '');
             $received = null;
             if ($status === 'full') {
@@ -521,31 +595,74 @@ final readonly class InvoiceService
                 $value = str_replace(',', '.', trim((string) ($receipt['amount'] ?? '')));
                 if (!preg_match('/^\d+(\.\d{1,2})?$/', $value)) {
                     $errors[] = $label . ': Bitte den tatsächlich eingegangenen Betrag (brutto) angeben.';
-                    continue;
-                }
-                $received = BigDecimal::of($value)->toScale(2);
-                if (!$received->isEqualTo($gross)) {
-                    $divisor = BigDecimal::one()->plus(BigDecimal::of($rate)->dividedBy('100', 6, RoundingMode::HalfUp));
-                    $needed = $mode === 'standard' ? $received->dividedBy($divisor, 2, RoundingMode::HalfUp) : $received;
-                    $errors[] = $label . ': Verrechnet sind ' . ServiceStatement::money($net) . ' netto (' . ServiceStatement::money($gross) . ' brutto), eingegangen sind '
-                        . ServiceStatement::money($received) . ' brutto. Abgezogen werden darf nur der vereinnahmte Betrag (rund ' . ServiceStatement::money($needed)
-                        . ' netto). Bitte die Abrechnung verwerfen, die Abschlagsverrechnung im Entwurf anpassen und erneut vorbereiten.';
-                    continue;
+                    $issues[$lineId] = 'Bitte den eingegangenen Betrag (brutto) angeben.';
+                } else {
+                    $received = BigDecimal::of($value)->toScale(2);
+                    if (!$received->isEqualTo($gross)) {
+                        $divisor = BigDecimal::one()->plus(BigDecimal::of($rate)->dividedBy('100', 6, RoundingMode::HalfUp));
+                        $needed = $mode === 'standard' ? $received->dividedBy($divisor, 2, RoundingMode::HalfUp) : $received;
+                        $issues[$lineId] = 'Eingegangen ' . ServiceStatement::money($received) . ' brutto, verrechnet ' . ServiceStatement::money($gross)
+                            . ' brutto. Abgezogen werden darf nur der vereinnahmte Betrag (rund ' . ServiceStatement::money($needed)
+                            . ' netto): Abrechnung verwerfen, im Entwurf den Abschlag auf diesen Betrag ändern und erneut vorbereiten – oder die Schlussrechnung extern erstellen.';
+                        $errors[] = $label . ': ' . $issues[$lineId];
+                        $received = null;
+                    }
                 }
             } elseif ($status === 'none') {
-                $errors[] = $label . ': Ein nicht bezahlter Abschlag darf in der Schlussrechnung nicht abgezogen werden. Bitte die Abrechnung verwerfen, den Abschlag im Entwurf entfernen und erneut vorbereiten.';
-                continue;
+                $issues[$lineId] = 'Ein nicht bezahlter Abschlag darf nicht abgezogen werden: Abrechnung verwerfen, den Abschlag im Entwurf entfernen und erneut vorbereiten. Die Abschlagsrechnung bleibt bestehen; sie kann bei Bedarf storniert werden.';
+                $errors[] = $label . ': ' . $issues[$lineId];
             } else {
                 $errors[] = $label . ': Bitte bestätigen, ob der Abschlag vollständig, teilweise oder nicht bezahlt wurde.';
-                continue;
             }
-            $deductions[] = ['label' => $label, 'net' => Decimal::money($net), 'received' => Decimal::money($received), 'receiptStatus' => $status,
-                'billingId' => (string) $progress['id'], 'lineId' => $deduction['lineId']];
+            $entry += ['received' => $received !== null ? Decimal::money($received) : null, 'receiptStatus' => $status];
+            $deductions[] = $entry;
         }
-        if ($errors !== []) {
-            throw new OrderValidationException($errors);
+        if ($strict && $errors !== []) {
+            throw new OrderValidationException(array_values(array_unique($errors)));
         }
-        return [$previous, $deductions, $totalNet];
+        return [$previous, $deductions, $totalNet, $issues];
+    }
+
+    /**
+     * Festgeschriebene Umsatzsteuer eines früheren Belegs für den abgesetzten Nettobetrag, sofern eindeutig:
+     * eigene Rechnung samt aller wirksamen eigenen Korrekturbelege (Summe der festgeschriebenen Netto- und
+     * Steuerbeträge), oder eine erfasste Rechnung ohne Korrektur mit Bruttobetrag. Stimmt der Nettobetrag nicht
+     * exakt überein (z. B. teilweise Verrechnung), wird null geliefert und Netto × Satz gerechnet.
+     *
+     * @param array<string,mixed> $billing
+     */
+    private function frozenTax(array $billing, BigDecimal $net): ?string
+    {
+        $chain = [(string) $billing['id']];
+        $statement = $this->pdo->prepare("SELECT id FROM billings WHERE related_billing_id = :id AND status = 'booked'");
+        for ($index = 0; $index < count($chain) && $index < 50; $index++) {
+            $statement->execute(['id' => $chain[$index]]);
+            foreach ($statement->fetchAll(PDO::FETCH_COLUMN) as $child) {
+                $chain[] = (string) $child;
+            }
+        }
+        $sumNet = BigDecimal::zero();
+        $sumTax = BigDecimal::zero();
+        foreach ($chain as $index => $id) {
+            $own = $this->billings->ownInvoice($id);
+            if ($own === null) {
+                if ($index > 0 || count($chain) > 1) {
+                    return null;
+                }
+                $external = $this->billings->find($id);
+                if ($external === null || $external['external_gross_total'] === null || $external['external_net_total'] === null
+                    || !BigDecimal::of((string) $external['external_net_total'])->isEqualTo($net)) {
+                    return null;
+                }
+                return Decimal::money(BigDecimal::of((string) $external['external_gross_total'])->minus((string) $external['external_net_total']));
+            }
+            if ($own['tax_mode'] !== 'standard') {
+                return null;
+            }
+            $sumNet = $sumNet->plus((string) $own['net_total']);
+            $sumTax = $sumTax->plus((string) $own['tax_total']);
+        }
+        return $sumNet->isEqualTo($net) ? Decimal::money($sumTax) : null;
     }
 
     /**
@@ -692,6 +809,128 @@ final readonly class InvoiceService
     // -------------------------------------------------------------------------
     // Hilfen
     // -------------------------------------------------------------------------
+
+    /** Dokumenteinstellungen samt Vorgaben der Rechnungsbedingungen (auch wenn sie nie gespeichert wurden). */
+    private function settings(): array
+    {
+        return $this->settings->get() + DocumentSettingsService::INVOICE_DEFAULTS;
+    }
+
+    private static function flag(mixed $value): bool
+    {
+        return $value === true || $value === 1 || $value === '1' || $value === 'true' || $value === 'on';
+    }
+
+    /**
+     * Rechnung ohne Positionslangtexte: Nummer, Kurztext, Menge, Einheit, Preise und ergänzende Leistungs-
+     * angaben (z. B. „Anerkannte Mehrmenge“) bleiben; fehlt der Kurztext, bleibt der Langtext als Beschreibung.
+     *
+     * @param array<string,mixed> $model
+     * @return array<string,mixed>
+     */
+    private static function withoutLongTexts(array $model): array
+    {
+        foreach ($model['sections'] as $sectionIndex => $section) {
+            foreach ($section['rows'] as $rowIndex => $row) {
+                if (($row['type'] ?? '') !== 'position' || trim((string) ($row['detail'] ?? '')) === '') {
+                    continue;
+                }
+                if (trim((string) ($row['text'] ?? '')) === '') {
+                    $row['text'] = (string) $row['detail'];
+                }
+                $row['detail'] = '';
+                $model['sections'][$sectionIndex]['rows'][$rowIndex] = $row;
+            }
+        }
+        return $model;
+    }
+
+    /**
+     * Leistungszeitraum für den Dialog (Phase 5.7.3.1) aus den Quellen der Abrechnung: erfasste Leistungs-
+     * zeiträume der enthaltenen Aufmaße und Leistungstage der Rapporte. Das Aufmaßdatum ist kein Leistungs-
+     * datum; fehlt der Leistungszeitraum eines Aufmaßes, wird das kenntlich gemacht und nichts ergänzt. Ohne
+     * auswertbare Quelle (z. B. Pauschalen, Abschläge, Schlussrechnung über den Gesamtauftrag) gilt der
+     * Zeitraum der vorbereiteten Abrechnung.
+     *
+     * @param array<string,mixed> $row
+     * @param array<string,mixed> $source
+     * @return array{from:?string,to:?string,sources:list<string>,hints:list<string>}
+     */
+    private function servicePeriod(array $row, array $source): array
+    {
+        $statement = $this->pdo->prepare("SELECT DISTINCT m.measurement_number, m.measurement_date, m.service_from, m.service_to FROM billing_measurement_shares s
+            JOIN billing_lines l ON l.id = s.billing_line_id JOIN measurements m ON m.id = s.measurement_id WHERE l.billing_id = :id ORDER BY m.measurement_number");
+        $statement->execute(['id' => (string) $row['id']]);
+        $measurements = $statement->fetchAll(PDO::FETCH_ASSOC);
+        $reports = $this->pdo->prepare("SELECT DISTINCT work_report_id FROM billing_lines WHERE billing_id = :id AND work_report_id IS NOT NULL");
+        $reports->execute(['id' => (string) $row['id']]);
+        $reportInfo = [];
+        foreach ($reports->fetchAll(PDO::FETCH_COLUMN) as $reportId) {
+            if (is_array($source['reports'][(string) $reportId] ?? null)) {
+                $reportInfo[] = $source['reports'][(string) $reportId];
+            }
+        }
+        return self::derivePeriod($row, $measurements, $reportInfo);
+    }
+
+    /**
+     * Herleitung des Leistungszeitraums ohne Datenbank (testbar).
+     *
+     * @param array<string,mixed> $row kind, period_from, period_to der Abrechnung
+     * @param list<array<string,mixed>> $measurements measurement_number, measurement_date, service_from, service_to
+     * @param list<array<string,mixed>> $reports number, from, to
+     * @return array{from:?string,to:?string,sources:list<string>,hints:list<string>}
+     */
+    public static function derivePeriod(array $row, array $measurements, array $reports): array
+    {
+        $dates = [];
+        $sources = [];
+        $hints = [];
+        foreach ($measurements as $measurement) {
+            $number = (string) $measurement['measurement_number'];
+            if (($measurement['service_from'] ?? null) === null && ($measurement['service_to'] ?? null) === null) {
+                // Das Aufmaßdatum ist kein Leistungsdatum: nur als Hinweis nennen, nichts ableiten.
+                $hints[] = 'Aufmaß ' . $number . (($measurement['measurement_date'] ?? null) ? ' (Aufmaßdatum ' . ServiceStatement::date((string) $measurement['measurement_date']) . ')' : '')
+                    . ': kein Leistungszeitraum erfasst – bitte den Leistungszeitraum prüfen.';
+                continue;
+            }
+            $from = substr((string) ($measurement['service_from'] ?? $measurement['service_to']), 0, 10);
+            $to = substr((string) ($measurement['service_to'] ?? $measurement['service_from']), 0, 10);
+            array_push($dates, $from, $to);
+            $sources[] = 'Aufmaß ' . $number . ': ' . ($from === $to ? ServiceStatement::date($from) : ServiceStatement::period($from, $to));
+        }
+        foreach ($reports as $info) {
+            $from = is_string($info['from'] ?? null) && $info['from'] !== '' ? substr($info['from'], 0, 10) : null;
+            $to = is_string($info['to'] ?? null) && $info['to'] !== '' ? substr($info['to'], 0, 10) : $from;
+            if ($from === null) {
+                $hints[] = 'Rapport ' . ($info['number'] ?? '') . ': kein Leistungsdatum erfasst.';
+                continue;
+            }
+            array_push($dates, $from, (string) $to);
+            $sources[] = 'Rapport ' . ($info['number'] ?? '') . ': ' . ($from === $to ? ServiceStatement::date($from) : ServiceStatement::period($from, $to));
+        }
+        $rowFrom = is_string($row['period_from'] ?? null) && $row['period_from'] !== '' ? substr($row['period_from'], 0, 10) : null;
+        $rowTo = is_string($row['period_to'] ?? null) && $row['period_to'] !== '' ? substr($row['period_to'], 0, 10) : null;
+        if ((string) ($row['kind'] ?? '') === 'final' || $dates === []) {
+            // Schlussrechnung: Zeitraum des Gesamtauftrags (Phase 5.6.1); sonst der Zeitraum der Abrechnung.
+            if ((string) ($row['kind'] ?? '') === 'final' && ($rowFrom ?? $rowTo) !== null) {
+                $start = $rowFrom ?? $rowTo;
+                $sources = ['Gesamtauftrag: ' . ($rowTo === null || $rowTo === $start ? ServiceStatement::date((string) $start) : ServiceStatement::period($start, $rowTo))];
+            }
+            if ($rowFrom === null && $rowTo === null) {
+                $hints[] = 'Aus den Quellen ist kein Leistungszeitraum ableitbar. Bitte das Leistungsdatum angeben.';
+            }
+            return ['from' => $rowFrom ?? $rowTo, 'to' => $rowFrom !== null ? $rowTo : null, 'sources' => $sources, 'hints' => $hints];
+        }
+        // Ein im Entwurf festgelegter Zeitraum bleibt enthalten (er wird nur um die Quellen erweitert).
+        foreach ([$rowFrom, $rowTo] as $value) {
+            if ($value !== null) {
+                $dates[] = $value;
+            }
+        }
+        sort($dates);
+        return ['from' => $dates[0], 'to' => (string) end($dates), 'sources' => $sources, 'hints' => $hints];
+    }
 
     /** @param array<string,mixed> $actor */
     private function requireIssue(array $actor): void

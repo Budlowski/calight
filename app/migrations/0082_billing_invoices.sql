@@ -7,7 +7,9 @@
 -- ein Nummernkreis für Rechnungen und Rechnungskorrekturen. Rein additiv: keine bestehende Tabelle, Spalte,
 -- kein Trigger und kein Datensatz wird verändert.
 
-INSERT INTO number_ranges
+-- OR IGNORE (Phase 5.7.3.1): Besteht ein Nummernkreis mit diesem Code bzw. dieser ID bereits, bleibt er
+-- unverändert erhalten und wird verwendet; die Migration bricht nicht ab.
+INSERT OR IGNORE INTO number_ranges
     (id, code, label, prefix, format, minimum_length, next_counter, reset_mode, manual_numbers_allowed, created_at, updated_at)
 VALUES
     ('00000000-0000-4000-8000-000000000016', 'invoice', 'Rechnungen', 'RE', '{K}{JJJJ}{MM}{NR}', 3, 1, 'none', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),

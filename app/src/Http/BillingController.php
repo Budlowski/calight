@@ -93,6 +93,8 @@ final readonly class BillingController
         if ($this->invoices !== null) {
             $invoices = $this->invoices;
             $router->add('GET', '/api/billings/{id}/invoice-form', fn (Request $request, array $parameters): Response => Response::json(['data' => $invoices->form($parameters['id'], $this->actor())]));
+            // Phase 5.7.3.1: Rechnungsbetrag für die Summenübersicht im Dialog (nur lesend, keine Nummer, nichts gespeichert).
+            $router->add('POST', '/api/billings/{id}/invoice-totals', fn (Request $request, array $parameters): Response => $this->mutate($request, fn (array $data): array => $invoices->totals($parameters['id'], $data, $this->actor())));
             $router->add('POST', '/api/billings/{id}/invoice-preview', function (Request $request, array $parameters) use ($invoices): Response {
                 $this->verifyCsrf($request);
                 $document = $invoices->preview($parameters['id'], self::normalize($this->json($request)), $this->actor());

@@ -187,7 +187,8 @@ final class SystemPurgePlanner
                 throw new DocumentValidationException(['Nummernkreise können nur bei vollständiger Bereinigung zurückgesetzt werden.']);
             }
         }
-        return ['areas' => $areas, 'mode' => $mode, 'from' => $from, 'to' => $to, 'resetNumbers' => $resetNumbers];
+        // Phase 5.7.3.1: In Calight ausgestellte Rechnungen werden nur nach eigener, ausdrücklicher Auswahl gelöscht.
+        return ['areas' => $areas, 'mode' => $mode, 'from' => $from, 'to' => $to, 'resetNumbers' => $resetNumbers, 'issuedInvoices' => ($input['issuedInvoices'] ?? false) === true];
     }
 
     /**
@@ -217,6 +218,11 @@ final class SystemPurgePlanner
         $blockers = array_merge($blockers, $files['blockers']);
 
         $counts = $this->counts();
+        $issued = (int) ($counts['billing_invoices'] ?? 0);
+        if ($issued > 0 && ($selection['issuedInvoices'] ?? false) !== true) {
+            $blockers[] = sprintf('Die Auswahl enthält %d in Calight ausgestellte Rechnung(en) bzw. Korrekturbeleg(e) mit vergebener Rechnungsnummer. Ausgestellte Rechnungen sind aufzubewahren; '
+                . 'die Bereinigung ist nur für Test- und Beispieldaten gedacht. Handelt es sich ausschließlich um Testrechnungen, zusätzlich „Ausgestellte Testrechnungen einschließen“ wählen.', $issued);
+        }
         $areas = [];
         foreach ($selection['areas'] as $area) {
             $areas[$area] = ['key' => $area, 'label' => self::AREAS[$area][1], 'tables' => [], 'total' => 0];
