@@ -55,51 +55,59 @@
         </section>
 
         <section id="settings-document" class="tab-panel settings-panel" role="tabpanel" data-settings-panel="document" hidden>
-            <div class="card settings-section">
-                <div class="settings-section-heading"><div><h2>Logo und Farbe</h2><p class="muted">Erscheinungsbild aller PDF-Dokumente.</p></div></div>
-                <div class="settings-logo-layout">
-                    <div class="settings-grid">
-                        <label>Akzentfarbe<input name="accentColor" type="color"><small>Für Dokumenttitel, Überschriften und Linien; dunkle Farben bleiben auch im Schwarz-Weiß-Druck gut lesbar.</small></label>
-                        <label>Firmenlogo<input id="company-logo" type="file" accept="image/png,image/jpeg"><small>PNG oder JPEG, maximal 1 MB. PNG wird verlustfrei mit Transparenz übernommen und eignet sich für scharfe Kanten am besten. Das Logo wird proportional eingepasst.</small></label>
-                    </div>
-                    <div class="settings-logo-box"><span>Aktuelles Logo</span><div id="logo-preview"></div></div>
-                </div>
-            </div>
-
             <div class="settings-panel-grid">
                 <div class="card settings-section">
-                    <div class="settings-section-heading"><div><h2>PDF-Vorlagen</h2><p class="muted">„Klassisch“: Geschäftsbrief für Fensterbriefumschläge (DIN 5008 Form B). „Kompakt“: platzsparend für digitalen Versand und Nachweise. Beim Export lässt sich die Vorlage einmalig abweichend wählen.</p></div></div>
+                    <div class="settings-section-heading"><div><h2>Logo und Akzentfarbe</h2><p class="muted">Erscheinungsbild aller PDF-Dokumente.</p></div></div>
+                    <div class="settings-logo-layout settings-logo-layout-compact">
+                        <div class="settings-grid settings-grid-single">
+                            <label>Firmenlogo<input id="company-logo" type="file" accept="image/png,image/jpeg"><small>PNG (verlustfrei, mit Transparenz) oder JPEG, maximal 1 MB; wird proportional eingepasst.</small></label>
+                            <label>Akzentfarbe<input name="accentColor" type="color"><small>Für Titel, Überschriften und Linien; dunkle Farben bleiben im Schwarz-Weiß-Druck lesbar.</small></label>
+                        </div>
+                        <div class="settings-logo-box"><span>Aktuelles Logo</span><div id="logo-preview"></div></div>
+                    </div>
+                </div>
+                <div class="card settings-section">
+                    <div class="settings-section-heading"><div><h2>Typografie</h2><p class="muted">Gilt für alle PDF-Dokumente.</p></div></div>
+                    <div class="settings-grid">
+                        <label>Schriftart<select name="pdfFont"><?php foreach (($pdfFonts ?? []) as $value => $label): ?><option value="<?= $escape($value) ?>"><?= $escape($label) ?></option><?php endforeach; ?></select></label>
+                        <label>Schriftgröße<select name="baseFontSize"><option value="9">Standard (9 pt)</option><option value="9.5">Etwas größer (9,5 pt)</option><option value="10">Groß (10 pt)</option><option value="10.5">Sehr groß (10,5 pt)</option></select></label>
+                        <small class="muted settings-span-2">Noto Sans wird eingebettet und sieht überall gleich aus. Die Größe gilt für Positionen und Tabellen; Fließtext und Überschriften wachsen mit.</small>
+                    </div>
+                </div>
+
+                <div class="card settings-section">
+                    <div class="settings-section-heading"><div><h2>PDF-Vorlagen</h2><p class="muted">„Klassisch“: Geschäftsbrief für Fensterumschläge (DIN 5008 Form B). „Kompakt“: platzsparend für digitalen Versand und Nachweise. Beim Export lässt sich die Vorlage einmalig abweichend wählen.</p></div></div>
                     <div class="settings-grid settings-pdf-templates">
 <?php foreach (($pdfTypes ?? []) as $pdfType => $pdfLabel): ?>
                         <label><?= $escape($pdfLabel) ?><select data-pdf-template="<?= $escape($pdfType) ?>"><?php foreach (['classic' => 'Klassisch', 'compact' => 'Kompakt'] as $value => $label): ?><option value="<?= $value ?>"<?= (($pdfTemplates[$pdfType] ?? '') === $value) ? ' selected' : '' ?>><?= $label ?></option><?php endforeach; ?></select></label>
 <?php endforeach; ?>
-                        <label>Schriftart<select name="pdfFont"><?php foreach (($pdfFonts ?? []) as $value => $label): ?><option value="<?= $escape($value) ?>"><?= $escape($label) ?></option><?php endforeach; ?></select><small>Noto Sans wird in das PDF eingebettet und sieht überall gleich aus.</small></label>
-                        <label>Schriftgröße<select name="baseFontSize"><option value="9">Standard (9 pt)</option><option value="9.5">Etwas größer (9,5 pt)</option><option value="10">Groß (10 pt)</option><option value="10.5">Sehr groß (10,5 pt)</option></select><small>Positionen und Tabellen; Fließtext und Überschriften wachsen mit.</small></label>
-                    </div>
-                    <div class="settings-pdf-preview">
-                        <label>Vorschau mit Beispieldaten<select data-pdf-preview-kind><?php foreach (($pdfSampleKinds ?? []) as $value => $label): ?><option value="<?= $escape($value) ?>"><?= $escape($label) ?></option><?php endforeach; ?></select></label>
-                        <a class="button button-light button-small" href="/api/settings/pdf-preview?kind=offer&amp;layout=classic" data-pdf-preview="classic" target="_blank" rel="noopener" data-icon="file-down">Klassisch</a>
-                        <a class="button button-light button-small" href="/api/settings/pdf-preview?kind=offer&amp;layout=compact" data-pdf-preview="compact" target="_blank" rel="noopener" data-icon="file-down">Kompakt</a>
-                        <small class="muted">Erfundene Empfänger und Positionen mit Ihren gespeicherten Unternehmensangaben; vorher speichern.</small>
                     </div>
                 </div>
                 <div class="card settings-section">
                     <div class="settings-section-heading"><div><h2>Dokumentinhalt</h2><p class="muted">Sichtbare Bereiche und zusätzliche Ausgaben festlegen.</p></div></div>
-                    <div class="settings-switches">
+                    <div class="settings-switches settings-switches-single">
                         <label class="settings-switch"><input name="showHeader" type="checkbox"><span><strong>Kopfbereich anzeigen</strong><small>Logo bzw. Firmenname im Dokumentkopf</small></span></label>
                         <label class="settings-switch"><input name="showFooter" type="checkbox"><span><strong>Fußbereich anzeigen</strong><small>Firmen-, Steuer- und Bankangaben</small></span></label>
                         <label class="settings-switch"><input name="showProjectInfo" type="checkbox"><span><strong>Beleg- und Objektangaben anzeigen</strong><small>Belegnummer, Datum, Objektnummer und Objekt</small></span></label>
                         <label class="settings-switch"><input name="showEmptyTitles" type="checkbox"><span><strong>Leere Titel anzeigen</strong><small>Titel ohne Positionen in die Ausgabe aufnehmen</small></span></label>
-                        <label class="settings-switch"><input name="showTitleSummary" type="checkbox"><span><strong>Titelübersicht als Abschlussseite</strong><small>Alle Haupttitel und Summen am Dokumentende</small></span></label>
+                        <label class="settings-switch"><input name="showTitleSummary" type="checkbox"><span><strong>Titelübersicht als Abschlussseite</strong><small>Haupttitel mit Nettosummen am Angebotsende (ab zwei Titeln)</small></span></label>
                     </div>
                 </div>
-            </div>
 
-            <div class="card settings-section">
-                <div class="settings-section-heading"><div><h2>Datei und Fußtext</h2><p class="muted">Benennung heruntergeladener PDFs und optionaler Zusatztext.</p></div></div>
-                <div class="settings-grid">
-                    <label class="settings-span-2">Dateinamenvorlage<input name="fileNamePattern" maxlength="150" placeholder="{JJJJ}-{MM}-{TT}_{DOKUMENTTYP}_{DOKUMENTNUMMER}"><small>Platzhalter: {JJJJ}, {MM}, {TT}, {DOKUMENTTYP}, {DOKUMENTNUMMER}</small></label>
-                    <label class="settings-span-2">Zusätzlicher Fußtext<textarea name="footerText" rows="2"></textarea></label>
+                <div class="card settings-section">
+                    <div class="settings-section-heading"><div><h2>PDF-Vorschau</h2><p class="muted">Erfundene Empfänger und Positionen mit Ihren gespeicherten Angaben und Angebotsbedingungen. Änderungen vorher speichern.</p></div></div>
+                    <div class="settings-pdf-preview">
+                        <label>Dokumentart<select data-pdf-preview-kind><?php foreach (($pdfSampleKinds ?? []) as $value => $label): ?><option value="<?= $escape($value) ?>"><?= $escape($label) ?></option><?php endforeach; ?></select></label>
+                        <a class="button button-light" href="/api/settings/pdf-preview?kind=offer&amp;layout=classic" data-pdf-preview="classic" target="_blank" rel="noopener" data-icon="file-down">Klassisch</a>
+                        <a class="button button-light" href="/api/settings/pdf-preview?kind=offer&amp;layout=compact" data-pdf-preview="compact" target="_blank" rel="noopener" data-icon="file-down">Kompakt</a>
+                    </div>
+                </div>
+                <div class="card settings-section">
+                    <div class="settings-section-heading"><div><h2>Dateiname und Fußtext</h2><p class="muted">Benennung heruntergeladener PDFs und optionaler Zusatztext.</p></div></div>
+                    <div class="settings-grid settings-grid-single">
+                        <label>Dateinamenvorlage<input name="fileNamePattern" maxlength="150" placeholder="{JJJJ}-{MM}-{TT}_{DOKUMENTTYP}_{DOKUMENTNUMMER}"><small>Platzhalter: {JJJJ}, {MM}, {TT}, {DOKUMENTTYP}, {DOKUMENTNUMMER}</small></label>
+                        <label>Zusätzlicher Fußtext<textarea name="footerText" rows="2"></textarea></label>
+                    </div>
                 </div>
             </div>
         </section>

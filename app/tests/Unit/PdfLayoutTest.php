@@ -254,24 +254,24 @@ final class PdfLayoutTest extends TestCase
         $this->assertTrue(strpos($output, '(Leistung Nummer ' . ($count - 1) . ') Tj') < $reference, 'Vorletzte Position bleibt auf Seite 1.');
     }
 
-    /** 5.7.1.1: Musterdokumente entsprechen der Dokumentart und sind in beiden Vorlagen gleich befüllt. */
+    /** 5.7.1.1: Musterdokumente entsprechen der Dokumentart und sind in beiden Vorlagen gleich befüllt (Angebote: PdfTemplateTest). */
     public function testSampleDocumentsMatchDocumentTypes(): void
     {
         foreach (array_keys(PdfSampleDocument::KINDS) as $kind) {
+            if (str_starts_with($kind, 'offer')) {
+                continue;
+            }
             foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
                 $pdf = PdfSampleDocument::render(self::COMPANY, $template, ['kind' => $kind]);
                 $this->assertTrue(str_starts_with($pdf, '%PDF-1.4') && str_contains($pdf, '(MUSTER) Tj'), $kind . ' ' . $template);
                 $this->assertTrue(str_contains($pdf, 'Musterbau Projektgesellschaft mbH'), 'Fiktiver Empfänger: ' . $kind);
-                $offer = str_starts_with($kind, 'offer');
-                $this->assertSame($offer, str_contains($pdf, '(Gesamtbetrag) Tj'), 'Summenblock nur im Angebot: ' . $kind);
-                $this->assertSame($offer, str_contains($pdf, '(Sehr geehrte Frau Mustermann,) Tj'), 'Anrede nur im Angebot: ' . $kind);
-                $this->assertTrue(!str_contains($pdf, 'Zahlungsbedingungen') || $offer, 'Keine Zahlungsbedingungen im Nachweis: ' . $kind);
+                $this->assertTrue(!str_contains($pdf, '(Gesamtbetrag) Tj') && !str_contains($pdf, 'Sehr geehrte') && !str_contains($pdf, 'Zahlungsbedingungen'), 'Nachweis ohne Anrede und Rechnungsangaben: ' . $kind);
             }
         }
         $proof = PdfSampleDocument::render(self::COMPANY, PdfTemplates::COMPACT, ['kind' => 'measurement_proof']);
         $priced = PdfSampleDocument::render(self::COMPANY, PdfTemplates::COMPACT, ['kind' => 'measurement_priced']);
         $this->assertTrue(!str_contains($proof, '2,85') && str_contains($priced, '2,85'), 'Aufmaßnachweis ohne Preise, bewertetes Aufmaß mit Preisen.');
-        $this->assertTrue(substr_count(PdfSampleDocument::render(self::COMPANY, PdfTemplates::CLASSIC, ['kind' => 'offer_long']), '/Type /Page ') >= 3, 'Mehrseitiges Angebot.');
+        $this->assertThrows(\LogicException::class, fn () => PdfSampleDocument::render(self::COMPANY, PdfTemplates::CLASSIC, ['kind' => 'offer']));
         $this->assertSame(null, PdfSampleDocument::kind('rechnung'));
     }
 

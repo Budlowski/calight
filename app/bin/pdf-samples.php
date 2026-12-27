@@ -85,15 +85,20 @@ final class PdfSamples extends TestCase
             $base = $company + ['logoData' => $logoWide, 'pdfFont' => 'noto-sans', 'baseFontSize' => '9'];
             $settings->save($base);
 
+            $offers = new OfferPdfService($pdo, $repository, new OfferValidator(), new OfferCalculator(new PriceCalculator()));
+            // Angebotsbedingungen wie in einer typischen Installation (Musterangebote nutzen die Einstellungen).
+            $settings->save(['introText' => "Sehr geehrte Damen und Herren,\n\nvielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen an:", 'closingText' => "Wir freuen uns auf Ihren Auftrag.\n\nMit freundlichen Grüßen",
+                'paymentTerms' => 'Zahlbar innerhalb von 14 Tagen ohne Abzug.', 'additionalTerms' => 'Abrechnung nach tatsächlichem Aufmaß.']);
+            $base = $repository->get();
+
             // 0. Einstellungsvorschau: alle Musterdokumente in beiden Vorlagen.
             foreach (PdfSampleDocument::KINDS as $kind => $kindLabel) {
                 foreach (PdfTemplates::LABELS as $template => $label) {
-                    $this->sample('0' . (array_search($kind, array_keys(PdfSampleDocument::KINDS), true) + 1) . "_Vorschau_{$kind}_{$label}", fn (): string => PdfSampleDocument::render($repository->get(), $template, ['kind' => $kind]));
+                    $this->sample('0' . (array_search($kind, array_keys(PdfSampleDocument::KINDS), true) + 1) . "_Vorschau_{$kind}_{$label}", fn (): string => PdfSampleDocument::render($repository->get(), $template, ['kind' => $kind], $offers));
                 }
             }
 
             // 1. Angebote mit dem echten Angebotsrenderer: einseitig, mittel (ohne Titelübersicht) und umfangreich.
-            $offers = new OfferPdfService($pdo, $repository, new OfferValidator(), new OfferCalculator(new PriceCalculator()));
             [$project, $customer] = self::objectAndCustomer($pdo, 'Neubau Bürogebäude Musterpark, Bauabschnitt 2', 'Musterkunde Gebäudetechnik und Facility-Management GmbH', 'Musterpark 1, 12345 Musterstadt');
             foreach (PdfTemplates::LABELS as $template => $label) {
                 $this->sample("10_Angebot_einseitig_{$label}", fn (): string => $offers->render($this->offer($project, $customer, 'short'), $template));
@@ -145,7 +150,7 @@ final class PdfSamples extends TestCase
             }
             $settings->save($base);
             foreach (PdfTemplates::LABELS as $template => $label) {
-                $this->sample("47_lange-Anschrift_{$label}", fn (): string => PdfSampleDocument::render($repository->get(), $template, ['kind' => 'offer', 'longAddress' => true]));
+                $this->sample("47_lange-Anschrift_{$label}", fn (): string => PdfSampleDocument::render($repository->get(), $template, ['kind' => 'offer', 'longAddress' => true], $offers));
             }
         });
         echo 'Beispiel-PDFs: ' . count($this->written) . ' erzeugt in ' . $this->target . PHP_EOL;

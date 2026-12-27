@@ -42,6 +42,12 @@ Alle kundenrelevanten PDF-Dokumente entstehen über die gemeinsame Layout-Engine
 - **Titelübersicht:** Im Angebot unverändert als Abschlussseite, sofern in den Einstellungen aktiv und mindestens zwei Zeilen vorhanden sind. Die Musterangebote folgen dieser Regel.
 - **Grußformel:** Endet der Schlusstext mit einer Grußformel („Mit freundlichen Grüßen“, „Beste Grüße“, „Gruß“ …), folgt der Firmenname als Unterzeichner. Steht der Firmenname bereits im Schlusstext, wird nichts ergänzt; es wird nie eine Grußformel hinzugefügt. Ein Ersteller bzw. Ansprechpartner des Unternehmens ist im Angebot nicht hinterlegt und erscheint daher nicht.
 
+### Abschließender Feinschliff 5.7.1
+
+- **Einstellungen → Dokumentlayout** ist in sechs Karten gegliedert: Logo und Akzentfarbe, Typografie (Schriftart und Schriftgröße nebeneinander), PDF-Vorlagen je Dokumentart, Dokumentinhalt, PDF-Vorschau, Dateiname und Fußtext. Auf schmalen Bildschirmen stehen die Karten untereinander.
+- **Musterangebote** werden mit dem echten Angebotsrenderer erzeugt (`OfferPdfService::preview()`, gemeinsamer Ablauf mit `render()`). Dafür werden die gespeicherten Angebotsbedingungen verwendet: Einleitung, Schlusstext, Zahlungsbedingungen, zusätzliche Bedingungen, Gültigkeit und die aktiven Dokumentoptionen. Empfänger, Objekt und Positionen sind erfunden. Das Wasserzeichen lautet „MUSTER“. Nichts wird gespeichert oder archiviert.
+- **Umbruchschätzung**: Für das Zusammenhalten von Titelgruppen (`LetterheadPdf::rowAdvance()`, `tableKeep()`) werden jetzt die tatsächlichen Zeilenvorschübe verwendet, ohne den Puffer für die letzte Zeile. Die Regeln selbst sind unverändert. Titelgruppen werden dadurch seltener unnötig auf die nächste Seite geschoben.
+
 ### Frühere Seitenlayout-Einstellungen
 
 Logorahmen und -position, Seitenränder, Anschriftenmodus und die Auswahl „Vorlage“ sind seit den gemeinsamen Vorlagen wirkungslos (Geometrie und Ränder legt die Vorlage fest, in „Klassisch“ normativ). Sie erscheinen nicht mehr in der Oberfläche und werden beim nächsten Speichern der Einstellungen aus den gespeicherten Werten entfernt (`DocumentSettingsService::OBSOLETE`). Eine Migration ist dafür nicht nötig; bis zum nächsten Speichern liegen die alten Werte ungenutzt vor. Auch die interne Kalkulation verwendet jetzt einen festen Satzspiegel und Logorahmen.

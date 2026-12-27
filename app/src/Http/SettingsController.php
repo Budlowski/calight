@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Application\DocumentSettingsService;
+use App\Application\OfferPdfService;
 use App\Application\PdfSampleDocument;
 use App\Application\PdfTemplates;
 use App\Infrastructure\Pdf\PdfFont;
@@ -17,7 +18,7 @@ use JsonException;
 
 final readonly class SettingsController
 {
-    public function __construct(private View $view, private DocumentSettingsService $service, private ?OperationalSettingsService $operations = null, private ?ModuleService $modules = null) {}
+    public function __construct(private View $view, private DocumentSettingsService $service, private ?OperationalSettingsService $operations = null, private ?ModuleService $modules = null, private ?OfferPdfService $offers = null) {}
     public function register(Router $router):void
     {
         $router->add('GET','/settings',fn():Response=>$this->auth(fn()=> $this->view->render('settings/index',['pdfTypes'=>$this->pdfTypes(),'pdfTemplates'=>PdfTemplates::configured($this->service->get()),'pdfFonts'=>PdfFont::OPTIONS,'pdfSampleKinds'=>PdfSampleDocument::KINDS])));
@@ -25,7 +26,7 @@ final readonly class SettingsController
         $router->add('GET','/api/settings/pdf-preview',fn(Request $request):Response=>$this->auth(function()use($request):Response{
             $template=PdfTemplates::requested($request->query['layout']??null)??PdfTemplates::CLASSIC;
             $kind=PdfSampleDocument::kind($request->query['kind']??null)??'offer';
-            $pdf=PdfSampleDocument::render($this->service->get(),$template,['kind'=>$kind]);
+            $pdf=PdfSampleDocument::render($this->service->get(),$template,['kind'=>$kind],$this->offers);
             $name='Muster_'.str_replace(['ß','ä','ö','ü',' ','(',')'],['ss','ae','oe','ue','_','',''],PdfSampleDocument::KINDS[$kind]).'_'.PdfTemplates::LABELS[$template].'.pdf';
             return new Response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'inline; filename="'.$name.'"','Cache-Control'=>'no-store']);
         },true));

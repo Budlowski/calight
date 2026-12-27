@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application;
 
+use App\Support\Uuid;
+
 /**
  * Musterdokumente für die Vorschau der PDF-Vorlagen (Einstellungen) und die Prüfausgabe auf dem Server.
  *
@@ -75,19 +77,25 @@ final class PdfSampleDocument
     /**
      * @param array<string,mixed> $settings Dokumenteinstellungen
      * @param array{kind?:string,long?:bool,longAddress?:bool} $options `long` entspricht kind=offer_long
+     * @param OfferPdfService|null $offers echter Angebotsrenderer (für die Angebotsmuster erforderlich)
      */
-    public static function render(array $settings, string $template, array $options = []): string
+    public static function render(array $settings, string $template, array $options = [], ?OfferPdfService $offers = null): string
     {
         $kind = self::kind($options['kind'] ?? null) ?? (($options['long'] ?? false) ? 'offer_long' : 'offer');
         $recipient = ($options['longAddress'] ?? false) ? self::LONG_RECIPIENT : self::RECIPIENT;
         return match ($kind) {
-            'offer_long' => self::offer($settings, $template, $recipient, true),
+            'offer_long' => self::offer(self::offers($offers), $template, $recipient, true),
             'measurement_proof' => self::measurement($settings, $template, $recipient, false),
             'measurement_priced' => self::measurement($settings, $template, $recipient, true),
             'measurement_summary' => self::summary($settings, $template, $recipient),
             'work_report' => self::workReport($settings, $template, $recipient),
-            default => self::offer($settings, $template, $recipient, false),
+            default => self::offer(self::offers($offers), $template, $recipient, false),
         };
+    }
+
+    private static function offers(?OfferPdfService $offers): OfferPdfService
+    {
+        return $offers ?? throw new \LogicException('Für Musterangebote wird der Angebotsrenderer benötigt.');
     }
 
     /** Gültige Musterart oder null. */
@@ -97,66 +105,34 @@ final class PdfSampleDocument
     }
 
     /**
-     * @param array<string,mixed> $settings
+     * Musterangebot über den echten Angebotsrenderer: gespeicherte Einleitung, Schlusstext, Zahlungs- und
+     * Angebotsbedingungen, Gültigkeit und Dokumentoptionen gelten wie im echten Angebot; nur Empfänger,
+     * Objekt und Positionen sind erfunden.
+     *
      * @param list<string> $recipient
      */
-    private static function offer(array $settings, string $template, array $recipient, bool $long): string
+    private static function offer(OfferPdfService $offers, string $template, array $recipient, bool $long): string
     {
-        $pdf = new LetterheadPdf($settings, 'MUSTER', 'offer', $template);
-        $pdf->begin('Angebot', self::PROJECT, $recipient, [
-            ['Belegnummer', 'AG-2026-0815'], ['Datum', date('d.m.Y')], ['Objektnummer', 'OBJ-0042'], ['Objekt', 'Kindertagesstätte Sonnenwiese'],
-        ]);
-        $pdf->paragraph("Sehr geehrte Frau Mustermann,\n\nvielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen die Elektroinstallation für den Neubau wie folgt an:");
-        $columns = [
-            ['label' => 'Pos.', 'width' => 42], ['label' => 'Bezeichnung', 'width' => 263, 'wrap' => 1], ['label' => 'Menge', 'width' => 62, 'align' => 'right'],
-            ['label' => 'Einzelpreis', 'width' => 66, 'align' => 'right'], ['label' => 'Gesamt', 'width' => 72, 'align' => 'right'],
-        ];
         $titles = $long ? self::TITLES : array_slice(self::TITLES, 0, 3);
-        $net = 0.0;
-        $summary = [];
-        foreach ($titles as $titleIndex => [$name, $positions]) {
-            $number = $titleIndex + 1;
-            $rows = [];
-            $subtotal = 0.0;
-            foreach ($positions as $positionIndex => [$short, $longText, $unit, $quantity, $price]) {
+        $nodes = [];
+        foreach ($titles as [$name, $positions]) {
+            $children = [];
+            foreach ($positions as [$short, $longText, $unit, $quantity, $price]) {
                 if ($long && $longText !== '') {
                     $longText .= ' Ausführung gemäß Leistungsbeschreibung, den anerkannten Regeln der Technik und den Vorgaben des Netzbetreibers; Abrechnung nach tatsächlichem Aufmaß.';
                 }
-                $line = $quantity * $price;
-                $subtotal += $line;
-                // Wie im Angebot: Kurztext hervorgehoben, Langtext regulär darunter.
-                $rows[] = ['cells' => [sprintf('%d.%02d', $number, $positionIndex + 1), $short, self::quantity($quantity) . ' ' . $unit, self::money($price), self::money($line)], 'strong' => true, 'detail' => $longText];
+                $children[] = ['id' => Uuid::v4(), 'type' => 'position', 'positionType' => 'normal', 'shortText' => $short, 'longText' => $longText,
+                    'quantity' => number_format((float) $quantity, 3, '.', ''), 'unit' => $unit, 'manualUnitPrice' => number_format($price, 2, '.', ''), 'components' => []];
             }
-            $rows[] = ['cells' => ['', 'Summe Titel ' . $number . ' ' . $name, '', '', self::money($subtotal)], 'bold' => true];
-            $net += $subtotal;
-            $summary[] = [(string) $number, $name, $subtotal];
-            // Wie im Angebot: Titelübersicht ab zwei Titeln (laut Einstellung) auf eigener Abschlussseite;
-            // ohne Übersicht bleibt die letzte Titelsumme mit dem Summenblock zusammen.
-            $summaryPage = ($settings['showTitleSummary'] ?? true) && count($titles) > 1;
-            $keep = !$summaryPage && $titleIndex === count($titles) - 1 ? $pdf->totalsHeight(self::taxTotals(0)) : 0.0;
-            $pdf->section($number . ' ' . $name, $pdf->tableKeep($columns, $rows));
-            $pdf->table($columns, $rows, $keep);
+            $nodes[] = ['id' => Uuid::v4(), 'type' => 'title', 'name' => $name, 'description' => '', 'children' => $children];
         }
-        if (($settings['showTitleSummary'] ?? true) && count($titles) > 1) {
-            $pdf->newPage();
-            $pdf->section('Titelübersicht', 30);
-            $pdf->table(
-                [['label' => 'Titel', 'width' => 40], ['label' => 'Bezeichnung', 'width' => 360, 'wrap' => 1], ['label' => 'Summe netto', 'width' => 105, 'align' => 'right']],
-                array_map(static fn (array $row): array => ['cells' => [$row[0], $row[1], self::money($row[2])]], $summary),
-                $pdf->totalsHeight(self::taxTotals(0)),
-            );
-        }
-        $pdf->totals(self::taxTotals($net));
-        $pdf->paragraph('Angebotsgültigkeit: 30 Tage ab Angebotsdatum');
-        $pdf->paragraph('Zahlungsbedingungen: Abschlagszahlungen nach Baufortschritt, zahlbar innerhalb von 14 Tagen ohne Abzug.');
-        $pdf->paragraph("Wir freuen uns auf Ihren Auftrag.\n\nMit freundlichen Grüßen");
-        // Wie im Angebot: nach einer Grußformel der Firmenname als Unterzeichner.
-        $company = trim((string) ($settings['companyName'] ?? '') . ' ' . (string) ($settings['legalForm'] ?? ''));
-        if ($company !== '') {
-            $pdf->down(4);
-            $pdf->paragraph($company, $pdf->fontSize() + 1, true);
-        }
-        return $pdf->output();
+        $now = gmdate('Y-m-d\TH:i:s\Z');
+        $offer = [
+            'schemaVersion' => 1, 'id' => Uuid::v4(), 'projectId' => null, 'customerId' => null, 'offerNumber' => 'AG-2026-0815', 'revision' => 0,
+            'status' => 'submitted', 'title' => self::PROJECT, 'createdAt' => $now, 'updatedAt' => $now, 'documentDate' => date('Y-m-d'), 'nodes' => $nodes,
+        ];
+        $party = ['customer_display' => $recipient[0], 'recipient_lines' => array_slice($recipient, 1), 'project_number' => 'OBJ-0042', 'name' => 'Kindertagesstätte Sonnenwiese'];
+        return $offers->preview($offer, $party, $template);
     }
 
     /**
@@ -320,13 +296,6 @@ final class PdfSampleDocument
         ]);
         $pdf->confirmationBlock(['Die aufgeführten Arbeiten, Stunden und Materialien werden bestätigt.'], []);
         return $pdf->output();
-    }
-
-    /** @return list<array{0:string,1:string,2?:string}> */
-    private static function taxTotals(float $net): array
-    {
-        $tax = round($net * .19, 2);
-        return [['Summe netto', self::money($net)], ['Umsatzsteuer 19 %', self::money($tax)], ['Gesamtbetrag', self::money($net + $tax), 'total']];
     }
 
     private static function money(float $value): string

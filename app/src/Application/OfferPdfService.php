@@ -52,12 +52,32 @@ final readonly class OfferPdfService
   */
  public function render(array $offer,?string $layout=null):string
  {
-  $this->validator->validate($offer);$offer=$this->calculator->calculate($offer);
+  $this->validator->validate($offer);
   $project=$this->project($offer['projectId']!==null?(string)$offer['projectId']:null,(string)($offer['customerId']??''),(string)($offer['id']??''));
+  return $this->document($offer,$project,$layout,null);
+ }
+
+ /**
+  * Mustervorschau (Einstellungen, Prüfausgabe): derselbe Renderer mit den gespeicherten Einstellungen und
+  * Angebotsbedingungen, aber mit erfundenem Empfänger und Objekt statt Datenbankbezug; Wasserzeichen „MUSTER“.
+  *
+  * @param array<string,mixed> $offer
+  * @param array{customer_display:string,recipient_lines:list<string>,project_number:string,name:string} $party
+  */
+ public function preview(array $offer,array $party,?string $layout=null):string
+ {
+  $this->validator->validate($offer);
+  return $this->document($offer,$party,$layout,'MUSTER');
+ }
+
+ /** @param array<string,mixed> $offer @param array<string,mixed> $project */
+ private function document(array $offer,array $project,?string $layout,?string $watermark):string
+ {
+  $offer=$this->calculator->calculate($offer);
   $settings=$this->settings->get();$terms=$this->terms($offer,$settings);$numbers=new PdfNumberFormatter();
   $changeOrder=($offer['documentType']??'offer')==='change_order';$documentLabel=$changeOrder?'Nachtrag':'Angebot';
   $isDraft=($offer['status']??'draft')==='draft';
-  $pdf=new LetterheadPdf($settings,$isDraft?'ENTWURF':null,$changeOrder?'change_order':'offer',$layout);
+  $pdf=new LetterheadPdf($settings,$watermark??($isDraft?'ENTWURF':null),$changeOrder?'change_order':'offer',$layout);
   $formattedDate=(new DateTimeImmutable((string)($offer['documentDate']??date('Y-m-d'))))->format('d.m.Y');
   $revision=(int)($offer['revision']??0);$documentIdentifier=(string)($offer['offerNumber']??'').($revision>0?' / Rev. '.$revision:'');
   $meta=($settings['showProjectInfo']??true)?[
@@ -130,6 +150,7 @@ final readonly class OfferPdfService
      if($following>$index&&$rows[$following]['kind']==='title'&&(int)$rows[$following]['depth']<=(int)$row['depth'])break;
      $group+=$heights[$following];
     }
+    $group-=10; // nach der Titelsumme genügt ihre eigene Höhe
     $pdf->ensure($group<=$keepLimit?$group:8+count($lines)*$size*1.25+count($description)*$pitch+($row['excluded']?$pitch:0)+($next!==null?$pitch*2+8:0));
     if($index>0)$pdf->down(8);
     $p->text($left,$pdf->y(),$size,$row['number'],true,$color);

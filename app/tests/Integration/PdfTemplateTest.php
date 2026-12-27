@@ -10,6 +10,7 @@ use App\Application\DocumentArchive;
 use App\Application\DocumentSettingsService;
 use App\Application\MeasurementPdfService;
 use App\Application\OfferPdfService;
+use App\Application\PdfSampleDocument;
 use App\Infrastructure\Pdf\SimplePdf;
 use App\Application\PdfTemplates;
 use App\Application\WorkReportPdfService;
@@ -109,6 +110,16 @@ final class PdfTemplateTest extends TestCase
             $this->assertTrue(!str_contains($offers->render(['nodes' => [$title('Einziger Titel', [$position])]] + $offer), $overview), 'Ein Titel: keine redundante Übersicht.');
             $two = $offers->render(['nodes' => [$title('Titel Eins', [$position]), $title('Titel Zwei', [['id' => Uuid::v4()] + $position])]] + $offer);
             $this->assertTrue(str_contains($two, $overview) && str_contains($two, 'Titel Zwei'), 'Mehrere Titel: Titelübersicht mit Nettosummen.');
+            // 5.7.1.3: Musterangebot über den echten Renderer mit den gespeicherten Angebotsbedingungen.
+            $settings->save(['introText' => 'Einleitung aus den Einstellungen', 'paymentTerms' => 'Zahlungsbedingung aus den Einstellungen', 'additionalTerms' => 'Hinweis aus den Einstellungen', 'validityMode' => 'duration', 'validityDays' => 21]);
+            foreach (PdfTemplates::LABELS as $template => $label) {
+                $sample = PdfSampleDocument::render($repository->get(), $template, ['kind' => 'offer'], $offers);
+                foreach (['Einleitung aus den Einstellungen', 'Zahlungsbedingung aus den Einstellungen', 'Hinweis aus den Einstellungen', '21 Tage ab Angebotsdatum', '(MUSTER) Tj', 'Musterbau Projektgesellschaft mbH', 'AG-2026-0815', '(Signatur Elektro) Tj'] as $expected) {
+                    $this->assertTrue(str_contains($sample, SimplePdf::encode($expected)), $label . ': ' . $expected);
+                }
+                $this->assertTrue(str_contains($sample, $overview) && !str_contains($sample, 'ENTWURF') && !str_contains($sample, 'Vorlagenkunde'), $label . ': Titelübersicht, kein Entwurf, keine Kundendaten.');
+            }
+            $this->assertTrue(substr_count(PdfSampleDocument::render($repository->get(), PdfTemplates::CLASSIC, ['kind' => 'offer_long'], $offers), '/Type /Page ') >= 3, 'Mehrseitiges Musterangebot.');
             $settings->save(['showTitleSummary' => false]);
             $this->assertTrue(!str_contains($offers->render(['nodes' => [$title('Titel Eins', [$position]), $title('Titel Zwei', [['id' => Uuid::v4()] + $position])]] + $offer), $overview), 'Exportoption ohne Titelübersicht bleibt wirksam.');
         });

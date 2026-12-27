@@ -261,8 +261,10 @@ final class LetterheadPdf
                     if ($following > $rowIndex && $this->isTitleRow($rows[$following]) && (int) ($rows[$following]['indent'] ?? 0) <= (int) ($row['indent'] ?? 0)) {
                         break;
                     }
-                    $group += $this->rowHeight($columns, $rows[$following], $pitch) + 2 + $size * 1.02 + 7;
+                    $group += $this->rowAdvance($columns, $rows[$following], $pitch, $following === 0);
                 }
+                // Nach der letzten Zeile genügt ihre eigene Höhe (kein Abstand zur nächsten Zeile).
+                $group -= $size * .72 + 3.5;
                 if ($group <= $keepLimit) {
                     $this->ensure($group);
                 }
@@ -370,9 +372,9 @@ final class LetterheadPdf
     {
         $columns = $this->scaleColumns($columns);
         $pitch = $this->font * 1.28;
-        $height = $this->headerSize() + 4 + $this->font * .74 + 4.5;
-        foreach ($rows as $row) {
-            $height += $this->rowHeight($columns, $row, $pitch) + 2 + $this->font * 1.02 + 7;
+        $height = $this->headerSize() + 4 + $this->font * .74 + 4.5 - ($this->font * .72 + 3.5);
+        foreach ($rows as $index => $row) {
+            $height += $this->rowAdvance($columns, $row, $pitch, $index === 0);
         }
         return $height <= $this->contentHeight() * .45 ? max($height, $minimum) : $minimum;
     }
@@ -965,6 +967,20 @@ final class LetterheadPdf
         $detailFrom = null;
         $lines = max(array_map('count', $this->wrapRow($columns, $row, $detailFrom)));
         return ($lines - 1) * $pitch + $this->font * .3 + 4 + ($detailFrom !== null ? 2.5 : 0);
+    }
+
+    /**
+     * Tatsächlicher Vorschub einer Tabellenzeile bis zur Grundlinie der nächsten (wie in table() gezeichnet).
+     *
+     * @param list<array<string,mixed>> $columns
+     * @param array<string,mixed> $row
+     */
+    private function rowAdvance(array $columns, array $row, float $pitch, bool $first): float
+    {
+        $detailFrom = null;
+        $lines = $row['cells'] === [] ? 1 : max(array_map('count', $this->wrapRow($columns, $row, $detailFrom)));
+        $lead = ($row['bold'] ?? false) && !$first ? 2.0 : 0.0;
+        return $lead + ($detailFrom !== null ? 2.5 : 0) + ($lines - 1) * $pitch + $this->font * 1.02 + 7;
     }
 
     /**
