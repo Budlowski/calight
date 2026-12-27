@@ -34,6 +34,14 @@ Alle kundenrelevanten PDF-Dokumente entstehen über die gemeinsame Layout-Engine
 - **Fußzeile:** Spaltenbreiten richten sich nach dem Inhalt; lange IBAN, Banknamen oder Registereinträge bleiben vollständig. Reicht der Platz nicht, wird die Schrift bis 6,5 pt verkleinert und erst dann gekürzt.
 - **Seitenumbruch:** Ein Summenblock steht nie allein auf einer Folgeseite; die letzte Position (und eine folgende Titelsumme) wandert mit. Im Angebot entfällt die Titelübersicht bei nur einem Titel, weil sie der Angebotssumme entspräche und eine eigene Seite kosten würde.
 
+### Seitenumbruch und Positionsdarstellung (5.7.1.2)
+
+- **Kurze Titel bleiben zusammen:** Passt ein Titel mit allen Positionen und seiner Titelsumme auf höchstens 45 % einer Seite, beginnt er vollständig auf der nächsten Seite, statt getrennt zu werden. Längere Titel brechen weiterhin zeilen- bzw. positionsweise um; die Überschrift bleibt mindestens mit der ersten Position zusammen. Das gilt im Angebot (Titelzeilen) und in allen Tabellen der gemeinsamen Engine (Titelzeilen der Aufmaße, Abschnitte mit kurzer Tabelle).
+- **Keine einzelne Position auf der Folgeseite:** Die vorletzte Position eines Titels wandert mit der letzten Position und der Titelsumme, sofern das wenig Platz kostet. Titelsummen bleiben immer bei ihrer letzten Position, der Summenblock nie allein.
+- **Kurz- und Langtext:** Der Kurztext steht fett in Grundschrift, der Langtext regulär 0,5 pt kleiner in gedämpftem Grau mit 2,5 pt Abstand darunter. Beträge bleiben regulär (außer Positionssumme im Angebot).
+- **Titelübersicht:** Im Angebot unverändert als Abschlussseite, sofern in den Einstellungen aktiv und mindestens zwei Zeilen vorhanden sind. Die Musterangebote folgen dieser Regel.
+- **Grußformel:** Endet der Schlusstext mit einer Grußformel („Mit freundlichen Grüßen“, „Beste Grüße“, „Gruß“ …), folgt der Firmenname als Unterzeichner. Steht der Firmenname bereits im Schlusstext, wird nichts ergänzt; es wird nie eine Grußformel hinzugefügt. Ein Ersteller bzw. Ansprechpartner des Unternehmens ist im Angebot nicht hinterlegt und erscheint daher nicht.
+
 ### Frühere Seitenlayout-Einstellungen
 
 Logorahmen und -position, Seitenränder, Anschriftenmodus und die Auswahl „Vorlage“ sind seit den gemeinsamen Vorlagen wirkungslos (Geometrie und Ränder legt die Vorlage fest, in „Klassisch“ normativ). Sie erscheinen nicht mehr in der Oberfläche und werden beim nächsten Speichern der Einstellungen aus den gespeicherten Werten entfernt (`DocumentSettingsService::OBSOLETE`). Eine Migration ist dafür nicht nötig; bis zum nächsten Speichern liegen die alten Werte ungenutzt vor. Auch die interne Kalkulation verwendet jetzt einen festen Satzspiegel und Logorahmen.
