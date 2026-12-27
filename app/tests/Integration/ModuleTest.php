@@ -71,7 +71,8 @@ final class ModuleTest extends TestCase
             $this->assertThrows(AccessDeniedException::class, fn () => $modules->overview($office));
             $this->assertThrows(DocumentValidationException::class, fn () => $modules->setEnabled('core', false, false, $admin));
             $this->assertThrows(DocumentValidationException::class, fn () => $modules->setEnabled('job_costing', true, false, $admin));
-            $this->assertSame(8, count($modules->overview($admin)));
+            // Phase 5.7.3: zusätzlich „Eigene Rechnungen erstellen“ (invoicing).
+            $this->assertSame(9, count($modules->overview($admin)));
             $this->assertSame(['operations.manage'], AuthorizationPolicy::required(new Request('PUT', '/api/modules/procurement', [], [], [], '')));
             $this->assertSame(['operations.manage'], AuthorizationPolicy::required(new Request('GET', '/settings/modules', [], [], [], '')));
         });

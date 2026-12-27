@@ -258,7 +258,8 @@ final class PdfLayoutTest extends TestCase
     public function testSampleDocumentsMatchDocumentTypes(): void
     {
         foreach (array_keys(PdfSampleDocument::KINDS) as $kind) {
-            if (str_starts_with($kind, 'offer')) {
+            // Rechnungsmuster (Phase 5.7.3) enthalten Rechnungsangaben; geprüft in InvoiceDocumentTest.
+            if (str_starts_with($kind, 'offer') || str_starts_with($kind, 'invoice')) {
                 continue;
             }
             foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
