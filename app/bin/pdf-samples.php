@@ -17,6 +17,8 @@ declare(strict_types=1);
  *
  * Aufruf auf OMV (Ausgabe unter var/pdf-samples/<Zeitstempel>/):
  *   docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/pdf-samples.php
+ * Ist var/ nicht beschreibbar, landen die Dateien unter /tmp/calight-pdf-samples/<Zeitstempel>/
+ * (Ausgabe nennt den Pfad); herauskopieren mit docker cp.
  * Optional ein anderes Zielverzeichnis:
  *   docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/pdf-samples.php /tmp/calight-pdf
  */
@@ -248,7 +250,11 @@ final class PdfSamples extends TestCase
 }
 
 $target = $argv[1] ?? $root . '/var/pdf-samples/' . date('Ymd-His');
-if (!is_dir($target) && !mkdir($target, 0775, true) && !is_dir($target)) {
+// Ohne Schreibrecht auf var/ (z. B. Host-Verzeichnis) ins temporäre Verzeichnis ausweichen.
+if (!isset($argv[1]) && !is_dir($target) && !@mkdir($target, 0775, true)) {
+    $target = sys_get_temp_dir() . '/calight-pdf-samples/' . date('Ymd-His');
+}
+if (!is_dir($target) && !@mkdir($target, 0775, true) && !is_dir($target)) {
     fwrite(STDERR, 'Zielverzeichnis kann nicht angelegt werden: ' . $target . PHP_EOL);
     exit(1);
 }
