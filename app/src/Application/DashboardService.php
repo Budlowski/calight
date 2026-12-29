@@ -94,7 +94,7 @@ final class DashboardService
         $commercial = $this->can($actor, 'commercial.read');
 
         $offers = $features['offers'] ? $this->offerData($commercial, $now) : null;
-        $orders = $features['orders'] ? $this->orderData($actor, $commercial) : null;
+        $orders = $features['orders'] ? $this->orderData($actor, $commercial, $features['billing']) : null;
         $purchases = $features['purchases'] ? $this->purchaseData($actor, $today) : null;
         $materials = $features['materials'] ? $this->materialData($actor) : null;
         $workReports = $features['workReports'] ? $this->workReportData($actor) : null;
@@ -203,7 +203,7 @@ final class DashboardService
     }
 
     /** @param array<string,mixed> $actor @return array<string,mixed> */
-    private function orderData(array $actor, bool $commercial): array
+    private function orderData(array $actor, bool $commercial, bool $billingActive = false): array
     {
         $open = $this->orders->page(['status' => 'open', 'sort' => 'updated', 'per_page' => '10'], $actor);
         $progress = $this->orders->page(['status' => 'in_progress', 'sort' => 'updated', 'per_page' => '10'], $actor);
@@ -211,7 +211,12 @@ final class DashboardService
         // wird der Abrechnungsfilter serverseitig entfernt; dann zählen alle abgeschlossenen Aufträge
         // und die Zeile heißt neutral „Abgeschlossen“. Summe nur aus vereinbarten Auftragssummen
         // (Angebotsgrundlage + angenommene Nachträge); Regie ohne Summe wird gezählt.
-        $completed = $this->allPages(fn (array $parameters): array => $this->orders->page($parameters, $actor), ['status' => 'completed', 'billing' => 'open', 'sort' => 'updated']);
+        // PERF-002/CODE-003: Mit Abrechnungsmodul stammen Anzahl, Summe und Handlungsbedarf ausschließlich aus der
+        // Abrechnungsübersicht – hier genügt die Trefferzahl (keine vollständige Liste). Ohne Modul bleibt die
+        // Auftragsliste die einzige Quelle und wird vollständig summiert.
+        $completed = $billingActive
+            ? ['items' => [], 'total' => (int) $this->orders->page(['status' => 'completed', 'billing' => 'open', 'sort' => 'updated', 'per_page' => '1'], $actor)['total']]
+            : $this->allPages(fn (array $parameters): array => $this->orders->page($parameters, $actor), ['status' => 'completed', 'billing' => 'open', 'sort' => 'updated']);
         $sum = BigDecimal::zero();
         $withoutSum = 0;
         foreach ($completed['items'] as $order) {
@@ -919,7 +924,7 @@ final class DashboardService
     }
 
     /**
-     * Alle Seiten einer Liste (Summen über alle Einträge); höchstens 20 Seiten à 100.
+     * Alle Seiten einer Liste (Summen über alle Einträge), seitenweise zu 100 ohne Obergrenze.
      *
      * @param callable(array<string,string>):array<string,mixed> $page
      * @param array<string,string> $parameters
@@ -927,16 +932,15 @@ final class DashboardService
      */
     private function allPages(callable $page, array $parameters): array
     {
+        // PERF-002: keine stille Obergrenze (früher 20 Seiten = 2.000 Einträge) – sonst wären Summen unvollständig.
         $items = [];
-        $total = 0;
-        for ($number = 1; $number <= 20; $number++) {
+        $number = 1;
+        do {
             $result = $page($parameters + ['per_page' => '100', 'page' => (string) $number]);
-            $items = [...$items, ...$result['items']];
+            array_push($items, ...$result['items']);
             $total = (int) $result['total'];
-            if ($number >= (int) ($result['pageCount'] ?? 1)) {
-                break;
-            }
-        }
+            $pages = max(1, (int) ($result['pageCount'] ?? 1));
+        } while (++$number <= $pages && $result['items'] !== []);
         return ['items' => $items, 'total' => $total];
     }
 

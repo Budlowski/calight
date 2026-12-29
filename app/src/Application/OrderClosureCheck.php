@@ -77,14 +77,17 @@ final class OrderClosureCheck
     public function commercial(string $orderId, array $actor, ?array $facts = null): array
     {
         $blockers = [];
-        $confirm = array_map(self::withTarget(...), OrderWorkRules::openItems($this->pdo, $orderId));
+        // Übersicht/Dashboard (PERF-001) übergeben gebündelt geladene Zähler (OrderWorkRules::openItemsFor,
+        // billingCountsFor) in $facts['preloaded']; sonst Einzelabfragen – dieselbe Zählregel.
+        $preloaded = $facts['preloaded'] ?? null;
+        $confirm = array_map(self::withTarget(...), $preloaded['openItems'] ?? OrderWorkRules::openItems($this->pdo, $orderId));
         $hints = [];
 
-        $prepared = OrderWorkRules::preparedBillings($this->pdo, $orderId);
+        $prepared = $preloaded['prepared'] ?? OrderWorkRules::preparedBillings($this->pdo, $orderId);
         if ($prepared > 0) {
             $blockers[] = self::entry('billing_prepared', self::count($prepared, 'Abrechnung vorbereitet', 'Abrechnungen vorbereitet') . ' – Rechnung erfassen oder Abrechnung verwerfen', $prepared, 'billing', 'Öffnen');
         }
-        $drafts = $this->draftCount($orderId);
+        $drafts = $preloaded['drafts'] ?? $this->draftCount($orderId);
         if ($drafts > 0) {
             $blockers[] = self::entry('billing_drafts', self::count($drafts, 'Abrechnungsentwurf', 'Abrechnungsentwürfe') . ' – fertigstellen oder löschen', $drafts, 'billing', 'Öffnen');
         }
@@ -206,6 +209,7 @@ final class OrderClosureCheck
 
     private static function money(string $value): string
     {
-        return number_format((float) $value, 2, ',', '.') . ' €';
+        // Exakt (BigDecimal, kaufmännisch gerundet) statt über float (CODE-006).
+        return (new \App\Infrastructure\Pdf\PdfNumberFormatter())->money($value);
     }
 }

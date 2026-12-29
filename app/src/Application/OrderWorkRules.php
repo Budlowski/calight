@@ -134,24 +134,70 @@ final class OrderWorkRules
      */
     public static function openItems(PDO $pdo, string $orderId): array
     {
-        $queries = [
-            'work_reports_draft' => ["SELECT COUNT(*) FROM work_reports WHERE order_id = :id AND status = 'draft'", 'Rapportentwürfe'],
-            'work_reports_submitted' => ["SELECT COUNT(*) FROM work_reports WHERE order_id = :id AND status = 'submitted' AND superseded_by_id IS NULL", 'Eingereichte, noch nicht bewertete Rapporte'],
-            'daily_reports' => ["SELECT COUNT(*) FROM daily_reports WHERE order_id = :id AND status IN ('draft', 'submitted', 'reopened')", 'Tagesberichte (Entwurf, eingereicht oder in Korrektur)'],
-            'measurements' => ["SELECT COUNT(*) FROM measurements WHERE order_id = :id AND status = 'draft'", 'Aufmaßentwürfe'],
-            'material_requests' => ["SELECT COUNT(*) FROM material_requests WHERE order_id = :id AND status = 'open'", 'Offene Materialanforderungen'],
-            'purchase_orders' => ["SELECT COUNT(*) FROM purchase_orders WHERE order_id = :id AND status = 'draft'", 'Bestellentwürfe'],
-        ];
+        return self::openItemsFor($pdo, [$orderId])[$orderId] ?? [];
+    }
+
+    /** Zählabfragen der offenen Vorgänge (eine Stelle für Einzel- und Sammelabruf). */
+    private const OPEN_ITEM_QUERIES = [
+        'work_reports_draft' => ["SELECT order_id, COUNT(*) FROM work_reports WHERE order_id IN (%s) AND status = 'draft' GROUP BY order_id", 'Rapportentwürfe'],
+        'work_reports_submitted' => ["SELECT order_id, COUNT(*) FROM work_reports WHERE order_id IN (%s) AND status = 'submitted' AND superseded_by_id IS NULL GROUP BY order_id", 'Eingereichte, noch nicht bewertete Rapporte'],
+        'daily_reports' => ["SELECT order_id, COUNT(*) FROM daily_reports WHERE order_id IN (%s) AND status IN ('draft', 'submitted', 'reopened') GROUP BY order_id", 'Tagesberichte (Entwurf, eingereicht oder in Korrektur)'],
+        'measurements' => ["SELECT order_id, COUNT(*) FROM measurements WHERE order_id IN (%s) AND status = 'draft' GROUP BY order_id", 'Aufmaßentwürfe'],
+        'material_requests' => ["SELECT order_id, COUNT(*) FROM material_requests WHERE order_id IN (%s) AND status = 'open' GROUP BY order_id", 'Offene Materialanforderungen'],
+        'purchase_orders' => ["SELECT order_id, COUNT(*) FROM purchase_orders WHERE order_id IN (%s) AND status = 'draft' GROUP BY order_id", 'Bestellentwürfe'],
+    ];
+
+    /**
+     * Offene Vorgänge mehrerer Aufträge gebündelt (PERF-001): je Vorgangsart eine gruppierte Abfrage statt einer je
+     * Auftrag. Gleiche Zählregel und Reihenfolge wie openItems().
+     *
+     * @param list<string> $orderIds
+     * @return array<string,list<array{key:string,label:string,count:int}>>
+     */
+    public static function openItemsFor(PDO $pdo, array $orderIds): array
+    {
+        $counts = [];
+        foreach (array_chunk(array_values(array_unique($orderIds)), 500) as $chunk) {
+            $placeholders = implode(', ', array_fill(0, count($chunk), '?'));
+            foreach (self::OPEN_ITEM_QUERIES as $key => [$sql, $label]) {
+                $statement = $pdo->prepare(sprintf($sql, $placeholders));
+                $statement->execute($chunk);
+                foreach ($statement->fetchAll(PDO::FETCH_NUM) as [$orderId, $count]) {
+                    $counts[(string) $orderId][$key] = (int) $count;
+                }
+            }
+        }
         $items = [];
-        foreach ($queries as $key => [$sql, $label]) {
-            $statement = $pdo->prepare($sql);
-            $statement->execute(['id' => $orderId]);
-            $count = (int) $statement->fetchColumn();
-            if ($count > 0) {
-                $items[] = ['key' => $key, 'label' => $label, 'count' => $count];
+        foreach ($orderIds as $orderId) {
+            $items[$orderId] = [];
+            foreach (self::OPEN_ITEM_QUERIES as $key => [, $label]) {
+                $count = $counts[$orderId][$key] ?? 0;
+                if ($count > 0) {
+                    $items[$orderId][] = ['key' => $key, 'label' => $label, 'count' => $count];
+                }
             }
         }
         return $items;
+    }
+
+    /**
+     * Abrechnungen je Auftrag und Status gebündelt (PERF-001): vorbereitete und Entwürfe für die kaufmännische
+     * Abschlussprüfung vieler Aufträge.
+     *
+     * @param list<string> $orderIds
+     * @return array<string,array{prepared:int,draft:int}>
+     */
+    public static function billingCountsFor(PDO $pdo, array $orderIds): array
+    {
+        $result = array_fill_keys($orderIds, ['prepared' => 0, 'draft' => 0]);
+        foreach (array_chunk(array_values(array_unique($orderIds)), 500) as $chunk) {
+            $statement = $pdo->prepare("SELECT order_id, status, COUNT(*) FROM billings WHERE order_id IN (" . implode(', ', array_fill(0, count($chunk), '?')) . ") AND status IN ('prepared', 'draft') GROUP BY order_id, status");
+            $statement->execute($chunk);
+            foreach ($statement->fetchAll(PDO::FETCH_NUM) as [$orderId, $status, $count]) {
+                $result[(string) $orderId][(string) $status] = (int) $count;
+            }
+        }
+        return $result;
     }
 
     /**

@@ -230,6 +230,37 @@ final class BillingOverviewTest extends TestCase
         });
     }
 
+    /** PERF-001: gebündelt geladene Zähler der Abschlussprüfung = Einzelabfragen je Auftrag (gleiche Zeilen, Hinweise, Summen). */
+    public function testPreloadedClosureCountsMatchSingleOrderChecks(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $this->complete($env, [['1.04', '60']], '2026-12-20');
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $draft = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->items($view, $this->rootOf($view, '2026-12-17'))], $env['office']);
+            $env['billing']->prepare($draft['id'], ['version' => $draft['version'], 'confirm' => true], $env['office']);
+            $customer = (string) $env['pdo']->query("SELECT customer_id FROM orders WHERE id = '" . $env['orderId'] . "'")->fetchColumn();
+            $env['orders']->createRegie(['customerId' => $customer, 'title' => 'Ohne Leistungen', 'orderDate' => '2026-12-01']);
+
+            $ids = array_map('strval', $env['pdo']->query('SELECT id FROM orders')->fetchAll(\PDO::FETCH_COLUMN));
+            $batched = \App\Application\OrderWorkRules::openItemsFor($env['pdo'], $ids);
+            $counts = \App\Application\OrderWorkRules::billingCountsFor($env['pdo'], $ids);
+            foreach ($ids as $id) {
+                $this->assertSame(\App\Application\OrderWorkRules::openItems($env['pdo'], $id), $batched[$id], 'Offene Vorgänge gebündelt = einzeln.');
+                $this->assertSame(\App\Application\OrderWorkRules::preparedBillings($env['pdo'], $id), $counts[$id]['prepared']);
+            }
+            $this->assertSame(1, $counts[$env['orderId']]['prepared'], 'Vorbereitete Abrechnung wird gezählt.');
+
+            $overview = $this->overview($env);
+            $list = $overview->orders(['state' => 'all', 'per_page' => '100'], $env['office']);
+            $this->assertSame(count($ids), $list['total']);
+            foreach ($list['items'] as $row) {
+                $single = $overview->orderDetail($row['id'], $env['office']);
+                unset($single['attention']['items'], $single['breakdown'], $single['contract'], $single['moduleEnabled']);
+                $this->assertSame($single, $row, 'Zeile mit gebündelten Zählern = Einzelberechnung: ' . $row['number']);
+            }
+        });
+    }
+
     /** @return array<string,string> */
     private static function query(string $query): array
     {

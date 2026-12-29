@@ -89,8 +89,10 @@ final readonly class BillingOverviewService
         $query = ListQuery::fromArray($parameters, self::SORTS, 'action', self::FILTERS);
         $state = array_key_exists((string) $query->filter('state'), self::STATES) ? (string) $query->filter('state') : 'open';
         $rows = [];
-        foreach ($this->candidates($query, $state, $actor) as $order) {
-            $rows[] = $this->row($order, $actor);
+        $orders = $this->candidates($query, $state, $actor);
+        $preloaded = $this->preload($orders);
+        foreach ($orders as $order) {
+            $rows[] = $this->row($order, $actor, false, $preloaded[(string) $order['id']] ?? null);
         }
         $rows = array_values(array_filter($rows, static fn (array $row): bool => self::matches($row, $state)));
         $totals = self::totals($rows);
@@ -119,7 +121,9 @@ final readonly class BillingOverviewService
     public function dashboard(array $actor): array
     {
         $this->requireRead($actor);
-        $rows = array_map(fn (array $order): array => $this->row($order, $actor), $this->candidates(ListQuery::fromArray([], self::SORTS, 'action', self::FILTERS), 'dashboard', $actor));
+        $orders = $this->candidates(ListQuery::fromArray([], self::SORTS, 'action', self::FILTERS), 'dashboard', $actor);
+        $preloaded = $this->preload($orders);
+        $rows = array_map(fn (array $order): array => $this->row($order, $actor, false, $preloaded[(string) $order['id']] ?? null), $orders);
         usort($rows, self::comparator('action', 'desc'));
         $select = static fn (string $state, ?callable $also = null): array => array_values(array_filter($rows,
             static fn (array $row): bool => self::matches($row, $state) && ($also === null || $also($row))));
@@ -226,17 +230,40 @@ final readonly class BillingOverviewService
     }
 
     /**
+     * Zähler der kaufmännischen Abschlussprüfung für alle Kandidaten gebündelt (PERF-001): sieben gruppierte Abfragen
+     * statt acht je Auftrag. Nur für kaufmännisch offene Aufträge (abgeschlossene werden nicht geprüft).
+     *
+     * @param list<array<string,mixed>> $orders
+     * @return array<string,array{openItems:list<array<string,mixed>>,prepared:int,drafts:int}>
+     */
+    private function preload(array $orders): array
+    {
+        $ids = array_values(array_map(static fn (array $order): string => (string) $order['id'], array_filter($orders, static fn (array $order): bool => $order['billing_closed_at'] === null)));
+        if ($ids === []) {
+            return [];
+        }
+        $items = OrderWorkRules::openItemsFor($this->pdo, $ids);
+        $billings = OrderWorkRules::billingCountsFor($this->pdo, $ids);
+        $result = [];
+        foreach ($ids as $id) {
+            $result[$id] = ['openItems' => $items[$id] ?? [], 'prepared' => $billings[$id]['prepared'] ?? 0, 'drafts' => $billings[$id]['draft'] ?? 0];
+        }
+        return $result;
+    }
+
+    /**
      * Zeile eines Auftrags aus den zentralen Kennzahlen.
      *
-     * @param array<string,mixed> $order @param array<string,mixed> $actor
+     * @param array<string,mixed> $order @param array<string,mixed> $actor @param array<string,mixed>|null $preloaded gebündelte Zähler (preload)
      * @return array<string,mixed>
      */
-    private function row(array $order, array $actor, bool $detail = false): array
+    private function row(array $order, array $actor, bool $detail = false, ?array $preloaded = null): array
     {
         $figures = $this->billing->orderFigures($order, $actor);
         $closed = $order['billing_closed_at'] !== null;
         // Handlungsbedarf nur für kaufmännisch offene Aufträge (abgeschlossene haben keinen Abschlussbedarf).
-        $check = $closed ? ['blockers' => [], 'confirm' => [], 'hints' => []] : $this->closure->commercial((string) $order['id'], $actor, $figures['facts']);
+        $facts = $preloaded !== null ? $figures['facts'] + ['preloaded' => $preloaded] : $figures['facts'];
+        $check = $closed ? ['blockers' => [], 'confirm' => [], 'hints' => []] : $this->closure->commercial((string) $order['id'], $actor, $facts);
         $items = [];
         foreach (['blockers' => false, 'hints' => true] as $group => $hint) {
             foreach ($check[$group] as $entry) {

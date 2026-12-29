@@ -3,13 +3,22 @@
 declare(strict_types=1);
 
 /*
- * Teil von bin/billing-performance-check.php (Option --synthetic, Phase 5.8.1): Laufzeit der globalen
- * Abrechnungsübersicht mit 50, 200 und 1000 Aufträgen auf einer eigenen, temporären Testdatenbank.
+ * Teil von bin/billing-performance-check.php (Option --synthetic, Phase 5.8.1, erweitert in 5.9.3): Laufzeit der
+ * globalen Abrechnungsübersicht und der Dashboard-Abrechnungsdaten auf einer eigenen, temporären Testdatenbank.
  *
  * Grundlage ist der Praxisfall der Integrationstests (MeasurementPractice, ausschließlich Testdaten). Jeder
  * weitere Auftrag entsteht über die echten Dienste (Angebot → Auftrag → Aufmaß → Abrechnung), gemischt:
  * jeder zweite mit erfasster Teilrechnung, jeder dritte mit vorbereiteter Abrechnung, jeder fünfte ohne Aufmaß.
  * Die Betriebsdatenbank wird nicht geöffnet; die temporäre Datenbank wird am Ende gelöscht.
+ *
+ * Optionen:
+ *   --levels=50,200,1000   Bestandsstufen (Standard; z. B. --levels=50,200,1000,2500 für die frühere 2.000er-Grenze)
+ *   --closed               realistischer Bestand: je Stufe werden rund 80 % der Aufträge ohne vorbereitete
+ *                          Abrechnung operativ und kaufmännisch abgeschlossen (nur in der Testdatenbank)
+ *
+ * Ausgabe je Messung: Laufzeit, SQL-Anweisungen (vorbereitet bzw. direkt ausgeführt), Spitzenspeicher, Treffer und
+ * eine Prüfsumme der fachlichen Ergebnisse. Prüfsummen sind zwischen zwei Codeständen vergleichbar (gleiche Stufen
+ * und Optionen): gleiche Prüfsumme = gleiche Kennzahlen. Zusätzlich: Dashboard und verlinkte Ansichten gleich?
  */
 
 use App\Application\BillingOverviewService;
@@ -18,14 +27,31 @@ use App\Infrastructure\Persistence\BillingRepository;
 require dirname(__DIR__) . '/tests/TestCase.php';
 require dirname(__DIR__) . '/tests/Integration/MeasurementPractice.php';
 
+/** Zählt jede vorbereitete bzw. direkt ausgeführte Anweisung (PDO erzeugt je prepare()/query() ein Objekt). */
+final class SyntheticCountingStatement extends PDOStatement
+{
+    public static int $statements = 0;
+
+    protected function __construct()
+    {
+        self::$statements++;
+    }
+}
+
+$options = getopt('', ['synthetic', 'levels::', 'closed']);
+$levels = array_values(array_filter(array_map('intval', explode(',', (string) ($options['levels'] ?? '50,200,1000'))), static fn (int $level): bool => $level > 0));
+sort($levels);
+
 $runner = new class extends App\Tests\TestCase {
     use App\Tests\Integration\MeasurementPractice;
 
     private int $counter = 0;
 
-    public function run(array $levels): void
+    /** @param list<int> $levels */
+    public function run(array $levels, bool $closedShare): void
     {
-        $this->withPractice(function (array $env) use ($levels): void {
+        $this->withPractice(function (array $env) use ($levels, $closedShare): void {
+            $env['pdo']->setAttribute(PDO::ATTR_STATEMENT_CLASS, [SyntheticCountingStatement::class, []]);
             $overview = new BillingOverviewService($env['pdo'], $env['billing'], new BillingRepository($env['pdo']), $env['closure'], $env['modules']);
             $count = 1;
             foreach ($levels as $level) {
@@ -33,21 +59,69 @@ $runner = new class extends App\Tests\TestCase {
                 while ($count < $level) {
                     $this->addOrder($env, $count++);
                 }
-                printf("\n%d Aufträge (Aufbau %.1f s)\n", $level, (hrtime(true) - $start) / 1e9);
-                foreach (['open' => 'kaufmännisch offen, Standardsortierung', 'billable' => 'Jetzt abrechenbar', 'all' => 'alle, nach Abgerechnet'] as $state => $label) {
-                    $start = hrtime(true);
-                    $result = $overview->orders(['state' => $state, 'sort' => $state === 'all' ? 'invoiced' : 'action'], $env['office']);
-                    printf("  %-40s %7.0f ms  (%d Treffer, %d auf Seite 1)\n", $label, (hrtime(true) - $start) / 1e6, $result['total'], count($result['items']));
+                $closed = $closedShare ? $this->closeMost($env['pdo']) : 0;
+                $orders = (int) $env['pdo']->query('SELECT COUNT(*) FROM orders')->fetchColumn();
+                printf("\n%d Aufträge (Aufbau %.1f s%s)\n", $orders, (hrtime(true) - $start) / 1e9, $closedShare ? sprintf(', davon %d kaufmännisch abgeschlossen', $closed) : '');
+                $views = [];
+                foreach (['open' => 'Übersicht: kaufmännisch offen', 'billable' => 'Übersicht: Jetzt abrechenbar', 'prepared' => 'Übersicht: Vorbereitet',
+                    'completed_open' => 'Übersicht: Abschluss ausstehend', 'all' => 'Übersicht: alle, nach Abgerechnet'] as $state => $label) {
+                    [$result, $line] = $this->measure(fn (): array => $overview->orders(['state' => $state, 'sort' => $state === 'all' ? 'invoiced' : 'action', 'page' => '2'], $env['office']));
+                    $views[$state] = $result;
+                    printf("  %-36s %s %5d Treffer  Prüfsumme %s\n", $label, $line, $result['total'], self::checksum($result['totals'] + ['total' => $result['total']]));
                 }
-                // Phase 5.8.2: Dashboard (ein Durchlauf über die abrechnungsrelevanten, kaufmännisch offenen Aufträge).
-                $start = hrtime(true);
-                $dashboard = $overview->dashboard($env['office']);
-                printf("  %-40s %7.0f ms  (%d abrechenbar, %d vorbereitet)\n", 'Dashboard (Abrechnung)', (hrtime(true) - $start) / 1e6, $dashboard['billable']['orders'], $dashboard['prepared']['orders']);
-                $start = hrtime(true);
-                $env['billing']->page(['period' => 'year'], $env['office']);
-                printf("  %-40s %7.0f ms\n", 'Belege mit Periodensummen', (hrtime(true) - $start) / 1e6);
+                [$dashboard, $line] = $this->measure(fn (): array => $overview->dashboard($env['office']));
+                $figures = array_map(static fn (mixed $group): mixed => is_array($group) ? array_diff_key($group, ['first' => true]) : $group, $dashboard);
+                printf("  %-36s %s %5d abrechenbar  Prüfsumme %s\n", 'Dashboard (Abrechnungsdaten)', $line, $dashboard['billable']['orders'], self::checksum($figures));
+                // Dashboard und verlinkte Ansichten müssen dieselben Zahlen liefern (eine Datenquelle).
+                $same = $dashboard['billable']['orders'] === $views['billable']['total'] && $dashboard['billable']['net'] === $views['billable']['totals']['billable']
+                    && $dashboard['prepared']['orders'] === $views['prepared']['total'] && $dashboard['prepared']['net'] === $views['prepared']['totals']['prepared']
+                    && $dashboard['completedOpen']['orders'] === $views['completed_open']['total'];
+                printf("  %-36s %s\n", 'Dashboard = Übersicht', $same ? 'ja' : 'ABWEICHUNG');
+                [, $line] = $this->measure(fn (): array => $env['billing']->page(['period' => 'year'], $env['office']));
+                printf("  %-36s %s\n", 'Belege mit Periodensummen', $line);
             }
         });
+    }
+
+    /** @return array{0:mixed,1:string} Ergebnis und Messzeile (Laufzeit, SQL-Anweisungen, Spitzenspeicher) */
+    private function measure(callable $run): array
+    {
+        gc_collect_cycles();
+        memory_reset_peak_usage();
+        $base = memory_get_usage();
+        $statements = SyntheticCountingStatement::$statements;
+        $start = hrtime(true);
+        $result = $run();
+        $line = sprintf('%7.0f ms %7d SQL %6.1f MB', (hrtime(true) - $start) / 1e6, SyntheticCountingStatement::$statements - $statements, (memory_get_peak_usage() - $base) / 1048576);
+        return [$result, $line];
+    }
+
+    /** @param array<array-key,mixed> $values */
+    private static function checksum(array $values): string
+    {
+        return substr(hash('sha256', json_encode($values, JSON_THROW_ON_ERROR)), 0, 12);
+    }
+
+    /**
+     * Realistischer Bestand: rund 80 % der offenen Aufträge ohne vorbereitete Abrechnung operativ und kaufmännisch
+     * abschließen (nur in der temporären Testdatenbank; die Integritäts-Trigger bleiben aktiv).
+     */
+    private function closeMost(PDO $pdo): int
+    {
+        $ids = $pdo->query("SELECT o.id FROM orders o WHERE o.billing_closed_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM billings b WHERE b.order_id = o.id AND b.status = 'prepared') ORDER BY o.order_number")->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($ids as $index => $id) {
+            if ($index % 5 === 4) {
+                continue;
+            }
+            try {
+                $pdo->prepare("UPDATE orders SET status = 'completed' WHERE id = :id")->execute(['id' => $id]);
+                $pdo->prepare("UPDATE orders SET billing_closed_at = '2026-12-28T10:00:00Z', billing_closure_kind = 'complete' WHERE id = :id")->execute(['id' => $id]);
+            } catch (PDOException) {
+                // Von einem Integritäts-Trigger abgelehnt: Auftrag bleibt offen.
+            }
+        }
+        return (int) $pdo->query('SELECT COUNT(*) FROM orders WHERE billing_closed_at IS NOT NULL')->fetchColumn();
     }
 
     /** @param array<string,mixed> $env */
@@ -80,4 +154,5 @@ $runner = new class extends App\Tests\TestCase {
 };
 
 echo "Synthetische Testdatenbank (ausschließlich Testdaten, wird danach gelöscht)\n";
-$runner->run([50, 200, 1000]);
+echo "Spalten: Laufzeit · SQL-Anweisungen · Spitzenspeicher · Treffer · Prüfsumme der Kennzahlen\n";
+$runner->run($levels, array_key_exists('closed', $options));

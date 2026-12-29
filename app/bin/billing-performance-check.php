@@ -20,6 +20,8 @@ declare(strict_types=1);
  * Aufruf auf OMV:
  *   docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/billing-performance-check.php
  *   docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/billing-performance-check.php --synthetic
+ *   … --synthetic --levels=50,200,1000,2500   (zusätzlich ein Bestand über der früheren 2.000er-Grenze)
+ *   … --synthetic --closed                    (realistischer Bestand mit überwiegend abgeschlossenen Aufträgen)
  */
 
 use App\Application\BillingService;
