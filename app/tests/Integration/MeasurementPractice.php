@@ -180,6 +180,7 @@ trait MeasurementPractice
                 'reports' => new WorkReportService($pdo, new WorkReportRepository($pdo), new OrderRepository($pdo), $numbers, new PriceCalculator(), null, $orders),
                 'quantities' => new QuantityDecisionService($pdo, $decisions, $measurements, $billing, $modules, $positions),
                 'orderId' => (string) $order['id'], 'office' => $office, 'technician' => $technician, 'keys' => $keys,
+                'closure' => $closure, 'modules' => $modules,
                 // Zweiter Auftrag desselben Kunden mit gleichem Leistungsverzeichnis (eigene Positionen).
                 'newOrder' => function () use ($offerService, $orders, $customer, $nodes): string {
                     $copy = json_decode(json_encode($nodes, JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);

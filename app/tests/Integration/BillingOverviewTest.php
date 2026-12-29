@@ -1,0 +1,215 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration;
+
+require_once __DIR__ . '/MeasurementPractice.php';
+
+use App\Application\BillingOverviewService;
+use App\Application\BillingService;
+use App\Http\AccessDeniedException;
+use App\Infrastructure\Persistence\BillingRepository;
+use App\Tests\TestCase;
+use DateTimeImmutable;
+
+/**
+ * Phase 5.8.1: globale Abrechnungsübersicht (BILLING_MEASUREMENT_CONCEPT 30) am Praxisfall AU202612001
+ * (ausschließlich Testdaten): Vertrag 4.936,08 + anerkannte Mehrmengen 467,26 + Rapport 350,00 = 5.753,34 €.
+ * Jede Zeile der Übersicht muss exakt dem Reiter „Abrechnung“ des Auftrags entsprechen (orderOverview).
+ */
+final class BillingOverviewTest extends TestCase
+{
+    use MeasurementPractice;
+
+    private int $counter = 0;
+
+    /** Szenarien A–F der Praxisabnahme, jeweils verglichen mit dem Einzelauftrag. */
+    public function testPracticeScenariosMatchOrderTab(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $this->recognize($env, ['1.03', '2.01']);
+            $this->complete($env, [['1.04', '60'], ['2.04', '20']], '2026-12-20');
+            $report = $this->evaluatedReport($env, '2026-12-21', [['Arbeitszeit Monteur', '5', 'h', '60.00'], ['Zusätzliche Schalterdosen', '10', 'Stk', '5.00']]);
+
+            // A: alles ausgeführt, nichts abgerechnet.
+            $this->assertScenario($env, 'A', ['5753.34', '0.00', '0.00', '5753.34']);
+
+            // B: Teilrechnung (AM1) vorbereitet – reserviert, nicht abrechenbar.
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $draft = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->items($view, $this->rootOf($view, '2026-12-10'))], $env['office']);
+            // Ein Entwurf reserviert nichts.
+            $this->assertScenario($env, 'Entwurf', ['5753.34', '0.00', '0.00', '5753.34']);
+            $this->assertSame(1, $this->row($env)['counts']['drafts']);
+            $this->assertSame(false, $this->row($env)['flags']['attention'], 'Ein Entwurf ist kein Fehler.');
+            $prepared = $env['billing']->prepare($draft['id'], ['version' => $draft['version'], 'confirm' => true], $env['office']);
+            $this->assertScenario($env, 'B', ['5753.34', '0.00', '2419.14', '3334.20']);
+
+            // C: Teilrechnung erfasst.
+            $env['billing']->book($draft['id'], ['version' => $prepared['version'], 'externalNumber' => 'RE-OV-1', 'externalDate' => '2026-12-21',
+                'externalNetTotal' => $prepared['preparedNetTotal'] ?? $draft['draftNetTotal'], 'confirm' => true], null, $env['office']);
+            $first = (string) $draft['id'];
+            $this->assertScenario($env, 'C', ['5753.34', '2419.14', '0.00', '3334.20']);
+
+            // D: Schlussrechnung (Rest einschließlich Rapport) vorbereitet.
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $rest = $env['billing']->fromSelection(['orderId' => $env['orderId'], 'items' => $this->allAvailable($view), 'reportIds' => [$report['id']]], $env['office']);
+            $restPrepared = $env['billing']->prepare($rest['id'], ['version' => $rest['version'], 'confirm' => true], $env['office']);
+            $this->assertScenario($env, 'D', ['5753.34', '2419.14', '3334.20', '0.00']);
+
+            // E: vollständig abgerechnet.
+            $env['billing']->book($rest['id'], ['version' => $restPrepared['version'], 'externalNumber' => 'RE-OV-2', 'externalDate' => '2026-12-22',
+                'externalNetTotal' => $restPrepared['preparedNetTotal'] ?? $rest['draftNetTotal'], 'confirm' => true], null, $env['office']);
+            $this->assertScenario($env, 'E', ['5753.34', '5753.34', '0.00', '0.00']);
+
+            // F: Kulanz 100 € ohne Freigabe – Prognose und Abgerechnet sinken, nichts wird abrechenbar.
+            $env['billing']->correct($first, ['mode' => 'correct', 'reasonCode' => 'goodwill', 'releaseMode' => 'none', 'externalNetTotal' => '100.00',
+                'externalNumber' => 'GS-OV-1', 'externalDate' => '2027-01-04', 'confirm' => true], null, $env['office']);
+            $this->assertScenario($env, 'F', ['5653.34', '5653.34', '0.00', '0.00']);
+
+            // Belegliste: Belegdatum, Korrektur im späteren Zeitraum mindert den früheren nicht.
+            $december = $env['billing']->page(['from' => '2026-12-01', 'to' => '2026-12-31'], $env['office'])['totals'];
+            $this->assertSame(['5753.34', '0.00', '5753.34', 2, 0], [$december['invoicesNet'], $december['correctionsNet'], $december['resultNet'],
+                $december['counts']['invoices'], $december['counts']['corrections']], 'Dezember unverändert.');
+            $january = $env['billing']->page(['from' => '2027-01-01', 'to' => '2027-01-31'], $env['office'])['totals'];
+            $this->assertSame(['0.00', '-100.00', '-100.00', 1], [$january['invoicesNet'], $january['correctionsNet'], $january['resultNet'], $january['counts']['corrections']],
+                'Korrektur zählt im Januar.');
+            $all = $env['billing']->page([], $env['office']);
+            $this->assertSame('5653.34', $all['totals']['resultNet'], 'Summe aller Belege = Abgerechnet des Auftrags.');
+            $correction = array_values(array_filter($all['items'], static fn (array $item): bool => $item['kind'] === 'credit'))[0];
+            $this->assertSame([true, true], [$correction['negative'], $correction['relatedId'] === $first], 'Korrektur ist negativ und verweist auf ihr Original.');
+            $this->assertSame(3, $env['billing']->page(['order' => $env['orderId']], $env['office'])['total'], 'Originale bleiben in der Historie.');
+        });
+    }
+
+    /** Vorbereitetes zählt nie zugleich als abrechenbar; verworfene Abrechnungen wirken nicht. */
+    public function testDiscardedPreparedHasNoEffect(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $this->recognize($env, ['1.03', '2.01']);
+            $this->complete($env, [['1.04', '60'], ['2.04', '20']], '2026-12-20');
+            $before = $this->row($env);
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $draft = $env['billing']->fromSelection(['orderId' => $env['orderId'], 'items' => $this->allAvailable($view)], $env['office']);
+            $prepared = $env['billing']->prepare($draft['id'], ['version' => $draft['version'], 'confirm' => true], $env['office']);
+            $row = $this->row($env);
+            $this->assertSame('0.00', $row['billable']);
+            $this->assertSame($before['billable'], $row['prepared'], 'Verfügbares wandert vollständig nach „Vorbereitet“.');
+            $env['billing']->discard($draft['id'], ['version' => $prepared['version'], 'reason' => 'Testfall verworfen'], $env['office']);
+            $after = $this->row($env);
+            $this->assertSame([$before['billable'], '0.00', '0.00'], [$after['billable'], $after['prepared'], $after['invoiced']]);
+            $this->assertMatchesTab($env, $env['orderId']);
+        });
+    }
+
+    /** Filter, Suche, Sortierung, Summen über alle Seiten; Kunden mit mehreren Aufträgen; Rechte und Modul. */
+    public function testFiltersSumsAndPermissions(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $this->recognize($env, ['1.03', '2.01']);
+            $this->complete($env, [['1.04', '60'], ['2.04', '20']], '2026-12-20');
+            $others = [];
+            for ($index = 0; $index < 10; $index++) {
+                $others[] = $env['newOrder']();
+            }
+            $service = $this->overview($env);
+
+            // Elf Aufträge desselben Kunden: Summen über die gesamte gefilterte Menge, nicht nur die Seite.
+            $page = $service->orders(['state' => 'all', 'per_page' => '10', 'page' => '2'], $env['office']);
+            $this->assertSame([11, 2, 1, 2], [$page['total'], $page['pageCount'], count($page['items']), $page['page']]);
+            $first = $service->orders(['state' => 'all', 'per_page' => '10'], $env['office']);
+            $this->assertSame($page['totals'], $first['totals']);
+            $this->assertSame(11, $first['totals']['counts']['orders']);
+            $this->assertSame($env['orderId'], $first['items'][0]['id'], 'Standard: Abrechenbares zuerst.');
+            $sum = array_reduce([...$first['items'], ...$page['items']], static fn (float $carry, array $item): float => $carry + (float) $item['forecast'], 0.0);
+            $this->assertSame(number_format($sum, 2, '.', ''), $first['totals']['forecast']);
+
+            // Kennzahlfilter „Jetzt abrechenbar“; Suche nach Auftragsnummer.
+            $billable = $service->orders(['state' => 'billable'], $env['office']);
+            $this->assertSame([$env['orderId']], array_column($billable['items'], 'id'));
+            $this->assertSame($billable['items'][0]['billable'], $billable['totals']['billable']);
+            $number = (string) $env['pdo']->query("SELECT order_number FROM orders WHERE id = '" . $others[3] . "'")->fetchColumn();
+            $this->assertSame([$others[3]], array_column($service->orders(['q' => $number, 'state' => 'all'], $env['office'])['items'], 'id'));
+            $this->assertSame(0, $service->orders(['state' => 'closed'], $env['office'])['total']);
+            $sorted = $service->orders(['state' => 'all', 'sort' => 'number', 'dir' => 'asc', 'per_page' => '100'], $env['office']);
+            $numbers = array_column($sorted['items'], 'number');
+            $expected = $numbers;
+            sort($expected);
+            $this->assertSame($expected, $numbers);
+
+            // Jede Zeile entspricht dem Auftrag; Detailzeile mit Herleitung.
+            foreach (array_slice($sorted['items'], 0, 3) as $item) {
+                $this->assertMatchesTab($env, $item['id']);
+            }
+            $detail = $service->orderDetail($env['orderId'], $env['office']);
+            $this->assertSame($detail['billable'], $detail['breakdown']['billableMeasurements']);
+
+            // Monteure: keine kaufmännischen Werte, weder Übersicht noch Detail.
+            $this->assertThrows(AccessDeniedException::class, fn () => $service->orders([], $env['technician']));
+            $this->assertThrows(AccessDeniedException::class, fn () => $service->orderDetail($env['orderId'], $env['technician']));
+
+            // Abrechnungsmodul deaktiviert: Werte bleiben lesbar, Abrechenbares wird zum Hinweis.
+            $admin = $this->user($env['pdo'], 'admin', '2026-12-01T08:00:00Z');
+            $env['modules']->setEnabled('billing', false, true, $admin);
+            $disabled = $service->orders(['state' => 'billable'], $env['office']);
+            $this->assertSame([false, 'info'], [$disabled['moduleEnabled'], $disabled['items'][0]['attention']['level']]);
+        });
+    }
+
+    /** Zeitraumvorgaben über Monats- und Jahresgrenzen. */
+    public function testPeriodPresets(): void
+    {
+        $january = new DateTimeImmutable('2027-01-15');
+        $this->assertSame(['2026-12-01', '2026-12-31'], BillingService::periodRange('last_month', $january));
+        $this->assertSame(['2027-01-01', '2027-03-31'], BillingService::periodRange('quarter', $january));
+        $this->assertSame(['2026-01-01', '2026-12-31'], BillingService::periodRange('last_year', $january));
+        $november = new DateTimeImmutable('2026-11-30');
+        $this->assertSame(['2026-11-01', '2026-11-30'], BillingService::periodRange('month', $november));
+        $this->assertSame(['2026-10-01', '2026-12-31'], BillingService::periodRange('quarter', $november));
+        $this->assertSame(['2026-01-01', '2026-12-31'], BillingService::periodRange('year', $november));
+        $this->assertSame(null, BillingService::periodRange('custom', $november));
+    }
+
+    /** @param array<string,mixed> $env @param array{0:string,1:string,2:string,3:string} $expected Prognose, Abgerechnet, Vorbereitet, Jetzt abrechenbar */
+    private function assertScenario(array $env, string $name, array $expected): void
+    {
+        $row = $this->row($env);
+        $this->assertSame($expected, [$row['forecast'], $row['invoiced'], $row['prepared'], $row['billable']], "Szenario {$name}");
+        $this->assertMatchesTab($env, $env['orderId']);
+    }
+
+    /** Übersicht = Reiter „Abrechnung“ (gleiche Serverwerte). @param array<string,mixed> $env */
+    private function assertMatchesTab(array $env, string $orderId): void
+    {
+        $tab = $env['billing']->orderOverview($orderId, $env['office']);
+        $services = $env['billing']->positionSelection($orderId, null, $env['office']);
+        $reports = ($services['workReports']['reports'] ?? []) !== [] ? (float) $services['workReports']['totals']['availableAmount'] : 0.0;
+        $billable = number_format((float) ($services['totals']['availableValue'] ?? 0) + $reports, 2, '.', '');
+        $row = $this->overview($env)->orderDetail($orderId, $env['office']);
+        $this->assertSame([$tab['forecast']['total'] ?? null, $tab['summary']['invoicedNetTotal'], $tab['summary']['preparedNetTotal'], $billable],
+            [$row['forecast'], $row['invoiced'], $row['prepared'], $row['billable']], 'Übersicht entspricht dem Auftrag.');
+    }
+
+    /** @param array<string,mixed> $env @return array<string,mixed> */
+    private function row(array $env): array
+    {
+        return $this->overview($env)->orderDetail($env['orderId'], $env['office']);
+    }
+
+    /** @param array<string,mixed> $env */
+    private function overview(array $env): BillingOverviewService
+    {
+        return new BillingOverviewService($env['pdo'], $env['billing'], new BillingRepository($env['pdo']), $env['closure'], $env['modules']);
+    }
+
+    /** @param array<string,mixed> $view */
+    private function rootOf(array $view, string $date): string
+    {
+        foreach ($view['measurements'] as $measurement) {
+            if (($measurement['date'] ?? '') === $date) {
+                return (string) $measurement['id'];
+            }
+        }
+        throw new \RuntimeException('Aufmaß nicht gefunden.');
+    }
+}
