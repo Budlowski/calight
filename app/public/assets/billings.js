@@ -1,8 +1,9 @@
-// Abrechnungen: Übersicht mit Suche, Filtern, Sortierung, Tabellen-/Kartenansicht und Schnellaktionen.
+// Abrechnungen › Belege: Übersicht mit Suche, Filtern, Zeitraum, Summen, Sortierung, Tabellen-/Kartenansicht
+// und Schnellaktionen. Summen berechnet der Server über alle Treffer (nicht nur die Seite), nach Belegdatum.
 (() => {
   "use strict";
 
-  const root = document.querySelector("#billings-app");
+  const root = document.querySelector("#billings-app[data-tab='documents']");
   if (!root) return;
   const { esc, api, format, notify } = Calight;
   const B = CalightBilling;
@@ -16,50 +17,91 @@
   const stateDate = (billing) => (billing.status === "booked" ? `Rechnung vom ${format.date(billing.externalDate)}`
     : billing.status === "prepared" ? `Vorbereitet am ${format.date(billing.preparedAt)}` : `Geändert am ${format.date(billing.updatedAt)}`);
   const quick = (billing) => (canWrite && billing.status === "prepared"
-    ? `<button class="table-action" type="button" data-book="${esc(billing.id)}" data-icon="clipboard-check">Rechnung erfassen</button>` : "");
+    ? `<button class="icon-button" type="button" data-book="${esc(billing.id)}" data-icon="clipboard-check" title="Rechnung erfassen" aria-label="Rechnung zu ${esc(B.numberLabel(billing))} erfassen"></button>` : "");
+
+  // Belegart mit Herkunft und Bezug: Korrekturen und Stornos nennen ihren Ursprungsbeleg (bleibt in der Historie).
+  const kindExtra = (billing) => [billing.ownInvoice ? "eigene Rechnung" : "", billing.relatedLabel ? `zu ${billing.relatedLabel}` : ""].filter(Boolean).join(" · ");
+  const kindLine = (billing) => [billing.kindLabel, kindExtra(billing)].filter(Boolean).join(" · ");
 
   const renderCard = (billing) => `
     <article class="overview-card${billing.status === "discarded" ? " billing-discarded" : ""}" tabindex="0" data-href="${B.href(billing)}">
       <div class="management-card-head"><span class="service-number">${esc(B.numberLabel(billing))}</span><span class="management-card-badges">${B.statusBadge(billing)}</span></div>
       <div class="overview-card-title" title="${esc(billing.title)}">${esc(billing.title)}</div>
       <div class="overview-card-meta">
-        <span>${esc(billing.kindLabel)}${billing.externalNumber ? ` · Rechnung ${esc(billing.externalNumber)}` : ""}</span>
+        <span>${esc(kindLine(billing))}${billing.externalNumber ? ` · Rechnung ${esc(billing.externalNumber)}` : ""}</span>
         <span>${esc(billing.customerName)}</span>
         <span>${esc(orderLabel(billing))}</span>
-        <span>${B.amountHtml(billing)}${billing.status === "draft" && !billing.lineCount ? "" : " netto"} · ${esc(stateDate(billing))}</span>
+        <span class="${billing.negative ? "is-negative" : ""}">${billing.negative ? "−" : ""}${B.amountHtml(billing)}${billing.status === "draft" && !billing.lineCount ? "" : " netto"} · ${esc(stateDate(billing))}</span>
       </div>
       <div class="management-card-badges">${B.flags(billing)}${quick(billing)}</div>
     </article>`;
 
+  // Phase 5.8.1: feste Spalten ohne horizontales Scrollen; Bezeichnung/Kunde und Rechnungsnummer/-datum gestapelt.
   const renderTable = (items, header) => `
+    <colgroup><col class="col-number"><col class="col-title"><col class="col-number"><col class="col-invoice"><col class="col-status"><col class="col-money"><col class="col-actions"></colgroup>
     <thead><tr>
-      ${header("number", "Nummer", "cell-number")}<th class="cell-text cell-title">Bezeichnung</th>${header("customer", "Kunde", "cell-text cell-customer")}${header("order", "Auftrag", "cell-number")}
-      <th class="cell-text">Rechnung</th>${header("date", "Rechnungsdatum", "cell-date")}${header("updated", "Geändert", "cell-date")}<th class="cell-status">Status</th>${header("amount", "Netto", "cell-money")}<th class="cell-actions"></th>
+      ${header("number", "Nummer", "cell-number")}${header("customer", "Bezeichnung · Kunde", "cell-text cell-title")}${header("order", "Auftrag", "cell-number")}
+      ${header("date", "Rechnung", "cell-text")}<th class="cell-status">Status</th>${header("amount", "Netto", "cell-money")}<th class="cell-actions"><span class="visually-hidden">Aktionen</span></th>
     </tr></thead>
     <tbody>${items.map((billing) => `
       <tr tabindex="0" data-href="${B.href(billing)}"${billing.status === "discarded" ? ' class="billing-discarded"' : ""}>
-        <td class="cell-number">${esc(B.numberLabel(billing))}</td>
-        <td class="cell-text cell-title" title="${esc(billing.title)}"><span>${esc(billing.title)}</span><small class="muted">${esc(billing.kindLabel)}</small></td>
-        <td class="cell-text cell-customer" title="${esc(billing.customerName)}">${esc(billing.customerName)}</td>
+        <td class="cell-number">${esc(B.numberLabel(billing))}<small class="billing-order-status muted">${esc(billing.kindLabel)}</small></td>
+        <td class="cell-text cell-title" title="${esc(billing.title)}"><span>${esc(billing.title)}</span><small class="muted" title="${esc(billing.customerName)}">${esc(billing.customerName)}${kindExtra(billing) ? ` · ${esc(kindExtra(billing))}` : ""}</small></td>
         <td class="cell-number" title="${esc(orderLabel(billing))}">${billing.orderId ? esc(billing.orderNumber) : "–"}</td>
-        <td class="cell-text">${billing.externalNumber ? esc(billing.externalNumber) : '<span class="muted">–</span>'}</td>
-        <td class="cell-date">${invoiceDate(billing)}</td>
-        <td class="cell-date">${esc(format.date(billing.updatedAt))}</td>
+        <td class="cell-text">${billing.externalNumber ? esc(billing.externalNumber) : '<span class="muted">–</span>'}<small class="muted">${invoiceDate(billing)}</small></td>
         <td class="cell-status"><span class="purchase-status-stack">${B.statusBadge(billing)}${B.flags(billing)}</span></td>
-        <td class="cell-money">${B.amountHtml(billing)}</td>
+        <td class="cell-money${billing.negative ? " is-negative" : ""}"><span class="billing-money">${billing.negative ? '<span class="billing-sign" title="Mindert den Erlös">−</span>' : ""}${B.amountHtml(billing)}</span></td>
         <td class="cell-actions">${quick(billing)}</td>
       </tr>`).join("")}</tbody>`;
 
+  const period = root.querySelector("[data-period]");
+  const from = root.querySelector("[data-from-filter]");
+  const to = root.querySelector("[data-to-filter]");
+  // Eigene Datumseingabe bedeutet „Benutzerdefiniert“; Vorgaben rechnet der Server bezogen auf heute.
+  for (const input of [from, to]) {
+    input.addEventListener("change", () => {
+      if (period.value !== "custom" && input.value) {
+        period.value = "custom";
+        period.dispatchEvent(new Event("change"));
+      }
+    });
+  }
+
+  // Summen der Auswahl (alle Seiten): Belegbewegungen nach Belegdatum, kein Zahlungsstand.
+  function renderTotals(result) {
+    const t = result.totals;
+    if (!t) return;
+    const c = t.counts;
+    const money = (value) => format.money(value);
+    CalightBillingKpis.render(root.querySelector("[data-kpis]"), [
+      { key: "count", label: "Belege", value: String(c.documents), hint: [c.drafts ? format.count(c.drafts, "Entwurf", "Entwürfe") : "", c.writeOffs ? format.count(c.writeOffs, "Ausbuchung", "Ausbuchungen") : ""].filter(Boolean).join(" · ") || "in der Auswahl" },
+      { key: "invoices", label: "Rechnungen netto", value: money(t.invoicesNet), hint: format.count(c.invoices, "Rechnung", "Rechnungen") + (c.unknown ? ` · ${c.unknown} ohne Betrag` : ""),
+        title: "Erfasste Rechnungen, Abschlags-, Teil-, Schluss- und Ersatzrechnungen sowie Gutschriften des Auftraggebers mit ihrer Erlöswirkung (Gesamtschlussrechnung ohne verrechnete Abschläge)." },
+      { key: "corrections", label: "Korrekturen/Stornos netto", value: money(t.correctionsNet), hint: format.count(c.corrections, "Beleg", "Belege"),
+        title: "Rechnungskorrekturen und Stornos im Zeitraum ihres eigenen Belegdatums; frühere Zeiträume bleiben unverändert." },
+      { key: "result", label: "Ergebnis netto", value: money(t.resultNet), hint: "Rechnungen + Korrekturen", total: true,
+        title: "Resultierende Nettosumme der Belegbewegungen der Auswahl. Kein Zahlungseingang, kein offener Betrag." },
+      { key: "prepared", label: "Vorbereitet", value: money(t.preparedNet), hint: format.count(c.prepared, "Abrechnung", "Abrechnungen") + " · noch kein Erlös",
+        title: "Vorbereitete Abrechnungen ohne erfasste Rechnung (Belegdatum: Tag der Vorbereitung); getrennt ausgewiesen." },
+    ]);
+  }
+
   const list = CalightListView.createListPage({
-    primaryFilters: ["status"],
+    primaryFilters: ["period", "status"],
     root,
     module: "billings",
     endpoint: "/api/billings",
     results: root.querySelector("[data-list]"),
     search: root.querySelector("[data-search]"),
     filters: {
+      period: period,
       status: root.querySelector("[data-status-filter]"),
+      from: from,
+      to: to,
       kind: root.querySelector("[data-kind-filter]"),
+      source: root.querySelector("[data-source-filter]"),
+      customer: root.querySelector("[data-customer-filter]"),
+      order: root.querySelector("[data-order-filter]"),
       issue: root.querySelector("[data-issue-filter]"),
       correction: root.querySelector("[data-correction-filter]"),
     },
@@ -81,6 +123,7 @@
     loadingText: "Abrechnungen werden geladen …",
     renderTable,
     renderCard,
+    onLoad: renderTotals,
   });
 
   // Schnellaktion „Rechnung erfassen“ für vorbereitete Abrechnungen.
@@ -103,6 +146,12 @@
     reference = await api("/api/billings/reference-data");
     root.querySelector("[data-kind-filter]").innerHTML = '<option value="">Alle Belegarten</option>'
       + Object.entries(reference.allKinds || reference.kinds).map(([key, label]) => `<option value="${esc(key)}">${esc(label)}</option>`).join("");
+    root.querySelector("[data-customer-filter]").innerHTML = '<option value="">Alle Kunden</option>'
+      + (reference.customers || []).map((customer) => `<option value="${esc(customer.id)}">${esc(customer.name)}${customer.number ? ` (${esc(customer.number)})` : ""}</option>`).join("");
+    root.querySelector("[data-order-filter]").innerHTML = '<option value="">Alle Aufträge</option>'
+      + (reference.orders || []).map((order) => `<option value="${esc(order.id)}">${esc(order.number)} · ${esc(order.title)}</option>`).join("");
+    // Reiter: zuletzt verwendeten Listenstatus der Auftragsübersicht wiederherstellen.
+    CalightListView.restoreListLinks(root, "/billings");
     list.start();
   })().catch((exception) => notify(message, exception.message));
 })();
