@@ -2,18 +2,18 @@
 
 declare(strict_types=1);
 
-namespace App\Application;
+namespace App\Tests\Support;
 
 use App\Domain\Contact\VCardDocument;
 
 /**
  * Abbildung des früheren Kunden-/Lieferanten-/Ansprechpartnerformats auf vCards.
  *
- * Seit der Konsolidierung der Migrationen (Calight 1.0.0) nur noch für Testdaten (tests/TestCase.php);
- * die frühere Datenübernahme ist entfallen. Kein Schreibweg für bestehende Kontakte:
+ * Nur für Testdaten (tests/TestCase.php): Tests beschreiben Kunden, Ansprechpartner und Lieferanten im
+ * früheren Spaltenformat. Die frühere Datenübernahme ist entfallen. Kein Schreibweg für bestehende Kontakte:
  * replaceAddresses() ersetzt alle Anschriften und ist nur für neu erzeugte vCards gedacht.
  */
-final class LegacyContactMapping
+final class ContactFixtureMapping
 {
     /**
      * Kontaktdaten eines Kunden auf die vCard anwenden. Firmen sind Organisationen (FN = ORG =

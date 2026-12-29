@@ -1427,30 +1427,6 @@ final class LetterheadPdf
             : static fn (string $text, float $size, bool $bold): float => $font->width(SimplePdf::encode($text), $size, $bold);
     }
 
-    /**
-     * Zeichenbasierter Umbruch (frühere Schnittstelle).
-     *
-     * @return list<string>
-     */
-    public static function wrap(string $text, int $width): array
-    {
-        $text = trim(str_replace("\r\n", "\n", $text));
-        if ($text === '') {
-            return [];
-        }
-        $lines = [];
-        foreach (explode("\n", $text) as $paragraph) {
-            if (trim($paragraph) === '') {
-                $lines[] = '';
-                continue;
-            }
-            foreach (explode("\n", wordwrap($paragraph, $width, "\n", true)) as $line) {
-                $lines[] = $line;
-            }
-        }
-        return $lines;
-    }
-
     private static function color(string $hex): string
     {
         $hex = ltrim($hex, '#');

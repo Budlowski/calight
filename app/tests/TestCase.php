@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests;
 
+require_once __DIR__ . '/Support/ContactFixtureMapping.php';
+
 use RuntimeException;
 use Throwable;
 
@@ -81,7 +83,7 @@ abstract class TestCase
         $card = \App\Domain\Contact\VCardDocument::create($contactId, $data['customer_type'] === 'company' ? \App\Domain\Contact\VCardDocument::KIND_ORG : \App\Domain\Contact\VCardDocument::KIND_INDIVIDUAL);
         $addresses = array_map(static fn (array $address): array => $address + ['id' => \App\Support\Uuid::v4(), 'address_type' => 'other', 'label' => '',
             'street' => '', 'house_number' => '', 'postal_code' => '', 'city' => '', 'country' => ''], $row['addresses'] ?? []);
-        \App\Application\LegacyContactMapping::applyCustomer($card, $data, $addresses);
+        \App\Tests\Support\ContactFixtureMapping::applyCustomer($card, $data, $addresses);
         $contacts->create($contactId, $bookId, $card, null);
         $now = \App\Support\Clock::now();
         $roles->insertCustomer([
@@ -92,7 +94,7 @@ abstract class TestCase
         foreach (array_values($persons) as $index => $person) {
             $personId = \App\Support\Uuid::v4();
             $personCard = \App\Domain\Contact\VCardDocument::create($personId, \App\Domain\Contact\VCardDocument::KIND_INDIVIDUAL);
-            \App\Application\LegacyContactMapping::applyPerson($personCard, $person, true);
+            \App\Tests\Support\ContactFixtureMapping::applyPerson($personCard, $person, true);
             $contacts->create($personId, $bookId, $personCard, null);
             $contacts->relate($personId, $contactId, (string) $person['function'], $index, $index === 0, null);
         }
@@ -117,7 +119,7 @@ abstract class TestCase
         [$contacts, $roles] = self::contactServices($pdo);
         $contactId = \App\Support\Uuid::v4();
         $card = \App\Domain\Contact\VCardDocument::create($contactId, \App\Domain\Contact\VCardDocument::KIND_ORG);
-        \App\Application\LegacyContactMapping::applySupplier($card, $data);
+        \App\Tests\Support\ContactFixtureMapping::applySupplier($card, $data);
         $contacts->create($contactId, $contacts->defaultBookId(), $card, null);
         $now = \App\Support\Clock::now();
         $roles->insertSupplier([

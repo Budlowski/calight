@@ -15,6 +15,7 @@
 # Laufzeitdaten gehören nie ins Repository (siehe docs/storage.md).
 # Falls Datenverzeichnisse versehentlich im Projektordner eingebunden sind:
 /database/
+/backups/
 /documents/
 /templates/
 /docs/daily-reports/

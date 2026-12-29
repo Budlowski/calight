@@ -24,7 +24,6 @@ use App\Support\Uuid;
  * Seit Phase 4.5 gibt es keine Schreibwege des früheren Kunden-/Lieferantenmodells mehr (alte
  * Formulare, /api/customers…, Stammdaten-Lieferanten, Lieferanten-JSON-Import, Schnellanlage in
  * Bestellungen): Kontaktdaten ändert nur die Kontaktverwaltung, Rollen nur die Methoden hier.
- * Die Abbildung des Altformats auf vCards für die Datenübernahme liegt in LegacyContactMapping.
  * Alle Methoden laufen in der Transaktion des Aufrufers.
  */
 final readonly class BusinessRoleService
