@@ -69,7 +69,10 @@ final readonly class DailyReportService
         $technician=($actor['role']??'')==='technician';$allOrders=$this->orders->all();
         // Monteure: nur für sie sichtbare Aufträge (OrderVisibility).
         $visibleOrders=OrderVisibility::visibleIds($this->pdo,$actor,array_map(static fn(array $o):string=>(string)$o['id'],$allOrders));
-        $orders=array_values(array_filter($allOrders,static fn(array $o):bool=>isset($visibleOrders[(string)$o['id']])));$allEmployees=$this->employees->all();
+        $orders=array_values(array_filter($allOrders,static fn(array $o):bool=>isset($visibleOrders[(string)$o['id']])));
+        // Monteure erhalten keine kaufmännischen Werte (Auftragssummen, Abrechnungsstand), nur Ausführungsangaben.
+        if($technician)$orders=array_map(static fn(array $o):array=>array_intersect_key($o,array_flip(['id','order_number','title','status','order_type','customer_id','customer_number','customer_name','object_id','object_name','object_number','work_location','created_at','updated_at'])),$orders);
+        $allEmployees=$this->employees->all();
         $employees=array_values(array_filter($allEmployees,static fn(array $e):bool=>(int)$e['active']===1&&(!$technician||(string)$e['user_id']===(string)$actor['id'])));$filterEmployees=$technician?array_values(array_filter($allEmployees,static fn(array $e):bool=>(string)$e['user_id']===(string)$actor['id'])):$allEmployees;
         // Kunden und Objekte nur mit Nummer und Name (wie bei Rapporten), damit Monteure Berichte ohne Auftrag anlegen können.
         // Objekte sind kundenunabhängig; es werden keine Vorgänge oder Kundenbezüge eines Objekts ausgeliefert.
