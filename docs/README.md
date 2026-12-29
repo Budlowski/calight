@@ -256,6 +256,8 @@ In einer laufenden Docker-Installation (Container `kalkulationssoftware`) lassen
 docker exec -u www-data -w /var/www/app kalkulationssoftware php tests/run.php
 ```
 
+Vollständige Prüfung einschließlich PHP-Erweiterungen, PHP-Syntax und Composer: `sh bin/check.sh` im Container; auf dem Entwicklungsrechner `sh tools/check-local.sh` (Git und JavaScript). Aufteilung und CI: [quality.md](quality.md).
+
 ## Entwicklung
 
 Calight ist ein **Vibe-Coding-Projekt**, das überwiegend mithilfe von OpenAI Codex und GPT-5.6 entwickelt wird.

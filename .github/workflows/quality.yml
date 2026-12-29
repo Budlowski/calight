@@ -7,6 +7,8 @@ on:
 permissions:
   contents: read
 
+# Dieselben Prüfungen wie lokal (docs/quality.md): tools/check-local.sh (Git, JavaScript) und
+# app/bin/check.sh (PHP-Erweiterungen, PHP-Syntax einschließlich bin/console, Composer, PHP-Tests).
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -16,21 +18,17 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: "8.4"
-          extensions: iconv, mbstring, pdo_sqlite, sqlite3
+          extensions: iconv, mbstring, pdo_sqlite, sqlite3, gd, sodium
           coverage: none
+      - name: Bun einrichten (JavaScript-Syntax und -Tests, kein Bundler)
+        uses: oven-sh/setup-bun@v2
       - name: Composer-Abhängigkeiten installieren
         working-directory: app
         run: composer install --no-interaction --no-progress --prefer-dist
-      - name: Composer-Konfiguration prüfen
-        working-directory: app
-        run: composer validate --strict
-      - name: PHP-Syntax prüfen
-        run: find app -path app/vendor -prune -o -name '*.php' -print0 | xargs -0 -n1 php -l
-      - name: PHP-Tests ausführen
-        working-directory: app
-        run: composer test
-      - name: JavaScript-Syntax prüfen
-        run: find app/public/assets -name '*.js' -print0 | xargs -0 -n1 node --check
+      - name: Git- und JavaScript-Prüfungen
+        run: sh tools/check-local.sh
+      - name: PHP-Prüfungen und -Tests
+        run: sh app/bin/check.sh
       - name: Docker-Konfiguration prüfen
         run: docker compose config --quiet
       - name: Docker-Image bauen

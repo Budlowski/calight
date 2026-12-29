@@ -548,9 +548,9 @@ Im Bestand existieren einige sehr kompakte Einzeiler, besonders in jüngeren PHP
 - `app/tests/run.php` ist ein projektspezifischer Testläufer, kein PHPUnit.
 - `app/tests/Unit` prüft Kalkulation, Validierung, Normalisierung, Sicherheit und PDF-Bausteine.
 - `app/tests/Integration` prüft Migrationen, Persistenz, Stammdaten, Kontakte/CardDAV, Objekte, Angebotsabgabe/-revision, Aufträge, Nachträge, Rechte/Sperren, Berichte, Aufmaße, Rapporte, Zeiterfassung, Bestellungen, Dokumente, Module, das mobile Frontend und die Übersicht (`DashboardTest`).
-- `app/tests/js` enthält Node-basierte JavaScript-Tests.
+- `app/tests/js` enthält eigenständige JavaScript-Tests ohne Testframework; ausgeführt werden sie mit `bun` (kein Bundler, keine Abhängigkeiten).
 - Composer-Script `test` ruft `php tests/run.php` auf.
-- GitHub Actions installiert Abhängigkeiten, validiert Composer, prüft PHP-Syntax, führt PHP-Tests und JS-Syntax aus, validiert Compose und baut das Image.
+- Prüfskripte ([docs/quality.md](docs/quality.md)): `tools/check-local.sh` auf dem Entwicklungsrechner (Git, JavaScript; kein PHP, kein Docker) und `app/bin/check.sh` im Container auf OMV (PHP-Erweiterungen einschließlich `gd`/`sodium`, PHP-Syntax einschließlich `bin/console`, Composer, PHP-Tests). GitHub Actions (`Quality`) führt beide aus, validiert Compose und baut das Image.
 
 ### Verbindliche Agentenregel
 
@@ -561,12 +561,10 @@ Agenten SOLLEN relevante PHP-Tests erstellen oder aktualisieren, sofern eine Fac
 Zulässig, sofern Werkzeuge vorhanden und die Aufgabe nichts anderes sagt:
 
 ```bash
-find app/public/assets -name '*.js' -print0 | xargs -0 -n1 node --check
-node --test app/tests/js/*.test.js
-composer validate --strict --working-dir=app
-docker compose config --quiet
-git diff --check
+sh tools/check-local.sh    # git diff --check, JavaScript-Syntax und -Tests (bun), Shell-Skripte, JSON
 ```
+
+`app/bin/check.sh` startet die PHP-Tests und ist deshalb dem Projektinhaber auf OMV vorbehalten.
 
 Eine PHP-Syntaxprüfung mit `php -l` ist eine statische Prüfung, kein PHP-Test, und darf grundsätzlich ausgeführt werden. Bei einer reinen Dokumentationsaufgabe ist sie unnötig.
 
