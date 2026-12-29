@@ -2652,6 +2652,7 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 .document-ref:hover { text-decoration: underline; }
 .document-list { border: 0; border-top: 1px solid var(--hairline); border-radius: 0; }
 .document-list-item { border-bottom-color: var(--hairline); }
+.document-section .document-list { border-top: 0; }
 
 /* Übersicht (Dashboard): Kopfband mit Tagesblatt, Kennzahlen-Leiste, Handlungsbedarf, offene Vorgänge,
    Arbeitswoche und zuletzt Geändertes. Lebendiger als Detailseiten, aber mit den Werkbank-Tokens. */
