@@ -48,8 +48,10 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 5.4.2 | UI-Konsolidierung der Auftragsverwaltung: Auftragskopf mit Stammdaten, Kennzahlenzeile, Handlungsbedarf im Dashboard-Stil, drei Auswertungsbereiche mit klarer Bezugsgröße („Restlicher Auftragswert“), Stundenbudget inkl. Nachträgen (`PlannedEffort`), Titelfortschritt und Bedienung im Leistungsverzeichnis, Gesamtaufmaß-Dialog, Ausführung mit Direktaktionen, abgeschlossenes Aufmaß als Dokument mit kumuliertem Stand | Implementiert (ohne Migration; `BILLING_CONCEPT.md` Abschnitt 23), PHP-Tests auf OMV ausstehend |
 | 5.3 | Rechnungskorrekturen, Gutschriften (an Kunden und des Auftraggebers), Stornos, Ersatzrechnungen (auch atomar mit Storno), Ausbuchung nicht berechneter Leistungen, ausdrückliche Leistungsfreigaben, Wirkungsübersicht vor dem Speichern, Dublettenschutz je Aussteller | Implementiert (`0071`; `BILLING_CONCEPT.md` Abschnitt 24), PHP-Tests und Migration auf OMV ausstehend |
 | 5.3.1 | Nachbesserung Abrechnung: zentrale Leistungszuordnung je Beleg (ohne/teilweise/vollständig), fachliche Einordnung von Rechnungsdifferenzen (Rundung, Preisnachlass, Kulanz, Teilabrechnung, Sonstiges; Bestand ungeklärt), Sperre „Zuordnung aufheben“ nach Abschluss, Storno freigebender Korrekturen nur bei verfügbarer Leistung, Leistungsnachweise je Rapport, eine Aktion „Rechnungskorrektur“, Verlauf mit Vorher/Nachher, Gesamtaufmaß ohne abgeleiteten Leistungszeitraum | Implementiert (`0072`; `BILLING_CONCEPT.md` Abschnitt 25), PHP-Tests und Migration auf OMV ausstehend |
-| 5.5–5.9 | Abrechnungsmanagement: Aufmaße, Schlussrechnungen, Leistungsnachweise, Übersicht, Abnahme | In Umsetzung: 5.5–5.7 und 5.8.1 umgesetzt, 5.8.2–5.9 offen (Reihenfolge und Entscheidungen in `BILLING_CONCEPT.md` Abschnitte 17 und 18) |
-| 6 | Nachkalkulation und Wirtschaftlichkeit (Soll-/Ist-Vergleich, Ist-Kosten, Erlöse, Deckungsbeiträge, Prognosen) | Geplant, setzt Phase 5 voraus |
+| 5.5–5.8.2 | Abrechnungsmanagement: Aufmaße, Schlussrechnungen, Leistungsnachweise, Übersicht, Dashboard | Implementiert (5.5–5.8.2); Testlauf, Sichtprüfung und Praxisabnahme ab 5.5.5 auf OMV ausstehend (Reihenfolge und Entscheidungen in `BILLING_CONCEPT.md` Abschnitte 17 und 18) |
+| 5.9–5.9.5 | Release-Audit und Qualitätssicherung für 1.0.0 (siehe Abschnitt „Releaseplanung 1.0.0“, Befunde in [`RELEASE_AUDIT_1.0.0.md`](RELEASE_AUDIT_1.0.0.md)) | Audit erstellt (29.12.2026); Umsetzung offen |
+| 1.0.0 | Erste produktive Version: RC1 mit Praxisabnahme in getrennter, leerer Installation, danach Release | Geplant |
+| 6 | Nachkalkulation und Wirtschaftlichkeit (Soll-/Ist-Vergleich, Ist-Kosten, Erlöse, Deckungsbeiträge, Prognosen) | Geplant nach 1.0.0, setzt Phase 5 voraus; Datengrundlagen werden in 5.9.4 gesichert |
 | 7.1–7.2 | Einsatzplanung und optionale CalDAV-Anbindung (bisher Phase 5) | Geplant |
 | 8.1–8.2 | Erweiterte Dokumentablage und optionales Kundenportal (bisher Phase 6) | Geplant |
 | 9.1–9.2 | Optionale Schnittstellen zu Buchhaltungssoftware (z. B. Lexware Office, sevdesk) und E-Mail-Versand (bisher Phase 7) | Geplant |
@@ -565,7 +567,7 @@ Verbindliche Planung: [`CONTACTS_CONCEPT.md`](CONTACTS_CONCEPT.md). Die frühere
 
 **Vor 4.1:** Bestandsabfragen auf einer Kopie des Produktivbestands (Konzept 10.2). Der Übernahmeschritt ist ein eigenständiger Konsolenbefehl `contacts:migrate` (entschieden).
 
-## Phase 5 – Abrechnungsmanagement (in Umsetzung: 5.1–5.8.1 umgesetzt, Phase 5.6 und 5.7 abgeschlossen; Praxisabnahme 5.5.5/5.5.6/5.6 sowie Testlauf und Sichtprüfung 5.7.1–5.8.1 auf OMV ausstehend; offen 5.8.2–5.9)
+## Phase 5 – Abrechnungsmanagement (5.1–5.8.2 implementiert; Testlauf, Sichtprüfung und Praxisabnahme ab 5.5.5 auf OMV ausstehend; 5.9 als Release-Audit fortgeführt, 5.8.3 nach 1.0.0 verschoben, 5.8.4 in 5.9.4 aufgegangen)
 
 Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanalyse, Statusmodell, Sperrmatrix, Datenmodell, Berechnungsregeln, Migration, Entscheidungen E1–E18). Architektur und Phasenaufteilung am 20.12.2026 freigegeben; jede Teilphase wird einzeln freigegeben.
 
@@ -609,9 +611,9 @@ Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanaly
 | 5.8.1.1 | **Implementiert; Tests und Messung auf OMV ausstehend (`BILLING_MEASUREMENT_CONCEPT.md` 30.7).** Praxisfall-Test korrigiert, Regression `ownInvoice` im Belegdetail behoben, vorläufige Erlösprognose für Regieaufträge (zentral), kompakter Handlungsbedarf mit „+n“, Detailansicht auch in Karten, Belegfilter und Kennzahl „Rechnungssumme netto“, gebündeltes Laden der Auftragsstände, SQL-Zählung im Performance-Skript |
 | 5.8.1.2 | **Implementiert; Phase 5.8.1 abgeschlossen. Tests (`BillingOverviewTest`, `InvoiceTest`) auf OMV ausstehend (`BILLING_MEASUREMENT_CONCEPT.md` 30.8).** Einheitliche Reiter ohne Unterstreichung, Detailzeile in drei Bereichen, Handlungsbedarf als Statusbadge mit tastaturbedienbarem „+n“, „Restvertragswert“ mit Tooltip, vorläufige Prognose und Teilsumme als Symbol, Kennzahl „davon vorläufig“, Belegkarten ohne Doppelungen |
 | 5.8.2 | **Implementiert; Tests (`DashboardTest`, `BillingOverviewTest`) und Laufzeitmessung (`bin/billing-performance-check.php [--synthetic]`) auf OMV ausstehend (`BILLING_MEASUREMENT_CONCEPT.md` 31).** Dashboard: Kennzahlen „Abrechnung offen“, „Jetzt abrechenbar“, „Vorbereitet“ mit Link auf die gleichgefilterte Ansicht; kaufmännischer Handlungsbedarf (Mengen, Klärungen, Zuordnung, vorbereitete Abrechnungen, Entwürfe, Abrechenbares, abschließbare Aufträge, nicht verrechnete Abschläge abgeschlossener Aufträge); Reiter „Abrechnungen“ unter „Offene Vorgänge“, Abrechnungen unter „Zuletzt geändert“, Schnellaktion „Abrechnen“, Zusammenfassung; Einstieg für neue Installationen. Vorauswahl abrechnungsrelevanter Aufträge per SQL und einmalige Mengenprüfung je Auftrag. Nachbesserung: Spaltenzahl der Kennzahlenleiste und Höhe der Wochenbalken per Klasse statt Inline-Style (CSP `style-src 'self'`), keine leeren Felder bei fünf oder sechs Kennzahlen; kürzere Hinweise ohne Nullwerte |
-| 5.8.3 | CSV-Export der Abrechnungsübersicht (gefilterte Liste, UTF-8, deutsches Zahlenformat, nur mit `billing.read` + `commercial.read`); kein Buchhaltungsexport |
-| 5.8.4 | Prüfung des Altbestands und Konsistenzprüfung: lesender Konsolenbefehl für Abrechnungsdaten (Summen, Zuordnungen, Festschreibungen, Archivbezüge), Ausgabe von Auffälligkeiten ohne automatische Korrektur |
-| 5.9 | Gesamtreview Phase 5: fachlicher und technischer Review aller Teilphasen, Datenbereinigung, Dokumentation, Praxisabnahme. Vorgemerkt aus 5.7.5: Archivierung von Rapport, Aufmaß und Leistungsaufstellung beim Festschreiben statt beim ersten Abruf bewerten; bei Bedarf Nacherfassung von Prüfsummen für Altbestand (zuerst lesend, mit Herkunftsvermerk); Dokumentgrundlagen vor dem ersten PDF-Abruf festschreiben. Vorgemerkt aus 5.8.1: Laufzeit der Abrechnungsübersicht mit Praxisdaten bewerten (je Auftrag eine vollständige Berechnung; erst bei Bedarf gezielte Vorberechnung) |
+| 5.8.3 | **Nach 1.0.0 verschoben.** CSV-Export der Abrechnungsübersicht (gefilterte Liste, UTF-8, deutsches Zahlenformat, nur mit `billing.read` + `commercial.read`); kein Buchhaltungsexport |
+| 5.8.4 | **Aufgegangen in 5.9.4 (`db:verify`, DATA-004).** Prüfung des Altbestands und Konsistenzprüfung: lesender Konsolenbefehl für Abrechnungsdaten (Summen, Zuordnungen, Festschreibungen, Archivbezüge), Ausgabe von Auffälligkeiten ohne automatische Korrektur |
+| 5.9 | **Fortgeführt als Release-Audit (siehe „Releaseplanung 1.0.0“); die vorgemerkten Punkte sind dort als PDF-001 und PERF-001 eingeplant.** Gesamtreview Phase 5: fachlicher und technischer Review aller Teilphasen, Datenbereinigung, Dokumentation, Praxisabnahme. Vorgemerkt aus 5.7.5: Archivierung von Rapport, Aufmaß und Leistungsaufstellung beim Festschreiben statt beim ersten Abruf bewerten; bei Bedarf Nacherfassung von Prüfsummen für Altbestand (zuerst lesend, mit Herkunftsvermerk); Dokumentgrundlagen vor dem ersten PDF-Abruf festschreiben. Vorgemerkt aus 5.8.1: Laufzeit der Abrechnungsübersicht mit Praxisdaten bewerten (je Auftrag eine vollständige Berechnung; erst bei Bedarf gezielte Vorberechnung) |
 
 **Geänderte Reihenfolge (20.12.2026):** 5.4 (Rapportabrechnung) wurde vor 5.3 umgesetzt. Aus 5.3 vorgezogen sind nur die Grundlagen für spätere Korrektur- und Freigabelogik (Verbrauch aus Belegzeilen und Zuordnungen, Aufhebung nur als Gegenbuchung); die vollständige Gutschriften- und Stornoverwaltung bleibt Teil von 5.3.
 
@@ -619,7 +621,27 @@ Verbindliches Konzept: [`BILLING_CONCEPT.md`](BILLING_CONCEPT.md) (Bestandsanaly
 
 **Perspektive:** Optionale, austauschbare Schnittstellen zu Buchhaltungssoftware (Phase 9.1) erst nach Abschluss von Phase 5: zunächst lesender Abgleich von Belegdaten, später ggf. Übertragung vorbereiteter Abrechnungen als Entwurf.
 
-## Phase 6 – Nachkalkulation und Wirtschaftlichkeit (geplant)
+## Releaseplanung 1.0.0 (Audit 29.12.2026)
+
+Ziel: erste stabile Version 1.0.0 als **getrennte, leere Produktivinstallation** (eigener Docker-Container auf OMV). Die Entwicklungsinstallation bleibt bestehen; Test- und Geschäftsdaten werden nicht übernommen. Befunde mit IDs, Prioritäten (P0–P3) und Aufwand: [`RELEASE_AUDIT_1.0.0.md`](RELEASE_AUDIT_1.0.0.md).
+
+**Nach 1.0.0 verschoben:** umfangreiche kaufmännische Auswertungen, CSV-Exporte (5.8.3), Nachkalkulation (Phase 6), Einsatzplanung (Phase 7), Kundenportal (Phase 8), größere externe Integrationen (Phase 9), weitere umfangreiche Fachmodule, strukturierte E-Rechnung, Auftragsstatus „Storniert“ (E1).
+
+| Phase | Inhalt | Stand |
+|---|---|---|
+| 5.8.2 | Dashboard und Handlungsbedarf | Implementiert; offen: `DashboardTest`, `BillingOverviewTest` und Laufzeitmessung auf OMV, Sichtprüfung im Container |
+| 5.9 | Release-Audit und Qualitätssicherung: Audit-Dokument; **vollständiger Testlauf, Migrationen `0077`–`0083`, Praxisfälle, PDF-Muster und Laufzeitmessung auf OMV** (TEST-001, TEST-007) | Audit erstellt; OMV-Lauf offen |
+| 5.9.1 | Funktionale Fehler und kleine Ergänzungen: Angebotsrücknahme bei bestehendem Auftrag sperren (FUNC-002), Löschen von Aufträgen ohne Folgedaten (FUNC-003), eindeutige Abrechnungskennzahlen aus einer Quelle (UI-002, CODE-003), Hinweis auf fehlende Kostensätze/Stammdaten (SMALL-012), Einrichtungscheckliste (OPS-009), Komfort-Quick-Wins (SMALL-001/002/005/007/008/010/011), Versionsprüfung Stammdaten (FUNC-004), Angebotsgültigkeit (FUNC-011) | Offen |
+| 5.9.2 | UI/UX und Vereinheitlichung: Dashboard-Feinschliff (UI-001, UI-003–UI-008), Glossar (UI-015), Formatierung (UI-016), Listenkomponente und Trefferzahl (UI-017/018), Touch-Größen (UI-020), Pflichtfelder (UI-014), Breakpoints und CSS-Bereinigung (UI-010–UI-012), Netto-Kennzeichnung (UI-023) | Offen |
+| 5.9.3 | Performance und technische Bereinigung: gebündelte Abfragen der Abrechnungsübersicht (PERF-001), Dashboard ohne Doppelberechnung (PERF-002), Messung Angebotseditor und PDF (PERF-004/005) | Offen |
+| 5.9.4 | Datenintegrität und Berechtigungen: Archivierung beim Festschreiben für Rapport, Aufmaß, Leistungsaufstellung (PDF-001, aus 5.7.5), lesender Befehl `db:verify` (DATA-004, ersetzt 5.8.4), Datengrundlagen der Nachkalkulation (DATA-008), Routen-×-Rollen-Test mit fremden IDs (TEST-003), Regressionstests (TEST-004), Altrolle entfernen (SEC-002) | Offen |
+| 5.9.5 | Installation, Betrieb, Backup und Updates: `backup:create`/`backup:verify` und Wiederherstellung (BAK-001), Sicherung vor `migrate` (BAK-002), Anleitung mit `-u www-data` (OPS-002), Produktions-ini für Cookie, Sitzung, Fehleranzeige (SEC-003/004/009), Erkennung offener Migrationen (OPS-001), Healthcheck (OPS-003), Version, Tags, CHANGELOG (OPS-004/005), Compose für Zweitinstanz (OPS-006), `.gitignore` (OPS-008), Betriebshandbuch (OPS-013), Installations-/Backup-Test (TEST-002) | Offen |
+| 1.0.0-RC1 | Release Candidate: Praxisabnahme nach Audit Abschnitt 14 in getrennter, leerer Instanz; nur noch Fehlerbehebungen | Geplant |
+| 1.0.0 | Erste produktive Version: Git-Tag, CHANGELOG, versioniertes Image, leere Produktivinstallation | Geplant |
+
+**Empfohlene Reihenfolge:** 5.9 (OMV-Lauf) → 5.9.1 → 5.9.4 → 5.9.3 → 5.9.2; 5.9.5 parallel, spätestens vor RC1 abgeschlossen. Die Nummern bleiben unverändert, damit Verweise stabil sind.
+
+## Phase 6 – Nachkalkulation und Wirtschaftlichkeit (geplant nach 1.0.0)
 
 Setzt die Erlösseite aus Phase 5 voraus; Modul `job_costing`.
 

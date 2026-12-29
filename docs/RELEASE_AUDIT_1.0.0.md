@@ -1,0 +1,566 @@
+# Release-Audit Calight 1.0.0
+
+Stand: 29.12.2026 · Grundlage: Commit `c3db438` (Branch `main`) · Art: reine Analyse, keine Codeänderung
+
+Ziel ist die erste stabile Version 1.0.0 als **getrennte, leere Produktivinstallation** (zweiter Docker-Container auf OMV). Die Entwicklungsinstallation bleibt bestehen; Test- und Geschäftsdaten werden nicht übernommen.
+
+## Methode und Belastbarkeit
+
+- Der Code, die Migrationen `0001`–`0083`, die Tests, die Konfiguration und die Dokumentation wurden **gelesen** und gezielt mit grep und sed geprüft. Die Prüfung lief in vier parallelen Fachbereichen (Funktion, Daten/Performance/Sicherheit, Betrieb/PDF/Tests, UI/UX), die Ergebnisse wurden zusammengeführt. Zentrale Befunde wurden einzeln nachgeprüft: FUNC-002, OPS-002, OPS-008, SEC-002, DATA-008.
+- **Es wurden keine PHP-Tests ausgeführt** (Projektregel: nur auf OMV). Es lief kein Container, und es wurde keine Datenbank geöffnet.
+- **Sichtprüfung** gab es nur in statischen Nachbauten mit Testdaten und Stub-API: das Dashboard bei 1440 px und schmal, `/documents` bei 1440 und 500 px, die Abrechnungsübersicht (Karten) bei 1440 px. **Alle übrigen Ansichten und Breiten wurden nur anhand des Codes bewertet.**
+- Prüfstatus je Befund:
+  - **bestätigt**: im Code bzw. in der Doku nachgewiesen
+  - **Risiko**: der Mechanismus ist nachgewiesen, die Auswirkung ist nicht reproduziert
+  - **Annahme**: ungeprüft und auf OMV zu verifizieren
+  - **Vorschlag**: eine Verbesserung, kein Fehler
+
+---
+
+## 1. Zusammenfassung und Gesamtbewertung
+
+Calight ist fachlich **erstaunlich tief und in seinen Grundlagen sorgfältig gebaut**.
+
+**Stärken**
+- Geld wird mit BigDecimal als TEXT gespeichert.
+- Unveränderlichkeit wird über DB-Trigger erzwungen.
+- Nummernkreise laufen über `BEGIN IMMEDIATE` mit UNIQUE.
+- Die Rechteprüfung ist zentral und lehnt unbekannte Routen ab.
+- CSRF-Schutz, Anmeldedrosselung, `session_version` und eine strenge CSP sind vorhanden.
+- Archivierte Dokumente werden per SHA-256 geprüft.
+- Optimistisches Sperren gilt für fast alle Belege.
+- Es gibt ein dokumentiertes Designsystem mit gemeinsamer Listenkomponente.
+- Es gibt keine TODO/FIXME-Marker und keine Debug-Ausgaben.
+
+**Schwächen**
+- Die Schwächen liegen weniger in der Fachlogik als im **Betrieb** und in der **Absicherung des zuletzt gebauten Kerns**:
+  1. Seit Phase 5.5.5 (Abrechnung, Schlussrechnung, Rechnungen, PDF-Archiv, Dashboard) ist nichts auf OMV **ausgeführt** worden. Tests, Migrationen `0077`–`0083`, Sichtprüfung und Praxisabnahme fehlen.
+  2. Es gibt **keine Gesamtsicherung und keine getestete Wiederherstellung**.
+  3. Die **Installation einer zweiten, leeren Instanz** ist nicht dokumentiert. Die vorhandene Anleitung kann root-eigene Datenbankdateien erzeugen.
+  4. Die **Laufzeit** der Abrechnungsübersicht und des Dashboards wächst linear mit der Auftragszahl (gemessen 3,6 s bei 1000 Aufträgen).
+  5. Einige **Zustandslücken**: Ein Angebot mit Auftrag lässt sich auf „Abgelehnt“ setzen, ein falsch angelegter Auftrag lässt sich nicht stornieren, und Dokumente werden erst beim ersten Abruf archiviert.
+
+**Gesamturteil:** Calight ist **nach Abschluss der P0- und P1-Maßnahmen (Phase 5.9.x) und einer bestandenen Praxisabnahme auf OMV** für den produktiven Einsatz in einem kleinen Betrieb geeignet. In dieser Form ist es **heute noch nicht** releasefähig. Es gibt keinen Hinweis auf einen grundlegenden Architekturfehler, und der Weg dorthin ist überschaubar (siehe Abschnitt 16).
+
+**Anzahl der Befunde je Priorität** (ohne reine Positivbefunde; inhaltlich zusammengeführte IDs wie FUNC-007/DATA-004 einfach gezählt):
+
+| Priorität | Anzahl |
+|---|---|
+| P0 – Release-Blocker | 4 |
+| P1 – vor 1.0.0 beheben | 27 |
+| P2 – sinnvoll vor Veröffentlichung | 45 |
+| P3 – nach 1.0.0 | 28 |
+
+---
+
+## 2. Reifegrad der einzelnen Module
+
+Skala: 1 = Skizze, 2 = funktionsfähig mit Lücken, 3 = vollständig, aber ungeprüft oder mit bekannten Lücken, 4 = ausgereift, 5 = bewährt im Praxisbetrieb. Da es noch keinen Produktivbetrieb gibt, erreicht kein Modul die 5.
+
+| Modul | Reife | Begründung / wichtigste Befunde |
+|---|---|---|
+| Dashboard | 3 | Funktional vollständig (5.8.2); Tests ungelaufen; Begriffe, Redundanz und Laufzeit (UI-002, UI-003, PERF-002) |
+| Kontakte / Kontaktbücher | 4 | Konsolidiert, versioniert, Schutz-Trigger; Anonymisierung fehlt (FUNC-009) |
+| CardDAV | 3 | Optional, ETag-Konfliktschutz, verschlüsselte Zugangsdaten; Verschieben zwischen Büchern fehlt |
+| Objekte | 4 | Archivieren statt Löschen, Versionsprüfung |
+| Dokumente / Archiv | 4 | Zentrale Übersicht, SHA-256-Prüfung, `documents:verify`; Archivierung beim Abruf (PDF-001) |
+| Angebote / Editor / Kalkulation | 4 | Revisionen, ETag, Sperre, serverseitige Berechnung; Statuslücke FUNC-002; Gültigkeit nicht ausgewertet (FUNC-011) |
+| Aufträge | 3 | Klare Statusregeln; kein Storno oder Löschen (FUNC-003); `overview()` ungebremst |
+| Regieaufträge | 4 | Gut integriert; Risiko doppelter automatisch angelegter Regieaufträge (FUNC-016) |
+| Nachträge | 4 | Annahme nur über den Auftrag, Sperre nach Abschluss |
+| Aufmaße | 4 | Mengenmodell, Korrekturketten; Praxisabnahme offen |
+| Zeiterfassung / Freigabe | 4 | Stundenbasis zentral, Kostensatz-Snapshot; kein Offline-Betrieb |
+| Tagesberichte | 4 | Lebenszyklus mit Storno und Revisionen |
+| Rapporte | 4 | Kundenbestätigung, Prüfsumme; Material ohne Kostenbezug (DATA-008) |
+| Abrechnungen (Abschlag/Teil/Schluss) | 3 | Fachlich sehr tief; seit 5.5.5 nicht ausgeführt (FUNC-001); Laufzeit (PERF-001) |
+| Eigene Rechnungen | 2–3 | Neu, ungetestet, keine E-Rechnung; Modul standardmäßig aus |
+| Externe Rechnungen / Korrekturen | 3 | Umfangreich, Dublettenwarnung; Tests ungelaufen |
+| Leistungsaufstellungen | 3 | Implementiert; Sichtprüfung offen; Archivierung beim Abruf |
+| Bestellungen / Beschaffung | 4 | Vollständiger Ablauf, Kostenverteilung, Versionsprüfung |
+| Materialbedarf | 4 | Einfach und passend; Begriff uneinheitlich (UI-015) |
+| Stammdaten | 3 | Keine Versionsprüfung (FUNC-004); eigene Listenlogik (UI-017) |
+| Benutzer / Rollen / Rechte | 3–4 | Zentrale Policy, deny-by-default; Altrolle `employee` (SEC-002); Datensatzrechte nur stichprobenartig getestet |
+| Nummernkreise | 4 | Versioniert, Historie, Wettlauf-sicher |
+| Einstellungen / Module | 4 | Modulabschaltung mit Prüfung offener Vorgänge |
+| Datenbereinigung | 3 | Mit Sicherung und Schutz-Trigger; für die Produktivinstanz kaum relevant |
+| Betrieb / Installation | 2 | Kein Backup, kein Healthcheck, keine Version, keine Zweitinstanz-Anleitung (Abschnitt 11/12) |
+| PDF-Engine | 4 | Eigene Engine, zwei Vorlagen, Archiv; Sichtprüfung 5.7.1–5.8.1 offen |
+
+---
+
+## 3. Aktueller Stand der Releasefähigkeit
+
+| Bereich | Stand | Ampel |
+|---|---|---|
+| Fachliche Abdeckung des Kernbetriebs | Angebot → Auftrag → Ausführung → Abrechnung → Abschluss durchgängig modelliert | grün |
+| Testlauf des Phase-5-Kerns | nicht ausgeführt (5.5.5–5.8.2) | **rot** |
+| Neuinstallation leer | Weg plausibel (0057 erlaubt leeren Altbestand), aber unbewiesen; Anleitung fehlerhaft | **rot** |
+| Sicherung / Wiederherstellung | nur zweckgebundene Teilsicherungen | **rot** |
+| Updates / Rückweg | Migration manuell, keine Sicherung davor, keine Version | gelb |
+| Sicherheit | solide Basis; Produktionsparameter (Cookie, Sitzung, Fehleranzeige) offen | gelb |
+| Performance | Abrechnungsübersicht/Dashboard linear; im ersten Jahr unkritisch | gelb |
+| UI/UX | konsistent mit gewachsenen Ausreißern; Dashboard-Begriffe nachschärfen | gelb |
+| Dokumentation | umfangreich, aber phasenbezogen; Betriebshandbuch fehlt | gelb |
+
+**Offene Arbeiten aus Phase 5.8.2** (separat ausgewiesen):
+- Die PHP-Tests `DashboardTest` und `BillingOverviewTest` sind auf OMV auszuführen.
+- Die Laufzeitmessung (`bin/billing-performance-check.php [--synthetic]`) mit Dashboard-Zeile ist auf OMV auszuführen.
+- Die Sichtprüfung des Dashboards im echten Container fehlt; geprüft wurde nur im statischen Nachbau.
+- Die Dashboard-Befunde dieses Audits (UI-001 bis UI-008, PERF-002, CODE-003) gehören in 5.9.1/5.9.2 und **nicht** in 5.8.2.
+- 5.8.3 (CSV-Export) wird nach 1.0.0 verschoben. 5.8.4 (Konsistenzprüfung) geht in 5.9.4 auf.
+
+---
+
+## 4. Release-Blocker (P0)
+
+| ID | Modul | Istzustand | Fundstelle | Auswirkung | Lösung | Aufw. | Abh. | Status |
+|---|---|---|---|---|---|---|---|---|
+| **TEST-001** | Alle, v. a. Abrechnung | Tests, Migrationen `0077`–`0083`, Sichtprüfung und Praxisfälle für 5.5.5–5.8.2 sind nicht auf OMV gelaufen; 5.5.6 nur syntaxgeprüft | `docs/ROADMAP.md` Phase-5-Tabelle (5.5.5–5.8.2) | Ein Fehler im Abrechnungskern erzeugt falsche Rechnungsbeträge | Vollständige Suite auf OMV; Praxisfälle (u. a. 5.753,34 / 5.653,34 / 5.738,40 €) nachrechnen; `pdf-samples.php` sichten | M | – | bestätigt |
+| **BAK-001** | Betrieb | Keine Gesamtsicherung (DB + `documents/` + `offers/` + Vorlagen/Logo + Schlüsseldatei), keine Wiederherstellung; `VACUUM INTO` nur in `contacts:backup` und der Bereinigung; README rät zum Volume-Kopieren, inkonsistent unter WAL | `app/src/Application/DatabaseBackup.php:40`, `app/bin/console:52`, `docs/README.md:197` | Datenverlust bei Hardware-, Bedien- oder Updatefehler | `backup:create` (VACUUM INTO + tar + Manifest mit Version, Migration, SHA-256), `backup:verify`, dokumentierte Wiederherstellung in leere Instanz, cron-Beispiel für OMV mit Aufbewahrung und externem Ziel | M | OPS-005 | bestätigt |
+| **OPS-002** | Installation | README führt `migrate` und `user:create` als root aus (`docker compose exec` ohne `-u www-data`); README warnt an anderer Stelle selbst vor root-eigenen SQLite-Dateien | `docs/README.md:193–194`, `:205` | Neuinstallation: `app.sqlite`/`-wal`/`-shm` gehören root, Apache kann nicht schreiben, die Anmeldung scheitert | Überall `exec -u www-data`; Startprüfung auf Schreibbarkeit (`storage:check`) | XS | – | bestätigt (Doku), Folge Annahme |
+| **OPS-012** | Installation | Eine vollständige Migration einer **leeren** DB bis `0083` mit anschließender Anmeldung ist nicht nachgewiesen, ebenso nicht der Betrieb einer zweiten Instanz neben der Entwicklung (Volume- und Projektnamen aus Verzeichnisname, gemeinsamer Session-Cookie-Name) | `compose.yml`, `app/migrations/0057_contacts_switch.sql:25ff` | Produktivstart scheitert oder vermischt Daten mit der Entwicklung | Probeinstallation auf OMV in eigenem Verzeichnis mit eigenem `name:`, Port, `APP_SESSION_NAME`, leerem Volume (siehe OPS-006, Praxisabnahme Schritt 1–2) | S | OPS-002, OPS-006 | Annahme |
+
+---
+
+## 5. Funktionale Fehler und Lücken
+
+| ID | Modul | Istzustand | Fundstelle | Auswirkung | Lösung | Prio | Aufw. | Status |
+|---|---|---|---|---|---|---|---|---|
+| FUNC-002 | Angebote/Aufträge | `changeStatus` erlaubt `commissioned → rejected` (und zurück), ohne zu prüfen, ob ein Auftrag aus dem Angebot existiert; die UI bietet „Als abgelehnt markieren“ an | `app/src/Application/OfferService.php:511`, `app/templates/offers/edit.php:15` | Laufender, abgerechneter Auftrag zu „abgelehntem“ Angebot; Kennzahlen und Angebotsquote falsch | Rücknahme sperren, sobald `orders.source_offer_id` existiert (im Dienst, die UI blendet sie mit Begründung aus) | P1 | S | bestätigt im Dienst; DB-Trigger nicht vorhanden (geprüft im Dienst, nicht in allen Triggern) |
+| FUNC-003 | Aufträge | Kein Storno und kein Löschen; nur `completed → in_progress` als Rücknahme; Storno ist als E1 bewusst nach Phase 5 verschoben (erfordert Neuaufbau `orders`) | `app/src/Application/OrderWorkRules.php:39–48`, `docs/ROADMAP.md` „Spätere Ausbauten“ | Versehentlich angelegte oder abgesagte Aufträge bleiben als „Abgeschlossen“ in Listen und Statistik | Für 1.0 **minimal**: Löschen eines Auftrags **ohne Folgedaten** (keine Zeiten, Berichte, Belege, Bestellungen, Dokumente) mit Protokoll der Nummernlücke; vollständiges Storno (E1) bleibt nach 1.0 | P1 | S–M | bestätigt |
+| PDF-001 | Rapport, Aufmaß, Leistungsaufstellung | Das archivierte PDF entsteht erst beim ersten Abruf mit den dann gültigen Firmendaten, Logo, Anschrift und Positionstexten; der Prüfwert umfasst nur Layout-Stand, ID, Nummer, Abschlusszeit und Netto | `app/src/Application/MeasurementPdfService.php:62–63`, `app/src/Application/DocumentArchive.php:33`, `docs/ROADMAP.md` 5.9 | „Original“ enthält ggf. Daten von später; widerspricht der Unveränderlichkeit; vorgemerkter offener Punkt aus 5.7.5 | Beim Festschreiben in derselben Transaktion archivieren (bevorzugt, da die Produktivinstanz keinen Altbestand hat); Nacherfassung für Altbestand in der Entwicklung nicht nötig | P1 | M | Mechanismus bestätigt |
+| FUNC-007 | Abrechnung/Archiv | Lesende Konsistenzprüfung (5.8.4) nur geplant | `docs/ROADMAP.md` 5.8.4 | Ohne sie ist ein Update oder eine Wiederherstellung fachlich nicht prüfbar | → zusammengeführt mit DATA-004 | P1 | M | bestätigt |
+| FUNC-015 | Rechte | Datensatzrechte (Monteur sieht nur freigegebene/zugewiesene Aufträge) werden in den Fachdiensten geprüft; ein vollständiger Test „fremde ID je Detail-API je Rolle“ fehlt | `app/src/Security/AuthorizationPolicy.php`, `OrderVisibility` | Mögliche Einsicht in nicht zugewiesene Aufträge | Tabellengetriebener Test über alle Routen und Rollen inkl. fremder IDs (TEST-003) | P1 | S | Risiko |
+| FUNC-004 | Stammdaten | `updateService`/`updateCostItem` ohne Versionsprüfung, letzter Schreiber gewinnt | `app/src/Application/MasterDataService.php:342`, `:415–436` | Preisänderungen gehen still verloren | `updated_at` als Vergleichswert, 409 bei Abweichung (Muster der Nummernkreise) | P2 | S | bestätigt |
+| FUNC-005 | Aufträge | `OrderService::overview()` lädt alle Aufträge ohne LIMIT | `app/src/Application/OrderService.php:28` | Wird nach Jahren langsam | Aufrufer prüfen, auf `page()`/Suche umstellen | P3 | S | Risiko |
+| FUNC-006 | Abrechnung | 5.5.2.1 verweist auf offene Punkte in Konzept 19.9 (Listenfilter, globale Auftragsauswahl, D11) | `docs/ROADMAP.md`, `docs/BILLING_MEASUREMENT_CONCEPT.md` 19.9 | Unklar, was davon noch fehlt | Liste sichten; je Punkt umsetzen, verschieben oder streichen | P2 | XS | bestätigt (Doku) |
+| FUNC-009 | Kontakte | Keine Anonymisierung einzelner Personen (E8 offen) | `docs/ROADMAP.md` (Phase 4) | DSGVO-Löschbegehren nicht sauber erfüllbar | Anonymisieren von Kontakten ohne aufbewahrungspflichtige Belege; Beleg-Snapshots bleiben | P2 | M | bestätigt (Doku) |
+| FUNC-011 | Angebote | Gültig-bis wird nicht ausgewertet | `docs/ui-guidelines.md` „Bekannte offene Punkte“ | Angebote bleiben ewig „in Entscheidung“, kein Nachfassen | Gültig-bis in Liste; Handlungsbedarf „Nachfassen“ (SMALL-005) | P2 | S | bestätigt |
+| FUNC-012 | Aufträge | Nach kaufmännischem Abschluss nur Admin-Wiederöffnung; Mehrarbeit/Gewährleistung → neuer Regieauftrag ohne Bezug | `app/src/Application/OrderWorkRules.php:117`, `OrderService.php:401` | Bezug zum Ursprungsauftrag geht verloren | Ablauf dokumentieren; optional Feld „Bezug auf Auftrag“ (nach 1.0) | P2 | XS (Doku) | Vorschlag |
+| FUNC-013 | Eigene Rechnungen | Nur PDF, keine strukturierte E-Rechnung; Modul standardmäßig aus | `app/src/Application/ModuleService.php:31` | Für B2B-Pflicht (ab 2027/2028 je nach Umsatz) nicht geeignet | Für 1.0 klar dokumentieren: Rechnungen über externe Software; ZUGFeRD/XRechnung nach 1.0 | P2 | XS | bestätigt |
+| FUNC-016 | Rapporte/Regie | Automatisch angelegte Regieaufträge beim Einreichen können doppelt entstehen, wenn der Monteur bestehende nicht sieht | `docs/ROADMAP.md` (Phase 3.4) | Mehrere Regieaufträge je Baustelle | Büro-Hinweis „weiterer offener Regieauftrag desselben Kunden“ mit Neuzuordnung | P2 | S | Annahme |
+| FUNC-017 | Projektweit | Doppelklickschutz in Modalen und Rechnungserstellung vorhanden; bei Inline-Aktionen (Statusmenüs, Listenaktionen) kein einheitlicher Mechanismus | `app/public/assets/modal.js:122–135`, `InvoiceService.php:201–205` | Doppelte Statuswechsel/Anlagen möglich (serverseitig meist durch Version abgefangen) | Zentraler Helfer `busy(button, promise)` | P2 | S | Risiko |
+| FUNC-018 | Dashboard | Docblock „höchstens vier Kennzahlen“, Code und Leitlinie: sechs | `app/src/Application/DashboardService.php:514–516` | Irreführend für die Wartung | Docblock korrigieren | P3 | XS | bestätigt |
+| FUNC-019 | Mobil | Keine Offline-Erfassung (bewusst offen) | `docs/ROADMAP.md` (3.4.4) | Funkloch auf der Baustelle → Eingaben verloren? | In der Praxisabnahme prüfen, ob Fehlermeldung und Erhalt der Eingabe ausreichen; Offline nach 1.0 | P2 | XS (Prüfung) | Annahme |
+| FUNC-020 | Dokumente | Fehlschlag der Integritätsprüfung wird korrekt gemeldet, ein geführter Wiederherstellungsweg (aus Sicherung) fehlt | 5.7.5 | Ratlosigkeit im Ernstfall | Ablauf im Betriebshandbuch (BAK-001) | P2 | XS | Vorschlag |
+
+### Durchgängige Arbeitsabläufe (Bewertung)
+
+1. **Angebotsauftrag**
+   - Ablauf: Kontakt → Objekt → Angebot (Revision) → Abgabe → Auftrag → Nachtrag → Aufmaß → Teil-/Schlussrechnung → Abschluss.
+   - Der Ablauf ist durchgängig modelliert und per Trigger abgesichert (`0065`, `0066`, `0078`, `0079`).
+   - Bruchstellen: FUNC-002, FUNC-003, PDF-001 und die fehlende Ausführung (TEST-001).
+   - Medienbruch: Die Rechnung wird standardmäßig extern erstellt. Das ist bewusst so gewollt und kein Mangel.
+2. **Regieauftrag**
+   - Ablauf: Regieauftrag → Zeiterfassung → Rapport → Kundenbestätigung → Abrechnung → Rechnung → Abschluss.
+   - Vollständig, inklusive Korrekturketten. Risiko: FUNC-016.
+3. **Externe Rechnung**
+   - Ablauf: Aufmaß/Rapport → Abrechnung vorbereiten → Leistungsaufstellung → externe Rechnung → Erfassung in Calight mit Dublettenwarnung → Abschluss.
+   - Schlüssig. Sackgassenfrei, sofern die Leistungsaufstellung vor dem Abruf festgeschrieben ist (PDF-001).
+4. **Beschaffung**
+   - Ablauf: Materialbedarf → Bestellung → Auftragsbestätigung → Lieferung → Lieferantenrechnung → Kostenverteilung auf Aufträge.
+   - Vollständig. Bewusst offen sind E-Mail-Versand, Wareneingang je Position und die direkte Bestellung aus dem Materialbedarf. Das ist für 1.0 vertretbar; SMALL-009 ist ein kleiner Zwischenschritt.
+5. **Mitarbeiter**
+   - Ablauf: Anmeldung → Zeit → Tagesbericht → Rapport → Einreichung → Freigabe.
+   - Vollständig. Risiken: Sitzungsablauf nach 24 min Leerlauf (SEC-004) und fehlender Offline-Betrieb (FUNC-019).
+6. **Korrekturen**
+   - Abgelehntes Angebot (Wiederaufnahme möglich), verworfene Abrechnung (Entwurf löschen), korrigiertes Aufmaß (Korrektur am Ursprung), stornierte Rechnung (Storno/Ersatz atomar), Mehr- und Minderleistungen über das Mengenmodell: alles vorhanden.
+   - Lücken: Zusatzleistung nach der Schlussrechnung (FUNC-012), beschädigtes Dokument (FUNC-020).
+
+---
+
+## 6. Kleine fehlende Funktionen und Komfortverbesserungen
+
+Bewertung: Nutzen hoch/mittel/niedrig · Aufwand · Risiko · Priorität.
+
+| ID | Vorschlag | Nutzen | Aufw. | Risiko | Prio |
+|---|---|---|---|---|---|
+| SMALL-001 | Im Auftrag Rücklink „Aus Angebot AG… Rev. n“, am angenommenen Angebot „Zum Auftrag“ (Daten vorhanden: `source_offer_id`) | hoch | XS | gering | P2 |
+| SMALL-002 | Regieauftrag/Angebot aus Kontakt- und Objektdetail **vorbelegt** anlegen | hoch | S | gering | P2 |
+| SMALL-003 | Regieauftrag kopieren (Wartungskunden) | mittel | S | gering | P3 |
+| SMALL-004 | Filter und Scrollposition: `list-view.js` merkt sie bereits; dasselbe für Listen außerhalb (Zeiterfassung, Stammdaten) | mittel | S | gering | P3 |
+| SMALL-005 | Handlungsbedarf „Angebote nachfassen“ (Gültigkeit abgelaufen oder > n Tage in Entscheidung) | hoch | S | gering | P2 |
+| SMALL-006 | Bei abgelehntem Angebot Freitext „Ablehnungsgrund“; „Als neue Revision kopieren“ prominent | mittel | S | gering | P3 |
+| SMALL-007 | Nie verwendete Artikel/Positionen löschen (heute nur Archivieren) – wichtig für Fehleingaben bei der Ersteinrichtung | mittel | S | gering (Prüfung auf Verwendung) | P2 |
+| SMALL-008 | Tagesbericht/Rapport „wie gestern“ (Mitarbeiter, Auftrag, Ort des Vortags vorbelegen) | hoch (Monteur) | S | gering | P2 |
+| SMALL-009 | Aus Materialbedarf „Bestellung anlegen“ mit Vorbelegung des Freitexts | mittel | S | gering | P3 |
+| SMALL-010 | Einheitliche Rücksprungleiste „← Auftrag AU…“ auf allen Kind-Belegen (Aufmaß, Rapport, Abrechnung, Nachtrag) | mittel | S | gering | P2 |
+| SMALL-011 | Kopier-Symbol an Belegnummern und Beträgen in Detailköpfen (Muster `data-copy` existiert) | mittel | XS | gering | P2 |
+| SMALL-012 | Hinweis bei fehlenden Stammdaten an der Stelle des Bedarfs, z. B. „Kein Kostensatz für Mitarbeiter X – Zeiten werden ohne Kosten gespeichert“ (verbunden mit DATA-008) | hoch | S | gering | P1 |
+| SMALL-013 | Einrichtungscheckliste im Admin-Bereich (siehe OPS-009) | hoch | M | gering | P1 |
+| SMALL-014 | Tastatur: `/` fokussiert die Listensuche, `Esc` leert sie | niedrig | XS | gering | P3 |
+| SMALL-015 | Globale Suche nach Belegnummer (AU…, AG…, RP…, RE…) in der Kopfzeile | hoch | M | gering | P3 |
+
+---
+
+## 7. UI/UX-Befunde
+
+**Betrachtet:**
+- Dashboard bei 1440 px und schmal im statischen Nachbau
+- `/documents` (Tabelle, Karten, Dialog) bei 1440 und 500 px
+- Abrechnungsübersicht (Karten) bei 1440 px
+
+**Nur anhand des Codes bewertet:** alle anderen Seiten und Breiten (1920, 1280, 768 und 390 px echt).
+
+### Dashboard
+
+| ID | Istzustand | Fundstelle | Lösung | Prio | Aufw. | Status |
+|---|---|---|---|---|---|---|
+| UI-001 | Kennzahlen mischen 30-px-Anzahlen und 22-px-Beträge (`.is-money`) und eine dritte Nebenzeile; die Basislinien springen | `app/public/assets/app.css:2480–2484`, `DashboardService.php:539–542` | Eine Wertgröße (24–26 px, `tabular-nums`) für alle; Nebenwert einheitlich in `.dash-kpi-hint` | P2 | S | bestätigt |
+| UI-002 | **„Abrechnung offen“** bedeutet mit Abrechnungsmodul „operativ abgeschlossen, kaufmännisch offen“, ohne Modul „Summe netto vereinbart“; daneben stehen „Jetzt abrechenbar“ und „Vorbereitet“; die Zusammenfassung sagt „abzurechnen“ bzw. „kaufmännisch abzuschließen“ | `DashboardService.php:228`, `:480–482`, `:536–547`, `:622` | Feste Begriffe: KPI „Noch abzurechnen“ (abgeschlossen, nicht abgerechnet), „Abrechenbar“, „Vorbereitet“ mit Hinweis „noch keine Rechnung erfasst“, „Kaufmännisch abschließen“ nur im Handlungsbedarf; je KPI ein `title` mit einer Satzdefinition | **P1** | S | bestätigt |
+| UI-003 | Doppelte Angaben: Fußzeile im Reiter „Alle“ wiederholt die Zähler der Reiter; Typ steht auch im Fachreiter; abgeschlossene Aufträge erscheinen in KPI, Handlungsbedarf und offenen Vorgängen; das Datum der Aufträge ist immer „geändert“ | `app/templates/dashboard/index.php:113–138`, `DashboardService.php:225–231` | Fußzeile auf einen Link reduzieren; Typ nur in „Alle“; Aufträge mit Status „Abrechnung offen“ nicht in „Offene Vorgänge“; fachliches Datum | P2 | S | bestätigt |
+| UI-004 | Datum und KW stehen dreifach (Eyebrow, Kalenderblatt, „Meine Woche“); das Kalenderblatt hat Hartfarben und eine Drehung | `index.php:40`, `:51–56`, `:152`; `app.css:2467–2471` | Kalenderblatt entfernen oder Eyebrow kürzen; KW nur in „Meine Woche“ | P3 | XS | bestätigt |
+| UI-005 | Schnellaktionen unvollständig: „Tagesbericht“ ohne Verb und nur Liste; es fehlen „Kontakt anlegen“, „Rapport anlegen“, „Aufmaß anlegen“, „Bestellung anlegen“, „Materialbedarf melden“; die Primäraktion ergibt sich zufällig aus `:first-child`; die Icons weichen von der Icon-Tabelle ab | `DashboardService.php:501–512`, `app.css:2464` | Schema „<Objekt> anlegen“ nach Rechten, Primäraktion im Dienst setzen, höchstens fünf sichtbar und Rest unter „Weitere“; Monteur: Zeit, Tagesbericht, Rapport, Materialbedarf | P2 | S | bestätigt |
+| UI-006 | Sprache: Die Zusammenfassung lässt bei gleichem Verb das zweite weg, auch bei unterschiedlichem Numerus; zwei Leerzustandstexte für denselben Fall; Versalien bei langen KPI-Labels; „Laufend“ zählt auch Aufträge im Status „Offen“, der Hinweis sagt „keine offenen Aufträge“ | `DashboardService.php:467–499`, `:527–562`; `app.css:2478` | Verb nur bei gleichem Numerus weglassen; ein Leerzustand; Labels in Satzschreibung; „Laufend“ → „Aktiv“ oder Zählung angleichen | P2 | S | bestätigt |
+| UI-007 | „Vorherige Woche“ nutzt ein um 180° gedrehtes `chevron-right`; „Davon Reisezeit 0:00 h“ wird angezeigt | `index.php:156–167`, `app.css:2566` | `chevron-left`; Nullzeilen ausblenden (wie bei den KPI-Hinweisen) | P3 | XS | bestätigt |
+| UI-008 | Eigener Geldformatierer im Template mit `substr` (schneidet ab statt zu runden) | `index.php:13–19` | Zentralen Formatierer verwenden | P2 | XS | bestätigt; Auswirkung Annahme |
+
+### Projektweit (zentral behebbar)
+
+| ID | Istzustand | Fundstelle | Lösung | Prio | Aufw. | Status |
+|---|---|---|---|---|---|---|
+| UI-010 | ~20 Breakpoints (420…1500) statt der vier dokumentierten; `list-view.js` schaltet bei 700 px auf Karten, die Leitlinie nennt 800 | `app.css` (diverse), `app/public/assets/list-view.js:7` | Auf 480/800/1024/1280/1440 konsolidieren, schrittweise je Modul | P2 | M | bestätigt |
+| UI-011 | 489 Hex-Farben und 15 `rgba()` direkt in Modulregeln; Schriftgrößen 9/10/13/17/18/20 px außerhalb der Skala | `app.css` | Tokens erzwingen, nichts unter 11 px, grep-Regel im Review | P2 | L (schrittweise) | bestätigt |
+| UI-012 | ~100 mehrfach definierte Selektoren (z. B. `.breadcrumb li + li::before` 5×), `--text` und `--ink` identisch, 12× `!important` | `app.css:446`, `:2767–2793`, `:5`, `:37` | Altdesign-Regeln mit dem Werkbank-Block zusammenführen; `--text` → `--ink` | P2 | M | bestätigt |
+| UI-013 | Farbige Randstreifen links entgegen der Leitlinie | `app.css:982`, `:1761` | Entfernen bzw. Hintergrundmarkierung | P3 | XS | bestätigt |
+| UI-014 | Pflichtfeldsterne nur teilweise (157 `required` gegenüber 88 Sternen), keine Legende | Templates | Stern zentral per `label:has(:required)`; Legende im Formularfuß | P2 | S | Annahme (Zählung grob) |
+| UI-015 | Begriffe uneinheitlich: Materialanforderung/Materialbedarf, Festschreibung/Freigabe, Arbeitserfassung/Zeiterfassung, „Rollen & Rechte“/Berechtigungen, netto/Netto | `admin-nav.php:54`, `layout/app.php:106`, diverse | Glossar in `ui-guidelines.md`, ein Begriff je Objekt und Status | P2 | S | bestätigt |
+| UI-016 | Zahl-, Geld- und Stundenformat in ≥ 8 JS-Dateien und 2 PHP-Stellen eigenständig; Stunden teils `7:30 h`, teils dezimal | `calight.js:43/47`, `employees.js:12`, `daily-report-detail.js:39`, `offer-editor.js:67–72` u. a. | Eine Format-API; ein Stundenformat festlegen | P2 | M | bestätigt |
+| UI-017 | Mitarbeiter, Stammdaten, Zeiterfassung und Einstellungen nutzen nicht `createListPage`; die Trefferzahl wird nur in 4 Listen angezeigt | `employees.js`, `master-data.js` | Umstellen; Trefferzahl zentral in `list-view.js` | P2 | M | bestätigt |
+| UI-018 | Rechtsbündige Beträge und Mengen nicht zentral erzwungen; der Angebotseditor hat ein starres Raster > 1000 px | `app.css:982` | Klasse `.num` in `createListPage`; Editor bei 1280 px prüfen | P2 | S–M | Annahme |
+| UI-019 | Kontakt-Kopierknöpfe doppelt implementiert (Partial und Detailseite) | `partials/contact-card.php:14`, `contacts/show.php:51` | Auf das Partial umstellen | P3 | XS | bestätigt |
+| UI-020 | Kleine Bedienelemente (28 px) auch auf Touch-Geräten | `app.css:3364` (`pointer: coarse`) | Unter `pointer: coarse` alle `.button-small` und `.icon-button` ≥ 40 px | P2 | XS | Annahme |
+| UI-021 | Detailseiten zeigen „… wird geladen …“ als `<h1>`; im Fehlerfall bleibt das stehen? | Abrechnung, Aufmaß, Bestellung, Rapport | Server-seitig Nummer vorbelegen oder `aria-busy` plus Fehlertitel | P3 | S | Annahme |
+| UI-022 | Modale: Schließschutz zentral vorhanden; Fokusfalle, Fokusrückgabe und Scrollen bei 390 px Höhe ungeprüft | `modal.js:16` | In der Praxisabnahme prüfen | P2 | S | Annahme |
+| UI-023 | Netto/Brutto: „brutto“ kommt nur 5× vor; Beträge in Listen und auf dem Dashboard sind nicht durchgängig als „netto“ gekennzeichnet | Templates/JS | Spaltenkopf „Netto“ und Hinweis an jeder Summe | P2 | S | bestätigt (Zählung) |
+
+**Positiv:**
+- Es gibt keine Inline-Styles in den Templates.
+- Die Löschbestätigung läuft zentral.
+- 13 Editoren haben `beforeunload`.
+- Die gemeinsame Listenkomponente mit Tabellen- und Kartenwechsel wird in 13 Listen genutzt.
+- Icon-Buttons haben `title` und `aria-label`.
+
+**Besonders lohnend:** UI-002, UI-005, UI-001, UI-003, UI-015 (Glossar), UI-017 (Trefferzahl), UI-020.
+
+---
+
+## 8. Performance und technische Schulden
+
+| ID | Modul | Istzustand | Fundstelle | Auswirkung | Lösung | Prio | Aufw. | Status |
+|---|---|---|---|---|---|---|---|---|
+| PERF-001 | Abrechnungsübersicht | Für jeden Kandidaten volle Berechnung (`orderFigures`, `OrderClosureCheck::commercial` mit eigenen Abfragen für offene Punkte, vorbereitete Abrechnungen, Entwürfe, Mengen); Filtern, Sortieren und Seitenbildung erst danach in PHP | `app/src/Application/BillingOverviewService.php:174–240`, `:95–102`; `OrderClosureCheck.php:184` | **Gemessen** 3,5 ms je Auftrag, 3,6 s bei 1000 Aufträgen (`BILLING_MEASUREMENT_CONCEPT.md`); ein kleiner Betrieb erreicht 1000 Aufträge erst nach Jahren | Stufe 1: Zähler je gruppierter Abfrage für alle Kandidaten vorab laden; Stufe 2: SQL-Vorfilter verschärfen; erst danach Vorberechnung | P1 | M | bestätigt (gemessen) |
+| PERF-002 | Dashboard | `billingOverview->dashboard()` berechnet alle Kandidaten; zusätzlich lädt `orderData()` über `allPages()` bis zu 2000 Aufträge zum Summieren (bricht still ab) | `DashboardService.php:214`, `:872–886`; `BillingOverviewService.php:119–121` | Dashboard-Ladezeit ≈ Übersicht + X; Zahlen aus zwei Quellen | Summe und Anzahl einmalig aus der Abrechnungsübersicht bzw. per SQL; Abbruch bei 2000 entfernen | P1 | S–M | bestätigt (Code) |
+| CODE-003 | Dashboard | „Abrechnung offen“ wird auf zwei Wegen mit unterschiedlicher Definition berechnet | wie PERF-002 | Sich widersprechende Zahlen | Eine Quelle (gehört zu UI-002) | P1 | S | bestätigt (Code) |
+| PERF-003 | DB | Indizes für Hauptlisten vorhanden; die Suche nutzt `LIKE '%…%'` und Unterabfragen auf `contacts` | `BillingOverviewService.php:186` | unkritisch bei Betriebsgröße | – | P3 | – | bestätigt |
+| PERF-004 | Angebotseditor | Serverseitige Neuberechnung mit vollständigem Angebot je Änderung (250 ms Entprellung) | `offer-editor.js:841–852` | Bei > 300 Positionen spürbar? | Mit großem Angebot messen; Architektur richtig | P2 | XS (Messung) | Annahme |
+| PERF-005 | PDF | Synchrone Erzeugung in der Anfrage | `LetterheadPdf.php` | Große Gesamtaufmaße langsam? | In der Praxisabnahme messen | P2 | XS | Annahme |
+| PERF-006 | SQLite | WAL, `busy_timeout` 5000, `BEGIN IMMEDIATE` | `ConnectionFactory.php:25–27` | Unter WAL blockieren lange Lesevorgänge keine Schreibvorgänge | optional `synchronous=NORMAL` | P3 | XS | bestätigt (positiv) |
+| CODE-001 | Struktur | `BillingService.php` 5592 Zeilen, `app.css` 3869, `offer-editor.js` 2158 | – | Wartung schwer, aber kein Fehler | Aufteilung nach 1.0 | P3 | L | bestätigt |
+| CODE-002 | Routing | Angebotsrouten als lange einzeilige Closures mit Fachlogik | `app/src/Application/Application.php:356–441` | Schwer prüfbar | `OfferController` nach 1.0 | P3 | M | bestätigt |
+| CODE-004 | Image | Mess- und Musterskripte im Produktiv-Image | `app/bin/*.php` | harmlos (eigene Testdatenbank) | belassen, dokumentieren | P3 | XS | bestätigt |
+| CODE-006 | Abrechnung | Ob `billing-detail.js` Summen selbst berechnet, ist ungeprüft | `app/public/assets/billing-detail.js` | Mögliche Abweichung Client/Server | Prüfen; nur Server-Werte anzeigen | P2 | S | Annahme |
+| CODE-007 | Stil | Gemischte Formatierung (kompakte Einzeiler und eingerückter Code) | z. B. `app/src/Http/Session.php` | Lesbarkeit | Formatierer nach 1.0 | P3 | M | bestätigt |
+| CODE-008 | Konfiguration | Standard-Session-Name `kalkulation_session` (Code) gegenüber `calight_session` (compose) | `app/config/app.php:12` | Verwirrung | angleichen | P3 | XS | bestätigt |
+
+**Positiv:**
+- Keine `var_dump`- oder `console.log`-Reste.
+- Keine TODO- oder FIXME-Marker.
+- Berechnung serverseitig als einzige Quelle im Angebotseditor.
+
+---
+
+## 9. Datenintegrität und historische Datengrundlagen
+
+| ID | Istzustand | Fundstelle | Auswirkung | Lösung | Prio | Aufw. | Status |
+|---|---|---|---|---|---|---|---|
+| DATA-001 | `foreign_keys=ON`, WAL, `busy_timeout` | `ConnectionFactory.php:25–27` | – | – | – | – | bestätigt (positiv) |
+| DATA-002 | `ON DELETE CASCADE` in 24 Migrationen (Unterobjekte von Berichten, Rapporten, Aufmaßen) | Migrationen | Löschen eines Elternbelegs nimmt Zeiten und Material mit | Prüfen, dass jeder Löschpfad im Dienst an „Entwurf“ gebunden ist; in DATA-004 abprüfen | P2 | S | Risiko |
+| DATA-003 | Nummernkreise UNIQUE und über `BEGIN IMMEDIATE` | `NumberRangeRepository.php:20,50` | – | – | – | – | bestätigt (positiv) |
+| **DATA-004** | Keine lesende Gesamtprüfung; `documents:verify` prüft nur Archivdateien; `integrity_check`/`foreign_key_check` nur in Migration und Bereinigung | `app/bin/console:257`, `SystemPurgeService.php:371` | Nach Update oder Wiederherstellung keine fachliche Prüfung | **`db:verify` (rein lesend)**: `integrity_check`, `foreign_key_check`, Summen Abrechnung↔Positionen, Zuordnungen, Festschreibungen, Archivbezüge, Listen-Cache der Angebote, verwaiste und fehlende Dateien, kaufmännisch abgeschlossene Aufträge mit offenen Vorbereitungen; Exit-Codes wie `documents:verify`; ersetzt 5.8.4 | **P1** | M | Vorschlag (Notwendigkeit bestätigt) |
+| DATA-006 | Unveränderlichkeit abgegebener Dokumente per Trigger | `app/migrations/0083_document_integrity.sql:22–47` | – | – | – | – | bestätigt (positiv) |
+| DATA-007 | Angebotsdatei und DB nicht atomar; bei fehlgeschlagener Wiederherstellung nur Protokolleintrag | `OfferService.php:158,217,220,272` | Seltene Inkonsistenz | Durch DATA-004 erkennen | P2 | S | Risiko |
+| DATA-009 | Float nur in Layout, Sortierung und Minutenumrechnung | `TimeTrackingService.php:1119` | unkritisch | – | P3 | – | bestätigt |
+| DATA-010 | Entwicklungsdaten (`database/`, `documents/`, `offers/`, `backups/`) im Projektordner | Repo-Wurzel | Verwechslungsgefahr beim Aufsetzen der Produktivinstanz | Produktivdaten ausschließlich in eigenem Volume außerhalb des Projekts | P2 | XS | bestätigt |
+
+### Grundlagen für die spätere Nachkalkulation (DATA-008, P1)
+
+Was sich später nicht rekonstruieren lässt, muss **ab dem ersten produktiven Auftrag** gespeichert werden.
+
+| Datengrundlage | Heute gespeichert | Bewertung |
+|---|---|---|
+| Lohnkostensätze | `hourly_cost_rate_snapshot` an Zeitbuchungen und Bericht-/Rapportzeilen (`0021`, `0032`, `0037`) | gut; **aber nullable** → Zeiten ohne Kostensatz möglich (**DATA-008c, P1**: Satz bei Mitarbeitern verpflichtend bzw. Warnung SMALL-012 plus Prüfung in DATA-004) |
+| Kalkulierte Kosten und Zeiten | in der angenommenen, unveränderlichen Angebotsrevision (Dokument) und in angenommenen Nachträgen | ausreichend, solange Revisionen unveränderlich bleiben (bestätigt); der Bezug hängt am Dokumentformat (**DATA-008b, P2**: optionaler Snapshot „kalk. Kosten / kalk. Stunden“ am Auftrag bei Annahme) |
+| Materialeinkaufspreise (Stamm) | `cost_price` in den Stammdaten, Snapshot im Angebotsdokument | gut für das Soll |
+| Tatsächliche Materialkosten | nur über Bestellungen und Lieferantenrechnungen mit Kostenverteilung (`0029`, `0030`) | **Lücke DATA-008a (P1, Entscheidung nötig):** Rapport- und Tagesbericht-Material ist Freitext ohne Artikel- und Preisbezug (`app/migrations/0025_work_reports.sql:78–86`). Lagermaterial ohne Bestellung erscheint in der Nachkalkulation nie. Entscheidung: (1) bewusst „Ist-Material nur aus Bestellungen“ dokumentieren **oder** (2) optional Artikelbezug und EK-Snapshot je Materialzeile ergänzen (additive Migration) |
+| Tatsächliche Arbeitszeiten | zentrale Stundenbasis mit Auftragsbezug | gut |
+| Mitarbeiterzuordnung | `order_employees` (`0048`) ohne Gültigkeitszeitraum; tatsächliche Zuordnung über Zeitbuchungen | ausreichend (Ist über Zeitbuchungen) |
+| Nachträge / Mehrleistungen | `order_addenda.accepted_at`, Mengenmodell | gut |
+| Erlöse und Erlöskorrekturen | Belege mit Snapshot (`0081`), Storno/Gutschrift/Ersatz, Ausbuchung | gut |
+| Historische Firmen- und Kundendaten | in archivierten PDFs; bei Rapport, Aufmaß und Leistungsaufstellung erst beim Abruf (PDF-001) | Lücke → PDF-001 |
+
+---
+
+## 10. Sicherheit und Berechtigungen
+
+**Bestehende Schutzmaßnahmen (bestätigt)**
+- Zentrale `AuthorizationPolicy` mit deny-by-default für unbekannte Routen (`route.unregistered`), dazu ein Abgleichstest `RouteAuthorizationTest`.
+- Rollen admin, office und technician. Der Monteur hat kein `offers.read`, `costs.read` oder `commercial.read` (`RolePermissions.php:38`). Danach folgt die Modulsperre (`Application.php:120–130`).
+- Passwörter mit `password_hash`. Dummy-Hash gegen das Ausspähen von Benutzernamen (`Application.php:310`).
+- Drosselung mit 5 Versuchen je Benutzer und 20 je IP in 15 Minuten. Vertrauenswürdige Proxys sind konfigurierbar.
+- `session_regenerate_id` und ein neues CSRF-Token bei der Anmeldung. `session_version` beendet Sitzungen nach Deaktivierung oder Passwortwechsel.
+- CSRF für Formulare und API (`hash_equals`).
+- CSP `script-src 'self'; style-src 'self'`, `nosniff`, `X-Frame-Options DENY`. Downloads mit Sandbox-CSP (`FileResponse.php:19`).
+- Uploads: MIME-Erkennung per `finfo`, Bildprüfung, Größenlimits (16/20 MB), Auslieferung als Anhang.
+- Webroot `public/` getrennt von `/var/www/data`. Fehler werden nur protokolliert, Nutzer sehen eine allgemeine Meldung.
+- CardDAV-Zugangsdaten verschlüsselt, Schlüsseldatei außerhalb von data, Verwaltung nur für Admins.
+
+**Befunde**
+
+| ID | Istzustand | Fundstelle | Lösung | Prio | Aufw. | Status |
+|---|---|---|---|---|---|---|
+| SEC-003 | `APP_SECURE_COOKIES` standardmäßig 0, kein HSTS | `compose.yml`, `app/src/Http/Session.php:18–24` | Produktivbetrieb nur über HTTPS-Proxy mit `APP_SECURE_COOKIES=1`; Warnung, wenn HTTPS erkannt wird, das Cookie aber nicht sicher ist | P1 | XS | bestätigt |
+| SEC-004 | Keine bewusste Sitzungsdauer (PHP-Standard 1440 s), Sitzungen in `/tmp` des Containers | – | `session.gc_maxlifetime` (z. B. 10 h) und `session.save_path` auf das Datenvolume per ini | P1 | XS | Risiko |
+| SEC-009 / OPS-003 | `display_errors` nicht ausdrücklich aus; kein `expose_php=Off` | `Dockerfile:12` | Produktions-ini: `display_errors=Off`, `log_errors=On`, `expose_php=Off`, opcache | P1 | XS | Annahme |
+| SEC-002 | Altrolle `employee => ['*']` | `app/src/Security/RolePermissions.php:14` | Für 1.0 entfernen bzw. auf keine Rechte setzen (die Produktivinstanz hat keine Altsitzungen) | P2 | XS | bestätigt |
+| SEC-005 | Hinter einem Proxy ohne `APP_TRUSTED_PROXIES` teilen sich alle dieselbe IP → 20 Fehlversuche sperren alle | `LoginThrottle.php:25–27` | In die Betriebsanleitung aufnehmen | P2 | XS | bestätigt |
+| SEC-001 | Datensatzrechte (fremde Auftrags-ID) nur stichprobenartig | `OrderVisibility` | → TEST-003 | P1 | S | Annahme |
+| SEC-007 | Sicherheitsheader nur über `.htaccess` | `app/public/.htaccess` | Im Docker-Betrieb ausreichend; im Healthcheck mitprüfen | P3 | XS | bestätigt |
+| SEC-011 | Kein Passwort-Reset per Konsole (nur Admin in der Oberfläche) | `app/bin/console` | `user:reset-password` für den Fall, dass der einzige Admin sein Passwort verliert | P2 | XS | bestätigt (Befehl fehlt) |
+| SEC-012 | Datenschutz: keine Anonymisierung | → FUNC-009 | | P2 | M | bestätigt |
+
+Es wurde **keine ausnutzbare Lücke** gefunden. Die Punkte betreffen die Produktionskonfiguration.
+
+---
+
+## 11. Installation und Produktionsbetrieb
+
+| ID | Istzustand | Fundstelle | Lösung | Prio | Aufw. | Status |
+|---|---|---|---|---|---|---|
+| OPS-001 | Migrationen laufen nur manuell (`bin/console migrate`); offene Migrationen werden nicht erkannt (die `MaintenanceGate` deckt nur die Kontaktmigration ab) | `app/bin/console:30`, `app/src/Http/MaintenanceGate.php:20` | Beim Start prüfen, ob Migrationen offen sind, und dann eine Wartungsseite zeigen. Ausführen weiter bewusst per Befehl, vorher automatische Sicherung (BAK-002) | P1 | S | bestätigt |
+| OPS-003 | Kein Healthcheck | `Dockerfile`, `compose.yml` | `/health` (DB lesbar, Verzeichnisse schreibbar, keine offenen Migrationen) und `HEALTHCHECK` | P1 | S | bestätigt |
+| OPS-004 | Basis-Images grob gepinnt, kein Image-Tag, keine Git-Tags | `Dockerfile` (`php:8.4-apache`, `composer:2.11`) | Patch-Version pinnen, `image: calight:1.0.0`, Git-Tag `v1.0.0`, Label | P1 | XS | bestätigt |
+| OPS-005 | Version nirgends sichtbar, kein CHANGELOG | – | `VERSION`-Datei, Anzeige von Version und letzter Migration unter Admin/System, `CHANGELOG.md` ab 1.0.0 | P1 | XS | bestätigt |
+| OPS-006 | Kein `name:`/`container_name`; Volume und Projekt aus dem Verzeichnisnamen; Session-Name fest `calight_session`; README nennt den Container `kalkulationssoftware` | `compose.yml`, `docs/README.md:277` | Eigenes Verzeichnis, `name: calight-prod`, `.env.example` mit `CALIGHT_PORT`, `APP_SESSION_NAME`, `COMPOSE_PROJECT_NAME`; Anleitung „Zweitinstallation“. **Cookies trennen nicht nach Port**: Dev und Prod unter demselben Hostnamen würden sich ohne eigenen Session-Namen gegenseitig abmelden | P1 | S | Risiko |
+| OPS-008 | `/backups/` steht weder in `.gitignore` noch in `.dockerignore` (Ordner liegt im Repo, gehört root) | `.gitignore`, `.dockerignore` | Aufnehmen | P1 | XS | bestätigt |
+| OPS-009 | Erster Admin nur per Konsole (ok); keine Einrichtungscheckliste in der App; Dashboard-Einstieg für leere Installation vorhanden (5.8.2) | `app/bin/console:125` | Checkliste im Admin (Abschnitt 14) | P1 | M | bestätigt |
+| OPS-010 | Migration einer leeren DB bis `0083` | `0057_contacts_switch.sql:25ff` | Auf OMV nachweisen (→ OPS-012) | P1 | XS | Annahme |
+| OPS-011 | Upload-Grenze hinter einem Reverse Proxy (`client_max_body_size`) | – | Dokumentieren | P3 | XS | Vorschlag |
+| OPS-013 | Kein Betriebshandbuch für 1.0 (Installation, HTTPS-Proxy, Sicherung, Update, Rückweg, Checkliste); README nennt Calight noch „nicht produktionsreif“ | `docs/README.md:9` | `docs/OPERATIONS.md` (eine Datei) und README zu RC1 anpassen | P1 | S | bestätigt |
+| OPS-014 | Zeitzone Europe/Berlin und Jahreswechsel der Nummernkreise (Start am 1.1.) | – | In der Praxisabnahme prüfen (TZ im Image; Nummer im neuen Jahr) | P1 | XS | Annahme |
+
+**Versteckte Abhängigkeiten zur Entwicklungsinstallation:**
+- Es gibt keine festen Hostnamen und keine Produktivdaten im Code (Stichprobe).
+- Risiken sind die gemeinsamen Namen in compose und Cookie (OPS-006) und die Datenordner im Projektverzeichnis (DATA-010, OPS-008).
+
+---
+
+## 12. Backup und Updates
+
+**Was gesichert werden muss:**
+- SQLite-Datenbank, konsistent per `VACUUM INTO`, nicht per Dateikopie unter WAL.
+- `documents/` (Archiv und Anhänge), `offers/`, Logo und Vorlagen.
+- Die Schlüsseldatei für Zugangsdaten. Ohne sie lassen sich die CardDAV-Zugangsdaten nicht mehr entschlüsseln. Sie muss getrennt und geschützt gesichert werden.
+- `.env` bzw. die Compose-Konfiguration.
+
+**Empfohlenes Verfahren (Docker Compose auf OMV):**
+1. `backup:create` (BAK-001) erzeugt ein Verzeichnis mit Zeitstempel:
+   - `db.sqlite` (VACUUM INTO und `integrity_check`)
+   - `files.tar`
+   - `manifest.json` mit Version, letzter Migration, SHA-256 je Datei und Anzahl der Datensätze
+2. Ein OMV-Cron-Job ruft das nachts auf (`docker compose exec -u www-data …`), hält 14 Tage, 8 Wochen und 12 Monate vor und kopiert extern (USB/NAS/rsync).
+3. `backup:verify <pfad>` prüft die Prüfsummen und öffnet die DB lesend.
+4. **Wiederherstellung** in eine *neue* leere Instanz:
+   - Volume befüllen, `migrate` (nur falls die Version neuer ist), `db:verify`, `documents:verify`.
+   - Dokumentiert und einmal praktisch geprüft (Praxisabnahme Schritt 8).
+
+**Updates:**
+1. Neues Image mit Tag bauen. Das alte Image bleibt erhalten.
+2. Die automatische Sicherung vor `migrate` läuft (BAK-002).
+3. `docker compose up -d`. Die Wartungsseite erscheint bei offenen Migrationen (OPS-001).
+4. `migrate`, `db:verify` und Healthcheck ausführen.
+5. **Rückweg**: Es gibt keine Down-Migrationen, und das ist richtig so. Zurück heißt also „altes Image-Tag plus Sicherung von Schritt 2“. Deshalb ist die Sicherung vor jeder Migration Pflicht.
+
+**Schutz vor Überschreiben:** Die Produktivinstanz liegt in einem eigenen Verzeichnis mit eigenem Projektnamen und benanntem Volume `calight-prod-data`. Kein Bind-Mount in den Entwicklungsordner.
+
+**Releaseprozess:**
+- Version in `VERSION`, `CHANGELOG.md` und Git-Tag `v1.0.0-rc1`, `v1.0.0` (es gibt bislang keine Tags).
+- Anzeige der Version im Admin-Bereich.
+
+| ID | Befund | Prio | Aufw. | Status |
+|---|---|---|---|---|
+| BAK-001 | Gesamtsicherung und Wiederherstellung fehlen (siehe P0) | P0 | M | bestätigt |
+| BAK-002 | Keine Sicherung vor `migrate`, Rückweg nur für die Kontaktmigration beschrieben | P1 | S | bestätigt |
+| BAK-003 | README-Update-Abschnitte phasenbezogen (4.1/4.2) | P2 | S | bestätigt |
+| BAK-004 | `documents:verify` und `db:verify` als Teil von Sicherungs- und Wiederherstellungsprüfung | P2 | XS | Vorschlag |
+| BAK-005 | Schlüsseldatei der Zugangsdaten nicht als eigener Sicherungsbestandteil beschrieben | P1 | XS | Annahme |
+
+---
+
+## 13. Testabdeckung
+
+**Bestand:**
+- 91 PHP-Testdateien (Unit/Integration), etwa 527 Testmethoden, eigener Runner `app/tests/run.php`.
+- 19 JS-Testdateien.
+- Es gibt Tests für Rechte (`RouteAuthorizationTest`, `PermissionsAndLocksTest`, `OrderVisibilityTest`), Abrechnung, Dashboard, Dokumentintegrität und Kontaktmigration.
+- Alle Testdaten sind eigene Testdaten.
+
+| ID | Lücke | Prio | Aufw. | Status |
+|---|---|---|---|---|
+| TEST-001 | Suite seit 5.5.5 nicht auf OMV gelaufen (P0, Abschnitt 4) | P0 | M | bestätigt |
+| TEST-002 | Kein Test „leere DB → alle Migrationen → `user:create` → Anmeldung“; kein Test „Sicherung → Wiederherstellung → Prüfung“; kein Upgrade-Test zwischen Releases | P1 | S | bestätigt (fehlt) |
+| TEST-003 | Kein tabellengetriebener Test über **alle** Routen × Rollen inkl. fremder Datensatz-IDs | P1 | M | bestätigt (fehlt) |
+| TEST-004 | Kein Regressionstest für FUNC-002 (Angebotsstatus mit Auftrag) und PDF-001 (Archivstand nach Stammdatenänderung) | P1 | S | bestätigt |
+| TEST-005 | `MeasurementPractice.php` ist kein `*Test`, läuft vermutlich nicht automatisch | P3 | XS | Annahme |
+| TEST-006 | Ob Tests teilweise nur die Implementierung spiegeln (z. B. Fingerabdruck-Vergleiche), ist ungeprüft; die Praxisfälle mit festen Erwartungsbeträgen sind dagegen gut | P3 | S | Annahme |
+| TEST-007 | Laufzeitmessung mit Dashboard (`billing-performance-check.php --synthetic`) auf OMV ausstehend | P1 | XS | bestätigt |
+
+---
+
+## 14. Empfohlene Praxisabnahme (vor 1.0.0, auf OMV)
+
+Durchführung in einem **zweiten Container mit leerem Volume** und dem Tag `1.0.0-rc1`. Jede Zeile wird abgehakt und Abweichungen werden als Befund notiert.
+
+1. **Installation**
+   - Eigenes Verzeichnis, `name:`, Port und `APP_SESSION_NAME`.
+   - `build` → `up` → `migrate` (als www-data) bis zur letzten Migration.
+   - `storage:check` grün, `user:create`, Anmeldung, Healthcheck grün.
+2. **Trennung**
+   - Entwicklung und RC1 parallel im selben Browser öffnen.
+   - Gegenseitige Abmeldung ausschließen. Volumes sind getrennt (`docker volume ls`).
+3. **Ersteinrichtung nach Checkliste** (Abschnitt 14a): Zeit stoppen und Unklarheiten notieren.
+4. **Angebotsauftrag mit realistischen Daten**
+   - Kunde und Objekt anlegen, Angebot mit 30+ Positionen und Langtexten erstellen, eine Revision anlegen, abgeben.
+   - PDF in Klassisch und Kompakt erzeugen, daraus den Auftrag anlegen.
+   - Nachtrag, Aufmaß mit Mehr- und Minderleistung, Abschlagsrechnung, Teilabrechnung.
+   - Leistungsaufstellung, externe Rechnung erfassen, Schlussabrechnung, kaufmännischer Abschluss.
+   - Die Beträge von Hand nachrechnen.
+5. **Regieauftrag**
+   - Monteur mobil über HTTPS: Zeit erfassen, Tagesbericht mit Foto, Rapport.
+   - Kundenbestätigung, Büro-Freigabe, Abrechnung, Rechnung, Abschluss.
+6. **Beschaffung**: Materialbedarf → Bestellung → Lieferung → Lieferantenrechnung → Kostenverteilung.
+7. **Korrekturen**
+   - Angebot ablehnen und wieder aufnehmen.
+   - Abrechnungsentwurf verwerfen, Aufmaß korrigieren, Rechnung stornieren und ersetzen.
+   - Nachträglich zuordnen, Zusatzleistung nach Schlussrechnung (Ablauf FUNC-012).
+8. **Sicherung und Wiederherstellung**
+   - `backup:create`, dann in eine **dritte**, leere Instanz zurückspielen.
+   - `db:verify` und `documents:verify` grün, Stichprobe der PDFs öffnen.
+9. **Dokumentstand**: Nach dem Festschreiben eines Aufmaßes Briefkopf und Kundenanschrift ändern. Das archivierte PDF bleibt unverändert (PDF-001).
+10. **Rechte**: Als Monteur keine Preise, Kosten oder Büroaktionen, auch nicht per direkter URL oder API mit fremder Auftrags-ID. Büro gegen Admin abgrenzen.
+11. **Update-Probe**: rc1 → rc2 mit automatischer Sicherung, Migration und Rückweg auf rc1.
+12. **Betrieb**
+    - Container und OMV neu starten (`restart: unless-stopped`).
+    - `docker logs` ohne Warnungen, Sitzung bleibt erhalten (SEC-004).
+    - Funkloch simulieren (FUNC-019).
+13. **Darstellung**: Dashboard, Auftrag, Abrechnungsübersicht, Angebotseditor, Zeiterfassung und mobile Ansichten bei 1920, 1440, 1280, 768 und 390 px. Modale per Tastatur bedienen.
+14. **Datum und Laufzeit**
+    - Zeitzone und eine Nummer im neuen Jahr (Jahreswechsel) prüfen.
+    - `billing-performance-check.php --synthetic` ausführen und Ergebnis festhalten.
+
+### 14a. Ersteinrichtung (Weg bis zum ersten echten Auftrag)
+
+Reihenfolge, die auch die Einrichtungscheckliste (OPS-009/SMALL-013) abbilden sollte:
+
+1. Admin-Konto, danach eigenes Passwort und ggf. weitere Benutzer mit Rollen (Büro, Monteur).
+2. Unternehmensdaten: Name, Anschrift, Kontakt, Steuernummer bzw. USt-IdNr., Bankverbindung, Logo.
+3. PDF-Vorlage (Klassisch/Kompakt), Dateinamensmuster, Schlusstexte, Zahlungsbedingungen, AGB-Hinweis.
+4. Nummernkreise mit gewünschten Startnummern (Angebot, Auftrag, Abrechnung, Aufmaß, Rapport, Rechnung, Bestellung).
+5. Module aktivieren bzw. deaktivieren (`invoicing` ist standardmäßig aus und bleibt für den externen Rechnungsweg aus).
+6. Einheiten, Kategorien, Lohngruppen und Kostensätze, Kostenstellen.
+7. Mitarbeiter mit **Kostensatz** (sonst Zeiten ohne Kosten, DATA-008c) und Zuordnung zu Benutzern.
+8. Artikel- und Leistungsstamm (Kalkulationsgrundlagen).
+9. Kontaktbuch bzw. CardDAV (optional).
+
+**Bewertung:** Alle Einstellungen sind vorhanden, aber über mehrere Admin-Seiten verteilt, und es gibt keinen Fortschrittshinweis. Eine **schlanke Checkliste mit Status je Punkt** (vorhanden/fehlt, mit Link) genügt; ein Assistent ist nicht nötig. **Keine Beispieldaten.**
+
+---
+
+## 15. Priorisierte Maßnahmenliste
+
+### P0 – Release-Blocker
+
+| ID | Maßnahme | Aufw. | Phase |
+|---|---|---|---|
+| TEST-001 | Vollständiger Testlauf, Migrationen `0077`–`0083`, Praxisfälle und PDF-Sichtung auf OMV | M | 5.9 |
+| BAK-001 | `backup:create` / `backup:verify`, Wiederherstellungsanleitung, Cron-Beispiel | M | 5.9.5 |
+| OPS-002 | Installationsanleitung mit `-u www-data` | XS | 5.9.5 |
+| OPS-012 | Leere Probeinstallation als getrennte Instanz nachweisen | S | 5.9.5 / RC1 |
+
+### P1 – vor 1.0.0
+
+| ID | Maßnahme | Aufw. | Phase |
+|---|---|---|---|
+| FUNC-002 | Angebotsrücknahme bei bestehendem Auftrag sperren | S | 5.9.1 |
+| FUNC-003 | Löschen von Aufträgen ohne Folgedaten | S–M | 5.9.1 |
+| UI-002 / CODE-003 | Begriffe der Abrechnungs-KPIs und eine einzige Datenquelle | S | 5.9.1 |
+| SMALL-012 | Hinweis bei fehlendem Kostensatz bzw. fehlenden Stammdaten | S | 5.9.1 |
+| SMALL-013 / OPS-009 | Einrichtungscheckliste | M | 5.9.1 |
+| PERF-001 | Abrechnungsübersicht: gebündelte Zähler-Abfragen | M | 5.9.3 |
+| PERF-002 | Dashboard: Abrechnungszahlen einmal berechnen, `allPages` entfernen | S–M | 5.9.3 |
+| PDF-001 | Archivierung beim Festschreiben (Rapport, Aufmaß, Leistungsaufstellung) | M | 5.9.4 |
+| DATA-004 / FUNC-007 | `db:verify` (ersetzt 5.8.4) | M | 5.9.4 |
+| DATA-008a/c | Entscheidung Ist-Material; Kostensatz verpflichtend bzw. geprüft | S–M | 5.9.4 |
+| TEST-003 / FUNC-015 / SEC-001 | Routen × Rollen × fremde IDs | M | 5.9.4 |
+| TEST-004 | Regressionstests FUNC-002, PDF-001 | S | 5.9.4 |
+| SEC-003 / SEC-004 / SEC-009 | Produktions-ini: Cookie, Sitzungsdauer und -ort, Fehleranzeige | XS | 5.9.5 |
+| OPS-001 | Erkennung offener Migrationen und Wartungsseite | S | 5.9.5 |
+| OPS-003 | Healthcheck | S | 5.9.5 |
+| OPS-004 / OPS-005 | Image-Tag, Git-Tag, VERSION, CHANGELOG, Versionsanzeige | XS | 5.9.5 |
+| OPS-006 | Compose für Zweitinstanz, `.env.example` | S | 5.9.5 |
+| OPS-008 | `/backups/` ignorieren | XS | 5.9.5 |
+| OPS-013 | Betriebshandbuch und README auf 1.0 | S | 5.9.5 |
+| OPS-014 | Zeitzone und Jahreswechsel prüfen | XS | RC1 |
+| BAK-002 / BAK-005 | Sicherung vor `migrate`; Schlüsseldatei sichern | S | 5.9.5 |
+| TEST-002 / TEST-007 | Installations-, Backup- und Update-Test; Laufzeitmessung | S | 5.9.5 |
+
+### P2 (sinnvoll vor Veröffentlichung, gebündelt)
+
+| Gruppe | Befunde | Phase |
+|---|---|---|
+| Funktion | FUNC-004, FUNC-006, FUNC-009, FUNC-011, FUNC-012, FUNC-013, FUNC-016, FUNC-017, FUNC-019, FUNC-020 | 5.9.1 |
+| Komfort | SMALL-001, SMALL-002, SMALL-005, SMALL-007, SMALL-008, SMALL-010, SMALL-011 | 5.9.1 |
+| UI | UI-001, UI-003, UI-005, UI-006, UI-008, UI-010, UI-011 (Start), UI-012, UI-014, UI-015, UI-016, UI-017, UI-018, UI-020, UI-022, UI-023 | 5.9.2 |
+| Performance und Code | PERF-004, PERF-005, CODE-006 | 5.9.3 |
+| Daten | DATA-002, DATA-007, DATA-008b, DATA-010 | 5.9.4 |
+| Sicherheit | SEC-002, SEC-005, SEC-011 | 5.9.4 |
+| Betrieb | BAK-003, BAK-004 | 5.9.5 |
+
+### P3 – nach 1.0.0
+
+FUNC-005, FUNC-010 (Kontakt zwischen CardDAV-Büchern verschieben), FUNC-018 (XS, kann mitlaufen), UI-004, UI-007, UI-013, UI-019, UI-021, PERF-003, PERF-006, CODE-001, CODE-002, CODE-004, CODE-007, CODE-008, DATA-009, SEC-007, OPS-011, TEST-005, TEST-006, SMALL-003, SMALL-004, SMALL-006, SMALL-009, SMALL-014, SMALL-015, DOC-001 (README im Repo-Wurzelverzeichnis), DOC-002 (Widerspruch im ROADMAP-Kopf, wird mit dieser Anpassung behoben).
+
+### Quick Wins (hoher Nutzen, Aufwand XS–S)
+
+| ID | Maßnahme |
+|---|---|
+| OPS-002 | `-u www-data` in der Anleitung |
+| OPS-008 | `/backups/` ignorieren |
+| SEC-003/004/009 | Produktions-ini (eine Datei) |
+| OPS-004/005 | Version, Tags, CHANGELOG |
+| FUNC-002 | Angebotsrücknahme sperren |
+| UI-002 | KPI-Begriffe und Tooltips |
+| UI-005 | Schnellaktionen vervollständigen |
+| UI-003 | Doppelte Dashboard-Angaben entfernen |
+| SMALL-001 | Angebot ↔ Auftrag verlinken |
+| SMALL-011 | Kopier-Symbol an Belegnummern |
+| UI-020 | Touch-Mindestgröße zentral |
+| SEC-002 | Altrolle entfernen |
+| FUNC-018 | Docblock korrigieren |
+
+---
+
+## 16. Empfohlene Reihenfolge der Umsetzung
+
+1. **5.9: Bestandsprüfung auf OMV.** Zuerst laufen lassen, was schon existiert: vollständige Testsuite, Praxisfälle, PDF-Muster, Laufzeitmessung. Ergebnisse als Befunde nachtragen. Ohne diesen Schritt ist jede weitere Priorisierung unsicher.
+2. **5.9.1: Funktionale Fehler und kleine Ergänzungen.** FUNC-002, FUNC-003, UI-002/CODE-003, SMALL-012, Einrichtungscheckliste, danach die Komfort-Quick-Wins.
+3. **5.9.4: Datenintegrität und Berechtigungen** (vorgezogen vor UI und Performance, weil sie die Daten ab dem ersten Auftrag betreffen): PDF-001, `db:verify`, DATA-008, Rechte- und Regressionstests.
+4. **5.9.3: Performance und technische Bereinigung.** PERF-001/002. Lohnt sich, weil das Dashboard die Startseite ist.
+5. **5.9.2: UI/UX und Vereinheitlichung.** Dashboard-Feinschliff, Glossar, Listenkomponente, Touch, Pflichtfelder. Bewusst **nach** den funktionalen Änderungen, damit nicht doppelt gestaltet wird.
+6. **5.9.5: Installation, Betrieb, Backup und Updates.** Kann parallel zu 3–5 laufen, muss aber vor RC1 fertig sein.
+7. **1.0.0-RC1:** Praxisabnahme (Abschnitt 14) in getrennter Instanz, Befunde nur noch als Fehlerbehebung.
+8. **1.0.0:** Tag, CHANGELOG, Image, leere Produktivinstallation, erste echte Daten. Danach gilt für Migrationen eine strenge Abwärtskompatibilität mit Sicherung vor jedem Update.
+
+**Hinweis zur Unterteilung:**
+- Die vorgeschlagene Struktur passt. Vorgeschlagen wird nur eine **Änderung der Reihenfolge**: 5.9.4 vor 5.9.2/5.9.3 und 5.9.5 parallel. Die Nummern bleiben, damit Verweise stabil sind.
+- 5.8.3 (CSV-Export) wird nach 1.0.0 verschoben. 5.8.4 geht in 5.9.4 auf.
