@@ -157,7 +157,7 @@
           ${nonZero(t.unclarifiedOverrunValue) ? fact("Ungeklärte Mehrmengen", money(t.unclarifiedOverrunValue), "", "is-warning") : ""}
           ${s.counts.corrections ? fact("Korrekturen bzw. Stornos", money(s.correctionsNetTotal), [esc(format.count(s.counts.corrections, "Beleg", "Belege")),
             nonZero(s.reductionNetTotal) ? `davon endgültige Nachlässe ${money(s.reductionNetTotal)}` : "", nonZero(s.releasedNetTotal) ? `wieder abrechenbar ${money(s.releasedNetTotal)}` : ""].filter(Boolean).join(" · ")) : ""}
-          ${fact("Restlicher Vertragswert", remaining, nonZero(s.contractOverrunNetTotal) ? `${money(s.contractOverrunNetTotal)} über dem Vertragswert berechnet` : "kein abrechenbarer Betrag")}
+          ${fact("Restvertragswert", `<span title="Vertragswert abzüglich bereits abgerechneter Vertragsleistung. Zusätzliche Rapporte und anerkannte Mehrmengen können den abrechenbaren Betrag darüber hinaus erhöhen.">${remaining}</span>`, nonZero(s.contractOverrunNetTotal) ? `${money(s.contractOverrunNetTotal)} über dem Vertragswert berechnet` : "kein abrechenbarer Betrag")}
         </dl>${forecastBreakdown(t, s)}${open.length ? `<ul class="billing-open-points">${open.join("")}</ul>` : ""}`;
     } else {
       // Phase 5.8.1.1: Regieauftrag – vorläufige Erlösprognose aus bewerteten Rapporten (zentrale Serverberechnung).
@@ -165,7 +165,7 @@
         ? fact("Erlösprognose (vorläufig)", money(data.forecast.total), "bisher bewertete, abrechenbare Rapportleistungen abzüglich Nachlässen und Ausbuchungen – keine Hochrechnung") : "";
       body = `<dl class="billing-facts">${regieForecast}${metrics(s).join("")}</dl>`;
     }
-    return `<details class="billing-kpi-details"><summary><span>Berechnungsdetails</span><span class="billing-kpi-details-hint">Vertragswert, Prognose, Restwert</span></summary>${body}</details>`;
+    return `<details class="billing-kpi-details"><summary><span>Berechnungsdetails</span><span class="billing-kpi-details-hint">Vertragswert, Prognose, Restvertragswert</span></summary>${body}</details>`;
   }
 
   /** Regie- und Altaufträge: bewertete Leistungen, Berechnetes, Vorbereitetes und ggf. Restwert. */

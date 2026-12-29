@@ -221,9 +221,9 @@ td { font-variant-numeric: tabular-nums; }
 .check-inline { display: flex; grid-template-columns: auto 1fr; align-items: center; gap: 8px; font-weight: 500; }
 .check-inline input { width: auto; min-height: 0; flex: 0 0 auto; }
 .tabs { display: flex; gap: 2px; margin: var(--space-3) 0 var(--space-4); border-bottom: 1px solid var(--border); overflow-x: auto; }
-.tab-button { margin-bottom: -1px; padding: 7px 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-weight: var(--weight-semibold); white-space: nowrap; }
-.tab-button:hover { color: var(--ink); }
-.tab-button.active { border-bottom-color: var(--primary); color: var(--primary); }
+.tab-button { margin-bottom: -1px; padding: 7px 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-weight: var(--weight-semibold); line-height: inherit; text-decoration: none; white-space: nowrap; }
+.tab-button:hover { color: var(--ink); text-decoration: none; }
+.tab-button.active, .tab-button[aria-current="page"] { border-bottom-color: var(--primary); color: var(--primary); }
 .master-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 460px); align-items: start; gap: var(--space-4); }
 .master-split > * { min-width: 0; }
 .table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 5px; background: white; }
@@ -3740,3 +3740,49 @@ td.cell-action, th.cell-action { width: 1%; white-space: nowrap; text-align: rig
 .billing-card-detail { margin-top: var(--space-2); padding: var(--space-2) 0 0; border-top: 1px solid var(--hairline); cursor: default; }
 .billing-card-detail .billing-detail-grid { grid-template-columns: 1fr; gap: var(--space-2); }
 .billing-detail .offer-analysis-metric small { font-weight: 400; }
+/* Phase 5.8.1.2: Feinschliff Abrechnungsübersicht. Handlungsbedarf als Statusbadge, Hinweissymbole statt
+   Zusatzzeilen (Beträge einer Zeile auf gleicher Höhe), Detailzeile in drei Bereichen ohne verschachtelte Karten. */
+#billings-app .overview-table th { white-space: nowrap; }
+.billings-page .overview-table td.cell-billable { padding-right: var(--space-4); }
+.billings-page .overview-table td.cell-attention { padding-left: var(--space-3); }
+.billing-marker { width: 13px; height: 13px; flex-basis: 13px; margin-right: 4px; color: var(--muted); vertical-align: -2px; cursor: help; }
+.billing-attention { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-weight: 400; }
+.billing-action-badge::after { content: "→"; margin-left: 4px; }
+button.billing-more-badge { margin-left: 0; border: 0; font: inherit; font-size: 11px; font-weight: var(--weight-semibold); cursor: pointer; line-height: inherit; }
+button.billing-more-badge:hover { background-color: var(--status-info-bg); color: var(--status-info-fg); }
+button.billing-more-badge:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
+.billing-detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+.billing-detail-area { min-width: 0; padding: 0 var(--space-4); }
+.billing-detail-area:first-child { padding-left: 0; }
+.billing-detail-area + .billing-detail-area { border-left: 1px solid var(--hairline); }
+.billing-detail-area h4 { margin: 0 0 var(--space-2); color: var(--muted); font-size: var(--font-small); font-weight: var(--weight-semibold); text-transform: none; }
+.billing-detail-area .offer-analysis-metric.is-total strong { color: var(--primary); }
+.billing-detail-area p { margin: 0; font-size: var(--font-small); }
+.billing-detail-attention { padding-left: 16px; display: grid; gap: 4px; }
+.billing-detail-item.is-attention { color: var(--warning); }
+.billing-next-action { display: inline-block; white-space: nowrap; font-weight: var(--weight-semibold); text-decoration: none; }
+.billing-next-action:hover { text-decoration: underline; }
+.billing-detail-links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-3); }
+.billing-card-foot .billing-attention { min-width: 0; }
+.billing-card-detail .billing-detail-area { padding: var(--space-2) 0 0; border-left: 0; }
+.billing-card-detail .billing-detail-area + .billing-detail-area { border-top: 1px solid var(--hairline); margin-top: var(--space-2); }
+@media (max-width: 1100px) {
+    .billing-detail-grid { grid-template-columns: 1fr; }
+    .billing-detail-area { padding: var(--space-2) 0 0; }
+    .billing-detail-area + .billing-detail-area { border-left: 0; border-top: 1px solid var(--hairline); margin-top: var(--space-2); }
+}
+@media (max-width: 700px) { .billing-detail-links { justify-content: stretch; } .billing-detail-links .button { flex: 1 1 auto; justify-content: center; } }
+.billing-card-ident { display: inline-flex; min-width: 0; align-items: baseline; gap: 6px; overflow: hidden; white-space: nowrap; }
+.billing-card-kind { overflow: hidden; font-size: var(--font-small); text-overflow: ellipsis; }
+.billing-card-amount { margin: var(--space-2) 0 var(--space-1); font-size: 17px; }
+.billing-card-amount .muted { font-size: var(--font-small); }
+.billings-page .overview-table .billing-detail-row > td, .billing-detail { white-space: normal; overflow: visible; text-overflow: clip; }
+.billing-document-card .management-card-head { gap: var(--space-2); }
+.billing-document-card .billing-card-ident { flex: 1 1 auto; }
+.billing-document-card .management-card-badges { flex-wrap: wrap; min-width: 0; }
+.billing-document-card .management-card-head > .management-card-badges { flex: 0 0 auto; }
+.billing-document-card > .management-card-badges { display: flex; justify-content: flex-start; }
+.billing-document-card > .management-card-badges .status-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.billing-document-card .billing-card-ident { flex: 1 1 0; }
+.billing-document-card .billing-card-kind { min-width: 0; flex: 1 1 auto; white-space: nowrap; }
+.billing-document-card { grid-template-columns: minmax(0, 1fr); }

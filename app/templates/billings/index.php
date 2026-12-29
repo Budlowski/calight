@@ -12,8 +12,8 @@ $billingTabs = ['orders' => ['/billings', 'Auftragsübersicht'], 'documents' => 
         <div>
             <h1>Abrechnungen</h1>
             <p class="muted"><?= $tab === 'orders'
-                ? 'Kaufmännischer Stand aller Aufträge: Prognose, Abgerechnet, Vorbereitet und jetzt Abrechenbares.'
-                : 'Alle Abrechnungen und Rechnungen mit Belegdatum, Status und Summen des gewählten Zeitraums.' ?></p>
+                ? 'Kaufmännischer Stand und abrechenbare Leistungen aller Aufträge.'
+                : 'Abrechnungen, Rechnungen und Korrekturen im Überblick.' ?></p>
         </div>
         <?php if ($canWrite): ?>
         <div class="form-actions">

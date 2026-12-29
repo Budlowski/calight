@@ -26,17 +26,26 @@
   const kindExtra = (billing) => [billing.isOwnInvoice ? "eigene Rechnung" : "", billing.relatedLabel ? `zu ${billing.relatedLabel}` : ""].filter(Boolean).join(" · ");
   const kindLine = (billing) => [billing.kindLabel, kindExtra(billing)].filter(Boolean).join(" · ");
 
+  // Karte (5.8.1.2): Nummer bzw. Art · Status, Bezeichnung, Kunde und Auftrag, Rechnung mit Datum, Nettobetrag,
+  // Hinweise. Entwürfe ohne künstliche Nummer (Art statt „Entwurf“, der Status nennt es bereits).
+  const cardHead = (billing) => (billing.number
+    ? `<span class="service-number">${esc(billing.number)}</span><span class="muted billing-card-kind">${esc(cardKind(billing))}</span>`
+    : `<span class="billing-card-kind">${esc(cardKind(billing))}</span>`);
+  // Bezug zum Ursprungsbeleg steht bereits als Kennzeichen (flags) – nicht doppelt im Kopf.
+  const cardKind = (billing) => [billing.kindLabel, billing.isOwnInvoice ? "eigene Rechnung" : ""].filter(Boolean).join(" · ");
+  const invoiceLine = (billing) => (billing.externalNumber
+    ? `Rechnung ${esc(billing.externalNumber)}${billing.externalDate ? ` vom ${esc(format.date(billing.externalDate))}` : ""}`
+    : esc(stateDate(billing)));
   const renderCard = (billing) => `
-    <article class="overview-card${billing.status === "discarded" ? " billing-discarded" : ""}" tabindex="0" data-href="${B.href(billing)}">
-      <div class="management-card-head"><span class="service-number">${esc(B.numberLabel(billing))}</span><span class="management-card-badges">${B.statusBadge(billing)}</span></div>
+    <article class="overview-card billing-document-card${billing.status === "discarded" ? " billing-discarded" : ""}" tabindex="0" data-href="${B.href(billing)}">
+      <div class="management-card-head"><span class="billing-card-ident">${cardHead(billing)}</span><span class="management-card-badges">${B.statusBadge(billing)}</span></div>
       <div class="overview-card-title" title="${esc(billing.title)}">${esc(billing.title)}</div>
       <div class="overview-card-meta">
-        <span>${esc(kindLine(billing))}${billing.externalNumber ? ` · Rechnung ${esc(billing.externalNumber)}` : ""}</span>
-        <span>${esc(billing.customerName)}</span>
-        <span>${esc(cardOrderLabel(billing))}</span>
-        <span class="${billing.negative ? "is-negative" : ""}">${billing.negative ? "−" : ""}${B.amountHtml(billing)}${billing.status === "draft" && !billing.lineCount ? "" : " netto"} · ${esc(stateDate(billing))}</span>
+        <span>${esc(billing.customerName)}${billing.orderId ? ` · ${esc(cardOrderLabel(billing))}` : ""}</span>
+        <span>${invoiceLine(billing)}</span>
       </div>
-      <div class="management-card-badges">${B.flags(billing)}${quick(billing)}</div>
+      <div class="billing-card-amount${billing.negative ? " is-negative" : ""}"><strong class="billing-money">${billing.negative ? "−" : ""}${B.amountHtml(billing)}</strong>${billing.status === "draft" && !billing.lineCount ? "" : ' <span class="muted">netto</span>'}</div>
+      ${B.flags(billing) || quick(billing) ? `<div class="management-card-badges">${B.flags(billing)}${quick(billing)}</div>` : ""}
     </article>`;
 
   // Phase 5.8.1: feste Spalten ohne horizontales Scrollen; Bezeichnung/Kunde und Rechnungsnummer/-datum gestapelt.
@@ -48,7 +57,7 @@
     </tr></thead>
     <tbody>${items.map((billing) => `
       <tr tabindex="0" data-href="${B.href(billing)}"${billing.status === "discarded" ? ' class="billing-discarded"' : ""}>
-        <td class="cell-number">${esc(B.numberLabel(billing))}<small class="billing-order-status muted">${esc(billing.kindLabel)}</small></td>
+        <td class="cell-number">${billing.number ? `${esc(billing.number)}<small class="billing-order-status muted">${esc(billing.kindLabel)}</small>` : esc(billing.kindLabel)}</td>
         <td class="cell-text cell-title" title="${esc(billing.title)}"><span>${esc(billing.title)}</span><small class="muted" title="${esc(billing.customerName)}">${esc(billing.customerName)}${kindExtra(billing) ? ` · ${esc(kindExtra(billing))}` : ""}</small></td>
         <td class="cell-number" title="${esc(orderLabel(billing))}">${billing.orderId ? esc(billing.orderNumber) : "–"}</td>
         <td class="cell-text">${billing.externalNumber ? esc(billing.externalNumber) : '<span class="muted">–</span>'}<small class="muted">${invoiceDate(billing)}</small></td>

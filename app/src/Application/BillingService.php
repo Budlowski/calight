@@ -529,6 +529,7 @@ final readonly class BillingService
         foreach ($base['rows'] as $row) {
             $lastChange = max($lastChange, (string) $row['updated_at']);
         }
+        $facts = self::factsFrom($order, $base, $this->modules->isEnabled('billing'));
         return [
             'forecast' => $base['forecast']['total'] ?? null,
             'forecastBasis' => $base['forecast']['basis'] ?? null,
@@ -550,9 +551,12 @@ final readonly class BillingService
                 'invoices' => (int) ($summary['counts']['invoices'] ?? $summary['counts']['booked'] ?? 0),
                 'prepared' => (int) ($summary['counts']['prepared'] ?? 0),
                 'drafts' => $drafts,
+                // Aufmaße bzw. Rapporte mit noch abrechenbarer Leistung (Detailansicht der Übersicht).
+                'measurements' => $facts['measurementCount'],
+                'reports' => $facts['reportCount'],
             ],
             'lastChange' => $lastChange,
-            'facts' => self::factsFrom($order, $base, $this->modules->isEnabled('billing')),
+            'facts' => $facts,
         ];
     }
 

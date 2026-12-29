@@ -27,29 +27,63 @@
     billable: "Jetzt abrechenbar netto: ausgeführte, freigegebene und noch nicht abgerechnete oder vorbereitete Leistungen aus Aufmaßen und Rapporten. Ungeklärte Mengen und nicht berechnete Leistungen zählen nicht.",
   };
 
-  const commercialBadge = (order) => order.commercial.closed
-    ? `<span class="status-badge status-billing-booked" title="${esc(order.commercial.label)}">Abgeschlossen</span>`
-    : "";
-  const statusLine = (order) => `<span class="muted">${esc(order.statusLabel)}</span>${commercialBadge(order)}`;
+  const statusLine = (order) => `<span class="muted">${esc(order.statusLabel)}</span>`;
+  // Hinweis-Symbol neben einem Betrag (vorläufig, Teilsumme): gleiche Zeilenhöhe, Erläuterung im Tooltip.
+  const marker = (text) => `<span class="ui-icon icon-info billing-marker" role="img" title="${esc(text)}" aria-label="${esc(text)}"></span>`;
 
   const forecastHelp = (order) => (order.forecastBasis === "reports" ? HELP.regie : HELP.forecast);
 
-  // Handlungsbedarf: der wichtigste Punkt, weitere als kompaktes „+n“-Badge mit Tooltip; vollständig in den Details.
-  function attention(order) {
-    const primary = order.attention.primary;
-    if (!primary) return order.commercial.closed ? "" : '<span class="muted">–</span>';
-    const others = order.attention.others || [];
-    const more = others.length
-      ? ` <span class="status-badge billing-more-badge" title="${esc(others.map(shortLabel).join(" · "))}" aria-label="${others.length} weitere: ${esc(others.map(shortLabel).join(", "))}">+${others.length}</span>` : "";
-    return `<span class="billing-attention is-${esc(primary.level)}" title="${esc(primary.label)}">${esc(shortLabel(primary))}</span>${more}`;
-  }
-  // Kurzform für die Tabelle; der vollständige Text steht im Tooltip und in der Detailzeile.
-  const SHORT = {
-    billing_review: "Stand prüfen", overbilled: "Überabrechnung", quantities_undecided: "Mengen klären",
-    unassigned: "Zuordnung offen", difference: "Differenz einordnen", billing_prepared: "Rechnung erfassen",
-    billable: "Abrechnen", billing_drafts: "Entwurf", missing_file: "PDF fehlt", open_progress: "Abschläge offen",
+  // Handlungsbedarf als Statusbadge der vorhandenen Statusfarben (BILLING_MEASUREMENT_CONCEPT 30.8). Direkte
+  // Aktionen (abrechnen, Rechnung erfassen, klären) tragen ein Pfeilsymbol; reine Statusinformationen nicht.
+  const BADGES = {
+    billable: ["Abrechenbar", "status-report-billing-billable", true],
+    billing_prepared: ["Rechnung erfassen", "status-billing-prepared", true],
+    quantities_undecided: ["Mengen klären", "status-billing-flag", true],
+    unassigned: ["Zuordnung offen", "status-billing-flag", true],
+    difference: ["Differenz einordnen", "status-billing-flag", true],
+    overbilled: ["Überabrechnung", "status-billing-flag", true],
+    billing_review: ["Stand prüfen", "status-billing-flag", true],
+    missing_file: ["PDF fehlt", "status-billing-flag", true],
+    billing_drafts: ["Entwurf vorhanden", "status-billing-draft", false],
+    open_progress: ["Abschläge offen", "status-billing-open", false],
   };
-  const shortLabel = (item) => (SHORT[item.key] || item.label) + (item.count > 1 && !["billable", "open_progress"].includes(item.key) ? ` (${item.count})` : "");
+  const badgeOf = (item) => {
+    const [label, css, action] = BADGES[item.key] || [item.label, "status-billing-open", false];
+    // Hinweise (z. B. bei deaktiviertem Modul) bleiben neutral und ohne Aktionscharakter.
+    return item.level === "info" ? [label, "status-billing-muted", false] : [label, css, action];
+  };
+  const badge = (item) => {
+    const [label, css, action] = badgeOf(item);
+    return `<span class="status-badge ${css}${action ? " billing-action-badge" : ""}" title="${esc(compactText(item, null))}">${esc(label)}</span>`;
+  };
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  // Kurzer Satz ohne Beträge – die Beträge stehen bereits in „Abrechenbare Leistungen“.
+  function compactText(item, order) {
+    const n = item.count || 0;
+    const c = order?.counts || {};
+    switch (item.key) {
+      case "billable": {
+        const parts = [c.measurements ? count(c.measurements, "Aufmaß", "Aufmaße") : "", c.reports ? count(c.reports, "Rapport", "Rapporte") : ""].filter(Boolean);
+        const total = (c.measurements || 0) + (c.reports || 0);
+        return parts.length ? `${parts.join(" und ")} ${total === 1 ? "steht" : "stehen"} zur Abrechnung bereit.` : "Leistungen stehen zur Abrechnung bereit.";
+      }
+      case "billing_prepared": return `${count(n, "vorbereitete Abrechnung", "vorbereitete Abrechnungen")}: Rechnung erfassen oder verwerfen.`;
+      case "billing_drafts": return `${count(n, "Entwurf", "Entwürfe")} vorhanden: fertigstellen oder löschen.`;
+      default: return item.label;
+    }
+  }
+  const NEXT = { billable: "Abrechnen", billing_prepared: "Rechnung erfassen", billing_drafts: "Entwurf öffnen", quantities_undecided: "Mengen klären", unassigned: "Zuordnen" };
+
+  // Tabelle/Karte: wichtigster Punkt als Badge, weitere als „+n“-Schaltfläche (öffnet die Details, Tooltip listet sie).
+  function attention(order, target) {
+    const primary = order.attention.primary;
+    if (!primary) return order.commercial.closed ? `<span class="status-badge status-billing-booked" title="${esc(order.commercial.label)}">Abgeschlossen</span>` : '<span class="muted">–</span>';
+    const others = order.attention.others || [];
+    const names = others.map((item) => badgeOf(item)[0]);
+    const more = others.length
+      ? `<button class="status-badge billing-more-badge" type="button" data-toggle="${esc(order.id)}" data-target="${esc(target)}" title="Weitere: ${esc(names.join(" · "))}" aria-label="${others.length} weitere Punkte: ${esc(names.join(", "))} – Details anzeigen">+${others.length}</button>` : "";
+    return `<span class="billing-attention">${badge(primary)}${more}</span>`;
+  }
 
   const invoicedTitle = (order) => [HELP.invoiced, order.invoicedComplete ? "" : "Bekannte Teilsumme: mindestens ein Beleg ohne bekannten Betrag.",
     isZero(order.openProgress) ? "" : `Davon Abschläge noch nicht verrechnet: ${money(order.openProgress)}`].filter(Boolean).join(" ");
@@ -62,7 +96,7 @@
     <thead><tr>
       <th class="cell-toggle"><span class="visually-hidden">Details</span></th>
       ${header("number", "Auftrag", "cell-number")}${header("title", "Bezeichnung · Kunde", "cell-text cell-title")}
-      ${header("forecast", "Prognose", "cell-money")}${header("prepared", "Vorbereitet", "cell-money")}${header("invoiced", "Abgerechnet", "cell-money")}${header("billable", "Jetzt abrechenbar", "cell-money")}
+      ${header("forecast", "Prognose", "cell-money")}${header("prepared", "Vorbereitet", "cell-money")}${header("invoiced", "Abgerechnet", "cell-money")}${header("billable", "Jetzt abrechenbar", "cell-money cell-billable")}
       ${header("action", "Handlungsbedarf", "cell-text")}<th class="cell-actions"><span class="visually-hidden">Aktionen</span></th>
     </tr></thead>
     <tbody>${items.map((order) => `
@@ -70,11 +104,11 @@
         <td class="cell-toggle">${toggle(order, `billing-detail-${order.id}`)}</td>
         <td class="cell-number"><a href="${orderHref(order)}">${esc(order.number)}</a><small class="billing-order-status">${statusLine(order)}</small></td>
         <td class="cell-text cell-title"><a class="billing-order-title" href="${orderHref(order)}" title="${esc(order.title)}">${esc(order.title)}</a><small class="muted" title="${esc(order.customerName)}">${esc(order.customerName)}${order.projectName ? ` · ${esc(order.projectName)}` : ""}</small></td>
-        <td class="cell-money">${moneyCell(order.forecast, forecastHelp(order))}${order.forecastBasis === "reports" ? `<small class="muted" title="${esc(HELP.regie)}">vorläufig</small>` : ""}</td>
+        <td class="cell-money">${order.forecastBasis === "reports" ? marker(`Vorläufig. ${HELP.regie}`) : ""}${moneyCell(order.forecast, forecastHelp(order))}</td>
         <td class="cell-money">${moneyCell(order.prepared, HELP.prepared)}</td>
-        <td class="cell-money">${moneyCell(order.invoiced, invoicedTitle(order))}${order.invoicedComplete ? "" : '<small class="muted">Teilsumme</small>'}</td>
-        <td class="cell-money${isZero(order.billable) ? "" : " is-billable"}">${moneyCell(order.billable, HELP.billable)}</td>
-        <td class="cell-text cell-attention">${attention(order)}</td>
+        <td class="cell-money">${order.invoicedComplete ? "" : marker("Bekannte Teilsumme: mindestens ein Beleg ohne bekannten Betrag.")}${moneyCell(order.invoiced, invoicedTitle(order))}</td>
+        <td class="cell-money cell-billable${isZero(order.billable) ? "" : " is-billable"}">${moneyCell(order.billable, HELP.billable)}</td>
+        <td class="cell-text cell-attention">${attention(order, `billing-detail-${order.id}`)}</td>
         <td class="cell-actions">${toBilling(order)}</td>
       </tr>
       <tr class="billing-detail-row" id="billing-detail-${esc(order.id)}" hidden><td colspan="9"><div class="billing-detail" data-detail-host></div></td></tr>`).join("")}</tbody>`;
@@ -85,51 +119,61 @@
       <div class="overview-card-title" title="${esc(order.title)}">${esc(order.title)}</div>
       <div class="overview-card-meta"><span>${esc(order.customerName)}${order.projectName ? ` · ${esc(order.projectName)}` : ""}</span></div>
       <dl class="billing-card-figures">
-        <div><dt title="${esc(forecastHelp(order))}">${order.forecastBasis === "reports" ? "Prognose (vorläufig)" : "Prognose"}</dt><dd>${moneyCell(order.forecast)}</dd></div>
+        <div><dt title="${esc(forecastHelp(order))}">Prognose</dt><dd>${order.forecastBasis === "reports" ? marker(`Vorläufig. ${HELP.regie}`) : ""}${moneyCell(order.forecast)}</dd></div>
         <div><dt title="${esc(HELP.prepared)}">Vorbereitet</dt><dd>${moneyCell(order.prepared)}</dd></div>
-        <div><dt title="${esc(HELP.invoiced)}">Abgerechnet</dt><dd>${moneyCell(order.invoiced)}</dd></div>
+        <div><dt title="${esc(HELP.invoiced)}">Abgerechnet</dt><dd>${order.invoicedComplete ? "" : marker("Bekannte Teilsumme: mindestens ein Beleg ohne bekannten Betrag.")}${moneyCell(order.invoiced)}</dd></div>
         <div class="is-total"><dt title="${esc(HELP.billable)}">Jetzt abrechenbar</dt><dd>${moneyCell(order.billable)}</dd></div>
       </dl>
-      <div class="billing-card-foot"><span>${attention(order)}</span><span class="billing-card-actions">${toggle(order, `billing-card-detail-${order.id}`)}${toBilling(order)}</span></div>
+      <div class="billing-card-foot">${attention(order, `billing-card-detail-${order.id}`)}<span class="billing-card-actions">${toggle(order, `billing-card-detail-${order.id}`)}${toBilling(order)}</span></div>
       <div class="billing-detail billing-card-detail" id="billing-card-detail-${esc(order.id)}" data-detail-host hidden></div>
     </article>`;
 
-  // Detailzeile (lazy): Herleitung „Jetzt abrechenbar“, Abschläge, Zuordnung und vollständiger Handlungsbedarf.
+  // Detailzeile (lazy), drei Bereiche nebeneinander: Auftragswerte · Abrechenbare Leistungen · Handlungsbedarf.
+  const RESTVERTRAG = "Restvertragswert: Vertragswert abzüglich bereits abgerechneter Vertragsleistung. Zusätzliche Rapporte und anerkannte Mehrmengen können den abrechenbaren Betrag darüber hinaus erhöhen.";
+  const metric = (label, value, { note = "", title = "", total = false, raw = false } = {}) => `
+    <div class="offer-analysis-metric${total ? " is-total" : ""}"><span${title ? ` title="${esc(title)}"` : ""}>${esc(label)}${title ? ' <span class="ui-icon icon-info billing-marker" aria-hidden="true"></span>' : ""}${note ? ` <small class="muted">${esc(note)}</small>` : ""}</span><strong class="billing-money">${raw ? value : esc(money(value))}</strong></div>`;
   function detailHtml(order) {
     const b = order.breakdown;
-    // Aufteilung nur bei zwei Quellen mit Wert; „Jetzt abrechenbar“ steht bereits in der Zeile.
-    const rows = !isZero(b.billableMeasurements) && !isZero(b.billableReports)
-      ? [["Aus Aufmaßen", b.billableMeasurements], ["Aus Rapporten", b.billableReports], ["Jetzt abrechenbar", order.billable, true]] : [];
-    const notes = [
-      isZero(b.unassigned) ? "" : `Rechnungsbetrag ohne Leistungszuordnung: ${money(b.unassigned)}`,
-      order.counts.drafts ? format.count(order.counts.drafts, "Entwurf (reserviert nichts)", "Entwürfe (reservieren nichts)") : "",
-      order.counts.invoices ? format.count(order.counts.invoices, "erfasste Rechnung", "erfasste Rechnungen") : "",
-      order.forecast === null ? "Keine Erlösprognose: noch keine bewerteten Leistungen." : "",
-      order.moduleEnabled === false ? "Abrechnungsmodul deaktiviert: Abrechenbares bleibt ein Hinweis." : "",
-    ].filter(Boolean);
-    // Vertragssicht nur bei Angebotsaufträgen bzw. vorhandenen Werten; keine Kopie des Abrechnungsreiters.
     const c = order.contract || {};
-    const facts = [
-      c.current !== null && c.current !== undefined ? ["Vertragswert", c.current, isZero(c.addenda) ? "" : `inkl. Nachträge ${money(c.addenda)}`] : null,
-      c.remaining !== null && c.remaining !== undefined && c.current !== null ? ["Restwert", c.remaining, "Vertragswert − abgerechnete Leistung"] : null,
-      isZero(order.openProgress) ? null : ["Nicht verrechnete Abschläge", order.openProgress, ""],
+    const n = order.counts || {};
+    const values = [
+      c.current !== null && c.current !== undefined ? metric("Vertragswert", c.current) : "",
+      isZero(c.addenda) ? "" : metric("davon Nachträge", c.addenda),
+      c.remaining !== null && c.remaining !== undefined && c.current !== null && c.current !== undefined ? metric("Restvertragswert", c.remaining, { title: RESTVERTRAG }) : "",
+      isZero(order.openProgress) ? "" : metric("Nicht verrechnete Abschläge", order.openProgress),
+      isZero(b.unassigned) ? "" : metric("Ohne Leistungszuordnung", b.unassigned),
+    ].filter(Boolean);
+    if (!values.length) values.push(`<p class="muted">${order.type === "offer" ? "Kein Vertragswert hinterlegt." : "Regieauftrag ohne Vertragswert."}</p>`);
+    const services = [
+      n.measurements ? metric(count(n.measurements, "Aufmaß", "Aufmaße"), b.billableMeasurements) : "",
+      n.reports ? metric(count(n.reports, "Rapport", "Rapporte"), b.billableReports) : "",
+      metric("Jetzt abrechenbar", order.billable, { total: true }),
     ].filter(Boolean);
     const items = order.attention.items || [];
+    const line = (item) => {
+      const action = badgeOf(item)[2] && NEXT[item.key] && order.moduleEnabled !== false;
+      return `<span class="billing-detail-item is-${esc(item.level)}">${esc(compactText(item, order))}</span>`
+        + (action ? ` <a class="billing-next-action" href="${orderHref(order, item.target || "billing")}">${esc(NEXT[item.key])} →</a>` : "");
+    };
+    const notes = [
+      order.forecast === null ? "Keine Erlösprognose: noch keine bewerteten Leistungen." : "",
+      order.forecastBasis === "reports" ? "Erlösprognose vorläufig (bewertete Rapporte)." : "",
+      order.moduleEnabled === false ? "Abrechnungsmodul deaktiviert: Abrechenbares bleibt ein Hinweis." : "",
+    ].filter(Boolean);
+    const attentionHtml = items.length > 1
+      ? `<ul class="billing-detail-attention">${items.map((item) => `<li>${line(item)}</li>`).join("")}</ul>`
+      : items.length ? `<p class="billing-detail-single">${line(items[0])}</p>`
+        : `<p class="muted">${order.commercial.closed ? esc(order.commercial.label) : "Kein Handlungsbedarf."}</p>`;
     return `
       <div class="billing-detail-grid">
-        <div class="order-analysis-metrics">
-          ${facts.map(([label, value, note]) => `<div class="offer-analysis-metric"><span>${esc(label)}${note ? ` <small class="muted">${esc(note)}</small>` : ""}</span><strong>${esc(money(value))}</strong></div>`).join("")}
-          ${rows.map(([label, value, total]) => `<div class="offer-analysis-metric${total ? " is-total" : ""}"><span>${esc(label)}</span><strong>${esc(money(value))}</strong></div>`).join("")}
-        </div>
-        <div>
-          ${items.length ? `<ul class="billing-detail-attention">${items.map((item) => `<li class="is-${esc(item.level)}">${esc(item.label)}</li>`).join("")}</ul>`
-            : `<p class="muted">${order.commercial.closed ? esc(order.commercial.label) : "Kein Handlungsbedarf."}</p>`}
-          ${notes.length ? `<p class="muted billing-detail-notes">${notes.map(esc).join(" · ")}</p>` : ""}
-        </div>
-        <div class="billing-detail-links">
-          <a class="button button-light button-small" href="${orderHref(order, "billing")}" data-icon="badge-euro">Zur Abrechnung</a>
-          <a class="button button-light button-small" href="/billings/documents?order=${encodeURIComponent(order.id)}&status=all" data-icon="file-text">Belege des Auftrags</a>
-        </div>
+        <section class="billing-detail-area"><h4>Auftragswerte</h4><div class="order-analysis-metrics">${values.join("")}</div></section>
+        <section class="billing-detail-area"><h4>Abrechenbare Leistungen</h4><div class="order-analysis-metrics">${services.join("")}</div></section>
+        <section class="billing-detail-area"><h4>Handlungsbedarf</h4>${attentionHtml}
+          ${notes.length ? `<p class="muted billing-detail-notes">${notes.map(esc).join(" ")}</p>` : ""}</section>
+      </div>
+      <div class="billing-detail-links">
+        <a class="button button-light button-small" href="${orderHref(order, "billing")}" data-icon="badge-euro">Zur Abrechnung</a>
+        <a class="button button-light button-small" href="/billings/documents?order=${encodeURIComponent(order.id)}&status=all" data-icon="file-text">Belege</a>
       </div>`;
   }
 
@@ -142,8 +186,10 @@
     if (!target) return;
     const open = target.hidden;
     target.hidden = !open;
-    button.setAttribute("aria-expanded", String(open));
-    button.classList.toggle("is-open", open);
+    // „+n“ und Pfeil steuern dieselben Details; der Pfeil zeigt den Zustand.
+    const arrow = root.querySelector(`.billing-row-toggle[data-target="${CSS.escape(button.dataset.target)}"]`) || button;
+    arrow.setAttribute("aria-expanded", String(open));
+    arrow.classList.toggle("is-open", open);
     if (!open) return;
     const host = target.matches("[data-detail-host]") ? target : target.querySelector("[data-detail-host]");
     if (details.has(id)) {
@@ -166,7 +212,7 @@
     const orders = (count) => format.count(count, "Auftrag", "Aufträge");
     CalightBillingKpis.render(kpiHost, [
       { key: "forecast", label: "Erlösprognose", value: t.forecast === null ? "–" : money(t.forecast), title: `${HELP.forecast} Regieaufträge: ${HELP.regie}`,
-        hint: c.withoutForecast ? `${orders(c.forecast)} · ${c.withoutForecast} ohne Prognose` : orders(c.forecast) },
+        hint: [orders(c.forecast), c.provisional ? `davon ${c.provisional} vorläufig` : "", c.withoutForecast ? `${c.withoutForecast} ohne Prognose` : ""].filter(Boolean).join(" · ") },
       { key: "prepared", label: "Vorbereitet", value: money(t.prepared), title: HELP.prepared, hint: orders(c.prepared), filter: "prepared" },
       { key: "invoiced", label: "Abgerechnet", value: money(t.invoiced), title: HELP.invoiced,
         hint: `${orders(c.invoiced)}${c.incompleteInvoiced ? " · bekannte Teilsumme" : ""}` },

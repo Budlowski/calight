@@ -272,12 +272,15 @@ final readonly class BillingOverviewService
         $zero = BigDecimal::zero();
         $sums = ['forecast' => $zero, 'invoiced' => $zero, 'prepared' => $zero, 'billable' => $zero];
         $counts = ['orders' => count($rows), 'forecast' => 0, 'withoutForecast' => 0, 'invoiced' => 0, 'prepared' => 0, 'billable' => 0, 'attention' => 0,
-            'incompleteInvoiced' => 0];
+            'incompleteInvoiced' => 0, 'provisional' => 0];
         foreach ($rows as $row) {
             if ($row['forecast'] === null) {
                 $counts['withoutForecast']++;
             } else {
                 $counts['forecast']++;
+                if (($row['forecastBasis'] ?? null) === 'reports') {
+                    $counts['provisional']++;
+                }
                 $sums['forecast'] = $sums['forecast']->plus($row['forecast']);
             }
             foreach (['invoiced', 'prepared', 'billable'] as $key) {
