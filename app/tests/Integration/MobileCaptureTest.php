@@ -102,7 +102,8 @@ final class MobileCaptureTest extends TestCase
             $priced = $pdf->pdf($saved['id'], $office)['pdf'];
             $this->assertTrue(str_contains($proof, 'Kabel') && str_contains($proof, 'nachweis'), 'Positionen und Titel im Nachweis.');
             $this->assertTrue(!str_contains($proof, '25,00') && !str_contains($proof, 'Summen') && !str_contains($proof, 'Netto'), 'Keine Beträge im Aufmaßnachweis.');
-            $this->assertTrue(str_contains($priced, '25,00') && str_contains($priced, 'Summen'), 'Bewertetes Aufmaß unverändert mit Summen.');
+            // Phase 5.7.4: Bei einer Abrechnungsgrundlage steht die Nettosumme als Summenzeile statt eines Abschnitts „Summen“.
+            $this->assertTrue(str_contains($priced, '25,00') && (str_contains($priced, 'Summen') || str_contains($priced, 'Nettosumme')), 'Bewertetes Aufmaß unverändert mit Summe.');
             $this->assertThrows(AccessDeniedException::class, fn () => $pdf->proof($saved['id'], $other), 'Nachweis nur mit Zugriff auf das Aufmaß.');
 
             // Abgeschlossen: beide Fassungen archiviert, getrennt und beim zweiten Abruf unverändert.

@@ -519,7 +519,7 @@ final class PdfLayoutTest extends TestCase
             ];
             $pdf->table($columns, [['cells' => ['1.01', 'Leitung', 'm', '100', '30', '45', '75', '2,00 €', '90,00 €']]]);
             $output = $pdf->output();
-            $this->assertTrue(!str_contains($output, SimplePdf::encode('…')), $template . ': keine Auslassungspunkte im Tabellenkopf.');
+            $this->assertTrue(!str_contains($this->texts($output), SimplePdf::encode('…')), $template . ': keine Auslassungspunkte im Tabellenkopf.');
             $this->assertTrue(str_contains($output, '(' . SimplePdf::encode('Dieses Aufmaß') . ') Tj')
                 || (str_contains($output, '(Dieses) Tj') && str_contains($output, '(' . SimplePdf::encode('Aufmaß') . ') Tj')), $template . ': Überschrift vollständig.');
             $this->assertTrue(preg_match('/F2 [0-9.]+ Tf [^\n]* Td \(45\) Tj/', $output) === 1, $template . ': aktuelle Menge fett.');
@@ -567,12 +567,18 @@ final class PdfLayoutTest extends TestCase
                 $follow = strpos($output, '(' . SimplePdf::encode('Rapport · RP-1') . ') Tj');
                 $page = static fn (string $text): int => $follow === false || strpos($output, $text) < $follow ? 1 : 2;
                 $this->assertTrue(str_contains($output, $checksum), $template . ': Prüfsumme vollständig.');
-                $this->assertTrue(!str_contains($output, SimplePdf::encode('…')), $template . ': keine Auslassungspunkte.');
+                $this->assertTrue(!str_contains($this->texts($output), SimplePdf::encode('…')), $template . ': keine Auslassungspunkte.');
                 $this->assertSame($page('(Unterschrift Kunde) Tj'), $page($checksum), $template . ' ' . $filler . ': Prüfsumme bei der Unterschrift.');
                 $this->assertSame($page('(' . SimplePdf::encode('Bestätigung durch den Kunden') . ') Tj'), $page($checksum), $template . ' ' . $filler . ': Block zusammen.');
                 $this->assertTrue(str_contains($output, 'Nachweisdaten zu Rapport RP-1'), $template . ': eindeutiger Bezug.');
             }
         }
+    }
+
+    /** Nur die gesetzten Texte (Tj), nicht eingebettete Schrift- oder Bilddaten. */
+    private function texts(string $pdf): string
+    {
+        return implode(' ', array_map(static fn (string $part): string => stripcslashes($part), preg_match_all('/\(((?:[^()\\\\]|\\\\.)*)\) Tj/', $pdf, $matches) ? $matches[1] : []));
     }
 
     private function position(string $pdf, string $text): array

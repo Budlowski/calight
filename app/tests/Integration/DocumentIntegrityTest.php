@@ -81,25 +81,26 @@ final class DocumentIntegrityTest extends TestCase
     {
         $this->withEnvironment(function (array $env): void {
             ['archive' => $archive, 'office' => $office, 'pdo' => $pdo] = $env;
-            $first = $archive->fetchOrCreate('work_report', 'wr-1', 'stand-1', 'Rapport.pdf', static fn (): string => '%PDF Fassung A', $office['id']);
+            $report = Uuid::v4();
+            $first = $archive->fetchOrCreate('work_report', $report, 'stand-1', 'Rapport.pdf', static fn (): string => '%PDF Fassung A', $office['id']);
             $this->assertSame('%PDF Fassung A', $first['pdf']);
-            $row = $pdo->query("SELECT * FROM generated_documents WHERE entity_id = 'wr-1'")->fetch();
+            $row = $pdo->query("SELECT * FROM generated_documents WHERE entity_id = '$report'")->fetch();
             $this->assertSame(hash('sha256', '%PDF Fassung A'), $row['sha256'], 'Prüfsumme über die vollständigen Dateibytes');
             $this->assertSame(strlen('%PDF Fassung A'), (int) $row['size_bytes']);
 
             // Geänderte Einstellungen bzw. Vorlage nach der Archivierung: der erneute Abruf liefert das Original.
-            $again = $archive->fetchOrCreate('work_report', 'wr-1', 'stand-1', 'Rapport.pdf', static fn (): string => '%PDF Neue Vorlage', $office['id']);
+            $again = $archive->fetchOrCreate('work_report', $report, 'stand-1', 'Rapport.pdf', static fn (): string => '%PDF Neue Vorlage', $office['id']);
             $this->assertSame('%PDF Fassung A', $again['pdf']);
-            $this->assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM generated_documents WHERE entity_id = 'wr-1'")->fetchColumn());
+            $this->assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM generated_documents WHERE entity_id = '$report'")->fetchColumn());
 
             $file = $env['tmp'] . '/documents/' . $row['storage_path'];
             file_put_contents($file, '%PDF Fassung B');
-            $exception = $this->caught(fn () => $archive->fetchOrCreate('work_report', 'wr-1', 'stand-1', 'Rapport.pdf', static fn (): string => '%PDF neu', $office['id']));
+            $exception = $this->caught(fn () => $archive->fetchOrCreate('work_report', $report, 'stand-1', 'Rapport.pdf', static fn (): string => '%PDF neu', $office['id']));
             $this->assertSame(DocumentIntegrityException::class, $exception::class);
             $this->assertSame(DocumentIntegrity::MISMATCH, $exception->status);
             $this->assertSame('%PDF Fassung B', file_get_contents($file), 'keine automatische Neuberechnung oder Neuerzeugung');
-            $this->assertSame((string) $row['sha256'], (string) $pdo->query("SELECT sha256 FROM generated_documents WHERE entity_id = 'wr-1'")->fetchColumn(), 'Referenz unverändert');
-            $this->assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM generated_documents WHERE entity_id = 'wr-1'")->fetchColumn(), 'kein Ersatzdokument');
+            $this->assertSame((string) $row['sha256'], (string) $pdo->query("SELECT sha256 FROM generated_documents WHERE entity_id = '$report'")->fetchColumn(), 'Referenz unverändert');
+            $this->assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM generated_documents WHERE entity_id = '$report'")->fetchColumn(), 'kein Ersatzdokument');
             $this->assertTrue(str_contains($env['log']()[0] ?? '', 'generated_documents:' . $row['id']), 'Vorfall mit Archivbezug protokolliert');
 
             unlink($file);
@@ -111,7 +112,7 @@ final class DocumentIntegrityTest extends TestCase
     {
         $this->withEnvironment(function (array $env): void {
             ['archive' => $archive, 'office' => $office, 'pdo' => $pdo] = $env;
-            $archive->fetchOrCreate('measurement', 'am-1', 'stand', 'Aufmass.pdf', static fn (): string => '%PDF Aufmaß', $office['id']);
+            $archive->fetchOrCreate('measurement', Uuid::v4(), 'stand', 'Aufmass.pdf', static fn (): string => '%PDF Aufmaß', $office['id']);
             $other = hash('sha256', 'anderer Inhalt');
             $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE generated_documents SET sha256 = '$other'"));
             $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE generated_documents SET storage_path = 'anders.pdf'"));
@@ -144,7 +145,7 @@ final class DocumentIntegrityTest extends TestCase
     {
         $this->withEnvironment(function (array $env): void {
             ['archive' => $archive, 'office' => $office, 'pdo' => $pdo] = $env;
-            $archive->fetchOrCreate('billing', 'ab-1', 'stand', 'Leistung.pdf', static fn (): string => '%PDF', $office['id']);
+            $archive->fetchOrCreate('billing', Uuid::v4(), 'stand', 'Leistung.pdf', static fn (): string => '%PDF', $office['id']);
             $this->businessRows($env);
             $pdo->exec("INSERT INTO system_purge_guard (run_id) VALUES ('test-run')");
             foreach (['generated_documents', 'purchase_order_documents', 'purchase_orders', 'measurements', 'work_reports', 'offers'] as $table) {
@@ -159,12 +160,13 @@ final class DocumentIntegrityTest extends TestCase
     {
         $this->withEnvironment(function (array $env): void {
             ['archive' => $archive, 'office' => $office, 'pdo' => $pdo] = $env;
-            $archive->fetchOrCreate('work_report', 'wr-ok', 's', 'A.pdf', static fn (): string => '%PDF ok', $office['id']);
-            $archive->fetchOrCreate('work_report', 'wr-bad', 's', 'B.pdf', static fn (): string => '%PDF bad', $office['id']);
-            $archive->fetchOrCreate('measurement', 'am-gone', 's', 'C.pdf', static fn (): string => '%PDF gone', $office['id']);
+            [$ok, $bad, $gone] = [Uuid::v4(), Uuid::v4(), Uuid::v4()];
+            $archive->fetchOrCreate('work_report', $ok, 's', 'A.pdf', static fn (): string => '%PDF ok', $office['id']);
+            $archive->fetchOrCreate('work_report', $bad, 's', 'B.pdf', static fn (): string => '%PDF bad', $office['id']);
+            $archive->fetchOrCreate('measurement', $gone, 's', 'C.pdf', static fn (): string => '%PDF gone', $office['id']);
             $paths = $pdo->query('SELECT entity_id, storage_path FROM generated_documents')->fetchAll(PDO::FETCH_KEY_PAIR);
-            file_put_contents($env['tmp'] . '/documents/' . $paths['wr-bad'], '%PDF verändert');
-            unlink($env['tmp'] . '/documents/' . $paths['am-gone']);
+            file_put_contents($env['tmp'] . '/documents/' . $paths[$bad], '%PDF verändert');
+            unlink($env['tmp'] . '/documents/' . $paths[$gone]);
             $before = $pdo->query('SELECT id, sha256 FROM generated_documents ORDER BY id')->fetchAll();
 
             $service = new ArchiveIntegrityService($pdo, $env['tmp'] . '/documents', $env['tmp'] . '/offers');
@@ -204,7 +206,8 @@ final class DocumentIntegrityTest extends TestCase
             $this->assertTrue(!str_contains(json_encode($result, JSON_THROW_ON_ERROR), 'work-reports/'), 'keine Speicherpfade in der Antwort');
 
             // Fehlende Nachweisdatei: kein positiver Zustand ohne erfolgreichen Vergleich.
-            $pdo->exec("UPDATE work_reports SET confirmation_evidence_path = 'fehlt/nachweis.pdf', confirmation_evidence_name = 'n.pdf', confirmation_evidence_mime = 'application/pdf',
+            $evidence = 'work-reports/' . $ids['report'] . '/' . Uuid::v4() . '.pdf';
+            $pdo->exec("UPDATE work_reports SET confirmation_evidence_path = '$evidence', confirmation_evidence_name = 'n.pdf', confirmation_evidence_mime = 'application/pdf',
                 confirmation_evidence_sha256 = '" . hash('sha256', 'x') . "' WHERE id = '{$ids['report']}'");
             $this->assertSame(DocumentIntegrity::MISSING, $documents->integrity('work-report-evidence:' . $ids['report'], $office)['entries'][0]['status']);
 
