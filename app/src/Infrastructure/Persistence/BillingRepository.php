@@ -62,6 +62,14 @@ final readonly class BillingRepository
     private const FROM = 'billings b JOIN customers c ON c.id = b.customer_id LEFT JOIN orders o ON o.id = b.order_id LEFT JOIN projects p ON p.id = o.project_id
         LEFT JOIN billings rb ON rb.id = b.related_billing_id';
 
+    private const ORDER_STATE = "SELECT o.id, o.order_number, o.title, o.description, o.order_type, o.status, o.customer_id, o.project_id, o.created_at, o.updated_at,
+            p.name AS project_name, p.project_number, c.customer_number, (SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id) AS customer_name,
+            o.original_net_total, o.billing_closed_at, o.billing_closure_kind, o.billing_recipient_customer_id, o.billing_recipient_address_key,
+            o.billing_review_required, o.billing_reviewed_at, o.billing_reviewed_by_user_id, u.display_name AS billing_reviewed_by_name,
+            (SELECT COALESCE(group_concat(a.net_total, '|'), '') FROM order_addenda a WHERE a.order_id = o.id) AS addenda_net_totals
+            FROM orders o LEFT JOIN users u ON u.id = o.billing_reviewed_by_user_id LEFT JOIN projects p ON p.id = o.project_id
+            LEFT JOIN customers c ON c.id = o.customer_id WHERE o.id = :id";
+
     public function __construct(private PDO $pdo)
     {
     }
@@ -322,16 +330,30 @@ final readonly class BillingRepository
     /** Vertragswerte und Prüfstand eines Auftrags. @return array<string,mixed>|null */
     public function orderState(string $orderId): ?array
     {
-        $statement = $this->pdo->prepare("SELECT o.id, o.order_number, o.title, o.description, o.order_type, o.status, o.customer_id, o.project_id, o.created_at, o.updated_at,
-            p.name AS project_name, p.project_number, c.customer_number, (SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id) AS customer_name,
-            o.original_net_total, o.billing_closed_at, o.billing_closure_kind, o.billing_recipient_customer_id, o.billing_recipient_address_key,
-            o.billing_review_required, o.billing_reviewed_at, o.billing_reviewed_by_user_id, u.display_name AS billing_reviewed_by_name,
-            (SELECT COALESCE(group_concat(a.net_total, '|'), '') FROM order_addenda a WHERE a.order_id = o.id) AS addenda_net_totals
-            FROM orders o LEFT JOIN users u ON u.id = o.billing_reviewed_by_user_id LEFT JOIN projects p ON p.id = o.project_id
-            LEFT JOIN customers c ON c.id = o.customer_id WHERE o.id = :id");
+        $statement = $this->pdo->prepare(self::ORDER_STATE);
         $statement->execute(['id' => $orderId]);
         $row = $statement->fetch(PDO::FETCH_ASSOC);
         return is_array($row) ? $row : null;
+    }
+
+    /**
+     * Auftragsstände mehrerer Aufträge in einer Abfrage (Phase 5.8.1.1, Abrechnungsübersicht): dieselben Spalten wie
+     * orderState(), in der Reihenfolge der übergebenen IDs.
+     *
+     * @param list<string> $orderIds
+     * @return list<array<string,mixed>>
+     */
+    public function orderStates(array $orderIds): array
+    {
+        $rows = [];
+        foreach (array_chunk(array_values(array_unique($orderIds)), 500) as $chunk) {
+            $statement = $this->pdo->prepare(str_replace('WHERE o.id = :id', 'WHERE o.id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')', self::ORDER_STATE));
+            $statement->execute($chunk);
+            foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $rows[(string) $row['id']] = $row;
+            }
+        }
+        return array_values(array_filter(array_map(static fn (string $id): ?array => $rows[$id] ?? null, $orderIds)));
     }
 
     public function preparedCountForOrder(string $orderId): int

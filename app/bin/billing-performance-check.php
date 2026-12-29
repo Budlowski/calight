@@ -49,7 +49,25 @@ if (!is_file($path)) {
     exit(1);
 }
 
-$pdo = Pdo\Sqlite::connect('sqlite:' . $path, options: [
+/** Zählt vorbereitete bzw. direkt ausgeführte SQL-Anweisungen (Phase 5.8.1.1; auch vor PHP 8.5). */
+final class CountingSqlite extends Pdo\Sqlite
+{
+    public static int $statements = 0;
+
+    public function prepare(string $query, array $options = []): PDOStatement|false
+    {
+        self::$statements++;
+        return parent::prepare($query, $options);
+    }
+
+    public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): PDOStatement|false
+    {
+        self::$statements++;
+        return $fetchMode === null ? parent::query($query) : parent::query($query, $fetchMode, ...$fetchModeArgs);
+    }
+}
+
+$pdo = new CountingSqlite('sqlite:' . $path, null, null, [
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
     PDO::ATTR_EMULATE_PREPARES => false,
@@ -58,19 +76,12 @@ $pdo = Pdo\Sqlite::connect('sqlite:' . $path, options: [
 $pdo->exec('PRAGMA busy_timeout = 5000');
 $pdo->createFunction('calight_fold', static fn (mixed $value): ?string => $value === null ? null : mb_strtolower((string) $value, 'UTF-8'), 1, Pdo\Sqlite::DETERMINISTIC);
 
-// Zählen und Schreibschutz: SQLITE_SELECT = 21, SQLITE_READ = 20, SQLITE_FUNCTION = 31, SQLITE_PRAGMA = 19 (nur lesend erlaubt).
-$selects = 0;
-$counted = method_exists($pdo, 'setAuthorizer'); // ab PHP 8.5; sonst nur Laufzeit (Schreibschutz bleibt über OPEN_READONLY)
-$counted && $pdo->setAuthorizer(static function (int $action, ?string $first, ?string $second, ?string $database, ?string $trigger) use (&$selects): int {
-    if ($action === 21) {
-        $selects++;
-        return Pdo\Sqlite::OK;
-    }
-    if (in_array($action, [20, 31], true) || ($action === 19 && $second === null)) {
-        return Pdo\Sqlite::OK;
-    }
-    return Pdo\Sqlite::DENY;
+// Schreibschutz zusätzlich zu OPEN_READONLY (ab PHP 8.5): nur SELECT, READ, FUNCTION und lesende PRAGMA erlaubt.
+method_exists($pdo, 'setAuthorizer') && $pdo->setAuthorizer(static function (int $action, ?string $first, ?string $second, ?string $database, ?string $trigger): int {
+    return in_array($action, [20, 21, 31], true) || ($action === 19 && $second === null) ? Pdo\Sqlite::OK : Pdo\Sqlite::DENY;
 });
+$selects = &CountingSqlite::$statements;
+$counted = true;
 
 $numbers = new NumberRangeRepository($pdo);
 $measurements = new MeasurementService($pdo, new MeasurementRepository($pdo), new OrderRepository($pdo), $numbers, new App\Domain\Order\OrderBasisPositions(), new QuantityDecisionRepository($pdo));

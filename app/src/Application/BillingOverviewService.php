@@ -160,14 +160,8 @@ final readonly class BillingOverviewService
         $where = $conditions === [] ? '' : ' WHERE ' . implode(' AND ', $conditions);
         $statement = $this->pdo->prepare('SELECT o.id FROM orders o LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN projects p ON p.id = o.project_id' . $where);
         $statement->execute($parameters);
-        $result = [];
-        foreach ($statement->fetchAll(PDO::FETCH_COLUMN) as $id) {
-            $order = $this->billings->orderState((string) $id);
-            if ($order !== null) {
-                $result[] = $order;
-            }
-        }
-        return $result;
+        // Auftragsstände gebündelt laden (eine Abfrage statt einer je Auftrag).
+        return $this->billings->orderStates(array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN)));
     }
 
     /**
@@ -217,6 +211,8 @@ final readonly class BillingOverviewService
                 'label' => $closed ? (OrderWorkRules::CLOSURE_KINDS[(string) $order['billing_closure_kind']] ?? 'Kaufmännisch abgeschlossen') : 'Kaufmännisch offen',
             ],
             'forecast' => $figures['forecast'],
+            // „reports“: vorläufige Prognose eines Regieauftrags aus bewerteten Rapporten (Tooltip in der Oberfläche).
+            'forecastBasis' => $figures['forecastBasis'],
             'invoiced' => $figures['invoiced'],
             'invoicedComplete' => $figures['invoicedComplete'],
             'prepared' => $figures['prepared'],
@@ -228,6 +224,8 @@ final readonly class BillingOverviewService
                 'level' => $items[0]['level'] ?? null,
                 'primary' => $items[0] ?? null,
                 'more' => max(0, count($items) - 1),
+                // Weitere Punkte für das „+n“-Badge (Tooltip); vollständig in der Detailansicht.
+                'others' => array_map(static fn (array $item): array => ['key' => $item['key'], 'label' => $item['label'], 'level' => $item['level'], 'count' => $item['count']], array_slice($items, 1)),
             ],
             'flags' => [
                 'attention' => array_intersect($keys, array_keys(array_filter(self::LEVELS, static fn (string $level): bool => $level === 'attention'))) !== [],
@@ -242,6 +240,7 @@ final readonly class BillingOverviewService
                 'billableReports' => $figures['billableReports'],
                 'unassigned' => $figures['unassigned'],
             ];
+            $row['contract'] = $figures['contract'];
         }
         return $row;
     }
