@@ -571,8 +571,10 @@ final readonly class BillingService
     {
         $orderId = (string) $order['id'];
         $rows = $this->billings->forOrder($orderId);
-        $summary = $this->summary($order, $rows);
-        $positions = $this->positions !== null && $order['order_type'] === 'offer' ? $this->positions->summary($orderId, $actor) : null;
+        // Positionskontext einmal laden: Grundlage für Positionskennzahlen und Mehrmengen der Belegsummen (PERF-001).
+        $context = $this->positions !== null && $order['order_type'] === 'offer' ? $this->positions->context($orderId, $actor) : null;
+        $summary = $this->summary($order, $rows, $context);
+        $positions = $context !== null ? $this->positions->summary($orderId, $actor, $context) : null;
         $reports = $this->reportOverview($order, $actor);
         // Phase 5.8.1.1: Regieaufträge haben keinen Vertragswert. Ihre vorläufige Erlösprognose ist der bisher bewertete,
         // abrechnungsrelevante Leistungswert der Rapporte (gleiche Formel, Leistungsanteil 0) – keine Hochrechnung.
@@ -657,12 +659,21 @@ final readonly class BillingService
         ];
     }
 
-    /** Kennzahlen eines Auftrags (BillingCalculator, mit nachträglichen Zuordnungen). @param array<string,mixed> $order @param list<array<string,mixed>>|null $rows @return array<string,mixed> */
-    private function summary(array $order, ?array $rows = null): array
+    /**
+     * Kennzahlen eines Auftrags (BillingCalculator, mit nachträglichen Zuordnungen).
+     *
+     * @param array<string,mixed> $order @param list<array<string,mixed>>|null $rows
+     * @param array<string,mixed>|null $context bereits geladener Positionskontext des Auftrags (ohne Zusatzzeilen)
+     * @return array<string,mixed>
+     */
+    private function summary(array $order, ?array $rows = null, ?array $context = null): array
     {
         $orderId = (string) $order['id'];
         $billedOverrun = '0.00';
-        if ($this->positions !== null && ($order['order_type'] ?? '') === 'offer' && $this->positionRepository->lines($orderId) !== []) {
+        if ($context !== null) {
+            // Bereits geladener Positionskontext desselben Auftrags (figureBase): dieselben Positionszeilen und derselbe Stand.
+            $billedOverrun = $context['lines'] !== [] ? (string) $context['state']->totals()['billedOverrunValue'] : '0.00';
+        } elseif ($this->positions !== null && ($order['order_type'] ?? '') === 'offer' && $this->positionRepository->lines($orderId) !== []) {
             $billedOverrun = (string) $this->positions->context($orderId, null)['state']->totals()['billedOverrunValue'];
         }
         return BillingCalculator::orderSummary(self::contract($order), $rows ?? $this->billings->forOrder($orderId), $this->billings->linesForOrder($orderId),

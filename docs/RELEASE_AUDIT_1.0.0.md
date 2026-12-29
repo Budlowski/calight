@@ -30,6 +30,37 @@ Keine der folgenden Laufzeitverbesserungen ist gemessen. Bestätigt werden sie e
 | Listen | Seitengrößen sind auf höchstens 100 begrenzt. Ein N+1-Muster wurde nicht gefunden. Indizes auf `order_id` sind vorhanden, neue Indizes nicht begründbar. |
 | PERF-003 / PERF-006 | Unverändert offen. |
 
+### OMV-Messung nach Stufe 1 (Stand `af38247`, synthetische Daten)
+
+| Bestand | Übersicht „kaufmännisch offen“ | Dashboard |
+|---|---|---|
+| 50 offen | 135 ms, 1.393 SQL | 116 ms, 1.186 SQL |
+| 200 offen | 537 ms, 5.563 SQL | 461 ms, 4.666 SQL |
+| 1.000 offen | 2.698 ms, 27.823 SQL | 2.311 ms, 23.246 SQL |
+| 2.500 offen | 6.765 ms, 69.547 SQL | 7.049 ms, 58.070 SQL |
+| 1.000, davon 723 kaufmännisch abgeschlossen | 805 ms, 8.180 SQL | 736 ms, 7.421 SQL |
+
+Dashboard und Übersicht stimmten in allen Läufen überein. Großangebot mit 1.000 Positionen: Neuberechnung 140 ms, PDF 183 ms (40 Seiten). PERF-004/005 sind damit unkritisch.
+
+### PERF-001 Stufe 2 (umgesetzt, Messung auf OMV offen)
+
+Ursache der rund 28 Anweisungen je offenem Angebotsauftrag: Die Aufmaßgrundlage wurde je Auftrag bis zu dreimal geladen.
+
+1. `BillingService::summary` lädt für Mehrmengen einen eigenen Positionskontext.
+2. `PositionBillingService::summary` lädt den Positionskontext erneut.
+3. `MeasurementService::orderProgress` lädt Auftrag, Quellen, Aufmaßzeilen und Mengenentscheidungen ein drittes Mal.
+
+Jeder dieser Ladevorgänge braucht 6 bis 10 Abfragen und dekodiert die Leistungsgrundlage aus JSON neu.
+
+Jetzt lädt `figureBase` den Positionskontext einmal und reicht ihn an beide Verwender weiter. `MeasurementService::commercialProgress` rechnet den Leistungsstand mit derselben privaten Berechnung wie `orderProgress` aus der bereits geladenen Grundlage. Die Fachlogik ist unverändert, der Einzelauftrag nutzt denselben Weg. Der Regressionstest vergleicht beide Wege auf Gleichheit.
+
+- Erwartung, nicht gemessen: etwa 12 bis 16 Anweisungen weniger je Angebotsauftrag mit Positionsabrechnung, also rund 11 bis 17 statt 28. Hinzu kommt weniger JSON-Dekodierung.
+- Herkunft je Anweisung zeigt `bin/billing-performance-check.php --synthetic --origins`.
+
+**Nach 1.0.0 (Architektur):** Danach bleiben je Auftrag etwa 8 bis 9 Grundabfragen: Belege, Belegzeilen, Zuordnungen, Freigaben, Rapporte, Bewertungen, Aufmaße und Mengenentscheidungen. Sie zu bündeln hieße, Repositories und Zustandsklassen auf Mehrauftragsdaten umzustellen. Das ist ein Umbau der Abrechnungsarchitektur und wird auf nach 1.0.0 verschoben. Persistente Caches oder Aggregattabellen sind ausdrücklich nicht vorgesehen.
+
+**Dashboard:** Es berechnet nur die Kandidaten der verlinkten Ansichten, also kaufmännisch offene und abrechnungsrelevante Aufträge. Abgeschlossene Aufträge zählt es nur. Eine weitere Einschränkung würde die Gleichheit mit der Übersicht gefährden.
+
 ## Umsetzungsstand Phase 5.9.2 (abgeschlossen, Stand 29.12.2026)
 
 „OMV offen“ heißt: Die PHP-Tests sind geschrieben bzw. angepasst, aber noch nicht ausgeführt (Projektregel). Lokal liefen PHP-Syntaxprüfung, JS-Build (`bun build --no-bundle`) und alle JS-Tests (`tests/js/*.test.js`, alle grün).

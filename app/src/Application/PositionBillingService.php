@@ -51,10 +51,16 @@ final class PositionBillingService
             'measurementRows' => $this->repository->measurements($orderId)];
     }
 
-    /** Kennzahlen des Auftrags (Kacheln, Handlungsbedarf, Abrechnungsreiter). @param array<string,mixed> $actor @return array<string,mixed> */
-    public function summary(string $orderId, array $actor): array
+    /**
+     * Kennzahlen des Auftrags (Kacheln, Handlungsbedarf, Abrechnungsreiter).
+     *
+     * @param array<string,mixed> $actor
+     * @param array<string,mixed>|null $context bereits geladener context($orderId, $actor) ohne Zusatzzeilen
+     * @return array<string,mixed>
+     */
+    public function summary(string $orderId, array $actor, ?array $context = null): array
     {
-        $context = $this->context($orderId, $actor);
+        $context ??= $this->context($orderId, $actor);
         $positions = [];
         foreach ($context['state']->positions() as $key => $entry) {
             $positions[$key] = ['billed' => self::quantity($entry['billed']), 'reserved' => self::quantity($entry['reserved']),
@@ -63,7 +69,8 @@ final class PositionBillingService
         $quantities = null;
         try {
             // Gleiche Kennzahlen wie Auftragsübersicht und Leistungsverzeichnis (kaufmännische Sicht).
-            $result = $this->measurements->orderProgress($orderId, $actor, ['commercial' => true]);
+            // Aus der bereits geladenen Grundlage (gleiche Berechnung, ohne erneutes Laden).
+            $result = $this->measurements->commercialProgress($context, $actor);
             $progress = $result['totals'] ?? [];
             $quantities = $result['quantityFlags'] ?? null;
         } catch (\Throwable) {

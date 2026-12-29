@@ -250,6 +250,14 @@ final class BillingOverviewTest extends TestCase
             }
             $this->assertSame(1, $counts[$env['orderId']]['prepared'], 'Vorbereitete Abrechnung wird gezählt.');
 
+            // Einmal geladene Grundlage (PERF-001): gleicher Leistungsstand und gleiche Positionskennzahlen wie bei getrenntem Laden.
+            $context = $env['positions']->context($env['orderId'], $env['office']);
+            // serialize: auch eventuelle Wertobjekte werden nach Inhalt verglichen.
+            $this->assertSame(serialize($env['service']->orderProgress($env['orderId'], $env['office'], ['commercial' => true])),
+                serialize($env['service']->commercialProgress($context, $env['office'])), 'Leistungsstand aus geladener Grundlage = orderProgress.');
+            $this->assertSame(serialize($env['positions']->summary($env['orderId'], $env['office'])),
+                serialize($env['positions']->summary($env['orderId'], $env['office'], $context)), 'Positionskennzahlen mit übergebenem Kontext = ohne.');
+
             $overview = $this->overview($env);
             $list = $overview->orders(['state' => 'all', 'per_page' => '100'], $env['office']);
             $this->assertSame(count($ids), $list['total']);

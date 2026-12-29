@@ -119,8 +119,34 @@ final readonly class MeasurementService
     public function orderProgress(string $orderId, array $actor, array $options = []): array
     {
         $order = $this->accessibleOrder($orderId, $actor);
-        $sources = $this->sources($order);
-        $rows = $this->measurements->completedItems($orderId);
+        return $this->progress($order, $this->sources($order), $this->measurements->completedItems($orderId), $actor, $options, null);
+    }
+
+    /**
+     * Kaufmännischer Leistungsstand (orderProgress mit commercial, ohne Stichtag) aus einer bereits geladenen
+     * Abrechnungsgrundlage (billingBasis ohne Zusatzzeilen, gleicher Aufrufer): dieselbe Berechnung ohne erneutes
+     * Laden von Auftrag, Quellen, Aufmaßzeilen und Mengenentscheidungen (PERF-001, Abrechnungsübersicht).
+     *
+     * @param array<string,mixed> $basis Ergebnis von billingBasis($orderId, $actor)
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function commercialProgress(array $basis, array $actor): array
+    {
+        if (!isset($basis['completedRows']) || ($basis['extra'] ?? true)) {
+            return $this->orderProgress((string) $basis['order']['id'], $actor, ['commercial' => true]);
+        }
+        return $this->progress($basis['order'], $basis['sources'], $basis['completedRows'], $actor, ['commercial' => true], $basis['ledger']);
+    }
+
+    /**
+     * @param array<string,mixed> $order @param list<array<string,mixed>> $sources @param list<array<string,mixed>> $rows abgeschlossene Aufmaßzeilen
+     * @param array<string,mixed> $actor @param array{until?:?string,date?:?string,commercial?:bool} $options
+     * @param array<string,array<string,mixed>>|null $completeLedger bereits berechneter Ledger über alle $rows (nur ohne Stichtag verwendet)
+     * @return array<string,mixed>
+     */
+    private function progress(array $order, array $sources, array $rows, array $actor, array $options, ?array $completeLedger): array
+    {
         $until = trim((string) ($options['until'] ?? ''));
         $date = trim((string) ($options['date'] ?? ''));
         if ($date !== '') {
@@ -160,7 +186,8 @@ final readonly class MeasurementService
         }
         $ledger = null;
         if (($options['commercial'] ?? false) && $this->commercialView($actor)) {
-            $ledger = $this->ledger((string) $order['id'], $sources, array_values(array_filter($rows, static fn (array $row): bool => isset($included[$row['measurement_id']]))));
+            $ledger = $completeLedger !== null && $until === '' && $date === '' ? $completeLedger
+                : $this->ledger((string) $order['id'], $sources, array_values(array_filter($rows, static fn (array $row): bool => isset($included[$row['measurement_id']]))));
         }
         $calculation = (new OrderProgress())->calculate($sources, $measured, $ledger);
         $calculation['sources'] = array_map(fn (array $source): array => [...$source, 'nodes' => $this->withContributions($source['nodes'], $contributions)], $calculation['sources']);
@@ -238,7 +265,8 @@ final readonly class MeasurementService
         $order = $actor === null ? ($this->orders->find($orderId) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']))
             : $this->accessibleOrder($orderId, $actor);
         $sources = $this->sources($order);
-        $rows = [...$this->measurements->completedItems($orderId), ...$extra];
+        $completed = $this->measurements->completedItems($orderId);
+        $rows = [...$completed, ...$extra];
         $parents = [];
         foreach ($rows as $row) {
             $parents[(string) $row['measurement_id']] = $row['correction_of_id'] ?? null;
@@ -254,7 +282,9 @@ final readonly class MeasurementService
                 'quantity' => (string) $row['quantity'], 'correction' => ($row['correction_of_id'] ?? null) !== null];
         }
         return ['order' => $order, 'sources' => $sources, 'positions' => $this->positionMap($sources),
-            'ledger' => $this->ledger($orderId, $sources, $rows), 'contributions' => $contributions];
+            'ledger' => $this->ledger($orderId, $sources, $rows), 'contributions' => $contributions,
+            // Für commercialProgress: abgeschlossene Zeilen und ob Zusatzzeilen eingerechnet sind.
+            'completedRows' => $completed, 'extra' => $extra !== []];
     }
 
     /**

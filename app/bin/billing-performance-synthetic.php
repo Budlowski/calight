@@ -13,6 +13,7 @@ declare(strict_types=1);
  *
  * Optionen:
  *   --levels=50,200,1000   Bestandsstufen (Standard; z. B. --levels=50,200,1000,2500 für die frühere 2.000er-Grenze)
+ *   --origins              zusätzlich: SQL-Anweisungen der Übersicht nach Herkunft (Repository ← Dienst)
  *   --closed               realistischer Bestand: je Stufe werden rund 80 % der Aufträge ohne vorbereitete
  *                          Abrechnung operativ und kaufmännisch abgeschlossen (nur in der Testdatenbank)
  *
@@ -31,14 +32,24 @@ require dirname(__DIR__) . '/tests/Integration/MeasurementPractice.php';
 final class SyntheticCountingStatement extends PDOStatement
 {
     public static int $statements = 0;
+    /** @var array<string,int>|null Herkunft je Anweisung (nur mit --origins) */
+    public static ?array $origins = null;
 
     protected function __construct()
     {
         self::$statements++;
+        if (self::$origins !== null) {
+            // Herkunft: erste Methode einer Calight-Klasse und deren Aufrufer (z. B. Repository ← Dienst).
+            $frames = array_values(array_filter(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 12),
+                static fn (array $frame): bool => str_starts_with((string) ($frame['class'] ?? ''), 'App\\') && !str_starts_with((string) $frame['class'], 'App\\Tests')));
+            $name = static fn (?array $frame): string => $frame === null ? '?' : substr(strrchr('\\' . $frame['class'], '\\'), 1) . '::' . $frame['function'];
+            $key = $name($frames[0] ?? null) . ' ← ' . $name($frames[1] ?? null);
+            self::$origins[$key] = (self::$origins[$key] ?? 0) + 1;
+        }
     }
 }
 
-$options = getopt('', ['synthetic', 'levels::', 'closed']);
+$options = getopt('', ['synthetic', 'levels::', 'closed', 'origins']);
 $levels = array_values(array_filter(array_map('intval', explode(',', (string) ($options['levels'] ?? '50,200,1000'))), static fn (int $level): bool => $level > 0));
 sort($levels);
 
@@ -48,9 +59,9 @@ $runner = new class extends App\Tests\TestCase {
     private int $counter = 0;
 
     /** @param list<int> $levels */
-    public function run(array $levels, bool $closedShare): void
+    public function run(array $levels, bool $closedShare, bool $origins = false): void
     {
-        $this->withPractice(function (array $env) use ($levels, $closedShare): void {
+        $this->withPractice(function (array $env) use ($levels, $closedShare, $origins): void {
             $env['pdo']->setAttribute(PDO::ATTR_STATEMENT_CLASS, [SyntheticCountingStatement::class, []]);
             $overview = new BillingOverviewService($env['pdo'], $env['billing'], new BillingRepository($env['pdo']), $env['closure'], $env['modules']);
             $count = 1;
@@ -68,6 +79,18 @@ $runner = new class extends App\Tests\TestCase {
                     [$result, $line] = $this->measure(fn (): array => $overview->orders(['state' => $state, 'sort' => $state === 'all' ? 'invoiced' : 'action', 'page' => '2'], $env['office']));
                     $views[$state] = $result;
                     printf("  %-36s %s %5d Treffer  Prüfsumme %s\n", $label, $line, $result['total'], self::checksum($result['totals'] + ['total' => $result['total']]));
+                }
+                if ($origins) {
+                    // Aufschlüsselung der Übersicht „kaufmännisch offen“ nach Herkunft (je Auftrag gemittelt).
+                    SyntheticCountingStatement::$origins = [];
+                    $overview->orders(['state' => 'open'], $env['office']);
+                    $counted = SyntheticCountingStatement::$origins;
+                    SyntheticCountingStatement::$origins = null;
+                    arsort($counted);
+                    printf("  SQL nach Herkunft (Übersicht kaufmännisch offen, %d Aufträge):\n", $orders);
+                    foreach (array_slice($counted, 0, 25, true) as $origin => $number) {
+                        printf("    %7d  %5.1f/Auftrag  %s\n", $number, $number / max(1, $orders), $origin);
+                    }
                 }
                 [$dashboard, $line] = $this->measure(fn (): array => $overview->dashboard($env['office']));
                 $figures = array_map(static fn (mixed $group): mixed => is_array($group) ? array_diff_key($group, ['first' => true]) : $group, $dashboard);
@@ -155,4 +178,4 @@ $runner = new class extends App\Tests\TestCase {
 
 echo "Synthetische Testdatenbank (ausschließlich Testdaten, wird danach gelöscht)\n";
 echo "Spalten: Laufzeit · SQL-Anweisungen · Spitzenspeicher · Treffer · Prüfsumme der Kennzahlen\n";
-$runner->run($levels, array_key_exists('closed', $options));
+$runner->run($levels, array_key_exists('closed', $options), array_key_exists('origins', $options));
