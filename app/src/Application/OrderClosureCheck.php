@@ -67,10 +67,14 @@ final class OrderClosureCheck
     /**
      * Kaufmännischer Abschluss: Sperren, bestätigbare Vorgänge und Hinweise.
      *
+     * Die globale Abrechnungsübersicht (Phase 5.8.1) übergibt die bereits berechneten Abrechnungsdaten
+     * (BillingService::orderFigures()['facts']), damit je Auftrag nur einmal gerechnet wird.
+     *
      * @param array<string,mixed> $actor
+     * @param array<string,mixed>|null $facts vorberechnete BillingService::closureFacts()
      * @return array{blockers:list<array<string,mixed>>,confirm:list<array<string,mixed>>,hints:list<array<string,mixed>>}
      */
-    public function commercial(string $orderId, array $actor): array
+    public function commercial(string $orderId, array $actor, ?array $facts = null): array
     {
         $blockers = [];
         $confirm = array_map(self::withTarget(...), OrderWorkRules::openItems($this->pdo, $orderId));
@@ -92,7 +96,7 @@ final class OrderClosureCheck
             $confirm[] = self::entry('open_remaining', 'Positionen mit offener Restmenge ohne Mindermengenentscheidung', $quantities['open'], 'services:lv:open', 'Prüfen');
         }
 
-        $facts = $this->billing?->closureFacts($orderId, $actor);
+        $facts ??= $this->billing?->closureFacts($orderId, $actor);
         if ($facts !== null) {
             if ($facts['reviewPending']) {
                 $blockers[] = self::entry('billing_review', 'Übernommener Abrechnungsstand noch nicht geprüft', 1, 'billing', 'Prüfen');

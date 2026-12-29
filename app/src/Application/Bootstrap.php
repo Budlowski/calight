@@ -226,7 +226,9 @@ final readonly class Bootstrap
             new \App\Http\BillingController($view, $billingService, new QuantityDecisionService($this->pdo, $quantityDecisions, $measurementService, $billingService, $modules, $positionBilling),
                 new ServiceStatementPdfService($billingService, $documentSettingsRepository, $documentArchive),
                 // Phase 5.7.3: optionale eigene Rechnungserstellung (Modul „invoicing“).
-                new InvoiceService($this->pdo, $billingService, new \App\Infrastructure\Persistence\BillingRepository($this->pdo), $numberRanges, $documentSettingsRepository, $documentArchive, $modules)),
+                new InvoiceService($this->pdo, $billingService, new \App\Infrastructure\Persistence\BillingRepository($this->pdo), $numberRanges, $documentSettingsRepository, $documentArchive, $modules),
+                // Phase 5.8.1: globale Abrechnungsübersicht je Auftrag (zentrale Kennzahlen und Abschlussprüfung).
+                new BillingOverviewService($this->pdo, $billingService, new \App\Infrastructure\Persistence\BillingRepository($this->pdo), $closureCheck, $modules)),
         );
     }
 }

@@ -58,6 +58,22 @@ final class Paginator
     }
 
     /**
+     * Alle Treffer derselben Bedingungen ohne Seitenbegrenzung (Summen über die gefilterte Menge, Phase 5.8.1).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function all(string $select, string $from): array
+    {
+        $where = $this->conditions === [] ? '' : ' WHERE ' . implode(' AND ', $this->conditions);
+        $statement = $this->pdo->prepare("SELECT {$select} FROM {$from}{$where}");
+        foreach ($this->parameters as $name => $value) {
+            $statement->bindValue(':' . $name, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $statement->execute();
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
      * @param array<string,string> $sortExpressions Sortierschlüssel => SQL-Ausdruck
      * @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string}
      */

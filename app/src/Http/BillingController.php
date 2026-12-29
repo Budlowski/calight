@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http;
 
+use App\Application\BillingOverviewService;
 use App\Application\BillingService;
 use App\Application\InvoiceService;
 use App\Application\PdfTemplates;
@@ -16,20 +17,29 @@ use JsonException;
 /** Abrechnungen (Phase 5.2): Übersicht, Abrechnungsseite und JSON-API (Rechte siehe AuthorizationPolicy). */
 final readonly class BillingController
 {
-    public function __construct(private View $view, private BillingService $service, private ?QuantityDecisionService $quantities = null, private ?ServiceStatementPdfService $statements = null, private ?InvoiceService $invoices = null)
+    public function __construct(private View $view, private BillingService $service, private ?QuantityDecisionService $quantities = null, private ?ServiceStatementPdfService $statements = null, private ?InvoiceService $invoices = null, private ?BillingOverviewService $overview = null)
     {
     }
 
     public function register(Router $router): void
     {
+        // Phase 5.8.1: „Abrechnungen“ mit zwei Reitern – Auftragsübersicht (Standard) und Belege – je mit eigener Adresse.
         $router->add('GET', '/billings', fn (): Response => $this->view->render('billings/index', [
-            'canWrite' => Session::can('billing.write'),
+            'canWrite' => Session::can('billing.write'), 'tab' => 'orders',
+        ]));
+        $router->add('GET', '/billings/documents', fn (): Response => $this->view->render('billings/index', [
+            'canWrite' => Session::can('billing.write'), 'tab' => 'documents',
         ]));
         $router->add('GET', '/billings/{id}', fn (Request $request, array $parameters): Response => $this->view->render('billings/show', [
             'billingId' => $parameters['id'],
         ]));
         // Feste Pfade vor /{id} registrieren.
         // Globaler Einstieg „Abrechnung vorbereiten“: Auftrag wählen (Nummer, Bezeichnung, Kunde, Objekt).
+        if ($this->overview !== null) {
+            $overview = $this->overview;
+            $router->add('GET', '/api/billings/overview', fn (Request $request): Response => Response::json(['data' => $overview->orders($request->query, $this->actor())]));
+            $router->add('GET', '/api/billings/overview/{orderId}', fn (Request $request, array $parameters): Response => Response::json(['data' => $overview->orderDetail($parameters['orderId'], $this->actor())]));
+        }
         $router->add('GET', '/api/billings/orders', fn (Request $request): Response => Response::json(['data' => $this->service->orderChoices((string) ($request->query['q'] ?? ''), $this->actor())]));
         $router->add('GET', '/api/billings/reference-data', fn (): Response => Response::json(['data' => $this->service->referenceData($this->actor())]));
         $router->add('GET', '/api/billings/order/{orderId}', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->service->orderOverview($parameters['orderId'], $this->actor())]));

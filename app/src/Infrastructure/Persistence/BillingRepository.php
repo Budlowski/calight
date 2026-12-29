@@ -12,7 +12,18 @@ use PDO;
 final readonly class BillingRepository
 {
     public const LIST_SORTS = ['updated' => 'desc', 'number' => 'desc', 'date' => 'desc', 'customer' => 'asc', 'order' => 'desc', 'amount' => 'desc'];
-    public const LIST_FILTERS = ['status', 'kind', 'order', 'customer', 'issue', 'correction'];
+    public const LIST_FILTERS = ['status', 'kind', 'order', 'customer', 'issue', 'correction', 'from', 'to', 'source', 'period'];
+
+    /**
+     * Belegdatum (Phase 5.8.1) für Zeitraumfilter und Periodensummen: erfasste Rechnungen und Korrekturen mit ihrem
+     * Rechnungsdatum (Ausbuchungen: Buchungstag), vorbereitete Abrechnungen mit dem Vorbereitungstag, verworfene mit
+     * dem Verwerfungstag, Entwürfe mit dem Anlagetag. Eine Korrektur zählt in ihrem eigenen Zeitraum, nie rückwirkend.
+     */
+    public const DOCUMENT_DATE = "(CASE b.status WHEN 'booked' THEN COALESCE(b.external_date, substr(b.booked_at, 1, 10))
+        WHEN 'prepared' THEN substr(b.prepared_at, 1, 10) WHEN 'discarded' THEN substr(b.discarded_at, 1, 10) ELSE substr(b.created_at, 1, 10) END)";
+
+    /** Eigene Rechnung bzw. eigener Korrekturbeleg aus Calight (Phase 5.7.3). */
+    private const OWN_INVOICE = 'EXISTS (SELECT 1 FROM billing_invoices bi WHERE bi.billing_id = b.id)';
     public const KINDS = ['invoice', 'partial', 'progress', 'final', 'replacement', 'client_credit', 'credit', 'cancellation', 'write_off'];
 
     /** Wirksam storniert: gebuchtes Storno, das nicht selbst storniert ist (Phase 5.3). */
@@ -46,7 +57,8 @@ final readonly class BillingRepository
         COALESCE((SELECT group_concat(CASE a.direction WHEN 'reverse' THEN '-' || a.amount ELSE a.amount END, '|') FROM billing_allocations a WHERE a.billing_id = b.id), '')
             || '|' || COALESCE((SELECT group_concat(printf('%.2f', CASE a.direction WHEN 'reverse' THEN -1 ELSE 1 END * (CAST(a.amount AS REAL) + CAST(a.discount_amount AS REAL))), '|')
                 FROM billing_position_allocations a WHERE a.billing_id = b.id), '') AS allocation_amounts,
-        CASE WHEN " . self::CANCELLED . " THEN 1 ELSE 0 END AS is_cancelled";
+        CASE WHEN " . self::CANCELLED . " THEN 1 ELSE 0 END AS is_cancelled,
+        CASE WHEN " . self::OWN_INVOICE . " THEN 1 ELSE 0 END AS own_invoice";
     private const FROM = 'billings b JOIN customers c ON c.id = b.customer_id LEFT JOIN orders o ON o.id = b.order_id LEFT JOIN projects p ON p.id = o.project_id
         LEFT JOIN billings rb ON rb.id = b.related_billing_id';
 
@@ -56,6 +68,58 @@ final readonly class BillingRepository
 
     /** @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string} */
     public function page(ListQuery $query): array
+    {
+        return $this->filtered($query)->fetch(self::SELECT, self::FROM, [
+            'updated' => 'b.updated_at',
+            // Leere Werte (Entwürfe ohne Nummer, Belege ohne Rechnung) ordnet der Paginator ans Ende.
+            'number' => 'b.billing_number COLLATE NOCASE',
+            'date' => 'b.external_date',
+            'customer' => self::CUSTOMER_NAME . ' COLLATE NOCASE',
+            'order' => 'o.order_number COLLATE NOCASE',
+            'amount' => "CAST(COALESCE(b.external_net_total, b.prepared_net_total, (SELECT SUM(CAST(l.line_total AS REAL)) FROM billing_lines l WHERE l.billing_id = b.id)) AS REAL)",
+        ], 'b.id', $query);
+    }
+
+    /**
+     * Summenbasis der gefilterten Belegliste (Phase 5.8.1): alle Treffer, nicht nur die Seite – mit den Feldern,
+     * die BillingCalculator::effect() benötigt.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function totalsBasis(ListQuery $query): array
+    {
+        return $this->filtered($query)->all("b.id, b.kind, b.status, b.final_mode, b.related_billing_id, b.external_net_total, b.prepared_net_total,
+            (SELECT group_concat(l.line_total, '|') FROM billing_lines l WHERE l.billing_id = b.id AND l.line_kind = 'progress_deduction') AS deduction_totals",
+            self::FROM);
+    }
+
+    /**
+     * Belegketten für das Vorzeichen von Korrekturen (BillingCalculator::sign): die genannten Belege und ihre Ursprünge.
+     *
+     * @param list<string> $ids
+     * @return array<string,array<string,mixed>>
+     */
+    public function chainRows(array $ids): array
+    {
+        $result = [];
+        $pending = array_values(array_unique(array_filter($ids)));
+        for ($depth = 0; $pending !== [] && $depth < 21; $depth++) {
+            $placeholders = implode(',', array_fill(0, count($pending), '?'));
+            $statement = $this->pdo->prepare("SELECT id, kind, related_billing_id FROM billings WHERE id IN ({$placeholders})");
+            $statement->execute($pending);
+            $next = [];
+            foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $result[(string) $row['id']] = $row;
+                if ($row['related_billing_id'] !== null && !isset($result[(string) $row['related_billing_id']])) {
+                    $next[] = (string) $row['related_billing_id'];
+                }
+            }
+            $pending = array_values(array_unique($next));
+        }
+        return $result;
+    }
+
+    private function filtered(ListQuery $query): Paginator
     {
         $page = (new Paginator($this->pdo))->search($query, ['b.billing_number', 'b.external_number', 'b.title', self::CUSTOMER_NAME, 'c.customer_number',
             'o.order_number', 'o.title', 'p.name', 'p.project_number']);
@@ -81,7 +145,8 @@ final readonly class BillingRepository
         if ($issue === 'difference') {
             $page->where("b.status = 'booked' AND b.prepared_net_total IS NOT NULL AND CAST(b.prepared_net_total AS TEXT) <> CAST(b.external_net_total AS TEXT)");
         } elseif ($issue === 'nofile') {
-            $page->where("b.status = 'booked' AND NOT EXISTS (SELECT 1 FROM billing_files f WHERE f.billing_id = b.id AND f.kind = 'external_invoice' AND f.status = 'current')");
+            // Eigene Rechnungen haben ihr archiviertes Original; Ausbuchungen sind keine Rechnungen.
+            $page->where("b.status = 'booked' AND b.kind <> 'write_off' AND NOT " . self::OWN_INVOICE . " AND NOT EXISTS (SELECT 1 FROM billing_files f WHERE f.billing_id = b.id AND f.kind = 'external_invoice' AND f.status = 'current')");
         } elseif ($issue === 'unassigned') {
             // Ohne oder mit nur teilweiser Leistungszuordnung (gleiche Regel wie BillingCalculator::assignment()).
             $page->where("b.status = 'booked' AND b.kind IN ('invoice', 'partial', 'final', 'replacement', 'client_credit') AND NOT " . self::CANCELLED
@@ -104,16 +169,20 @@ final readonly class BillingRepository
         } elseif ($correction === 'write_off') {
             $page->where("b.kind = 'write_off'");
         }
-        $amount = "CAST(COALESCE(b.external_net_total, b.prepared_net_total, (SELECT SUM(CAST(l.line_total AS REAL)) FROM billing_lines l WHERE l.billing_id = b.id)) AS REAL)";
-        return $page->fetch(self::SELECT, self::FROM, [
-            'updated' => 'b.updated_at',
-            // Leere Werte (Entwürfe ohne Nummer, Belege ohne Rechnung) ordnet der Paginator ans Ende.
-            'number' => 'b.billing_number COLLATE NOCASE',
-            'date' => 'b.external_date',
-            'customer' => self::CUSTOMER_NAME . ' COLLATE NOCASE',
-            'order' => 'o.order_number COLLATE NOCASE',
-            'amount' => $amount,
-        ], 'b.id', $query);
+        // Zeitraum (Phase 5.8.1) nach Belegdatum; ungültige Datumswerte werden ignoriert.
+        foreach (['from' => '>=', 'to' => '<='] as $name => $operator) {
+            $date = (string) $query->filter($name);
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1) {
+                $page->where(self::DOCUMENT_DATE . " {$operator} :b_{$name}", ["b_{$name}" => $date]);
+            }
+        }
+        // Eigene Rechnungen (aus Calight erstellt) bzw. extern erstellte und nacherfasste Belege.
+        if ($query->filter('source') === 'own') {
+            $page->where(self::OWN_INVOICE);
+        } elseif ($query->filter('source') === 'external') {
+            $page->where("b.status = 'booked' AND b.kind <> 'write_off' AND NOT " . self::OWN_INVOICE);
+        }
+        return $page;
     }
 
     /** @return array<string,mixed>|null */
@@ -253,7 +322,7 @@ final readonly class BillingRepository
     /** Vertragswerte und Prüfstand eines Auftrags. @return array<string,mixed>|null */
     public function orderState(string $orderId): ?array
     {
-        $statement = $this->pdo->prepare("SELECT o.id, o.order_number, o.title, o.description, o.order_type, o.status, o.customer_id, o.project_id, o.created_at,
+        $statement = $this->pdo->prepare("SELECT o.id, o.order_number, o.title, o.description, o.order_type, o.status, o.customer_id, o.project_id, o.created_at, o.updated_at,
             p.name AS project_name, p.project_number, c.customer_number, (SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id) AS customer_name,
             o.original_net_total, o.billing_closed_at, o.billing_closure_kind, o.billing_recipient_customer_id, o.billing_recipient_address_key,
             o.billing_review_required, o.billing_reviewed_at, o.billing_reviewed_by_user_id, u.display_name AS billing_reviewed_by_name,

@@ -123,9 +123,93 @@ final readonly class BillingService
     public function page(array $parameters, array $actor): array
     {
         $this->requireRead($actor);
-        $page = $this->billings->page(ListQuery::fromArray($parameters, BillingRepository::LIST_SORTS, 'updated', BillingRepository::LIST_FILTERS));
+        // Zeitraumvorgaben (Phase 5.8.1) bezogen auf heute; „Benutzerdefiniert“ und ohne Vorgabe gelten von/bis.
+        $range = self::periodRange((string) ($parameters['period'] ?? ''), new DateTimeImmutable('today'));
+        if ($range !== null) {
+            [$parameters['from'], $parameters['to']] = $range;
+        }
+        $query = ListQuery::fromArray($parameters, BillingRepository::LIST_SORTS, 'updated', BillingRepository::LIST_FILTERS);
+        $page = $this->billings->page($query);
         $page['items'] = array_map($this->listItem(...), $page['items']);
+        $page['totals'] = $this->documentTotals($query);
         return $page;
+    }
+
+    /**
+     * Zeitraumvorgabe der Belegliste: aktueller Monat, letzter Monat, aktuelles Quartal, aktuelles Jahr, Vorjahr.
+     *
+     * @return array{0:string,1:string}|null
+     */
+    public static function periodRange(string $period, DateTimeImmutable $today): ?array
+    {
+        $year = (int) $today->format('Y');
+        $month = (int) $today->format('n');
+        $range = static function (int $year, int $month, int $months): array {
+            $start = (new DateTimeImmutable('today'))->setDate($year, $month, 1);
+            return [$start->format('Y-m-d'), $start->modify('+' . $months . ' months')->modify('-1 day')->format('Y-m-d')];
+        };
+        return match ($period) {
+            'month' => $range($year, $month, 1),
+            'last_month' => $month === 1 ? $range($year - 1, 12, 1) : $range($year, $month - 1, 1),
+            'quarter' => $range($year, intdiv($month - 1, 3) * 3 + 1, 3),
+            'year' => $range($year, 1, 12),
+            'last_year' => $range($year - 1, 1, 12),
+            default => null,
+        };
+    }
+
+    /**
+     * Summen der gefilterten Belegliste (Phase 5.8.1, über alle Seiten): Belegbewegungen nach Belegdatum, nicht der
+     * aktuelle Abrechnungsstand eines Auftrags. Rechnungen (Grundarten) und Korrekturen/Stornos mit ihrer Erlöswirkung
+     * (BillingCalculator::effect – Vorzeichen aus der Belegkette, Gesamtschlussrechnung ohne verrechnete Abschläge),
+     * daraus die resultierende Nettosumme. Vorbereitete Abrechnungen getrennt (noch kein Erlös); Entwürfe,
+     * verworfene Abrechnungen und Ausbuchungen bewegen keinen Erlös. Kein Zahlungsstand.
+     *
+     * @return array<string,mixed>
+     */
+    private function documentTotals(ListQuery $query): array
+    {
+        $rows = $this->billings->totalsBasis($query);
+        $byId = $this->billings->chainRows(array_map(static fn (array $row): string => (string) $row['related_billing_id'], $rows));
+        foreach ($rows as $row) {
+            $byId[(string) $row['id']] = $row;
+        }
+        $zero = BigDecimal::zero();
+        $sums = ['invoices' => $zero, 'corrections' => $zero, 'prepared' => $zero];
+        $counts = ['documents' => count($rows), 'invoices' => 0, 'corrections' => 0, 'prepared' => 0, 'drafts' => 0, 'writeOffs' => 0, 'discarded' => 0, 'unknown' => 0];
+        foreach ($rows as $row) {
+            $status = (string) $row['status'];
+            if ($status === 'prepared') {
+                $counts['prepared']++;
+                $sums['prepared'] = $sums['prepared']->plus((string) $row['prepared_net_total']);
+                continue;
+            }
+            if ($status !== 'booked') {
+                $counts[$status === 'draft' ? 'drafts' : 'discarded']++;
+                continue;
+            }
+            if ($row['kind'] === 'write_off') {
+                $counts['writeOffs']++;
+                continue;
+            }
+            $lines = array_map(static fn (string $total): array => ['line_kind' => 'progress_deduction', 'line_total' => $total],
+                array_values(array_filter(explode('|', (string) ($row['deduction_totals'] ?? '')), static fn (string $value): bool => $value !== '')));
+            $effect = BillingCalculator::effect($row, $byId, $lines);
+            if ($effect === null) {
+                $counts['unknown']++;
+                continue;
+            }
+            $key = in_array($row['kind'], BillingCalculator::CORRECTION_KINDS, true) ? 'corrections' : 'invoices';
+            $counts[$key]++;
+            $sums[$key] = $sums[$key]->plus($effect);
+        }
+        return [
+            'invoicesNet' => Decimal::money($sums['invoices']),
+            'correctionsNet' => Decimal::money($sums['corrections']),
+            'resultNet' => Decimal::money($sums['invoices']->plus($sums['corrections'])),
+            'preparedNet' => Decimal::money($sums['prepared']),
+            'counts' => $counts,
+        ];
     }
 
     /** @param array<string,mixed> $actor @return array<string,mixed> */
@@ -140,6 +224,12 @@ final readonly class BillingService
             'statuses' => self::STATUS_LABELS,
             'moduleEnabled' => $this->modules->isEnabled('billing'),
             'canWrite' => $this->canWrite($actor),
+            // Phase 5.8.1: Auswahl für Kunden- und Auftragsfilter (nur Kunden bzw. Aufträge mit Aufträgen bzw. Belegen).
+            'customers' => array_map(static fn (array $row): array => ['id' => (string) $row['id'], 'name' => (string) $row['name'], 'number' => $row['customer_number']],
+                $this->pdo->query("SELECT c.id, c.customer_number, (SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id) AS name FROM customers c
+                    WHERE EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id) OR EXISTS (SELECT 1 FROM billings b WHERE b.customer_id = c.id) ORDER BY name COLLATE NOCASE")->fetchAll(PDO::FETCH_ASSOC)),
+            'orders' => array_map(static fn (array $row): array => ['id' => (string) $row['id'], 'number' => (string) $row['order_number'], 'title' => (string) $row['title']],
+                $this->pdo->query('SELECT o.id, o.order_number, o.title FROM orders o WHERE EXISTS (SELECT 1 FROM billings b WHERE b.order_id = o.id) ORDER BY o.order_number DESC')->fetchAll(PDO::FETCH_ASSOC)),
         ];
     }
 
@@ -325,8 +415,9 @@ final readonly class BillingService
     {
         $this->requireRead($actor);
         $order = $this->billings->orderState($orderId) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
-        $rows = $this->billings->forOrder($orderId);
-        $summary = $this->summary($order, $rows);
+        $base = $this->figureBase($order, $actor);
+        $rows = $base['rows'];
+        $summary = $base['summary'];
         $writable = $this->canWrite($actor) && $this->modules->isEnabled('billing');
         $closed = $order['billing_closed_at'] !== null;
         $reviewPending = (int) $order['billing_review_required'] === 1 && $order['billing_reviewed_at'] === null;
@@ -338,13 +429,13 @@ final readonly class BillingService
         } catch (OrderValidationException) {
             $effectiveRecipient = null;
         }
-        $reportOverview = $this->reportOverview($order, $actor);
-        $positionBilling = $this->positions !== null && $order['order_type'] === 'offer' ? $this->positions->summary($orderId, $actor) + ['legacyInvoices' => $this->legacyInvoices($orderId)] : null;
+        $reportOverview = $base['reports'];
+        $positionBilling = $base['positions'] !== null ? $base['positions'] + ['legacyInvoices' => $this->legacyInvoices($orderId)] : null;
         return [
             'orderId' => $orderId,
             'orderType' => $order['order_type'],
             // Phase 5.5.3: einzige Berechnung der Erlösprognose (Auftragsseite und Abrechnungsreiter).
-            'forecast' => self::forecast($positionBilling['progress'] ?? null, $reportOverview, $summary),
+            'forecast' => $base['forecast'],
             // Kompakter Auftragskontext für die Dialoge „Abrechnung vorbereiten“ und „Bestehende Rechnung erfassen“.
             'order' => [
                 'id' => $orderId, 'number' => $order['order_number'], 'title' => (string) $order['title'],
@@ -409,16 +500,88 @@ final readonly class BillingService
     public function closureFacts(string $orderId, array $actor): array
     {
         $order = $this->billings->orderState($orderId) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
+        return self::factsFrom($order, $this->figureBase($order, $actor), $this->modules->isEnabled('billing'));
+    }
+
+    /**
+     * Kaufmännische Kennzahlen eines Auftrags (Phase 5.8.1) für die globale Abrechnungsübersicht: exakt dieselben
+     * Berechnungen wie der Reiter „Abrechnung“ (orderOverview) und die Abschlussprüfung (closureFacts) – eine
+     * Berechnung je Auftrag, keine eigene Logik. Mit Leserecht auf Abrechnungen.
+     *
+     * Jetzt abrechenbar = verfügbare Aufmaßleistung (Angebotsauftrag) + verfügbare Rapportleistung; Entwürfe
+     * reservieren nichts, Vorbereitetes ist reserviert und nie zugleich abrechenbar. Niemals Prognose − Abgerechnet −
+     * Vorbereitet. Prognose null, wenn keine Leistungsprognose besteht (z. B. Regieauftrag): kein erfundener Wert.
+     *
+     * @param array<string,mixed> $order Zeile aus BillingRepository::orderState()
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function orderFigures(array $order, array $actor): array
+    {
+        $this->requireRead($actor);
+        $base = $this->figureBase($order, $actor);
+        $summary = $base['summary'];
+        $measurements = $base['positions'] !== null ? Decimal::money(BigDecimal::of((string) ($base['positions']['availableValue'] ?? '0'))) : null;
+        $reports = ($base['reports']['reports'] ?? []) !== [] ? Decimal::money(BigDecimal::of((string) ($base['reports']['totals']['availableAmount'] ?? '0'))) : null;
+        $billable = BigDecimal::of($measurements ?? '0')->plus($reports ?? '0');
+        $drafts = count(array_filter($base['rows'], static fn (array $row): bool => $row['status'] === 'draft'));
+        $lastChange = (string) $order['updated_at'];
+        foreach ($base['rows'] as $row) {
+            $lastChange = max($lastChange, (string) $row['updated_at']);
+        }
+        return [
+            'forecast' => $base['forecast']['total'] ?? null,
+            'invoiced' => Decimal::money(BigDecimal::of((string) $summary['invoicedNetTotal'])),
+            'invoicedComplete' => (bool) ($summary['invoicedComplete'] ?? true),
+            'prepared' => Decimal::money(BigDecimal::of((string) $summary['preparedNetTotal'])),
+            'billable' => Decimal::money($billable),
+            'billableMeasurements' => $measurements,
+            'billableReports' => $reports,
+            'openProgress' => Decimal::money(BigDecimal::of((string) ($summary['openProgressNetTotal'] ?? '0'))),
+            'unassigned' => Decimal::money(BigDecimal::of((string) $summary['unassignedNetTotal'])),
+            'counts' => [
+                'invoices' => (int) ($summary['counts']['invoices'] ?? $summary['counts']['booked'] ?? 0),
+                'prepared' => (int) ($summary['counts']['prepared'] ?? 0),
+                'drafts' => $drafts,
+            ],
+            'lastChange' => $lastChange,
+            'facts' => self::factsFrom($order, $base, $this->modules->isEnabled('billing')),
+        ];
+    }
+
+    /**
+     * Gemeinsame Berechnungsgrundlage je Auftrag: Belege, Kennzahlen (BillingCalculator), Aufmaßabrechnung,
+     * Rapportabrechnung und Erlösprognose – genau einmal berechnet.
+     *
+     * @param array<string,mixed> $order @param array<string,mixed> $actor
+     * @return array{rows:list<array<string,mixed>>,summary:array<string,mixed>,positions:?array<string,mixed>,reports:array<string,mixed>,forecast:?array<string,string>}
+     */
+    private function figureBase(array $order, array $actor): array
+    {
+        $orderId = (string) $order['id'];
         $rows = $this->billings->forOrder($orderId);
         $summary = $this->summary($order, $rows);
         $positions = $this->positions !== null && $order['order_type'] === 'offer' ? $this->positions->summary($orderId, $actor) : null;
-        $measurements = array_values(array_filter($positions['measurements'] ?? [], static fn (array $entry): bool => BigDecimal::of((string) $entry['availableValue'])->isPositive()));
         $reports = $this->reportOverview($order, $actor);
+        return ['rows' => $rows, 'summary' => $summary, 'positions' => $positions, 'reports' => $reports,
+            'forecast' => self::forecast($positions['progress'] ?? null, $reports, $summary)];
+    }
+
+    /**
+     * @param array<string,mixed> $order @param array<string,mixed> $base
+     * @return array{moduleEnabled:bool,reviewPending:bool,overbilledCount:int,measurementCount:int,measurementAvailable:string,
+     *     reportCount:int,reportAvailable:string,unassignedCount:int,unclassifiedCount:int,missingFileCount:int,openProgress:?string}
+     */
+    private static function factsFrom(array $order, array $base, bool $moduleEnabled): array
+    {
+        [$rows, $summary, $positions, $reports] = [$base['rows'], $base['summary'], $base['positions'], $base['reports']];
+        $measurements = array_values(array_filter($positions['measurements'] ?? [], static fn (array $entry): bool => BigDecimal::of((string) $entry['availableValue'])->isPositive()));
         $openReports = array_values(array_filter($reports['reports'] ?? [], static fn (array $report): bool => !$report['superseded'] && BigDecimal::of((string) ($report['availableAmount'] ?? '0'))->isPositive()));
-        $missingFiles = count(array_filter($rows, static fn (array $row): bool => $row['status'] === 'booked' && $row['kind'] !== 'write_off' && (int) ($row['file_count'] ?? 0) === 0));
+        $missingFiles = count(array_filter($rows, static fn (array $row): bool => $row['status'] === 'booked' && $row['kind'] !== 'write_off' && (int) ($row['file_count'] ?? 0) === 0
+            && (int) ($row['own_invoice'] ?? 0) === 0));
         $openProgress = BigDecimal::of((string) ($summary['openProgressNetTotal'] ?? '0'));
         return [
-            'moduleEnabled' => $this->modules->isEnabled('billing'),
+            'moduleEnabled' => $moduleEnabled,
             'reviewPending' => (int) $order['billing_review_required'] === 1 && $order['billing_reviewed_at'] === null,
             'overbilledCount' => (int) ($positions['overbilledCount'] ?? 0),
             'measurementCount' => count($measurements),
@@ -4458,7 +4621,9 @@ final readonly class BillingService
             'lineCount' => $lineCount,
             'difference' => BillingCalculator::difference($row['prepared_net_total'], $row['external_net_total']),
             'hasDifference' => $row['status'] === 'booked' && BillingCalculator::differs($row),
-            'hasFile' => (int) ($row['file_count'] ?? 0) > 0,
+            // Eigene Rechnungen (Phase 5.7.3) haben ihr archiviertes Original statt eines hochgeladenen PDFs.
+            'hasFile' => (int) ($row['file_count'] ?? 0) > 0 || (int) ($row['own_invoice'] ?? 0) === 1,
+            'ownInvoice' => (int) ($row['own_invoice'] ?? 0) === 1,
             // Leistungszuordnung (Phase 5.3.1): eine Auswertung für Liste, Karten, Filter, Auftrag und Detail.
             'assignment' => $assignment,
             'unassigned' => in_array($assignment['key'], ['none', 'partial'], true),
@@ -4473,6 +4638,8 @@ final readonly class BillingService
             'relatedLabel' => isset($row['related_kind']) ? (self::KIND_LABELS[$row['related_kind']] ?? null) . ' ' . ($row['related_external_number'] ?? $row['related_number']) : null,
             'issuer' => (string) $row['external_issuer'] !== '' ? 'customer' : 'own',
             'isCorrection' => in_array($row['kind'], BillingCalculator::CORRECTION_KINDS, true),
+            // Phase 5.8.1: Vorzeichen der Erlöswirkung für die Anzeige (Korrektur mindert, Storno eines Stornos stellt wieder her).
+            'negative' => in_array($row['kind'], BillingCalculator::CORRECTION_KINDS, true) && !in_array($row['related_kind'] ?? null, BillingCalculator::CORRECTION_KINDS, true),
             'correctionCount' => (int) ($row['correction_count'] ?? 0),
             'cancellationCount' => (int) ($row['cancellation_count'] ?? 0),
             'followCount' => (int) ($row['follow_count'] ?? 0),
