@@ -593,6 +593,20 @@ final class PdfLayoutTest extends TestCase
         }
     }
 
+    /** Phase 5.7.4: In allen Musterdokumenten stehen Auftrags- und Objektnummern ohne angehängte Bezeichnung. */
+    public function testSampleDocumentsShowNumbersWithoutTitles(): void
+    {
+        foreach (array_keys(PdfSampleDocument::KINDS) as $kind) {
+            if (str_starts_with($kind, 'offer')) {
+                continue;
+            }
+            foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+                $texts = $this->texts(PdfSampleDocument::render(self::COMPANY, $template, ['kind' => $kind]));
+                $this->assertTrue(preg_match('/(AU[-0-9]+|OBJ-0042) ' . preg_quote(\App\Infrastructure\Pdf\SimplePdf::encode('·'), '/') . '/', $texts) !== 1, $kind . ' ' . $template . ': Nummer ohne Bezeichnung.');
+            }
+        }
+    }
+
     /** Nur die gesetzten Texte (Tj), nicht eingebettete Schrift- oder Bilddaten. */
     private function texts(string $pdf): string
     {
