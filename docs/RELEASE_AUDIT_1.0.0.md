@@ -17,9 +17,9 @@ Ziel ist die erste stabile Version 1.0.0 als **getrennte, leere Produktivinstall
 
 ---
 
-## Umsetzungsstand Phase 5.9.4 (implementiert, Testlauf auf OMV ausstehend, Stand 29.12.2026)
+## Umsetzungsstand Phase 5.9.4 (auf OMV geprüft, Stand 29.12.2026)
 
-Lokal nur Syntaxprüfung; die PHP-Tests wurden nicht ausgeführt und sind auf OMV zu bestätigen.
+Auf OMV bestätigt: 541 Tests ohne Fehler, `db:verify` ohne Fehler, Warnungen oder Hinweise, `documents:verify` mit 17 von 17 bestätigten Dokumenten. Offen bleiben DATA-008 und SEC-002 (siehe Maßnahmenliste).
 
 - **PDF-001 erledigt (implementiert):** `FinalizationArchive` erzeugt die Originale beim Festschreiben in derselben Transaktion. Das gilt für das Abschließen des Aufmaßes (Nachweis, mit `commercial.read` zusätzlich bewertet), für das Einreichen und Bestätigen eines Rapports (auch mit Nachweis) und für das Vorbereiten einer Abrechnung (Leistungsaufstellung, beide Varianten). Schlägt die PDF-Erzeugung oder das Schreiben fehl (Plattenplatz, Rechte), wird der Vorgang zurückgerollt, bereits geschriebene Dateien werden entfernt und eine verständliche Meldung wird ausgegeben. Bereits archivierte Originale werden nie ersetzt.
 - **Altbestand:** Vor 5.9.4 festgeschriebene Vorgänge haben kein Original. Es wird beim ersten Abruf erzeugt und sichtbar mit „NACHERZEUGT“ gekennzeichnet, also nicht stillschweigend als Original ausgegeben. `db:verify` führt diese Vorgänge als Hinweis auf. Es gibt keine neue Migration.
@@ -587,11 +587,11 @@ Es wurde **keine ausnutzbare Lücke** gefunden. Die Punkte betreffen die Produkt
 
 | ID | Befund | Prio | Aufw. | Status |
 |---|---|---|---|---|
-| BAK-001 | Gesamtsicherung und Wiederherstellung fehlen (siehe P0) | P0 | M | bestätigt |
+| BAK-001 | Gesamtsicherung und Wiederherstellung fehlen (siehe P0) | P0 | M | umgesetzt in 5.9.5a (`backup:create/list/verify/restore`, [backup.md](backup.md)); OMV-Test und Wiederherstellungsprobe ausstehend |
 | BAK-002 | Keine Sicherung vor `migrate`, Rückweg nur für die Kontaktmigration beschrieben | P1 | S | bestätigt |
 | BAK-003 | README-Update-Abschnitte phasenbezogen (4.1/4.2) | P2 | S | bestätigt |
 | BAK-004 | `documents:verify` und `db:verify` als Teil von Sicherungs- und Wiederherstellungsprüfung | P2 | XS | Vorschlag |
-| BAK-005 | Schlüsseldatei der Zugangsdaten nicht als eigener Sicherungsbestandteil beschrieben | P1 | XS | Annahme |
+| BAK-005 | Schlüsseldatei der Zugangsdaten nicht als eigener Sicherungsbestandteil beschrieben | P1 | XS | beschrieben in [backup.md](backup.md) Abschnitt 7; Wiederherstellung prüft den Fingerabdruck |
 
 ---
 
@@ -808,3 +808,40 @@ FUNC-005, FUNC-010 (Kontakt zwischen CardDAV-Büchern verschieben), FUNC-018 (XS
 | `offer-schema-v1.json` | Veraltet (siehe AGENTS) | Aktualisieren oder entfernen |
 | Etwa 129 CSS-Klassen ohne direkten Treffer | Teilweise dynamisch zusammengesetzt (z. B. `dash-bar-h*`, `toast-*`, `work-status-*`) | Einzeln prüfen, bevor etwas gelöscht wird |
 | Kompatibilitätszweige in `ContactMigrationService`, `BillingService`, `InvoiceService`, `DocumentSettingsService::OBSOLETE`, `OrderWorkRules` und beim alten gesperrten Preis im Angebot | Werden für unveränderliche Altdaten weiterhin benötigt | Belassen; erst nach dem Datenstand von 1.0.0 neu bewerten |
+
+## 18. Umsetzungsstand 5.9.5a – Gesamtsicherung und Wiederherstellung (BAK-001)
+
+**Status:** implementiert (Stand 29.12.2026). Lokal geprüft: PHP-Syntax und das SQLite-Sperrverfahren (`VACUUM INTO` über eine zweite Verbindung, während die erste `BEGIN IMMEDIATE` hält). Ausstehend auf OMV: PHP-Tests (`BackupTest`) und die Wiederherstellungsprobe nach [backup.md](backup.md) Abschnitt 9.
+
+- **Bestandsaufnahme:**
+  - Persistente Daten sind die SQLite-Datenbank (inkl. Logo, Einstellungen, Nummernkreise, verschlüsselte Zugangsdaten), `documents/`, `offers/` und `templates/` (ungenutzt).
+  - Schlüsseldatei und Compose-Konfiguration liegen bewusst außerhalb und werden getrennt gesichert.
+  - Migrationen laufen nur über `migrate`.
+- **Befehle:** `backup:create [--keep] [--reason]`, `backup:list`, `backup:verify`, `backup:restore [--allow-missing-key]`; Exitcodes 0–5.
+- **Konsistenz:**
+  - Dateien werden zuerst ohne Sperre kopiert.
+  - Danach kurze Schreibsperre für `VACUUM INTO` und den Abgleich der Dateien.
+  - Erst nach bestandener Prüfung wird das Arbeitsverzeichnis `.partial-…` umbenannt.
+  - Eine Dateisperre verhindert parallele Läufe; eine rekursive Sicherung ist ausgeschlossen.
+- **Wiederherstellung:**
+  - nur in leere Installationen, nach vollständiger Prüfung;
+  - ältere Migrationsstände werden übernommen (danach `migrate`), neuere abgelehnt;
+  - fehlender oder falscher Schlüssel führt zum Abbruch (bewusst übergehbar mit `--allow-missing-key`), Ersatzschlüssel werden nie erzeugt;
+  - Übernahme über Arbeitsverzeichnisse, Freigabe zuletzt über die Datenbank, Rücknahme bei Fehlern;
+  - abschließend Integritätsprüfung und `db:verify`.
+- **Aufbewahrung:** nur mit `--keep`/`APP_BACKUP_KEEP`; ohne Konfiguration wird nie gelöscht.
+- **Gemeinsame Bausteine:** `BackupFiles`, auch von `SystemPurgeBackup` verwendet; dessen Verhalten ist unverändert.
+- **Vorbereitung BAK-002:** `FullBackup::create('vor-migration')`; die Anbindung an `migrate` folgt in 5.9.5c.
+
+**Nachtrag Objects-Umstellung (OMV-Lauf nach `0085`, 544 Tests, 10 Fehler), behoben:**
+- Die Kontaktübernahme läuft vor 0057 und damit vor 0085; sie verwendet wieder den historischen Tabellennamen `project_legacy_customers`.
+- `ObjectMigrationTest` führt die Kontaktübernahme aus.
+- Die Lesezuordnung `projectId` → `objectId` erhält die Reihenfolge der Schlüssel.
+- **Neu sichtbar, bereits vorher vorhanden:** `/api/daily-reports/reference-data` lieferte Monteuren vollständige Auftragszeilen mit Summen. Monteure erhalten dort jetzt nur Ausführungsangaben (SEC, aufgedeckt durch `PermissionMatrixTest`).
+
+**Verbleibende Risiken:**
+- Während der kurzen Schreibsperre können Speichervorgänge länger als 5 Sekunden warten, dann erscheint „database is locked“. Deshalb nachts sichern.
+- Die Wiederherstellung setzt eine noch nicht freigegebene Instanz voraus.
+- Gestaffelte Aufbewahrung (Wochen, Monate) und externe Kopie leistet OMV (rsync/Rsnapshot), nicht Calight.
+- Für die Schlüsseldatei ist der Betreiber verantwortlich.
+- Die Anwendungsversion steht erst mit OPS-004/005 (`APP_VERSION`) im Manifest.

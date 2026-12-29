@@ -22,7 +22,9 @@ Calight trennt strikt zwischen **Quellcode**, **interner Anwendungsdaten** und (
 │   ├── attachments/<JJJJ>/<MM>/<uuid>.<ext>        allgemeine Anhänge zu Kunde/Projekt/Angebot/Auftrag (Phase 3.4.2)
 │   └── expenses/<mitarbeiter>/<uuid>.<ext>         Belege zu Auslagen der Zeiterfassung (Phase 3.4.3)
 ├── templates/                   benutzerdefinierte Vorlagen   APP_TEMPLATES_PATH (derzeit ungenutzt)
-└── backups/                     Sicherungen der Datenbereinigung  APP_BACKUPS_PATH (siehe docs/system-purge.md)
+└── backups/                     Sicherungen                   APP_BACKUPS_PATH
+    ├── full/                    Gesamtsicherungen von `backup:create` (siehe docs/backup.md)
+    ├── calight-purge-…/         Sicherungen der Datenbereinigung (siehe docs/system-purge.md)
     └── database/                Datenbanksicherungen von `contacts:backup` (VACUUM INTO, 0600)
 ```
 
@@ -104,6 +106,10 @@ sudo chown -R 33:33 /srv/calight/backups && sudo chmod 700 /srv/calight/backups
 ```
 
 Danach Mount ergänzen, Container neu erstellen und mit `storage:check` sowie `ls -l` im Container prüfen, dass die Dateien sichtbar sind.
+
+## Gesamtsicherung
+
+Sicherung, Prüfung, Wiederherstellung, OMV-Zeitplan und Aufbewahrung: [backup.md](backup.md).
 
 ## Schlüssel für Zugangsdaten externer Anbindungen
 
