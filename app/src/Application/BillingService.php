@@ -531,6 +531,7 @@ final readonly class BillingService
         }
         return [
             'forecast' => $base['forecast']['total'] ?? null,
+            'forecastBasis' => $base['forecast']['basis'] ?? null,
             'invoiced' => Decimal::money(BigDecimal::of((string) $summary['invoicedNetTotal'])),
             'invoicedComplete' => (bool) ($summary['invoicedComplete'] ?? true),
             'prepared' => Decimal::money(BigDecimal::of((string) $summary['preparedNetTotal'])),
@@ -539,6 +540,12 @@ final readonly class BillingService
             'billableReports' => $reports,
             'openProgress' => Decimal::money(BigDecimal::of((string) ($summary['openProgressNetTotal'] ?? '0'))),
             'unassigned' => Decimal::money(BigDecimal::of((string) $summary['unassignedNetTotal'])),
+            // Detailzeile der Übersicht (5.8.1.1): Vertragswert, Nachträge, Restwert – dieselben Werte wie im Reiter.
+            'contract' => [
+                'current' => $summary['currentContractNetTotal'] ?? null,
+                'addenda' => $summary['acceptedAddendaNetTotal'] ?? '0.00',
+                'remaining' => $summary['remainingContractNetTotal'] ?? null,
+            ],
             'counts' => [
                 'invoices' => (int) ($summary['counts']['invoices'] ?? $summary['counts']['booked'] ?? 0),
                 'prepared' => (int) ($summary['counts']['prepared'] ?? 0),
@@ -563,8 +570,21 @@ final readonly class BillingService
         $summary = $this->summary($order, $rows);
         $positions = $this->positions !== null && $order['order_type'] === 'offer' ? $this->positions->summary($orderId, $actor) : null;
         $reports = $this->reportOverview($order, $actor);
+        // Phase 5.8.1.1: Regieaufträge haben keinen Vertragswert. Ihre vorläufige Erlösprognose ist der bisher bewertete,
+        // abrechnungsrelevante Leistungswert der Rapporte (gleiche Formel, Leistungsanteil 0) – keine Hochrechnung.
+        // Erfasste Rechnungsbeträge ohne Rapportzuordnung sind bekannter Erlös außerhalb der Rapporte und zählen mit;
+        // nach einer Zuordnung wandern sie in die Rapportleistung (keine Doppelzählung). Abschläge sind nie Teil davon.
+        // Ohne bewertete Rapporte und ohne solche Beträge fehlt die Grundlage: weiterhin keine Prognose („–“).
+        $progress = $positions['progress'] ?? null;
+        $basis = 'contract';
+        $unassigned = BigDecimal::of((string) $summary['unassignedNetTotal']);
+        if ($order['order_type'] === 'regie') {
+            $basis = 'reports';
+            $progress = ($reports['reports'] ?? []) !== [] || $unassigned->isPositive() ? ['forecastValue' => Decimal::money($unassigned)] : null;
+        }
+        $forecast = self::forecast($progress, $reports, $summary);
         return ['rows' => $rows, 'summary' => $summary, 'positions' => $positions, 'reports' => $reports,
-            'forecast' => self::forecast($positions['progress'] ?? null, $reports, $summary)];
+            'forecast' => $forecast !== null ? $forecast + ['basis' => $basis] : null];
     }
 
     /**
@@ -4623,7 +4643,7 @@ final readonly class BillingService
             'hasDifference' => $row['status'] === 'booked' && BillingCalculator::differs($row),
             // Eigene Rechnungen (Phase 5.7.3) haben ihr archiviertes Original statt eines hochgeladenen PDFs.
             'hasFile' => (int) ($row['file_count'] ?? 0) > 0 || (int) ($row['own_invoice'] ?? 0) === 1,
-            'ownInvoice' => (int) ($row['own_invoice'] ?? 0) === 1,
+            'isOwnInvoice' => (int) ($row['own_invoice'] ?? 0) === 1,
             // Leistungszuordnung (Phase 5.3.1): eine Auswertung für Liste, Karten, Filter, Auftrag und Detail.
             'assignment' => $assignment,
             'unassigned' => in_array($assignment['key'], ['none', 'partial'], true),
