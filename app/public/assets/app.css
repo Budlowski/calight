@@ -798,6 +798,7 @@ td { font-variant-numeric: tabular-nums; }
 /* Wiederverwendbarer Schrittkopf für klar gegliederte mehrstufige Formulare. */
 .step-section-heading,.offer-section-heading { display:flex; min-width:0; align-items:center; gap:var(--space-2); padding-bottom:var(--space-2); border-bottom:1px solid #e3e8eb; }
 .step-section-heading { flex-wrap:wrap; }
+.step-section-heading:last-child { padding-bottom:0; border-bottom:0; }
 .step-section-heading > div,.offer-section-heading > div { display:flex; min-width:0; flex-direction:column; }
 /* Aktionsleisten im Abschnittskopf stehen nebeneinander (die Regel oben gilt dem Titelblock). */
 .step-section-heading > .step-section-actions { flex-direction:row; flex-wrap:wrap; justify-content:flex-end; }
@@ -1858,6 +1859,11 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
     .tc-block > .tc-block-time b { display: none; }
 }
 .tc-block.is-short { padding-top: 0; padding-bottom: 0; }
+/* Kurze Blöcke (30–74 min): nur Zeitzeile und Titel samt Tätigkeit, Details im Tooltip. */
+.tc-block-sub { display: none; font-weight: 400; }
+.tc-block.is-compact .tc-block-sub, .tc-block.is-short .tc-block-sub { display: inline; }
+.tc-block.is-compact .tc-block-line { display: none; }
+.tc-block.is-compact { padding-top: 2px; padding-bottom: 2px; }
 .tc-axis-label { font-size: 9.5px; hyphens: auto; overflow-wrap: anywhere; }
 .time-period-label { padding: 2px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-weight: 700; font-size: 17px; }
 .time-period-label:hover { background: var(--surface-hover); }

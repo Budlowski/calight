@@ -88,11 +88,11 @@
     const { entry } = segment;
     const duration = segment.end - segment.start;
     const extras = entryExtras(entry);
-    return `<button type="button" class="tc-block tc-src-${esc(entry.sourceKind)}${duration < 30 ? " is-short" : ""}${duration >= 75 ? " is-tall" : ""}${duration >= 150 ? " is-xtall" : ""}${segment.continued ? " is-continued" : ""}${entry.reportDraft ? " is-draft" : ""}"
+    return `<button type="button" class="tc-block tc-src-${esc(entry.sourceKind)}${duration < 30 ? " is-short" : ""}${duration >= 30 && duration < 75 ? " is-compact" : ""}${duration >= 75 ? " is-tall" : ""}${duration >= 150 ? " is-xtall" : ""}${segment.continued ? " is-continued" : ""}${entry.reportDraft ? " is-draft" : ""}"
         data-tc-entry="${esc(entry.id)}" data-tc-date="${esc(date)}" data-tc-start="${segment.start}" data-tc-end="${segment.end}" data-tc-lane="${segment.lane}" data-tc-lanes="${segment.lanes}"
         title="${esc(entryDescription(entry, segment))}" aria-label="${esc(entryDescription(entry, segment))}">
       <span class="tc-block-time">${segment.continued ? "↳ " : ""}${esc(toTime(segment.start))}–${esc(segment.end >= 1440 ? "24:00" : toTime(segment.end))}<b>${hours(entry.netMinutes)}</b></span>
-      <span class="tc-block-title">${esc(entryTitle(entry))}</span>
+      <span class="tc-block-title">${esc(entryTitle(entry))}${entryActivity(entry) ? `<span class="tc-block-sub"> · ${esc(entryActivity(entry))}</span>` : ""}</span>
       ${entryContext(entry) ? `<span class="tc-block-line">${esc(entryContext(entry))}</span>` : ""}
       ${entryActivity(entry) ? `<span class="tc-block-line">${esc(entryActivity(entry))}</span>` : ""}
       <span class="tc-block-line tc-block-meta">${esc(SOURCE_SHORT[entry.sourceKind] || entry.sourceLabel)}${extras ? ` · ${esc(extras)}` : ""}</span>
