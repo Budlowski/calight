@@ -345,7 +345,7 @@ final class DashboardService
         $drafts = $this->billing->page(['status' => 'draft', 'sort' => 'updated', 'per_page' => '10'], $actor);
         $prepared = $this->billing->page(['status' => 'prepared', 'sort' => 'updated', 'per_page' => '10'], $actor);
         $rows = array_map(fn (array $billing): array => $this->row(
-            (string) $billing['kindLabel'], (string) ($billing['number'] ?? ''), (string) $billing['title'], (string) $billing['customerName'],
+            (string) $billing['kindLabel'], (string) (($billing['number'] ?? '') ?: 'Entwurf'), (string) $billing['title'], (string) $billing['customerName'],
             (string) ($billing['orderNumber'] ?? ''), (string) $billing['statusLabel'], 'status-billing-' . $billing['status'],
             $billing['status'] === 'prepared' ? ($billing['preparedAt'] ?? null) : $billing['updatedAt'], $billing['status'] === 'prepared' ? 'vorbereitet' : 'geändert',
             $billing['status'] === 'prepared' ? $billing['preparedNetTotal'] : $billing['draftNetTotal'], '/billings/' . rawurlencode((string) $billing['id']), (string) $billing['updatedAt'],
@@ -530,11 +530,11 @@ final class DashboardService
         }
         if ($orders !== null) {
             $kpis[] = ['label' => 'Laufende Aufträge', 'value' => $orders['open'] + $orders['inProgress'], 'money' => null, 'moneyLabel' => '',
-                'hint' => $orders['inProgress'] . ' in Bearbeitung · ' . $orders['open'] . ' offen', 'url' => '/orders?status=active', 'icon' => 'clipboard-list'];
+                'hint' => self::join([$orders['inProgress'] > 0 ? $orders['inProgress'] . ' in Bearbeitung' : '', $orders['open'] > 0 ? $orders['open'] . ' offen' : '']) ?: 'keine offenen Aufträge', 'url' => '/orders?status=active', 'icon' => 'clipboard-list'];
             if ($billing !== null) {
                 // Phase 5.8.2: kaufmännische Kennzahlen aus der Abrechnungsübersicht (gleiche Treffer wie die verlinkte Ansicht).
                 $kpis[] = ['label' => 'Abrechnung offen', 'value' => $billing['completedOpen']['orders'], 'money' => null, 'moneyLabel' => '',
-                    'hint' => $billing['closable']['orders'] > 0 ? 'davon ' . $billing['closable']['orders'] . ' abschließbar' : 'operativ abgeschlossen, kaufmännisch offen',
+                    'hint' => $billing['closable']['orders'] > 0 ? 'davon ' . $billing['closable']['orders'] . ' abschließbar' : 'abgeschlossen, nicht abgerechnet',
                     'url' => '/billings?state=completed_open', 'icon' => 'clipboard-check'];
                 $kpis[] = ['label' => 'Jetzt abrechenbar', 'value' => self::money($billing['billable']['net']), 'isMoney' => true, 'money' => null, 'moneyLabel' => '',
                     'hint' => $billing['billable']['orders'] > 0 ? self::count($billing['billable']['orders'], 'Auftrag', 'Aufträge') . ' · netto' : 'keine offenen Leistungen',

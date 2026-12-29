@@ -176,7 +176,7 @@ $attentionVisible = 5;
           </a></li>
           <?php endforeach; ?>
         </ol>
-        <p class="dash-week-empty"><?= $week['isCurrent'] ? 'Für diese Woche ist noch keine Arbeitszeit gebucht Einen Tag wählen, um Zeiten zu erfassen.' : 'In dieser Woche wurde keine Arbeitszeit gebucht.' ?></p>
+        <p class="dash-week-empty"><?= $week['isCurrent'] ? 'Für diese Woche ist noch keine Arbeitszeit gebucht. Einen Tag wählen, um Zeiten zu erfassen.' : 'In dieser Woche wurde keine Arbeitszeit gebucht.' ?></p>
         <?php else: ?>
         <ol class="dash-bars" aria-label="Arbeitszeit je Tag">
           <?php foreach ($week['days'] as $day): $height = (int) round($day['minutes'] / max(1, $week['maxMinutes']) * 100); ?>
