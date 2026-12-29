@@ -638,7 +638,7 @@ final class DashboardService
         $pendingApprovals = $this->features($actor)['timeApprovals'] ? $this->pendingTimeSubmissions() : 0;
         if ($pendingApprovals > 0) {
             $add(40, 'warning', 'user-check', self::count($pendingApprovals, 'Zeitraum wartet', 'Zeiträume warten') . ' auf Festschreibung',
-                'Von Mitarbeitern eingereichte Arbeitszeiten', '', '/time-tracking?view=approvals', 'Freigeben');
+                'Von Mitarbeitern eingereichte Arbeitszeiten', '', '/time-tracking?view=approvals', 'Festschreiben');
         }
         if ($billing !== null) {
             foreach ($this->billingAttention($billing) as $item) {

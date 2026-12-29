@@ -138,7 +138,8 @@ Zählt ein Skript die Überschrift hoch, gehört der Text in ein eigenes `<span>
 
 ## Formulare
 
-- Beschriftung über dem Feld (`label > .field-label`). Pflichtfelder sind mit „*“ markiert, optionale Felder mit „(optional)“, wo es Missverständnisse vermeidet.
+- Beschriftung über dem Feld (`label > .field-label`). Pflichtfelder sind mit „*“ markiert, optionale Felder mit „(optional)“, wo es Missverständnisse vermeidet. Den Stern setzt `calight.js` (`markRequired`) zentral an jede Beschriftung mit `required`-Feld, auch in später geöffneten Dialogen; vorhandene Sterne werden nicht verdoppelt, `data-no-required-marks` schaltet das je Formular ab.
+- **Gleichzeitige Bearbeitung:** Bearbeitungsdialoge senden den beim Öffnen gelesenen Stand mit (Stammdaten: `expectedUpdatedAt`, Belege: `version`). Hat inzwischen jemand anderes gespeichert, antwortet der Server mit 409 und einer verständlichen Meldung; der Dialog bleibt mit allen Eingaben offen.
 - Höhe `--control-height` (34 px), ab Tablet 40 px. Auf dem Smartphone 16 px Schrift, damit iOS nicht zoomt.
 - Deaktivierte und schreibgeschützte Felder sind einheitlich grau hinterlegt.
 - Ungespeicherte Änderungen:
@@ -214,20 +215,57 @@ Die Sidebar ist nach Arbeitsbereichen gegliedert: **Allgemein** (Übersicht, Kon
 
 Die Startseite (`templates/dashboard/index.php`, Daten aus `DashboardService`) ist bewusst lebendiger als Detailseiten, nutzt aber nur Werkbank-Tokens, vorhandene Komponenten und Icons (`.dash-*` in `app.css`, Reiter und Wochenwechsel in `dashboard.js`). Sie nutzt die volle Inhaltsbreite (`content-wide`).
 
-- **Kopfband** in `--navy` mit dezentem Planraster: Datum/KW als Eyebrow, Begrüßung nach Tageszeit mit Vorname, ein Satz aus höchstens drei echten Vorgangsarten (dringliche zuerst, z. B. „1 Angebot wartet auf Entscheidung, 1 Rapport auf Bearbeitung und 1 Tagesbericht ist noch offen.“), höchstens vier Schnellaktionen (erste hervorgehoben; „Abrechnen“ nur mit `billing.write` und abrechenbaren Leistungen). Rechts ein „Tagesblatt“ (unter 600 px ausgeblendet). Keine Wiederholung der Seitennavigation, keine Motivationssprüche.
-- **Kennzahlen-Leiste** (`.dash-ledger`) überlappt das Kopfband, höchstens sechs Kennzahlen mit Haarlinien statt Kachelraster (mehr als vier: bis 1500 px 3 × 2). Geldkennzahlen etwas kleiner, „Jetzt abrechenbar“ in Akzentfarbe. Jede Kennzahl verlinkt auf eine Liste mit **identischem Filter**: „Angebote in Entscheidung“ → `/offers?status=awaiting&type=offer`, „Laufende Aufträge“ → `/orders?status=active`, „Abrechnung offen“ → `/billings?state=completed_open` (ohne Modul „Abrechnung“: `/orders?status=completed&billing=open`), „Jetzt abrechenbar“ → `/billings?state=billable`, „Vorbereitet“ → `/billings?state=prepared`, „Offene Bestellungen“ → `/purchase-orders?status=ordered&delivery=open`. Beträge nur mit `commercial.read`.
+- **Kopfband** in `--navy` mit dezentem Planraster: Datum als Eyebrow (die KW steht im Tagesblatt und in „Meine Woche“), Begrüßung nach Tageszeit mit Vorname, ein Satz aus höchstens drei echten Vorgangsarten (dringliche zuerst; das Verb entfällt nur bei gleichem Numerus, z. B. „1 Angebot wartet auf Entscheidung, 1 Rapport auf Bearbeitung und 2 Tagesberichte warten auf Festschreibung.“). Schnellaktionen nach Rechten und Modulen im Schema „<Objekt> anlegen“ (Abrechnen · Angebot · Regieauftrag · Zeit erfassen · Tagesbericht · Rapport · Kontakt · Bestellung); die Primäraktion legt der Dienst fest (`primary`), höchstens fünf sind sichtbar, der Rest steht im Menü „Weitere“. „Abrechnen“ nur mit `billing.write` und abrechenbaren Leistungen. Rechts ein „Tagesblatt“ (unter 600 px ausgeblendet). Keine Wiederholung der Seitennavigation, keine Motivationssprüche.
+- **Kennzahlen-Leiste** (`.dash-ledger`) überlappt das Kopfband, höchstens sechs Kennzahlen mit Haarlinien statt Kachelraster (mehr als vier: bis 1500 px 3 × 2). Anzahlen und Beträge in einer Wertgröße (26 px, `tabular-nums`), Beschriftung in Satzschreibung, Nebenwert einheitlich als Hinweiszeile; „Jetzt abrechenbar“ in Akzentfarbe. Jede Kennzahl trägt eine Satzdefinition als Tooltip (`definition`) und verlinkt auf eine Liste mit **identischem Filter**: „Angebote in Entscheidung“ → `/offers?status=awaiting&type=offer`, „Aktive Aufträge“ (Status Offen oder In Bearbeitung) → `/orders?status=active`, „Abschluss ausstehend“ (operativ abgeschlossen, kaufmännisch offen) → `/billings?state=completed_open` (ohne Modul „Abrechnung“ dieselbe Definition aus der Auftragsliste: `/orders?status=completed&billing=open`), „Jetzt abrechenbar“ → `/billings?state=billable`, „Vorbereitet“ (noch keine Rechnung erfasst) → `/billings?state=prepared`, „Offene Bestellungen“ → `/purchase-orders?status=ordered&delivery=open`. „Kaufmännisch abschließen“ steht nur im Handlungsbedarf. Beträge nur mit `commercial.read`, immer netto, über den zentralen Formatierer `DashboardService::money` (rundet auf Cent).
 - **Handlungsbedarf**: je Art höchstens ein Eintrag (Gruppe). Ein einzelner Vorgang nennt Nummer, Bezeichnung, Kunde bzw. Lieferant und Datum und verlinkt direkt; mehrere nennen Anzahl, betroffene Kunden/Lieferanten („A, B und 2 weitere“) und verlinken auf die gefilterte Liste. Prüfhinweise der Zeiterfassung werden je Art zusammengefasst („3 Tage ohne Arbeitszeiterfassung · KW 51“, darunter „Montag, Dienstag und Donnerstag“). Stufen `critical` (überschrittene Liefertermine, zur Korrektur geöffnete Arbeitszeit), `warning` (Freigaben, Abrechnung, Bearbeitung, sperrende Zeitfehler), `info` (eigene Entwürfe, Angebote/Nachträge in Entscheidung, Bestellentwürfe). Die Zahl am Bereich ist die Anzahl der Gruppen; rot nur bei kritischen, gelb bei wichtigen, sonst neutral. Fünf Einträge sichtbar, der Rest unter „n weitere Hinweise“. Kaufmännische Gruppen (Phase 5.8.2) kommen aus der Abrechnungsübersicht und verlinken auf deren Ansichten bzw. direkt auf den Auftragsreiter „Abrechnung“. Leer: grüner Haken „Alles im Griff“; neue Installation ohne Geschäftsdaten: Einstieg „Willkommen bei Calight“ mit ersten Schritten, ohne Kennzahlenleiste. Keine Aufgabenverwaltung.
-- **Offene Vorgänge** als Pill-Reiter mit Anzahl; „Alle“ ist Standard (modulübergreifend nach letzter Änderung, höchstens acht Zeilen, darunter Links zu jeder vollständigen Liste), danach je Modul höchstens sechs Zeilen und „Alle n anzeigen“. Leere Gruppen und deaktivierte Module erscheinen nicht.
-- **Meine Woche**: Kopf mit KW und Datumsbereich, Wochenwechsel (‹ ›, „Aktuelle Woche“) über `/dashboard?week=JJJJ-MM-TT` – per Skript wird nur der Bereich ausgetauscht, ohne Skript ganz normal geladen. Stunden im Format der Zeiterfassung („7:30 h“), Balken je Tag in CSS (heute navy, künftige Tage gestrichelt), jeder Tag führt zur Tagesansicht der Zeiterfassung. Ohne Buchungen statt leerer Diagrammfläche eine kompakte Tagesleiste (Abwesenheiten benannt). Keine Soll-Stunden oder Fortschrittswerte.
+- **Offene Vorgänge** als Pill-Reiter mit Anzahl; „Alle“ ist Standard (modulübergreifend nach letzter Änderung, höchstens acht Zeilen, darunter Links zu jeder vollständigen Liste ohne erneute Zähler), danach je Modul höchstens sechs Zeilen und „Alle n anzeigen“. Die Vorgangsart steht nur in „Alle“. Operativ abgeschlossene Aufträge erscheinen nicht hier, sondern in „Abschluss ausstehend“ und im Handlungsbedarf. Leere Gruppen und deaktivierte Module erscheinen nicht.
+- **Meine Woche**: Kopf mit KW und Datumsbereich, Wochenwechsel (‹ ›, „Aktuelle Woche“) über `/dashboard?week=JJJJ-MM-TT` – per Skript wird nur der Bereich ausgetauscht, ohne Skript ganz normal geladen. Stunden im Format der Zeiterfassung („7:30 h“), Reisezeit nur, wenn vorhanden, Balken je Tag in CSS (heute navy, künftige Tage gestrichelt), jeder Tag führt zur Tagesansicht der Zeiterfassung. Ohne Buchungen statt leerer Diagrammfläche eine kompakte Tagesleiste (Abwesenheiten benannt). Keine Soll-Stunden oder Fortschrittswerte.
 - **Zuletzt geändert**: höchstens sieben Angebote, Aufträge, Abrechnungen und Objekte nach Änderungszeit (kein persönliches Bearbeitungsprotokoll).
 - Layout: zwei Spalten ab 1180 px Breite, darunter einspaltig; Kennzahlen unter 900 px zweispaltig; auf dem Smartphone wird die Aktion je Hinweis zum runden Pfeil rechts.
 
+## Begriffe und Formate (Glossar, verbindlich ab Phase 5.9.2)
+
+Ein Begriff je Objekt, Zustand und Handlung. Neue Texte verwenden ausschließlich die linke Spalte; abweichende ältere Bezeichnungen werden bei Berührung angeglichen.
+
+| Begriff | Bedeutung | Nicht verwenden |
+| --- | --- | --- |
+| **Materialbedarf** | Bereich und Liste (`/material-requests`), Kennzahl „Materialbedarf offen“ | – |
+| **Materialanforderung** | ein einzelner Eintrag im Materialbedarf („Materialanforderung bearbeiten“) | Materialbestellung (das ist eine Bestellung) |
+| **Arbeitserfassung** | Modul bzw. Navigationsgruppe aus Zeiterfassung, Tagesberichten und Rapporten | – |
+| **Zeiterfassung** | Erfassen und Prüfen von Arbeitszeiten, Abwesenheiten und Reisen | Arbeitszeiterfassung (nur im Fließtext zulässig) |
+| **Arbeitszeit** | gebuchte Nettozeit; Dauer im Format „7:30 h“ | Stunden (nur in Mengen, z. B. „2,5 h“ in Rapporten) |
+| **Einreichen** | Mitarbeiter übergibt einen Zeitraum, Tagesbericht oder Rapport ans Büro | Abschicken, Freigabe anfordern |
+| **Festschreiben** / **Festschreibung** | Büro macht Arbeitszeit bzw. Tagesbericht verbindlich (Knopf „Festschreiben“) | Freigeben für Arbeitszeit |
+| **Freigabe** | nur für Auftragssichtbarkeit (Auftrag für Monteure freigegeben) und Abrechnungskorrekturen | – |
+| **Rollen** | Administrator, Büro, Monteur (feste Rollen); Seite „Rollen und Berechtigungen“ | Rollen & Rechte, Benutzergruppe |
+| **Berechtigung** | einzelnes Recht einer Rolle (z. B. `orders.write`) | Recht (im UI) |
+| **Abschluss ausstehend** | operativ abgeschlossen, kaufmännisch offen | Abrechnung offen |
+| **Jetzt abrechenbar** | erbrachte, noch nicht abgerechnete Leistungen | offen zur Abrechnung |
+| **Vorbereitet** | Abrechnung vorbereitet, noch keine Rechnung erfasst | – |
+| **Kaufmännisch abschließen** | Handlung im Handlungsbedarf und am Auftrag | abrechnen (für den Abschluss) |
+| **netto** / **brutto** | kleingeschrieben hinter Beträgen („1.234,50 € netto“); als Spaltenkopf „Netto“/„Brutto“ | Netto im Fließtext |
+
+**Formate** (JavaScript: `Calight.format`, PHP: `PdfNumberFormatter` bzw. `DashboardService::money`; keine eigenen Formatierer in Modulen):
+
+| Art | Format | Funktion |
+| --- | --- | --- |
+| Geld | „1.234,50 €“, kaufmännisch auf Cent gerundet, negativ mit „−“ | `format.money` |
+| Menge | ohne überflüssige Nullen, höchstens drei Stellen, Einheit mit festem Leerzeichen: „12,5 m“ | `format.quantity` |
+| Datum | „10.11.2026“; in Listen platzsparend „10.11.“ nur innerhalb des laufenden Jahres | `format.date` |
+| Uhrzeit | „07:30“ (24 h, ohne „Uhr“ in Tabellen) | – |
+| Dauer | Stunden:Minuten mit „h“: „7:30 h“ | `format.duration` (Minuten) |
+| Stunden als Menge | dezimal: „2,5 h“ (Rapporte, Tagesberichte) | `format.hours` |
+| Prozent | „19 %“, „12,5 %“ | `format.percent` |
+| Anzahl | Einzahl/Mehrzahl passend: „1 Auftrag“, „2 Aufträge“ | `format.count` |
+
+Beträge und Mengen stehen in Tabellen rechtsbündig mit `tabular-nums`; Summen und Kennzahlen nennen „netto“, wenn nicht ausdrücklich brutto.
+
 ## Responsive und Barrierearmut
 
-- Sichtprüfung bei etwa 1600, 1000 und 390 px.
+- Sichtprüfung bei 1920, 1440, 1280, 768 und 390 px.
   - **Hinweis:** Headless-Chromium rendert mindestens 500 px breit. Für echte 390 px die Seite in einem 390 px breiten `iframe` aufnehmen.
 - Keine horizontale Überbreite. Tabellen scrollen in ihrem eigenen Container.
-- Touch-Ziele ab Tablet mindestens 40 px.
+- Touch-Ziele ab Tablet mindestens 40 px; unter `pointer: coarse` gilt das auch für `.button-small` und `.icon-button`.
 - Sichtbare Fokusmarkierung (`--focus-ring`).
 - Keine Funktion nur per Hover.
 - Aktionsmenüs:
@@ -259,7 +297,7 @@ Eigenständige Oberfläche für Monteure (`templates/layout/mobile.php`, `templa
 - **Projektauswahl** (Angebot, Regieauftrag) bleibt ein `<select>`, weil ihre Optionen je nach Kunde dynamisch ein- und ausgeblendet werden. Das Zusammenspiel mit `searchableSelect` müsste dafür erweitert werden.
 - **Auftragsauswahl im Rapport-Dialog** bleibt ein `<select>`. Sie ist auf die Aufträge des gewählten Kunden beschränkt und daher kurz.
 - **Artikelauswahl** im Angebotseditor und in den Stammdaten-Bausteinen nutzt `<datalist>` mit clientseitig geladenen Stammdaten. Eine Umstellung auf `Calight.suggest` braucht eigene Suchendpunkte und war nicht Teil des UI-Durchgangs.
-- **Übersicht (Dashboard):** persönliches Dashboard (siehe „Übersicht (Startseite)“). Angebotsgültigkeit wird nicht ausgewertet (steht nur im Angebots-JSON); ein persönliches Bearbeitungsprotokoll gibt es nicht, daher „Zuletzt geändert“. Freigaben der Zeiterfassung werden nur gezählt (ohne Mitarbeiternamen).
+- **Übersicht (Dashboard):** persönliches Dashboard (siehe „Übersicht (Startseite)“). Abgelaufene oder in 7 Tagen ablaufende Angebote erscheinen als „Angebot(e) nachfassen“; ein persönliches Bearbeitungsprotokoll gibt es nicht, daher „Zuletzt geändert“. Freigaben der Zeiterfassung werden nur gezählt (ohne Mitarbeiternamen).
 - **Angebotseditor:** Er ist ein bewusstes Speziallayout. Die dichte Positionstabelle konnte ohne PHP-Laufzeit nicht mit echten Daten geprüft werden.
 - **Mobiles Frontend:** Die Sichtprüfung von Startseite und Auftragsdetail lief nur über statische Nachbauten bei 390 und 1000 px; Verhalten auf echten Geräten (Safe Areas, Tastatur, Installation als App) ist noch manuell zu prüfen.
 - **Sichtprüfung:** Ohne PHP lief sie nur über statische Nachbauten der Vorlagen mit Testdaten. Serverseitig gerenderte Inhalte (Auftragsdetail, Dashboard, Angebotskopf) zeigen dabei alle Zweige zugleich bzw. keine echten Werte.

@@ -1,5 +1,5 @@
 <?php
-$title = 'Rollen & Rechte';
+$title = 'Rollen und Berechtigungen';
 $contentClass = 'content-wide';
 // Nur Anzeige der festen Rollenrechte aus RolePermissions – keine eigene Rechteverwaltung.
 $roles = \App\Security\RolePermissions::ROLES;
@@ -9,7 +9,7 @@ $roles = \App\Security\RolePermissions::ROLES;
 <div class="admin-content">
 <div class="overview-page permission-page">
     <div class="page-heading">
-        <div><h1>Rollen &amp; Rechte</h1><p class="muted">Calight verwendet drei feste Rollen. Die Rechte prüft der Server; Module müssen zusätzlich aktiv sein. Diese Übersicht dient nur der Information.</p></div>
+        <div><h1>Rollen und Berechtigungen</h1><p class="muted">Calight verwendet drei feste Rollen. Die Berechtigungen prüft der Server; Module müssen zusätzlich aktiv sein. Diese Übersicht dient nur der Information.</p></div>
         <label class="check-inline"><input type="checkbox" data-show-keys> Technische Schlüssel anzeigen</label>
     </div>
     <div class="permission-groups">
