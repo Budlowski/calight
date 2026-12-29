@@ -127,7 +127,7 @@ docker exec -u www-data -w /var/www/app kalkulationssoftware sh -c 'php bin/cons
 Calight löscht **nie** ohne ausdrückliche Konfiguration. Aufbewahrung über `--keep=<n>` oder `APP_BACKUP_KEEP=<n>` in `compose.yml`:
 - Nach einer **erfolgreichen** Sicherung bleiben die neuesten `n` vollständigen Gesamtsicherungen erhalten, die neue eingeschlossen.
 - Gelöscht werden nur Verzeichnisse mit dem Namensmuster `calight-backup-…` und gültigem Manifest.
-- Fremde Dateien, Sicherungen der Datenbereinigung und von `contacts:backup` bleiben unberührt.
+- Fremde Dateien und Sicherungen der Datenbereinigung bleiben unberührt.
 
 Empfehlung:
 
@@ -241,7 +241,6 @@ Erwartung: Exitcode 0 in Schritt 4 (bzw. 1 nur mit erklärtem Hinweis), `db:veri
 
 | Mechanismus | Zweck | Verhältnis zur Gesamtsicherung |
 |---|---|---|
-| `contacts:backup` (`DatabaseBackup`) | Pflichtnachweis vor der Kontaktübernahme (nur Datenbank) | bleibt; ersetzt keine Gesamtsicherung |
 | Sicherung vor einer Datenbereinigung (`SystemPurgeBackup`) | Pflicht vor dem Löschen über die Oberfläche (Datenbank, `documents/`, `offers/`) | nutzt dieselben Bausteine (`BackupFiles`: Lage, Kopie mit SHA-256, Rechte, Fingerabdruck); eigenes Format `calight-purge-backup-1` |
 | Gesamtsicherung (`FullBackup`) | Katastrophenfall, automatisierbar | vollständig inkl. Manifest, Prüfung und Wiederherstellung |
 

@@ -23,8 +23,7 @@ Calight trennt strikt zwischen **Quellcode**, **interner Anwendungsdaten** und (
 │   └── expenses/<mitarbeiter>/<uuid>.<ext>         Belege zu Auslagen der Zeiterfassung (Phase 3.4.3)
 └── backups/                     Sicherungen                   APP_BACKUPS_PATH
     ├── full/                    Gesamtsicherungen von `backup:create` (siehe docs/backup.md)
-    ├── calight-purge-…/         Sicherungen der Datenbereinigung (siehe docs/system-purge.md)
-    └── database/                Datenbanksicherungen von `contacts:backup` (VACUUM INTO, 0600)
+    └── calight-purge-…/         Sicherungen der Datenbereinigung (siehe docs/system-purge.md)
 ```
 
 Weitere Unterordner von `documents/` (z. B. `measurements/`, `reports/`, `orders/`, `delivery-notes/`) entstehen erst, wenn die jeweilige Funktion Dateien speichert.
@@ -91,7 +90,7 @@ Beispiel mit einem neuen Datenverzeichnis `/srv/calight-data` (Pfad frei wählba
 
 ## Sicherungsverzeichnis persistent einbinden
 
-`APP_BACKUPS_PATH` (Standard `/var/www/data/backups`) muss persistent sein, sonst gehen Sicherungen der Datenbereinigung und von `contacts:backup` beim Neuerstellen des Containers verloren. Mit dem Standard aus `compose.yml` (ein Volume für ganz `/var/www/data`) ist das gegeben. Wer – wie bei Einzel-Mounts für `database`, `documents`, `offers` – Unterverzeichnisse einzeln einbindet, ergänzt einen weiteren Mount, z. B.:
+`APP_BACKUPS_PATH` (Standard `/var/www/data/backups`) muss persistent sein, sonst gehen Gesamt- und Bereinigungssicherungen beim Neuerstellen des Containers verloren. Mit dem Standard aus `compose.yml` (ein Volume für ganz `/var/www/data`) ist das gegeben. Wer – wie bei Einzel-Mounts für `database`, `documents`, `offers` – Unterverzeichnisse einzeln einbindet, ergänzt einen weiteren Mount, z. B.:
 
 ```yaml
     volumes:

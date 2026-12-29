@@ -850,3 +850,31 @@ FUNC-005, FUNC-010 (Kontakt zwischen CardDAV-Büchern verschieben), FUNC-018 (XS
 - Gestaffelte Aufbewahrung (Wochen, Monate) und externe Kopie leistet OMV (rsync/Rsnapshot), nicht Calight.
 - Für die Schlüsseldatei ist der Betreiber verantwortlich.
 - Die Anwendungsversion steht erst mit OPS-004/005 (`APP_VERSION`) im Manifest.
+
+## 19. Zwischenschritt vor 5.9.5b – Produktionsvorlage und Migrationskonsolidierung
+
+**Status:** umgesetzt, Stand 29.12.2026. Lokal geprüft: PHP-Syntax und der Schemavergleich mit isolierten SQLite-Datenbanken. Ausstehend auf OMV: PHP-Tests, `db:baseline-compare`, `db:adopt-baseline` an der Entwicklungsinstanz ([migrations.md](migrations.md) Abschnitt 6).
+
+- **Produktion** ([production.md](production.md), `deploy/`):
+  - versioniertes, lokal gebautes Image `calight:<Version>` (`APP_VERSION` aus dem Git-Tag);
+  - Container `calight`, Port 85;
+  - genau drei Einbindungen unter OMV `APPDATA/Calight`: Daten, Sicherungen, Schlüssel nur lesend (root:33, 0440); Compose unter `COMPOSE/Calight`;
+  - kein Quellcode-Mount.
+  - Das nie genutzte `APP_TEMPLATES_PATH` ist entfallen; alte Sicherungen mit leerem `templates`-Eintrag bleiben gültig.
+- **Grundmigration** `0001_initial` ersetzt die Entwicklungsmigrationen 0001–0085 (Git-Tag `legacy-migrations-0085` = `f1efcb8`).
+  - Schema identisch: 429 Objekte, Spalten, Fremdschlüssel, Triggerreihenfolge.
+  - Startdaten identisch bis auf Installationszeitpunkte und zufällige IDs.
+  - Nachweis per `db:baseline-compare`.
+- **Übernahme** bestehender Entwicklungsdatenbanken per `db:adopt-baseline`:
+  - Prüfung von Migrationsstand, exaktem Schema, Integrität und Startdaten;
+  - Gesamtsicherung vorab;
+  - Änderung ausschließlich an `schema_migrations`, Datenfingerabdruck in derselben Transaktion bestätigt.
+  - `migrate` verweigert Entwicklungsstände.
+  - Gesamtsicherungen mit vollständigem Entwicklungsstand bleiben wiederherstellbar.
+- **Entfallen:**
+  - Kontaktübernahme (`ContactMigrationService`, `contacts:migrate|status|backup`, `DatabaseBackup`, Sperrdatei);
+  - die Update-Anleitungen 4.1/4.2;
+  - ausschließlich historische Migrationstests. Ihre strukturellen Zusagen prüft `BaselineMigrationTest`.
+- **OPS-012** (Neuinstallation einer leeren Datenbank) ist durch `BaselineMigrationTest::testFreshInstallationUsesOnlyTheBaselineWithAllStartData` abgedeckt.
+- **Nebenbefund behoben:** `documents:verify --type=…` scheiterte an der Optionsprüfung der Konsole.
+- **Vorschlag (nicht umgesetzt):** Die eingefrorenen Alttabellen (`customer_contacts`, `customer_addresses`) und die Altspalten in `customers`/`suppliers` sind Teil des Schemas und werden teils zur Laufzeit gelesen (`contact_migration_map`, `object_legacy_customers`). Eine Entfernung wäre eine eigene, destruktive Folgemigration und wird deshalb gesondert entschieden.

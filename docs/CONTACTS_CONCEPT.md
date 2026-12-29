@@ -1266,7 +1266,7 @@ Tests: `VCardDocumentTest` (Typen, kombinierte TYPE-Werte, Byte-Stabilität), `A
 
 **Bewusst erhalten (Altstrukturen):**
 - Altspalten in `customers`/`suppliers`, Tabellen `customer_contacts`/`customer_addresses` und die Schutz-Trigger: Nachweis der Übernahme; Entfernen erst per eigener Migration nach Produktivbewährung und Sicherung.
-- `ContactMigrationService`, `LegacyContactMapping` und `contacts:backup|migrate|status`: Aktualisierung von Installationen vor `0057`.
+- ~~`ContactMigrationService` und `contacts:backup|migrate|status`~~: mit der Konsolidierung der Migrationen vor 1.0.0 entfallen (`docs/migrations.md`); `LegacyContactMapping` dient nur noch Testdaten.
 - `customers.customer_type` wird geschrieben (`NOT NULL`), aber nicht mehr gelesen; maßgeblich ist `contacts.kind`.
 - Lieferantenexport (nur API) und `supplierId` in Artikeln.
 - Historische Schnappschüsse in Vorgängen bleiben unverändert.

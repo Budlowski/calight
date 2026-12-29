@@ -46,7 +46,7 @@ Vor einer Änderung sind die betroffenen Implementierungen und Dokumente zu lese
 | `docs/kalkulationsbausteine.md` | Preisquellen und Kalkulationsverhalten. |
 | `docs/master-data-json.md` | Vollständiger Import/Export einzelner Stammdatenbereiche. |
 | `docs/pdf-templates.md` | Fachliche Regeln des Angebotsdrucks und der Dokumenteinstellungen. |
-| `app/migrations/*.sql` | Tatsächlich eingeführtes SQLite-Schema und historische Datenmigrationen. |
+| `app/migrations/*.sql` | Tatsächlich eingeführtes SQLite-Schema: Grundmigration `0001_initial` (konsolidierter Stand der Entwicklungsmigrationen 0001–0085, siehe `docs/migrations.md`) und Folgemigrationen. |
 | `app/src`, `app/templates`, `app/public/assets` | Maßgeblicher aktueller Implementierungsstand. |
 | `app/tests` und `.github/workflows/quality.yml` | Erwartetes Verhalten und automatisierte Qualitätsprüfungen. |
 
@@ -81,7 +81,7 @@ React, Vue, Svelte, Angular, zusätzliche UI-Frameworks, ORMs, Microservices ode
 ├── app/
 │   ├── bin/console                 # migrate, user:create
 │   ├── config/                     # Laufzeitkonfiguration und Angebots-Schema
-│   ├── migrations/                 # additive, sortierte SQL-Migrationen
+│   ├── migrations/                 # Grundmigration 0001_initial und additive Folgemigrationen
 │   ├── public/                     # Apache DocumentRoot, Front Controller, Assets
 │   ├── src/
 │   │   ├── Application/            # Anwendungsservices und Bootstrap
@@ -417,9 +417,10 @@ Verbindliche Regeln:
 
 - SQLite-Verbindungen aktivieren Fremdschlüssel, `busy_timeout=5000` und WAL-Modus.
 - Migrationen sind lexikografisch sortierte, versionierte SQL-Dateien in `app/migrations`; `schema_migrations` protokolliert jede Anwendung.
-- Neue Schemaänderungen ausschließlich als nächste additive Migration anlegen. Bereits veröffentlichte Migrationen nicht nachträglich verändern.
+- Seit der Konsolidierung vor 1.0.0 ist `0001_initial` die Grundmigration. Sie und jede spätere veröffentlichte Migration sind **unveränderlich**; neue Schemaänderungen ausschließlich als nächste additive Migration (`0002_…`). Verweise auf Migrationsnummern 0001–0085 in Dokumentation und Kommentaren beziehen sich auf die Entwicklungsmigrationen im Git-Stand `legacy-migrations-0085` (`f1efcb8`).
+- Entwicklungsdatenbanken mit den Migrationen 0001–0085 verweigert `migrate`; sie werden einmalig und geprüft mit `db:adopt-baseline` übernommen (`docs/migrations.md`). Keine weiteren Übergangs- oder Übernahmewege für Altstände einführen.
 - Migrationen müssen in einer Transaktion laufen, vorhandene Daten übernehmen und Fremdschlüssel/Indizes/Checks bewusst behandeln.
-- Für komplexe Tabellenneubauten unter SQLite bestehende Beziehungen, Self-References und `PRAGMA defer_foreign_keys` prüfen; Migration `0018` ist ein relevantes Beispiel.
+- Für komplexe Tabellenneubauten unter SQLite bestehende Beziehungen, Self-References und `PRAGMA defer_foreign_keys` prüfen; Migration `0018` (Git-Stand `legacy-migrations-0085`) ist ein relevantes Beispiel.
 - Keine produktive Datenbank löschen, zurücksetzen, leeren oder als Experiment migrieren.
 - Migrationen niemals eigenständig gegen eine produktive Installation ausführen. Nur den erforderlichen Befehl dokumentieren.
 - Tests dürfen ausschließlich temporäre isolierte SQLite-Dateien und temporäre Angebotsverzeichnisse verwenden.
