@@ -17,9 +17,9 @@ Ziel ist die erste stabile Version 1.0.0 als **getrennte, leere Produktivinstall
 
 ---
 
-## Umsetzungsstand Phase 5.9.3 (umgesetzt, Messung auf OMV offen, Stand 29.12.2026)
+## Umsetzungsstand Phase 5.9.3 (abgeschlossen und auf OMV gemessen, Stand 29.12.2026)
 
-Keine der folgenden Laufzeitverbesserungen ist gemessen. Bestätigt werden sie erst durch die OMV-Läufe von `bin/billing-performance-check.php --synthetic` und `bin/offer-performance-synthetic.php`.
+Die Laufzeiten sind auf OMV gemessen (Tabellen unten). Die vollständige PHP-Testsuite nach Stufe 2 steht separat noch aus.
 
 | Befund | Stand |
 |---|---|
@@ -42,22 +42,23 @@ Keine der folgenden Laufzeitverbesserungen ist gemessen. Bestätigt werden sie e
 
 Dashboard und Übersicht stimmten in allen Läufen überein. Großangebot mit 1.000 Positionen: Neuberechnung 140 ms, PDF 183 ms (40 Seiten). PERF-004/005 sind damit unkritisch.
 
-### PERF-001 Stufe 2 (umgesetzt, Messung auf OMV offen)
+### PERF-001 Stufe 2 (umgesetzt, auf OMV gemessen, Stand `5e53733`)
 
-Ursache der rund 28 Anweisungen je offenem Angebotsauftrag: Die Aufmaßgrundlage wurde je Auftrag bis zu dreimal geladen.
+Die Aufmaßgrundlage wird je Auftrag nur noch einmal geladen: `figureBase` reicht den Positionskontext weiter, `MeasurementService::commercialProgress` rechnet aus der geladenen Grundlage. Die Fachlogik ist unverändert.
 
-1. `BillingService::summary` lädt für Mehrmengen einen eigenen Positionskontext.
-2. `PositionBillingService::summary` lädt den Positionskontext erneut.
-3. `MeasurementService::orderProgress` lädt Auftrag, Quellen, Aufmaßzeilen und Mengenentscheidungen ein drittes Mal.
+| Messung (1.000 Aufträge) | Vorher | Nachher |
+|---|---|---|
+| Übersicht, alle offen | 2.698 ms, 27.823 SQL | 1.915 ms, 16.017 SQL |
+| Dashboard, alle offen | 2.311 ms, 23.246 SQL | 1.596 ms, 12.833 SQL |
+| Übersicht, realistisch (723 abgeschlossen) | 805 ms, 8.180 SQL | 544 ms, 4.441 SQL |
+| Dashboard, realistisch | 736 ms, 7.421 SQL | 490 ms, 3.913 SQL |
+| 2.500 offen, Übersicht | 6.765 ms | 4.839 ms |
 
-Jeder dieser Ladevorgänge braucht 6 bis 10 Abfragen und dekodiert die Leistungsgrundlage aus JSON neu.
+Alle 60 verglichenen Einträge (Prüfsummen und Trefferzahlen) stimmen mit dem Lauf vor Stufe 2 überein. Je offenem Auftrag bleiben 16 Abfragen, je eine aus 16 Repository-Methoden (`--origins`).
 
-Jetzt lädt `figureBase` den Positionskontext einmal und reicht ihn an beide Verwender weiter. `MeasurementService::commercialProgress` rechnet den Leistungsstand mit derselben privaten Berechnung wie `orderProgress` aus der bereits geladenen Grundlage. Die Fachlogik ist unverändert, der Einzelauftrag nutzt denselben Weg. Der Regressionstest vergleicht beide Wege auf Gleichheit.
+**Abschluss für 1.0.0:** Die Leistung ist für den vorgesehenen Einsatz ausreichend (Entscheidung des Projektinhabers, 29.12.2026). Damit ist PERF-001 für 1.0.0 abgeschlossen.
 
-- Erwartung, nicht gemessen: etwa 12 bis 16 Anweisungen weniger je Angebotsauftrag mit Positionsabrechnung, also rund 11 bis 17 statt 28. Hinzu kommt weniger JSON-Dekodierung.
-- Herkunft je Anweisung zeigt `bin/billing-performance-check.php --synthetic --origins`.
-
-**Nach 1.0.0 (Architektur):** Danach bleiben je Auftrag etwa 8 bis 9 Grundabfragen: Belege, Belegzeilen, Zuordnungen, Freigaben, Rapporte, Bewertungen, Aufmaße und Mengenentscheidungen. Sie zu bündeln hieße, Repositories und Zustandsklassen auf Mehrauftragsdaten umzustellen. Das ist ein Umbau der Abrechnungsarchitektur und wird auf nach 1.0.0 verschoben. Persistente Caches oder Aggregattabellen sind ausdrücklich nicht vorgesehen.
+**Nach 1.0.0 (Architektur):** Das auftragsübergreifende Bündeln der verbleibenden 16 Abfragen ist verschoben. Ein unfertiger, ungetesteter Entwurf liegt auf dem lokalen Zweig `entwurf/perf-001-buendelung`. Zuvor geschätzt: je Auftrag etwa 8 bis 9 Grundabfragen: Belege, Belegzeilen, Zuordnungen, Freigaben, Rapporte, Bewertungen, Aufmaße und Mengenentscheidungen. Sie zu bündeln hieße, Repositories und Zustandsklassen auf Mehrauftragsdaten umzustellen. Das ist ein Umbau der Abrechnungsarchitektur und wird auf nach 1.0.0 verschoben. Persistente Caches oder Aggregattabellen sind ausdrücklich nicht vorgesehen.
 
 **Dashboard:** Es berechnet nur die Kandidaten der verlinkten Ansichten, also kaufmännisch offene und abrechnungsrelevante Aufträge. Abgeschlossene Aufträge zählt es nur. Eine weitere Einschränkung würde die Gleichheit mit der Übersicht gefährden.
 
