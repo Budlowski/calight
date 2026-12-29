@@ -470,12 +470,14 @@ final readonly class InvoiceService
             [$to !== null && $to !== $from ? 'Leistungszeitraum' : 'Leistungsdatum', $period],
             ['Kundennummer', (string) (($recipient['number'] ?? '') !== '' ? $recipient['number'] : $order['customerNumber'])],
             ['Auftrag', (string) $order['number']],
+            ['Objekt', trim((string) ($order['projectNumber'] ?? ''))],
             ['Abrechnung', (string) $row['billing_number']],
         ];
         if ($recipientVatId !== '') {
             $meta[] = ['USt-IdNr. Empfänger', $recipientVatId];
         }
-        $object = trim(trim((string) $order['projectNumber']) . ' ' . trim((string) $order['projectName']));
+        // Nummern im Informationsblock, Bezeichnungen im Angabenblock (Phase 5.7.4); festgeschrieben mit der Rechnung.
+        $object = trim((string) $order['projectName']);
         $taxNotes = array_values(array_filter([InvoiceDocument::taxNote($mode), $recipientType === 'consumer' ? InvoiceDocument::retentionNote() : '']));
         $due = InvoiceDocument::dueDate($date, (int) $days);
         $paymentLines = [];

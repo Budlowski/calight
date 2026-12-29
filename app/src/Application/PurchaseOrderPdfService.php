@@ -45,7 +45,8 @@ final readonly class PurchaseOrderPdfService
                 ['Unsere Kundennr.', (string) ($supplier['customerNumber'] ?? '')],
                 ['Lieferantennummer', (string) ($supplier['number'] ?? '')],
                 ['Gewünschte Lieferung', self::date((string) ($order['expected_delivery_date'] ?? ''))],
-                ['Auftrag', (string) ($order['order_reference'] ?? '')],
+                // Nur die Auftragsnummer (Phase 5.7.4); die Bezeichnung steht in Calight beim Auftrag.
+                ['Auftrag', ($order['order_id'] ?? null) !== null ? trim((string) ($order['job_number'] ?? '')) : ''],
             ],
         );
 

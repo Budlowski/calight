@@ -117,6 +117,7 @@ final readonly class MeasurementPdfService
             ['Leistungszeitraum', $this->period($measurement['serviceFrom'] ?? null, $measurement['serviceTo'] ?? null)],
             ['Kundennummer', (string) ($context['customer_number'] ?? '')],
             ['Auftrag', (string) $measurement['orderNumber']],
+            ['Objekt', (string) ($context['project_number'] ?? '')],
             ['Angebot', (string) ($context['source_offer_number'] ?? '')],
             ['Korrektur zu', (string) ($measurement['correctedNumber'] ?? '')],
         ]);
@@ -195,6 +196,7 @@ final readonly class MeasurementPdfService
         $last = $progress['measurements'] !== [] ? end($progress['measurements']) : null;
         $pdf->begin($priced ? 'Gesamtaufmaß (bewertet)' : 'Gesamtaufmaß', (string) $progress['orderTitle'], $this->recipient((string) $progress['customerName'], $context), [
             ['Auftrag', (string) $progress['orderNumber']],
+            ['Objekt', (string) ($context['project_number'] ?? '')],
             ['Angebot', (string) ($progress['sourceOfferNumber'] ?? '')],
             ['Kundennummer', (string) ($context['customer_number'] ?? '')],
             [$progress['until'] !== null && $last !== null ? 'Stand' : $standLabel, $progress['until'] !== null && $last !== null ? 'nach ' . $last['measurementNumber'] : $stand],
@@ -368,10 +370,10 @@ final readonly class MeasurementPdfService
         ];
     }
 
-    /** @param array<string,mixed> $context */
+    /** Objektbezeichnung für den Angabenblock; die Objektnummer steht im Informationsblock (Phase 5.7.4). @param array<string,mixed> $context */
     private function objectText(array $context): string
     {
-        return trim((string) ($context['project_number'] ?? '') . ' · ' . (string) ($context['project_name'] ?? ''), ' ·');
+        return trim((string) ($context['project_name'] ?? ''));
     }
 
     /** @param array<string,mixed> $context */
