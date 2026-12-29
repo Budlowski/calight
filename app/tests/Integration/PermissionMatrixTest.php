@@ -62,7 +62,11 @@ final class PermissionMatrixTest extends TestCase
                 $pdo->prepare("INSERT INTO employees (id, user_id, display_name, hourly_cost_rate, active, created_at, updated_at) VALUES (:id, :user, 'Monteur Test', '40.0000', 1, '2026-12-01T08:00:00Z', '2026-12-01T08:00:00Z')")
                     ->execute(['id' => $employee, 'user' => $technician['id']]);
                 $pdo->prepare("INSERT INTO order_employees (order_id, employee_id, assigned_at) VALUES (:order, :employee, '2026-12-01T08:00:00Z')")->execute(['order' => $env['orderId'], 'employee' => $employee]);
-                $visible = $application->handle(new Request('GET', '/api/orders/' . $env['orderId'], [], [], [], ''));
+                // Sichtbar sind nur freigegebene (nicht offene) Aufträge; Detailseite ist /orders/{id}.
+                if ((string) ($env['orders']->detail($env['orderId'])['status'] ?? '') === 'open') {
+                    $env['orders']->changeStatus($env['orderId'], 'open', 'in_progress');
+                }
+                $visible = $application->handle(new Request('GET', '/orders/' . $env['orderId'], [], [], [], ''));
                 $this->assertSame(200, $visible->status, 'Zugewiesener Auftrag ist sichtbar.');
                 $commercial = array_values(array_filter([(string) $order['original_net_total'], (string) $measurement['net_total']],
                     static fn (string $value): bool => strlen($value) >= 6 && $value !== '0.00'));
