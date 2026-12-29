@@ -79,7 +79,7 @@ final class StorageTest extends TestCase
         $relative = new StoragePaths($this->config('data/documents'), '/var/www/app');
         $this->assertSame(1, count($relative->blockingProblems()));
 
-        $docs = new StoragePaths($this->config('/srv/object/docs'), '/var/www/app');
+        $docs = new StoragePaths($this->config('/srv/calight/docs'), '/var/www/app');
         $this->assertSame([], $docs->blockingProblems());
         $warnings = array_merge(...array_column($docs->report(), 'warnings'));
         $this->assertTrue(count($warnings) === 1 && str_contains($warnings[0], 'docs'));
