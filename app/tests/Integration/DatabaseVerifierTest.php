@@ -52,7 +52,13 @@ final class DatabaseVerifierTest extends TestCase
             $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
             $draft = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->items($view, self::rootOf($view, '2026-12-17'))], $env['office']);
             $env['billing']->prepare($draft['id'], ['version' => $draft['version'], 'confirm' => true], $env['office']);
-            $pdo->prepare("UPDATE orders SET billing_closed_at = '2026-12-28T10:00:00Z', billing_closure_kind = 'complete' WHERE id = :id")->execute(['id' => $env['orderId']]);
+            // Der Trigger verhindert diese Kombination; ein solcher Altbestand entsteht nur an der Schutzregel vorbei.
+            // Nur in dieser isolierten Testdatenbank: Trigger kurz entfernen und unverändert wiederherstellen.
+            $trigger = (string) $pdo->query("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'orders_billing_close_prepared'")->fetchColumn();
+            $this->assertTrue($trigger !== '', 'Schutztrigger vorhanden.');
+            $pdo->exec('DROP TRIGGER orders_billing_close_prepared');
+            $pdo->prepare("UPDATE orders SET status = 'completed', billing_closed_at = '2026-12-28T10:00:00Z', billing_closure_kind = 'complete' WHERE id = :id")->execute(['id' => $env['orderId']]);
+            $pdo->exec($trigger);
             $pdo->exec("DELETE FROM schema_migrations WHERE version = (SELECT MAX(version) FROM schema_migrations)");
             $pdo->exec('PRAGMA foreign_keys = OFF');
             $pdo->prepare("UPDATE orders SET project_id = 'fehlendes-objekt' WHERE id = :id")->execute(['id' => $env['orderId']]);

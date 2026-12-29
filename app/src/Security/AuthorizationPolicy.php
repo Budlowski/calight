@@ -78,6 +78,8 @@ final class AuthorizationPolicy
         if (preg_match('#^/api/change-orders/[^/]+/accept$#', $path) === 1) return ['offers.write', 'orders.write'];
         // Kaufmännischer Abschluss (Phase 5.1): billing.close; Wiedereröffnung zusätzlich nur Administratoren (Dienst).
         if (preg_match('#^/api/orders/[^/]+/billing/(close|reopen)$#', $path) === 1) return ['orders.read', 'billing.close'];
+        // Löschprüfung gibt Auftragsnummer und Folgedaten preis und dient nur dem Löschen (orders.write).
+        if (preg_match('#^/api/orders/[^/]+/deletion-check$#', $path) === 1) return ['orders.read', 'orders.write'];
         // Geschäftspartnerauswahl in Vorgängen (Phase 4.3): Grundrecht hier, das Schreibrecht des
         // jeweiligen Vorgangs (Zweck) prüft ContactPickerService. Monteure nutzen sie für Rapporte und Berichte.
         if ($path === '/api/contact-picker' || str_starts_with($path, '/api/contact-picker/')) return ['dashboard.read'];
