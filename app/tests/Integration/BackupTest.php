@@ -320,7 +320,8 @@ final class BackupTest extends TestCase
             // Nicht beschreibbares Ziel der Wiederherstellung: Abbruch, Ziel bleibt leer.
             $backup = $this->backup($source)->create()['path'];
             $target = $this->config($tmp . '/target');
-            mkdir($target->documentsPath, 0500, true);
+            mkdir(dirname($target->documentsPath), 0700, true);
+            mkdir($target->documentsPath, 0500);
             try {
                 (new BackupRestore($target, dirname(__DIR__, 2), self::MIGRATIONS))->restore($backup);
                 $this->assertTrue(false, 'Wiederherstellung ohne Schreibrecht.');

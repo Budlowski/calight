@@ -114,6 +114,9 @@ final class ContactMigrationTest extends TestCase
             $this->assertSame(null, MaintenanceGate::response($pdo, '/'));
             // Spätere Migrationen dürfen neue Nummernkreise anlegen (z. B. 0067 „billing“); bestehende bleiben unverändert.
             $after = $this->businessSnapshot($pdo);
+            // Migration 0085 benennt den Nummernkreis „project“ fachlich in „object“ um (Zähler unverändert).
+            $after['numbers'] = array_map(static fn (array $row): array => $row[0] === 'object' ? ['project', $row[1]] : $row, $after['numbers']);
+            sort($after['numbers']);
             $codes = array_column($before['numbers'], 0);
             $after['numbers'] = array_values(array_filter($after['numbers'], static fn (array $row): bool => in_array($row[0], $codes, true)));
             $this->assertSame($before, $after, 'IDs, Nummern und Geschäftsreferenzen bleiben unverändert.');

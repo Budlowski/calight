@@ -87,6 +87,8 @@ final class ObjectNamingTest extends TestCase
             $legacy = str_replace('"objectId"', '"projectId"', (string) file_get_contents($directory . '/draft.json'));
             $this->assertTrue(str_contains($legacy, '"projectId"'));
             file_put_contents($directory . '/draft.json', $legacy);
+            // Ein echter Altbestand führt die Prüfsumme genau dieser Datei.
+            $pdo->prepare('UPDATE offers SET draft_etag = :etag WHERE id = :id')->execute(['etag' => hash('sha256', $legacy), 'id' => $offerId]);
             $loaded = $service->loadDraft($offerId);
             $this->assertSame($objectId, $loaded['offer']['objectId']);
             $this->assertTrue(!array_key_exists('projectId', $loaded['offer']));
