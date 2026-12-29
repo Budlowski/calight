@@ -132,6 +132,10 @@ final class DashboardTest extends TestCase
             $item = $this->attentionItem($overview(), 'Angebot nachfassen');
             $this->assertSame(['/offers/offer-a1', 'Gültigkeit abgelaufen am 05.11.2026', 'Nachfassen'], [$item['url'], $item['meta'], $item['action']]);
             $this->assertTrue(!in_array('2 Angebote warten auf Entscheidung', $titles(), true), 'Keine doppelte Hinweisgruppe.');
+            // Die Angebotsliste darf die gesammelten Hinweise nicht ersetzen: jeder Eintrag ist ein vollständiger Hinweis.
+            foreach ($overview()['attention'] as $entry) {
+                $this->assertTrue(isset($entry['level'], $entry['rank'], $entry['title']), 'Handlungsbedarf enthält nur vollständige Hinweise.');
+            }
 
             // Zusätzlich eines innerhalb von 7 Tagen (Grenze eingeschlossen): gefilterte Liste, beide Gründe benannt.
             $valid->execute(['date' => '2026-11-17', 'id' => 'offer-b0']);

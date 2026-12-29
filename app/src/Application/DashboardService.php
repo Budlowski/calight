@@ -730,12 +730,12 @@ final class DashboardService
             if ($expired !== [] || $expiring !== []) $validity = ['expired' => $expired, 'expiring' => $expiring];
         }
         if ($validity !== null) {
-            $items = [...$validity['expired'], ...$validity['expiring']];
-            $first = $items[0];
-            $single = count($items) === 1;
+            $offerItems = [...$validity['expired'], ...$validity['expiring']];
+            $first = $offerItems[0];
+            $single = count($offerItems) === 1;
             $detail = self::join([$validity['expired'] !== [] ? self::count(count($validity['expired']), 'abgelaufen', 'abgelaufen') : '', $validity['expiring'] !== [] ? self::count(count($validity['expiring']), 'läuft', 'laufen') . ' in den nächsten 7 Tagen ab' : '']);
-            $add(125, 'info', 'file-text', $single ? 'Angebot nachfassen' : self::count(count($items), 'Angebot', 'Angebote') . ' nachfassen',
-                $single ? self::join([$first['offerNumber'], $first['title'], $first['customerName']]) : self::names(array_map(static fn (array $offer): string => (string) $offer['customerName'], $items), 3),
+            $add(125, 'info', 'file-text', $single ? 'Angebot nachfassen' : self::count(count($offerItems), 'Angebot', 'Angebote') . ' nachfassen',
+                $single ? self::join([$first['offerNumber'], $first['title'], $first['customerName']]) : self::names(array_map(static fn (array $offer): string => (string) $offer['customerName'], $offerItems), 3),
                 $single ? ((string) $first['validUntil'] < $now->format('Y-m-d') ? 'Gültigkeit abgelaufen am ' : 'Gültig bis ') . self::germanDate((string) $first['validUntil']) : $detail,
                 $single ? '/offers/' . rawurlencode((string) $first['id']) : '/offers?status=awaiting&type=offer', 'Nachfassen');
         } elseif ($offers !== null && $offers['submitted'] > 0) {

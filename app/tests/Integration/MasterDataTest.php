@@ -233,7 +233,7 @@ final class MasterDataTest extends TestCase
             $this->assertSame('2.0000', (string) $pdo->query("SELECT cost_price FROM cost_items WHERE id = " . $pdo->quote($item['id']))->fetchColumn(), 'Kein stilles Überschreiben.');
             $saved = $service->updateCostItem($item['id'], ['costPrice' => '3.0000', 'expectedUpdatedAt' => '2001-01-01T00:00:00Z'] + $input);
             $this->assertSame('3.0000', $saved['costPrice'], 'Mit aktuellem Stand wird gespeichert.');
-            $this->assertSame('3.0000', $service->updateCostItem($item['id'], $input + ['costPrice' => '3.0000'])['costPrice'], 'Ohne Standangabe (Import) wie bisher.');
+            $this->assertSame('3.0000', $service->updateCostItem($item['id'], ['costPrice' => '3.0000'] + $input)['costPrice'], 'Ohne Standangabe (Import) wie bisher.');
 
             $category = $service->createCategory(['name' => 'Elektro', 'parentId' => null]);
             $pdo->exec("UPDATE master_categories SET updated_at = '2001-01-01T00:00:00Z'");
