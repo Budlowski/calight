@@ -3786,3 +3786,25 @@ button.billing-more-badge:focus-visible { outline: var(--focus-outline); outline
 .billing-document-card .billing-card-ident { flex: 1 1 0; }
 .billing-document-card .billing-card-kind { min-width: 0; flex: 1 1 auto; white-space: nowrap; }
 .billing-document-card { grid-template-columns: minmax(0, 1fr); }
+/* Kartenansicht Abrechnungen (Feinschliff nach 5.8.1.2): natürliche Kartenhöhe, klare Gliederung
+   Kopf · Kennzahlen · Aktionen, Kennzahlen als Zeilen (Beschriftung links, Betrag rechts). */
+#billings-app .overview-card-grid { align-items: start; }
+#billings-app .overview-card { align-content: start; gap: 0; padding: var(--space-3) var(--space-4); }
+.billing-card-head { display: grid; gap: 4px; padding-bottom: var(--space-3); border-bottom: 1px solid var(--hairline); }
+.billing-card-head .overview-card-title { font-size: 15px; }
+#billings-app .billing-card-figures { display: grid; grid-template-columns: 1fr; gap: 0; margin: 0; padding: var(--space-2) 0; }
+#billings-app .billing-card-figures > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: 3px 0; }
+#billings-app .billing-card-figures dd { display: inline-flex; align-items: center; font-weight: var(--weight-semibold); }
+#billings-app .billing-card-figures .is-total { margin-top: 4px; padding-top: 7px; border-top: 1px solid var(--hairline); }
+#billings-app .billing-card-figures .is-total dt { color: var(--ink); font-weight: var(--weight-semibold); }
+#billings-app .billing-card-figures .is-total dd { color: var(--primary); }
+#billings-app .billing-card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--hairline); }
+.billing-card-actions { align-items: center; gap: var(--space-2); }
+.billing-card-toggle { gap: 4px; }
+.billing-card-toggle .ui-icon { width: 14px; height: 14px; flex-basis: 14px; transition: transform .15s; }
+.billing-card-toggle.is-open .ui-icon { transform: rotate(90deg); }
+#billings-app .billing-card-detail { margin-top: var(--space-3); padding-top: 0; border-top: 0; }
+.billing-document-card .billing-card-head { padding-bottom: var(--space-2); border-bottom: 0; }
+.billing-document-card .billing-card-amount { margin: 0; margin-left: auto; font-size: 16px; white-space: nowrap; }
+.billing-document-card .billing-card-foot .management-card-badges { justify-content: flex-start; }
+.billing-card-head { grid-template-columns: minmax(0, 1fr); }

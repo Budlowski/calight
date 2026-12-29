@@ -38,14 +38,16 @@
     : esc(stateDate(billing)));
   const renderCard = (billing) => `
     <article class="overview-card billing-document-card${billing.status === "discarded" ? " billing-discarded" : ""}" tabindex="0" data-href="${B.href(billing)}">
+<header class="billing-card-head">
       <div class="management-card-head"><span class="billing-card-ident">${cardHead(billing)}</span><span class="management-card-badges">${B.statusBadge(billing)}</span></div>
       <div class="overview-card-title" title="${esc(billing.title)}">${esc(billing.title)}</div>
       <div class="overview-card-meta">
         <span>${esc(billing.customerName)}${billing.orderId ? ` · ${esc(cardOrderLabel(billing))}` : ""}</span>
         <span>${invoiceLine(billing)}</span>
       </div>
-      <div class="billing-card-amount${billing.negative ? " is-negative" : ""}"><strong class="billing-money">${billing.negative ? "−" : ""}${B.amountHtml(billing)}</strong>${billing.status === "draft" && !billing.lineCount ? "" : ' <span class="muted">netto</span>'}</div>
-      ${B.flags(billing) || quick(billing) ? `<div class="management-card-badges">${B.flags(billing)}${quick(billing)}</div>` : ""}
+      </header>
+      <div class="billing-card-foot"><span class="management-card-badges">${B.flags(billing)}${quick(billing)}</span>
+        <span class="billing-card-amount${billing.negative ? " is-negative" : ""}">${billing.status === "draft" && !billing.lineCount ? "" : '<span class="muted">netto</span> '}<strong class="billing-money">${billing.negative ? "−" : ""}${B.amountHtml(billing)}</strong></span></div>
     </article>`;
 
   // Phase 5.8.1: feste Spalten ohne horizontales Scrollen; Bezeichnung/Kunde und Rechnungsnummer/-datum gestapelt.

@@ -113,18 +113,24 @@
       </tr>
       <tr class="billing-detail-row" id="billing-detail-${esc(order.id)}" hidden><td colspan="9"><div class="billing-detail" data-detail-host></div></td></tr>`).join("")}</tbody>`;
 
+  // Karte: Kopf (Nummer, Status, Bezeichnung, Kunde) · Kennzahlen (Beschriftung links, Betrag rechts) · Aktionen.
+  const cardStatus = (order) => `<span class="status-badge status-${esc(order.status)}">${esc(order.statusLabel)}</span>${order.commercial.closed ? `<span class="status-badge status-billing-booked" title="${esc(order.commercial.label)}">Abgerechnet</span>` : ""}`;
+  const figure = (label, title, value, extra = "", cls = "") => `<div class="${cls}"><dt title="${esc(title)}">${esc(label)}</dt><dd>${extra}${moneyCell(value)}</dd></div>`;
   const renderCard = (order) => `
     <article class="overview-card billing-order-card" tabindex="0" data-href="${orderHref(order)}">
-      <div class="management-card-head"><span class="service-number">${esc(order.number)}</span><span class="management-card-badges">${statusLine(order)}</span></div>
-      <div class="overview-card-title" title="${esc(order.title)}">${esc(order.title)}</div>
-      <div class="overview-card-meta"><span>${esc(order.customerName)}${order.projectName ? ` · ${esc(order.projectName)}` : ""}</span></div>
+      <header class="billing-card-head">
+        <div class="management-card-head"><span class="service-number">${esc(order.number)}</span><span class="management-card-badges">${cardStatus(order)}</span></div>
+        <div class="overview-card-title" title="${esc(order.title)}">${esc(order.title)}</div>
+        <div class="overview-card-meta"><span>${esc(order.customerName)}${order.projectName ? ` · ${esc(order.projectName)}` : ""}</span></div>
+      </header>
       <dl class="billing-card-figures">
-        <div><dt title="${esc(forecastHelp(order))}">Prognose</dt><dd>${order.forecastBasis === "reports" ? marker(`Vorläufig. ${HELP.regie}`) : ""}${moneyCell(order.forecast)}</dd></div>
-        <div><dt title="${esc(HELP.prepared)}">Vorbereitet</dt><dd>${moneyCell(order.prepared)}</dd></div>
-        <div><dt title="${esc(HELP.invoiced)}">Abgerechnet</dt><dd>${order.invoicedComplete ? "" : marker("Bekannte Teilsumme: mindestens ein Beleg ohne bekannten Betrag.")}${moneyCell(order.invoiced)}</dd></div>
-        <div class="is-total"><dt title="${esc(HELP.billable)}">Jetzt abrechenbar</dt><dd>${moneyCell(order.billable)}</dd></div>
+        ${figure("Prognose", forecastHelp(order), order.forecast, order.forecastBasis === "reports" ? marker(`Vorläufig. ${HELP.regie}`) : "")}
+        ${figure("Vorbereitet", HELP.prepared, order.prepared)}
+        ${figure("Abgerechnet", HELP.invoiced, order.invoiced, order.invoicedComplete ? "" : marker("Bekannte Teilsumme: mindestens ein Beleg ohne bekannten Betrag."))}
+        ${figure("Jetzt abrechenbar", HELP.billable, order.billable, "", "is-total")}
       </dl>
-      <div class="billing-card-foot">${attention(order, `billing-card-detail-${order.id}`)}<span class="billing-card-actions">${toggle(order, `billing-card-detail-${order.id}`)}${toBilling(order)}</span></div>
+      <div class="billing-card-foot">${attention(order, `billing-card-detail-${order.id}`)}<span class="billing-card-actions">
+        <button class="button button-light button-small billing-card-toggle" type="button" data-toggle="${esc(order.id)}" data-target="billing-card-detail-${esc(order.id)}" aria-expanded="false" aria-controls="billing-card-detail-${esc(order.id)}">Details<span class="ui-icon icon-chevron-right" aria-hidden="true"></span></button>${toBilling(order)}</span></div>
       <div class="billing-detail billing-card-detail" id="billing-card-detail-${esc(order.id)}" data-detail-host hidden></div>
     </article>`;
 
@@ -187,7 +193,7 @@
     const open = target.hidden;
     target.hidden = !open;
     // „+n“ und Pfeil steuern dieselben Details; der Pfeil zeigt den Zustand.
-    const arrow = root.querySelector(`.billing-row-toggle[data-target="${CSS.escape(button.dataset.target)}"]`) || button;
+    const arrow = root.querySelector(`:is(.billing-row-toggle, .billing-card-toggle)[data-target="${CSS.escape(button.dataset.target)}"]`) || button;
     arrow.setAttribute("aria-expanded", String(open));
     arrow.classList.toggle("is-open", open);
     if (!open) return;
