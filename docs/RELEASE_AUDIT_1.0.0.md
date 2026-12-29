@@ -587,7 +587,7 @@ Es wurde **keine ausnutzbare Lücke** gefunden. Die Punkte betreffen die Produkt
 
 | ID | Befund | Prio | Aufw. | Status |
 |---|---|---|---|---|
-| BAK-001 | Gesamtsicherung und Wiederherstellung fehlen (siehe P0) | P0 | M | umgesetzt in 5.9.5a (`backup:create/list/verify/restore`, [backup.md](backup.md)); OMV-Test und Wiederherstellungsprobe ausstehend |
+| BAK-001 | Gesamtsicherung und Wiederherstellung fehlen (siehe P0) | P0 | M | umgesetzt in 5.9.5a (`backup:create/list/verify/restore`, [backup.md](backup.md)); auf OMV geprüft (552 Tests, Sicherung erstellt und geprüft); Wiederherstellungsprobe offen |
 | BAK-002 | Keine Sicherung vor `migrate`, Rückweg nur für die Kontaktmigration beschrieben | P1 | S | bestätigt |
 | BAK-003 | README-Update-Abschnitte phasenbezogen (4.1/4.2) | P2 | S | bestätigt |
 | BAK-004 | `documents:verify` und `db:verify` als Teil von Sicherungs- und Wiederherstellungsprüfung | P2 | XS | Vorschlag |
@@ -811,10 +811,15 @@ FUNC-005, FUNC-010 (Kontakt zwischen CardDAV-Büchern verschieben), FUNC-018 (XS
 
 ## 18. Umsetzungsstand 5.9.5a – Gesamtsicherung und Wiederherstellung (BAK-001)
 
-**Status:** implementiert (Stand 29.12.2026). Lokal geprüft: PHP-Syntax und das SQLite-Sperrverfahren (`VACUUM INTO` über eine zweite Verbindung, während die erste `BEGIN IMMEDIATE` hält). Ausstehend auf OMV: PHP-Tests (`BackupTest`) und die Wiederherstellungsprobe nach [backup.md](backup.md) Abschnitt 9.
+**Status:** implementiert und auf OMV geprüft (29.12.2026):
+- 552 Tests, 0 Fehler; Migrationsstand `0085_objects_naming`;
+- `db:verify` und `documents:verify` fehlerfrei;
+- Gesamtsicherung `calight-backup-20261229-134714-90be70` erstellt und separat mit `backup:verify` geprüft: 31 Dateien, 18 bestätigte Archivoriginale.
+
+**Offen:** die praktische Wiederherstellungsprobe in einer getrennten Instanz nach [backup.md](backup.md) Abschnitt 9.
 
 - **Bestandsaufnahme:**
-  - Persistente Daten sind die SQLite-Datenbank (inkl. Logo, Einstellungen, Nummernkreise, verschlüsselte Zugangsdaten), `documents/`, `offers/` und `templates/` (ungenutzt).
+  - Persistente Daten sind die SQLite-Datenbank (inkl. Logo, Einstellungen, Nummernkreise, verschlüsselte Zugangsdaten), `documents/` und `offers/`. Das nie genutzte `templates/` (`APP_TEMPLATES_PATH`) ist inzwischen entfallen; ältere Sicherungen mit leerem `templates`-Eintrag bleiben gültig.
   - Schlüsseldatei und Compose-Konfiguration liegen bewusst außerhalb und werden getrennt gesichert.
   - Migrationen laufen nur über `migrate`.
 - **Befehle:** `backup:create [--keep] [--reason]`, `backup:list`, `backup:verify`, `backup:restore [--allow-missing-key]`; Exitcodes 0–5.
