@@ -1373,7 +1373,8 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 .work-report-billing-state h3 { margin: 0; }
 .work-report-mode select { min-width: 16rem; }
 .work-report-billing-total small { display: block; text-align: right; }
-.billing-discarded { opacity: .65; }
+.billing-discarded { opacity: .78; }
+.billing-discarded .overview-card-title, .billing-discarded td.cell-title > span { text-decoration: line-through; text-decoration-color: var(--muted); }
 .billing-description { padding: var(--space-2) var(--space-3); border: 1px solid var(--hairline); border-radius: var(--radius-md); background: var(--surface-sunken); }
 .billing-description summary { cursor: pointer; font-weight: 600; }
 .billing-description p { margin: var(--space-2) 0 0; white-space: normal; overflow-wrap: anywhere; }
@@ -3734,3 +3735,8 @@ td.cell-action, th.cell-action { width: 1%; white-space: nowrap; text-align: rig
 }
 #billings-app .overview-table .purchase-status-stack { display: flex; flex-wrap: wrap; gap: 4px; white-space: normal; }
 #billings-app .overview-table td.cell-status { white-space: normal; }
+.billing-more-badge { margin-left: 4px; padding: 0 6px; background-color: var(--status-neutral-bg); color: var(--status-neutral-fg); font-size: 11px; font-weight: var(--weight-semibold); cursor: help; vertical-align: middle; }
+.billing-card-actions { display: inline-flex; gap: 4px; }
+.billing-card-detail { margin-top: var(--space-2); padding: var(--space-2) 0 0; border-top: 1px solid var(--hairline); cursor: default; }
+.billing-card-detail .billing-detail-grid { grid-template-columns: 1fr; gap: var(--space-2); }
+.billing-detail .offer-analysis-metric small { font-weight: 400; }

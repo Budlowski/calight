@@ -80,13 +80,13 @@ $billingTabs = ['orders' => ['/billings', 'Auftragsübersicht'], 'documents' => 
             <option value="custom">Benutzerdefiniert</option>
         </select>
         <select data-status-filter aria-label="Status">
-            <option value="">Alle außer verworfene</option>
+            <option value="">Ohne verworfene</option>
             <option value="open">Offen (Entwurf oder vorbereitet)</option>
             <option value="draft">Entwürfe</option>
             <option value="prepared">Vorbereitet, Rechnung fehlt</option>
             <option value="booked">Rechnung erfasst</option>
             <option value="discarded">Verworfen</option>
-            <option value="all">Alle einschließlich verworfene</option>
+            <option value="all">Alle Belege</option>
         </select>
         <input type="date" data-from-filter aria-label="Belegdatum von">
         <input type="date" data-to-filter aria-label="Belegdatum bis">

@@ -160,7 +160,10 @@
           ${fact("Restlicher Vertragswert", remaining, nonZero(s.contractOverrunNetTotal) ? `${money(s.contractOverrunNetTotal)} über dem Vertragswert berechnet` : "kein abrechenbarer Betrag")}
         </dl>${forecastBreakdown(t, s)}${open.length ? `<ul class="billing-open-points">${open.join("")}</ul>` : ""}`;
     } else {
-      body = `<dl class="billing-facts">${metrics(s).join("")}</dl>`;
+      // Phase 5.8.1.1: Regieauftrag – vorläufige Erlösprognose aus bewerteten Rapporten (zentrale Serverberechnung).
+      const regieForecast = data.forecast?.basis === "reports"
+        ? fact("Erlösprognose (vorläufig)", money(data.forecast.total), "bisher bewertete, abrechenbare Rapportleistungen abzüglich Nachlässen und Ausbuchungen – keine Hochrechnung") : "";
+      body = `<dl class="billing-facts">${regieForecast}${metrics(s).join("")}</dl>`;
     }
     return `<details class="billing-kpi-details"><summary><span>Berechnungsdetails</span><span class="billing-kpi-details-hint">Vertragswert, Prognose, Restwert</span></summary>${body}</details>`;
   }

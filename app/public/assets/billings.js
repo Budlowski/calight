@@ -11,6 +11,9 @@
   const canWrite = root.dataset.canWrite === "1";
   let reference = { kinds: {} };
 
+  // Karte: Auftragsbezeichnung nur, wenn sie sich von der Belegbezeichnung unterscheidet (keine Doppelung).
+  const cardOrderLabel = (billing) => (!billing.orderId ? "–" : billing.orderTitle && billing.orderTitle !== billing.title
+    ? `Auftrag ${billing.orderNumber} · ${billing.orderTitle}` : `Auftrag ${billing.orderNumber}`);
   const orderLabel = (billing) => (billing.orderId ? `${billing.orderNumber} · ${billing.orderTitle}` : "–");
   // Rechnungsdatum nur bei erfassten Rechnungen; Entwürfe und vorbereitete Abrechnungen haben keins.
   const invoiceDate = (billing) => (billing.externalDate ? esc(format.date(billing.externalDate)) : '<span class="muted">–</span>');
@@ -20,7 +23,7 @@
     ? `<button class="icon-button" type="button" data-book="${esc(billing.id)}" data-icon="clipboard-check" title="Rechnung erfassen" aria-label="Rechnung zu ${esc(B.numberLabel(billing))} erfassen"></button>` : "");
 
   // Belegart mit Herkunft und Bezug: Korrekturen und Stornos nennen ihren Ursprungsbeleg (bleibt in der Historie).
-  const kindExtra = (billing) => [billing.ownInvoice ? "eigene Rechnung" : "", billing.relatedLabel ? `zu ${billing.relatedLabel}` : ""].filter(Boolean).join(" · ");
+  const kindExtra = (billing) => [billing.isOwnInvoice ? "eigene Rechnung" : "", billing.relatedLabel ? `zu ${billing.relatedLabel}` : ""].filter(Boolean).join(" · ");
   const kindLine = (billing) => [billing.kindLabel, kindExtra(billing)].filter(Boolean).join(" · ");
 
   const renderCard = (billing) => `
@@ -30,7 +33,7 @@
       <div class="overview-card-meta">
         <span>${esc(kindLine(billing))}${billing.externalNumber ? ` · Rechnung ${esc(billing.externalNumber)}` : ""}</span>
         <span>${esc(billing.customerName)}</span>
-        <span>${esc(orderLabel(billing))}</span>
+        <span>${esc(cardOrderLabel(billing))}</span>
         <span class="${billing.negative ? "is-negative" : ""}">${billing.negative ? "−" : ""}${B.amountHtml(billing)}${billing.status === "draft" && !billing.lineCount ? "" : " netto"} · ${esc(stateDate(billing))}</span>
       </div>
       <div class="management-card-badges">${B.flags(billing)}${quick(billing)}</div>
@@ -79,8 +82,8 @@
         title: "Erfasste Rechnungen, Abschlags-, Teil-, Schluss- und Ersatzrechnungen sowie Gutschriften des Auftraggebers mit ihrer Erlöswirkung (Gesamtschlussrechnung ohne verrechnete Abschläge)." },
       { key: "corrections", label: "Korrekturen/Stornos netto", value: money(t.correctionsNet), hint: format.count(c.corrections, "Beleg", "Belege"),
         title: "Rechnungskorrekturen und Stornos im Zeitraum ihres eigenen Belegdatums; frühere Zeiträume bleiben unverändert." },
-      { key: "result", label: "Ergebnis netto", value: money(t.resultNet), hint: "Rechnungen + Korrekturen", total: true,
-        title: "Resultierende Nettosumme der Belegbewegungen der Auswahl. Kein Zahlungseingang, kein offener Betrag." },
+      { key: "result", label: "Rechnungssumme netto", value: money(t.resultNet), hint: "nach Korrekturen und Stornos", total: true,
+        title: "Rechnungen abzüglich Korrekturen und Stornos der Auswahl (je Belegdatum). Kein Zahlungseingang, kein offener Betrag." },
       { key: "prepared", label: "Vorbereitet", value: money(t.preparedNet), hint: format.count(c.prepared, "Abrechnung", "Abrechnungen") + " · noch kein Erlös",
         title: "Vorbereitete Abrechnungen ohne erfasste Rechnung (Belegdatum: Tag der Vorbereitung); getrennt ausgewiesen." },
     ]);
