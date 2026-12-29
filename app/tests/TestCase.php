@@ -144,6 +144,62 @@ abstract class TestCase
         ];
     }
 
+    /**
+     * Verzeichnis nur mit der Grundmigration 0001_initial: Datenbankstand vor 0002_cleanup (Entwicklungsdatenbanken
+     * nach der Übernahme, ältere Sicherungen). Einmal je Testlauf angelegt und am Ende entfernt.
+     */
+    protected static function baselineOnlyMigrations(): string
+    {
+        static $directory = null;
+        if ($directory === null) {
+            $directory = sys_get_temp_dir() . '/calight-baseline-only-' . bin2hex(random_bytes(6));
+            mkdir($directory, 0700);
+            copy(dirname(__DIR__) . '/migrations/' . \App\Infrastructure\Database\LegacyMigrations::BASELINE . '.sql', $directory . '/' . \App\Infrastructure\Database\LegacyMigrations::BASELINE . '.sql');
+            $cleanup = $directory;
+            register_shutdown_function(static function () use ($cleanup): void {
+                foreach (glob($cleanup . '/*') ?: [] as $file) {
+                    unlink($file);
+                }
+                rmdir($cleanup);
+            });
+        }
+        return $directory;
+    }
+
+    /**
+     * Zeilen aller Tabellen außer schema_migrations (für Vorher-Nachher-Vergleiche über Migrationen).
+     *
+     * @return array<string,list<array<string,mixed>>>
+     */
+    protected static function tableRows(\PDO $pdo): array
+    {
+        $rows = [];
+        foreach ($pdo->query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' ORDER BY name")->fetchAll(\PDO::FETCH_COLUMN) as $table) {
+            $rows[(string) $table] = $pdo->query('SELECT * FROM "' . $table . '"')->fetchAll(\PDO::FETCH_ASSOC);
+        }
+        return $rows;
+    }
+
+    /**
+     * Inhalt eingeschränkt auf die Tabellen und Spalten des Zielstands, je Tabelle sortiert.
+     *
+     * @param array<string,list<array<string,mixed>>> $rows
+     * @param array<string,list<array<string,mixed>>> $target Zeilen des Zielstands (bestimmt Tabellen und Spalten)
+     * @return array<string,list<string>>
+     */
+    protected static function projectedRows(array $rows, array $target, \PDO $targetPdo): array
+    {
+        $result = [];
+        foreach (array_keys($target) as $table) {
+            $columns = array_column($targetPdo->query('PRAGMA table_info("' . $table . '")')->fetchAll(\PDO::FETCH_ASSOC), 'name');
+            $lines = array_map(static fn (array $row): string => json_encode(array_map(static fn (string $column): mixed => array_key_exists($column, $row) ? $row[$column] : '<<Spalte fehlt>>', $columns),
+                JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $rows[$table] ?? []);
+            sort($lines);
+            $result[$table] = $lines;
+        }
+        return $result;
+    }
+
     /** Datenbank auf den aktuellen Migrationsstand bringen. */
     protected static function migrateAll(\PDO $pdo): void
     {

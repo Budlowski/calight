@@ -42,7 +42,7 @@ final class NumberRangeManagementTest extends TestCase
             $repository = new NumberRangeRepository($pdo);
             $service = new NumberRangeService($pdo, $repository);
             $documentId = Uuid::v4();
-            $pdo->prepare("INSERT INTO offers(id,storage_key,offer_number,status,draft_relative_path,draft_etag,draft_version,latest_revision,created_at,updated_at) VALUES(:id,:storage,'AG-ALT-1','submitted','draft.json','etag',1,0,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
+            $pdo->prepare("INSERT INTO offers(id,storage_key,offer_number,status,draft_relative_path,draft_etag,draft_version,created_at,updated_at) VALUES(:id,:storage,'AG-ALT-1','submitted','draft.json','etag',1,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
                 ->execute(['id' => $documentId, 'storage' => $documentId]);
             $item = $this->item($service, $admin, 'offer');
             $saved = $service->update('offer', [
@@ -123,7 +123,7 @@ final class NumberRangeManagementTest extends TestCase
             ], $admin));
             $history = $pdo->query("SELECT previous_config_json,new_config_json,changed_by_user_id FROM number_range_history h JOIN number_ranges n ON n.id=h.number_range_id WHERE n.code='object'")->fetch();
             $this->assertSame($admin['id'], $history['changed_by_user_id']);
-            $this->assertSame('PR', json_decode((string) $history['previous_config_json'], true)['prefix']);
+            $this->assertSame('OB', json_decode((string) $history['previous_config_json'], true)['prefix'], 'Standardpräfix neuer Installationen (0002_cleanup).');
             $this->assertSame('PJ', json_decode((string) $history['new_config_json'], true)['prefix']);
             $this->assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM number_range_history')->fetchColumn());
         });

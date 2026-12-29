@@ -11,6 +11,7 @@ use App\Application\BackupVerifier;
 use App\Application\BaselineAdoption;
 use App\Application\Config;
 use App\Application\FullBackup;
+use App\Http\MaintenanceGate;
 use App\Infrastructure\Database\ConnectionFactory;
 use App\Infrastructure\Database\LegacyMigrations;
 use App\Infrastructure\Database\Migrator;
@@ -338,14 +339,9 @@ final class BackupTest extends TestCase
     public function testBackupsOfOlderVersionsAreRestoredAndNewerOnesRefused(): void
     {
         $this->withTemp(function (string $tmp): void {
-            // Älterer Programmstand: nur die Grundmigration. Neuerer Stand: Grundmigration plus Folgemigration.
-            $older = self::MIGRATIONS;
-            $newerMigrations = $tmp . '/migrations-newer';
-            mkdir($newerMigrations);
-            foreach (glob(self::MIGRATIONS . '/*.sql') ?: [] as $file) {
-                copy($file, $newerMigrations . '/' . basename($file));
-            }
-            file_put_contents($newerMigrations . '/0002_future_test.sql', "CREATE TABLE calight_future_test (id TEXT PRIMARY KEY);\n");
+            // Älterer Programmstand: nur die Grundmigration (Sicherungen vor 0002_cleanup). Neuerer Stand: aktueller Programmstand.
+            $older = self::baselineOnlyMigrations();
+            $newerMigrations = self::MIGRATIONS;
 
             $source = $this->installation($tmp . '/source', true, null, $older);
             $backup = (new FullBackup($source['pdo'], $source['config'], $older))->create()['path'];
@@ -357,8 +353,11 @@ final class BackupTest extends TestCase
             $this->assertSame(true, $result['pendingMigrations']);
             $this->assertSame(false, $result['legacyBaseline']);
             $restored = ConnectionFactory::create($target->databasePath);
-            $this->assertSame(['0002_future_test'], (new Migrator($restored, $newerMigrations))->migrate(), 'Ältere Sicherung lässt sich nachmigrieren.');
-            $this->assertSame(BackupFiles::contentHash($source['pdo'], ['schema_migrations']), BackupFiles::contentHash($restored, ['calight_future_test', 'schema_migrations']), 'Geschäftsdaten unverändert.');
+            $sourceRows = self::tableRows($source['pdo']);
+            $this->assertSame(['0002_cleanup'], (new Migrator($restored, $newerMigrations))->migrate(), 'Ältere Sicherung lässt sich nachmigrieren.');
+            $restoredRows = self::tableRows($restored);
+            $this->assertSame(self::projectedRows($sourceRows, $restoredRows, $restored), self::projectedRows($restoredRows, $restoredRows, $restored), 'Geschäftsdaten unverändert.');
+            $this->assertSame([], (new BackupVerifier($newerMigrations))->verify((new FullBackup($restored, $target, $newerMigrations))->create()['path'])['errors'], 'Sicherung nach 0002 prüfbar.');
             $restored = null;
 
             // Sicherung einer neueren Programmversion: mit diesem (älteren) Stand abgelehnt.
@@ -400,7 +399,7 @@ final class BackupTest extends TestCase
     {
         $this->withTemp(function (string $tmp): void {
             // Entwicklungsinstallation mit Migrationsstand 0001–0085 (Schema identisch mit 0001_initial).
-            $source = $this->installation($tmp . '/source', true);
+            $source = $this->installation($tmp . '/source', true, null, self::baselineOnlyMigrations());
             self::markAsLegacy($source['pdo'], LegacyMigrations::VERSIONS);
             $backup = $this->backup($source)->create()['path'];
             $report = (new BackupVerifier(self::MIGRATIONS))->verify($backup);
@@ -411,11 +410,16 @@ final class BackupTest extends TestCase
             $result = (new BackupRestore($target, dirname(__DIR__, 2), self::MIGRATIONS))->restore($backup);
             $this->assertSame(true, $result['legacyBaseline']);
             $restored = ConnectionFactory::create($target->databasePath);
+            $this->assertTrue(MaintenanceGate::response($restored, '/') !== null, 'Vor der Übernahme: Startsperre.');
             $this->assertThrows(\RuntimeException::class, fn () => (new Migrator($restored, self::MIGRATIONS))->migrate());
             (new BaselineAdoption($restored, self::MIGRATIONS))->adopt();
-            $this->assertSame([], (new Migrator($restored, self::MIGRATIONS))->migrate());
-            $this->assertSame([LegacyMigrations::BASELINE], FullBackup::migrations($restored));
-            $this->assertSame(BackupFiles::contentHash($source['pdo'], ['schema_migrations']), BackupFiles::contentHash($restored, ['schema_migrations']), 'Geschäftsdaten unverändert.');
+            $this->assertSame(BackupFiles::contentHash($source['pdo'], ['schema_migrations']), BackupFiles::contentHash($restored, ['schema_migrations']), 'Übernahme ändert keine Daten.');
+            $sourceRows = self::tableRows($source['pdo']);
+            $this->assertSame(['0002_cleanup'], (new Migrator($restored, self::MIGRATIONS))->migrate());
+            $this->assertSame([LegacyMigrations::BASELINE, '0002_cleanup'], FullBackup::migrations($restored));
+            $restoredRows = self::tableRows($restored);
+            $this->assertSame(self::projectedRows($sourceRows, $restoredRows, $restored), self::projectedRows($restoredRows, $restoredRows, $restored), 'Geschäftsdaten nach 0002 unverändert.');
+            $this->assertSame(null, MaintenanceGate::response($restored, '/'), 'Nach Übernahme und Migration: keine Startsperre.');
             $restored = null;
 
             // Unvollständiger Entwicklungsstand: wird nicht wiederhergestellt (nur mit dem alten Git-Stand).

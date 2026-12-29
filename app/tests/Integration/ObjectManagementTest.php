@@ -30,7 +30,7 @@ final class ObjectManagementTest extends TestCase
                 'name'=>'Werkhalle Nord','description'=>'Interne Notiz','objectType'=>'building','siteStreet'=>'Baustellenweg','siteHouseNumber'=>'8',
                 'sitePostalCode'=>'54321','siteCity'=>'Bauort','siteCountry'=>'Deutschland',
             ]);
-            $this->assertTrue(str_starts_with($object['objectNumber'],'PR'),'Objektnummer stammt nicht aus dem Nummernkreis.');
+            $this->assertTrue(str_starts_with($object['objectNumber'],'OB'),'Objektnummer stammt nicht aus dem Nummernkreis.');
             $this->assertSame('active',$object['status']);
             $this->assertSame('building',$object['objectType']);
             $this->assertSame('Bauort',$object['siteCity']);

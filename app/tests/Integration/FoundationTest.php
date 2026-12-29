@@ -30,7 +30,7 @@ final class FoundationTest extends TestCase
         try {
             $pdo = ConnectionFactory::create($temporary . '/app.sqlite');
             $migrator = new Migrator($pdo, $root . '/migrations');
-            $this->assertSame(['0001_initial'], $migrator->migrate());
+            $this->assertSame(['0001_initial', '0002_cleanup'], $migrator->migrate());
             $this->assertSame([], $migrator->migrate());
 
             $objects = new ObjectLookupRepository($pdo);

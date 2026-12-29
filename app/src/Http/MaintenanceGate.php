@@ -4,16 +4,16 @@ declare(strict_types=1);
 
 namespace App\Http;
 
+use App\Infrastructure\Database\LegacyMigrations;
 use PDO;
 use Throwable;
 
 /**
  * Startsperre, solange die Datenbank nicht eingerichtet ist.
  *
- * Maßgeblich ist der Vermerk der Kontaktumstellung in contact_migration_runs, den die Grundmigration
- * 0001_initial anlegt (früher Migration 0057). Fehlt er – leere oder nicht migrierte Datenbank –,
- * beantwortet die Anwendung alle Seiten und APIs mit HTTP 503, statt aus einem unvollständigen Stand zu
- * lesen oder zu schreiben. Konsolenbefehle (migrate, storage:check, user:create) bleiben verfügbar.
+ * Maßgeblich ist die angewendete Grundmigration 0001_initial in schema_migrations. Fehlt sie – leere
+ * Datenbank oder Entwicklungsstand vor der Übernahme (db:adopt-baseline) –, beantwortet die Anwendung alle
+ * Seiten und APIs mit HTTP 503, statt aus einem unvollständigen Stand zu lesen oder zu schreiben. Konsolenbefehle (migrate, storage:check, user:create) bleiben verfügbar.
  */
 final class MaintenanceGate
 {
@@ -37,7 +37,9 @@ final class MaintenanceGate
     private static function ready(PDO $pdo): bool
     {
         try {
-            return (bool) $pdo->query("SELECT EXISTS(SELECT 1 FROM contact_migration_runs WHERE stage = 'switch' AND status = 'succeeded')")->fetchColumn();
+            $statement = $pdo->prepare('SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = :version)');
+            $statement->execute(['version' => LegacyMigrations::BASELINE]);
+            return (bool) $statement->fetchColumn();
         } catch (Throwable) {
             return false;
         }

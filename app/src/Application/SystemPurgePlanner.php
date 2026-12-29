@@ -52,7 +52,7 @@ final class SystemPurgePlanner
 
     /** Tabelle => Bereich (für verständliche Konfliktmeldungen). */
     private const TABLE_AREAS = [
-        'customers' => 'customers', 'customer_contacts' => 'customers', 'customer_addresses' => 'customers',
+        'customers' => 'customers',
         'objects' => 'objects', 'object_legacy_customers' => 'objects', 'object_contacts' => 'objects',
         'offers' => 'offers', 'offer_events' => 'offers',
         'orders' => 'orders', 'order_deletions' => 'orders', 'order_status_history' => 'orders', 'order_billing_history' => 'orders', 'order_object_history' => 'orders', 'order_employees' => 'orders', 'order_addenda' => 'orders', 'order_contacts' => 'orders',
@@ -79,7 +79,7 @@ final class SystemPurgePlanner
 
     /** Verständliche Tabellenbezeichnungen für die Vorschau. */
     public const TABLE_LABELS = [
-        'customers' => 'Kunden', 'customer_contacts' => 'Ansprechpartner', 'customer_addresses' => 'Kundenadressen',
+        'customers' => 'Kunden',
         'objects' => 'Objekte', 'object_legacy_customers' => 'Frühere Kundenbezüge von Objekten', 'object_contacts' => 'Ansprechpartner von Objekten', 'offers' => 'Angebote/Nachträge (alle Revisionen)', 'offer_events' => 'Statusverlauf von Angeboten', 'order_deletions' => 'Protokoll gelöschter Aufträge', 'orders' => 'Aufträge',
         'order_status_history' => 'Auftragsstatusverlauf', 'order_billing_history' => 'Verlauf des kaufmännischen Abschlusses', 'order_object_history' => 'Objektverlauf von Aufträgen', 'order_employees' => 'Mitarbeiterzuordnungen zu Aufträgen', 'order_addenda' => 'Angenommene Nachträge', 'order_contacts' => 'Ansprechpartner von Aufträgen',
         'measurements' => 'Aufmaße', 'measurement_items' => 'Aufmaßpositionen', 'measurement_source_totals' => 'Aufmaßsummen',
@@ -315,8 +315,6 @@ final class SystemPurgePlanner
         switch ($area) {
             case 'customers':
                 $this->add('customers');
-                $this->add('customer_contacts');
-                $this->add('customer_addresses');
                 // Objekte sind kundenunabhängig und bleiben erhalten; nur der Nachweis eines früheren
                 // Kundenbezugs (Migration 0055) zu bereinigten Kunden entfällt (in der Vorschau aufgeführt).
                 $this->add('object_legacy_customers', 'customer_id IN ' . $in('customers'));
