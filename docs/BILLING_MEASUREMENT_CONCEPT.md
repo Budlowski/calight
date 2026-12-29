@@ -1578,3 +1578,61 @@ QR-Code mit Prüfsumme auf Dokumenten, Prüfung durch Kunden über ein Kundenpor
 | 5.7.3/5.7.3.1 Eigene Rechnungen | ja | ja (`InvoiceTest`, `InvoiceDocumentTest`) | Muster 50–56 | Testlauf, Praxisabnahme | E-Rechnung (27.8) |
 | 5.7.4 Kopfbereich und Layoutkorrekturen | ja | ja (`PdfLayoutTest`, `DocumentOutputTest`) | nein (nur Textprüfung der PDFs) | Testlauf, Sichtprüfung aller Muster | – |
 | 5.7.5 Dokumentintegrität | ja | ja (`DocumentIntegrityTest`, `documents.test.js`) | Oberfläche nicht im Browser geprüft | Migration 0083, Testlauf, `documents:verify` auf dem Bestand | Nacherfassung für Altbestand (29.6), Archivierung beim Festschreiben (29.7) |
+
+## 30. Phase 5.8.1 – Globale Abrechnungsübersicht
+
+### 30.1 Bestandsaufnahme vor der Umsetzung
+
+- „Abrechnungen“ (`/billings`) war eine reine Belegliste (`BillingService::page`) ohne Summen und ohne Zeitraum.
+- Die kaufmännischen Kennzahlen je Auftrag entstanden ausschließlich im Reiter „Abrechnung“ (`orderOverview`, `positionSelection`) und in der Abschlussprüfung (`closureFacts`, `OrderClosureCheck::commercial`) – mit doppelter Berechnung in `orderOverview` und `closureFacts`.
+- Eigene Rechnungen (5.7.3) galten in Liste und Abschlussprüfung als „ohne PDF“, obwohl ihr archiviertes Original vorliegt (korrigiert, siehe 30.6).
+
+### 30.2 Aufbau
+
+- Hauptmenü unverändert „Abrechnungen“; zwei Reiter mit eigener Adresse: **Auftragsübersicht** `/billings` (Standard) und **Belege** `/billings/documents`. Bestehende Links auf `/billings/{id}` bleiben gültig.
+- Suche, Filter, Sortierung und Seite stehen in der Adresse und je Reiter im Sitzungsspeicher; der Reiterwechsel und die Rückkehr aus einem Vorgang stellen den letzten Stand wieder her. Spätere Phasen öffnen die Übersicht mit vorbelegten Filtern (z. B. `/billings?state=billable`, `/billings/documents?order=…&period=month`).
+- Auftragsübersicht: eine Zeile je Auftrag – Nummer (mit operativem Status und Kennzeichen „Abgeschlossen“ für den kaufmännischen Abschluss), Bezeichnung und Kunde/Objekt gestapelt, Prognose, Abgerechnet, Vorbereitet, Jetzt abrechenbar, Handlungsbedarf, Aktion „Abrechnung“ (Reiter im Auftrag). Eine ausklappbare Detailzeile lädt die Herleitung erst beim Öffnen (`GET /api/billings/overview/{orderId}`). Keine Bearbeitung in der Übersicht.
+- Kennzahlenleiste (`billing-kpis.js`, wiederverwendbar für 5.8.2) über die gesamte gefilterte Menge, nicht nur die Seite. „Vorbereitet“ und „Jetzt abrechenbar“ sind zugleich Direktfilter.
+
+### 30.3 Kennzahlen (Definitionen)
+
+Alle Beträge netto. Jede Zeile entspricht exakt dem Reiter „Abrechnung“ des Auftrags: `BillingService::orderFigures()` nutzt dieselbe Berechnungsgrundlage (`figureBase`) wie `orderOverview()` und `closureFacts()` – eine Berechnung je Auftrag, keine zweite Logik.
+
+| Begriff | Definition |
+|---|---|
+| Vertragswert | Ursprünglicher Auftragswert plus angenommene Nachträge (`currentContractNetTotal`) |
+| Erlösprognose | Leistungsprognose aus Vertrag und Mengen (anerkannte Mehrmengen, abzüglich Entfall) plus abrechenbare Rapportleistungen, abzüglich endgültiger Nachlässe, eingeordneter Differenzen und Verzichte, plus zusätzlicher Erlös (22.5, 13.4). Ohne Leistungsprognose (Regieauftrag) „–“, nie 0. Stornos und Freigaben ändern sie nicht |
+| Ausgeführt | Aufgemessene bzw. bewertete Leistung (Aufmaße, Rapporte); Grundlage von „Jetzt abrechenbar“ |
+| Abgerechnet | Summe der wirksamen Beträge erfasster Rechnungen einschließlich Korrekturen und Stornos (`invoicedNetTotal`); Abschläge zählen nur einmal (Gesamtschlussrechnung ohne verrechnete Abschläge). „Bekannte Teilsumme“, wenn ein Beleg ohne Betrag erfasst ist |
+| Wirksamer Rechnungsbetrag | Erlöswirkung eines gebuchten Belegs (`BillingCalculator::effect`): Grundarten positiv, Korrektur/Storno negativ, Storno eines Stornos wieder positiv, Ausbuchung 0 |
+| Vorbereitet | Vorbereitete Abrechnungen ohne erfasste Rechnung (`preparedNetTotal`). Reserviert Leistungen und zählt nie zugleich als abrechenbar. Entwürfe reservieren nichts; verworfene Abrechnungen wirken nicht |
+| Jetzt abrechenbar | Verfügbare Aufmaßleistung (`PositionBillingState::totals()['availableValue']`, nur Angebotsaufträge) plus verfügbare Rapportleistung (`availableAmount`). Ausgeführt, freigegeben, weder abgerechnet noch vorbereitet. Ungeklärte Mengen, „Nach Vertrag“-Mengen ohne Bestätigung und nicht berechnete Leistungen zählen nicht. **Nie** Prognose − Abgerechnet − Vorbereitet |
+| Offene Abschläge | Abschlagsrechnungen, die noch nicht mit einer Schlussrechnung verrechnet sind (`openProgressNetTotal`); nur Hinweis |
+| Restwert | Vertragswert − abgerechnete Leistung (`remainingContractNetTotal`, Reiter „Abrechnung“); nicht Teil der Übersicht, weil er keine abrechenbare Leistung bedeutet |
+| Periodenbewegung | Belegliste: Erlöswirkung der Belege mit Belegdatum im Zeitraum (30.5) – unabhängig vom aktuellen Abrechnungsstand eines Auftrags |
+
+Kein Kennwert heißt Zahlung, Zahlungseingang oder offener Zahlbetrag.
+
+Kennzahlenleiste: Erlösprognose summiert nur Aufträge mit Prognose und nennt die Anzahl ohne Prognose; Abgerechnet, Vorbereitet und Jetzt abrechenbar summieren alle Treffer und nennen die Anzahl betroffener Aufträge.
+
+### 30.4 Status, Handlungsbedarf, Filter und Sortierung
+
+- Operativer Auftragsstatus (Offen, In Bearbeitung, Abgeschlossen) und kaufmännischer Stand (offen, abgeschlossen mit Abschlussart; wiedereröffnet = offen) werden getrennt angezeigt.
+- Handlungsbedarf aus `OrderClosureCheck::commercial` mit den vorberechneten Abrechnungsdaten (kein zweites Regelwerk). Gewichtung: *zu klären* (Abrechnungsstand prüfen, Überabrechnung, ungeklärte Mengen, offene Leistungszuordnung, uneingeordnete Differenz) vor *zu erledigen* (Rechnung erfassen, abrechnen) vor *Hinweis* (Entwurf, fehlendes PDF, offene Abschläge; Abrechenbares bei deaktiviertem Modul). In der Zeile steht nur der wichtigste Punkt mit „+n“; die Detailzeile zeigt alle. Ein Entwurf ist kein Fehler. Kaufmännisch abgeschlossene Aufträge haben keinen Handlungsbedarf.
+- Ansichten (Filter „state“): kaufmännisch offen (Standard), jetzt abrechenbar, vorbereitet, Handlungsbedarf (*zu klären*), mit Entwürfen, operativ abgeschlossen aber kaufmännisch offen, offene Leistungszuordnung, ungeklärte Mengen, nicht verrechnete Abschläge, kaufmännisch abgeschlossen, alle. Weitere Filter: Kunde, Auftragsart, Auftragsstatus. Suche: Auftragsnummer, Bezeichnung, Kunde (Name, Nummer), Objekt (Name, Nummer), Angebotsnummer. Kein Datumsfilter (ein Auftrag hat kein eindeutiges Abrechnungsdatum).
+- Sortierung: Handlungsbedarf (Standard: zu klären, dann zu erledigen, dann nach abrechenbarem Betrag), Nummer, Kunde, Bezeichnung, Prognose, Abgerechnet, Vorbereitet, Jetzt abrechenbar, letzte Änderung (Auftrag oder Beleg). Aufträge ohne Prognose stehen bei Sortierung nach Prognose am Ende.
+
+### 30.5 Belege: Datumslogik und Summen
+
+- Belegdatum (`BillingRepository::DOCUMENT_DATE`): erfasste Rechnungen und Korrekturen → Rechnungsdatum; Ausbuchungen → Buchungstag; vorbereitete Abrechnungen → Tag der Vorbereitung; verworfene → Tag des Verwerfens; Entwürfe → Anlagetag.
+- Zeitraum: von/bis oder Vorgabe (aktueller Monat, letzter Monat, aktuelles Quartal, aktuelles Jahr, Vorjahr; bezogen auf heute, serverseitig). Eine Dezember-Korrektur einer November-Rechnung zählt im Dezember und mindert den November nicht rückwirkend.
+- Summen über alle Treffer: Anzahl, Rechnungen netto (Grundarten), Korrekturen/Stornos netto (negativ), Ergebnis netto, Vorbereitet getrennt (noch kein Erlös). Entwürfe, verworfene Abrechnungen und Ausbuchungen bewegen keinen Erlös und werden nur gezählt.
+- Weitere Filter: Herkunft (eigene Rechnungen aus Calight / extern erstellte), Kunde, Auftrag, Belegart, Status, Hinweise (u. a. offene Zuordnung, ohne PDF), Korrekturstand. Korrekturen und Stornos zeigen ihren Ursprungsbeleg („zu …“) und einen negativen Betrag; Originale bleiben in der Historie.
+- Abgrenzung: Die Auftragsübersicht zeigt den **aktuellen Stand** je Auftrag, die Belegliste **Bewegungen im Zeitraum**.
+
+### 30.6 Rechte, Modul, Technik und Laufzeit
+
+- Lesen nur mit `billing.read` und `commercial.read` (AuthorizationPolicy für `/billings*`, zusätzlich im Dienst); Monteure erhalten weder Seite noch API. Auftragssichtbarkeit (`OrderVisibility`) gilt auch hier. Deaktiviertes Abrechnungsmodul: Werte bleiben lesbar, Hinweis auf der Seite, Abrechenbares nur als Hinweis; eigene Rechnungserstellung bleibt optional.
+- Neue Bausteine: `BillingService::orderFigures`/`figureBase`/`factsFrom` (zentrale Berechnung, von `orderOverview` und `closureFacts` mitgenutzt), `OrderClosureCheck::commercial(…, $facts)`, `BillingOverviewService`, `Paginator::all`, `BillingRepository::totalsBasis`/`chainRows`, `BillingService::periodRange`/`documentTotals`. Eigene Rechnungen gelten nicht mehr als „ohne PDF“ (Liste, Filter, Abschlusshinweis). Keine Migration, keine Aggregationstabelle, kein Cache.
+- Ablauf der Übersicht: SQL wählt die Kandidaten (Sichtbarkeit, Suche, Kunde, Art, Status, kaufmännisch offen/abgeschlossen), danach eine Berechnung je Kandidat, kennzahlbezogene Filter, globale Sortierung, Summen, zuletzt die Seite. Nur lesend, keine Archivprüfung. Die Berechnung je Auftrag folgt dem Vorbild der globalen Aufmaßliste; Laufzeit mit `php bin/billing-performance-check.php` (Betriebsdaten, schreibgeschützt) und `--synthetic` (eigene Testdatenbank mit 50/200/1000 Aufträgen). Eine Vorberechnung wird erst eingeführt, wenn die Messung sie erfordert (vorgemerkt für 5.9).
+- Tests: `BillingOverviewTest` (Szenarien A–F des Praxisfalls im Vergleich zum Reiter, Entwurf/Verwerfen, Filter, Suche, Sortierung, Summen über Seiten, Rechte, deaktiviertes Modul, Zeiträume über Monats- und Jahresgrenzen, Korrektur in späterem Zeitraum).
