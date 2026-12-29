@@ -60,11 +60,6 @@
   let preview = null;
   let backup = null;
 
-  const fragment = (html) => {
-    const node = document.createElement("div");
-    node.innerHTML = html;
-    return node;
-  };
   const dateTime = (value) => (value ? format.dateTime(value) : "");
 
   const areaCheckbox = (area) => `<label class="check-inline system-purge-area">

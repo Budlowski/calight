@@ -24,7 +24,6 @@
 
   // Belegart mit Herkunft und Bezug: Korrekturen und Stornos nennen ihren Ursprungsbeleg (bleibt in der Historie).
   const kindExtra = (billing) => [billing.isOwnInvoice ? "eigene Rechnung" : "", billing.relatedLabel ? `zu ${billing.relatedLabel}` : ""].filter(Boolean).join(" · ");
-  const kindLine = (billing) => [billing.kindLabel, kindExtra(billing)].filter(Boolean).join(" · ");
 
   // Karte (5.8.1.2): Nummer bzw. Art · Status, Bezeichnung, Kunde und Auftrag, Rechnung mit Datum, Nettobetrag,
   // Hinweise. Entwürfe ohne künstliche Nummer (Art statt „Entwurf“, der Status nennt es bereits).
