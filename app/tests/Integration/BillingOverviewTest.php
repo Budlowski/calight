@@ -11,6 +11,7 @@ use App\Application\BillingService;
 use App\Http\AccessDeniedException;
 use App\Infrastructure\Persistence\BillingRepository;
 use App\Tests\TestCase;
+use Brick\Math\BigDecimal;
 use DateTimeImmutable;
 
 /**
@@ -189,6 +190,51 @@ final class BillingOverviewTest extends TestCase
             $this->assertSame(['480.00', '480.00', '0.00'], [$figures()['forecast'], $figures()['invoiced'], $figures()['billable']]);
             $this->assertMatchesTab($env, $regie);
         });
+    }
+
+    /**
+     * Phase 5.8.2: Dashboard-Werte entsprechen den verlinkten Ansichten; die SQL-Vorauswahl ändert keine Treffer;
+     * die mitgelieferten Mengenkennzeichen ergeben dieselbe Abschlussprüfung wie die eigene Berechnung.
+     */
+    public function testDashboardMatchesFilteredViews(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $this->recognize($env, ['1.03', '2.01']);
+            $this->complete($env, [['1.04', '60'], ['2.04', '20']], '2026-12-20');
+            $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
+            $draft = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->items($view, $this->rootOf($view, '2026-12-17'))], $env['office']);
+            $env['billing']->prepare($draft['id'], ['version' => $draft['version'], 'confirm' => true], $env['office']);
+            // Auftrag ohne abrechnungsrelevante Daten: von der Vorauswahl übergangen, in „Kaufmännisch offen“ enthalten.
+            $customer = (string) $env['pdo']->query("SELECT customer_id FROM orders WHERE id = '" . $env['orderId'] . "'")->fetchColumn();
+            $empty = (string) $env['orders']->createRegie(['customerId' => $customer, 'title' => 'Ohne Leistungen', 'orderDate' => '2026-12-01'])['id'];
+
+            $overview = $this->overview($env);
+            $dashboard = $overview->dashboard($env['office']);
+            $list = fn (string $query): array => $overview->orders(['per_page' => '100'] + self::query($query), $env['office']);
+            foreach (['billable', 'prepared', 'undecided', 'unassigned', 'completedOpen', 'closable', 'drafts'] as $key) {
+                $this->assertSame($list($dashboard[$key]['query'])['total'], $dashboard[$key]['orders'], 'Treffer der verlinkten Ansicht: ' . $key);
+            }
+            $billable = $list('state=billable');
+            $this->assertSame([$billable['totals']['billable'], 1], [$dashboard['billable']['net'], $dashboard['billable']['orders']]);
+            $this->assertSame([$list('state=prepared')['totals']['prepared'], 1], [$dashboard['prepared']['net'], $dashboard['prepared']['documents']]);
+            $this->assertSame('1964.94', $dashboard['prepared']['net'], 'Vorbereitet AM2, nicht zugleich abrechenbar.');
+            $this->assertTrue(BigDecimal::of($dashboard['billable']['net'])->isLessThan('5753.34'), 'Vorbereitetes zählt nicht als abrechenbar.');
+            $this->assertTrue(!in_array($empty, array_column($billable['items'], 'id'), true));
+            $this->assertTrue(in_array($empty, array_column($list('')['items'], 'id'), true), 'Standardansicht unverändert.');
+
+            // Mengenkennzeichen aus PositionBillingService::summary() = eigene Berechnung der Abschlussprüfung.
+            $facts = $env['billing']->closureFacts($env['orderId'], $env['office']);
+            $this->assertTrue(is_array($facts['quantities']), 'Mengenkennzeichen werden mitgeliefert.');
+            $this->assertSame($env['closure']->commercial($env['orderId'], $env['office'], array_diff_key($facts, ['quantities' => true]) + ['quantities' => null]),
+                $env['closure']->commercial($env['orderId'], $env['office'], $facts), 'Gleiche Abschlussprüfung.');
+        });
+    }
+
+    /** @return array<string,string> */
+    private static function query(string $query): array
+    {
+        parse_str($query, $parameters);
+        return array_map('strval', $parameters);
     }
 
     /** Zeitraumvorgaben über Monats- und Jahresgrenzen. */

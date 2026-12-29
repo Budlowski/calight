@@ -54,9 +54,13 @@ final class DashboardTest extends TestCase
             $this->scenario($pdo);
             $data = $this->overview($application, 'office');
 
+            // Phase 5.8.2: kaufmännische Kennzahlen aus der Abrechnungsübersicht (Modul „Abrechnung“ aktiv).
             $billing = $this->kpi($data, 'Abrechnung offen');
-            $this->assertSame([2, '2500.00', '/orders?status=completed&billing=open'], [$billing['value'], $billing['money'], $billing['url']], 'Summe nur aus vereinbarten Auftragssummen.');
-            $this->assertSame('1 Regieauftrag ohne vereinbarte Summe', $billing['hint']);
+            $this->assertSame([2, '/billings?state=completed_open', 'davon 2 abschließbar'], [$billing['value'], $billing['url'], $billing['hint']], 'Operativ abgeschlossen, kaufmännisch offen.');
+            $billable = $this->kpi($data, 'Jetzt abrechenbar');
+            $this->assertSame(['0,00 €', '/billings?state=billable'], [$billable['value'], $billable['url']], 'Ohne Leistungen nichts abrechenbar.');
+            $this->assertSame('/billings?state=prepared', $this->kpi($data, 'Vorbereitet')['url']);
+            $this->assertSame(6, count($data['kpis']), 'Angebote, Aufträge, Abrechnung offen, abrechenbar, vorbereitet, Bestellungen.');
             $running = $this->kpi($data, 'Laufende Aufträge');
             $this->assertSame([1, '/orders?status=active'], [$running['value'], $running['url']]);
             $purchases = $this->kpi($data, 'Offene Bestellungen');
@@ -78,9 +82,8 @@ final class DashboardTest extends TestCase
             $this->assertSame(['critical', '/purchase-orders/po-late'], [$data['attention'][0]['level'], $data['attention'][0]['url']]);
             $this->assertTrue(str_contains($data['attention'][0]['detail'], 'BE-LATE') && str_contains($data['attention'][0]['detail'], 'Großhandel'), 'Nummer und Lieferant.');
             $this->assertSame('critical', $data['attentionLevel']);
-            $billingItem = $this->attentionItem($data, '2 Aufträge abzurechnen');
-            $this->assertSame('/orders?status=completed&billing=open', $billingItem['url'], 'Mehrere Vorgänge: gefilterte Liste.');
-            $this->assertTrue(str_contains($billingItem['meta'], '2.500,00 € netto vereinbart') && str_contains($billingItem['meta'], '1 Regieauftrag ohne Summe'));
+            $billingItem = $this->attentionItem($data, '2 Aufträge kaufmännisch abschließbar');
+            $this->assertSame(['/billings?state=closable', 'info'], [$billingItem['url'], $billingItem['level']], 'Mehrere Vorgänge: gefilterte Ansicht.');
             $offerItem = $this->attentionItem($data, '2 Angebote warten auf Entscheidung');
             $this->assertSame('/offers?status=awaiting&type=offer', $offerItem['url']);
             $change = $this->attentionItem($data, 'Nachtrag wartet auf Annahme');
@@ -88,7 +91,7 @@ final class DashboardTest extends TestCase
             $this->assertSame(count($titles), count(array_unique($titles)), 'Keine doppelten Hinweisgruppen.');
 
             // Zusammenfassung im Kopf aus echten Zahlen.
-            $this->assertSame('1 Lieferung ist überfällig, 2 Angebote warten auf Entscheidung und 2 Aufträge sind abzurechnen.', $data['summary']);
+            $this->assertSame('1 Lieferung ist überfällig, 2 Angebote warten auf Entscheidung und 2 Aufträge sind kaufmännisch abzuschließen.', $data['summary']);
 
             // Offene Vorgänge: „Alle“ zuerst, Summe der Bereiche, begrenzt und nach Änderung sortiert.
             $all = $data['open'][0];
@@ -150,7 +153,7 @@ final class DashboardTest extends TestCase
             $this->login('technician');
             $response = $application->handle($this->get('/dashboard'));
             $this->assertSame(200, $response->status, 'Übersicht für Monteure erreichbar.');
-            foreach (['€', 'Angebote in Entscheidung', 'Abrechnung offen', 'Angebot anlegen', 'Regieauftrag anlegen', 'AN-1', 'BE-LATE', '/offers/'] as $needle) {
+            foreach (['€', 'Angebote in Entscheidung', 'Abrechnung offen', 'Jetzt abrechenbar', 'Vorbereitet', '/billings', 'Angebot anlegen', 'Regieauftrag anlegen', 'AN-1', 'BE-LATE', '/offers/'] as $needle) {
                 $this->assertTrue(!str_contains($response->body, $needle), 'Monteur sieht nicht: ' . $needle);
             }
             $data = $this->overview($application, 'technician');
@@ -173,15 +176,25 @@ final class DashboardTest extends TestCase
             }
             $this->assertTrue(str_contains($html, 'Angebote in Entscheidung'), 'Aktive Module bleiben sichtbar.');
         }, ['procurement' => '0', 'work_tracking' => '0']);
+        // Abrechnungsmodul aus: keine kaufmännischen Abrechnungsbereiche; bisherige Kennzahl aus den Auftragssummen.
+        $this->withApplication(function (Application $application, PDO $pdo): void {
+            $this->scenario($pdo);
+            $data = $this->overview($application, 'office');
+            $this->assertTrue(!in_array('Jetzt abrechenbar', array_column($data['kpis'], 'label'), true) && !in_array('Vorbereitet', array_column($data['kpis'], 'label'), true));
+            $this->assertSame('/orders?status=completed&billing=open', $this->kpi($data, 'Abrechnung offen')['url']);
+            $this->assertTrue(!in_array('billing', array_column($data['open'], 'key'), true), 'Kein Reiter „Abrechnungen“.');
+        }, ['billing' => '0']);
     }
 
     public function testEmptyInstallationShowsPositiveEmptyState(): void
     {
-        $this->withApplication(function (Application $application): void {
+        $this->withApplication(function (Application $application, PDO $pdo): void {
             $this->login('office');
             $response = $application->handle($this->get('/dashboard'));
             $this->assertSame(200, $response->status);
-            $this->assertTrue(str_contains($response->body, 'Kein Handlungsbedarf'), 'Positiver Leerzustand.');
+            $this->assertTrue(str_contains($response->body, 'Willkommen bei Calight'), 'Einladender Einstieg ohne Geschäftsdaten.');
+            $this->assertTrue(!str_contains($response->body, 'dash-ledger'), 'Keine Kennzahlenleiste voller Nullen.');
+            $this->assertSame([0, 0, 0], array_map(static fn (string $table): int => (int) $pdo->query("SELECT COUNT(*) FROM {$table}")->fetchColumn(), ['orders', 'offers', 'billings']), 'Keine Beispieldaten angelegt.');
             $this->assertTrue(!str_contains($response->body, 'Offene Vorgänge') && !str_contains($response->body, 'dash-count'), 'Keine leeren Listen, keine Anzahl.');
             $this->assertTrue(str_contains($response->body, 'Derzeit wartet nichts auf Sie.'), 'Zusammenfassung ohne offene Vorgänge.');
         });
