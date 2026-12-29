@@ -10,10 +10,16 @@ declare(strict_types=1);
  * Anweisung über einen Autorisierer. Misst je Auftrag mit abgeschlossenen Aufmaßen:
  *  - Abrechnungsstand (PositionBillingService::summary), wie ihn die globale Aufmaßliste und ihr Filter je Auftrag einmal berechnen,
  *  - kaufmännische Abschlussprüfung (OrderClosureCheck::commercial), wie sie die Auftragsseite berechnet.
+ *  - globale Abrechnungsübersicht (Phase 5.8.1, BillingOverviewService::orders) über alle Aufträge.
  * Gezählt werden vorbereitete SQL-Anweisungen (SELECT) und die Laufzeit. Keine Ausgabe von Namen oder Beträgen.
+ *
+ * Mit --synthetic wird statt der Betriebsdatenbank eine eigene, temporäre Testdatenbank (Praxisfall der Tests,
+ * ausschließlich Testdaten) mit 50, 200 und 1000 Aufträgen aufgebaut und die Übersicht je Stufe gemessen;
+ * die Datenbank wird danach gelöscht. Die Betriebsdatenbank wird dabei nicht geöffnet.
  *
  * Aufruf auf OMV:
  *   docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/billing-performance-check.php
+ *   docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/billing-performance-check.php --synthetic
  */
 
 use App\Application\BillingService;
@@ -31,6 +37,10 @@ use App\Infrastructure\Persistence\QuantityDecisionRepository;
 
 $root = dirname(__DIR__);
 require $root . '/vendor/autoload.php';
+if (in_array('--synthetic', $argv, true)) {
+    require __DIR__ . '/billing-performance-synthetic.php';
+    exit(0);
+}
 /** @var \App\Application\Config $config */
 $config = require $root . '/config/app.php';
 $path = $argv[1] ?? $config->databasePath;
@@ -117,3 +127,10 @@ echo $counted ? "\n" : "\n(SQL-Anweisungen werden erst ab PHP 8.5 gezählt; ange
 $report('Abrechnungsstand (globale Aufmaßliste / Filter: einmal je Auftrag)', $summaries);
 $report('Kaufmännische Abschlussprüfung (Auftragsseite: ein Auftrag)', $closures);
 printf("\nFilter „Abrechnungsstand“ der Aufmaßliste ≈ Summe der Abrechnungsstände: %.0f ms\n", array_sum(array_column($summaries, 0)));
+
+// Phase 5.8.1: globale Abrechnungsübersicht – alle Aufträge, Standardansicht und „Alle“ (Summen über die gefilterte Menge).
+$overview = new App\Application\BillingOverviewService($pdo, $billing, new BillingRepository($pdo), $closure, new ModuleService($pdo));
+foreach (['open' => 'kaufmännisch offen', 'all' => 'alle Aufträge'] as $state => $label) {
+    [$time, $queries, $error] = $measure(static fn () => $overview->orders(['state' => $state], $actor));
+    printf("Abrechnungsübersicht (%s): %.0f ms, %d SQL-Anweisungen%s\n", $label, $time, $queries, $error !== null ? ', Fehler: ' . $error : '');
+}
