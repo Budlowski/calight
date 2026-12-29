@@ -178,5 +178,7 @@
   }
 
   root.querySelector("[data-new]")?.addEventListener("click", () => newReport({ orderId: orderFilter.value, customerId: customerFilter.value }).catch((exception) => notify(message, exception.message)));
-  init().catch((exception) => notify(message, exception.message));
+  // Schnellaktion „… anlegen“ (Übersicht): „?new=1“ öffnet den Anlegedialog einmalig.
+  const newIntent = CalightPartnerPicker.takeNewIntent();
+  init().then(() => { if (newIntent && root.querySelector("[data-new]")) return newReport({ orderId: "", customerId: "" }); }).catch((exception) => notify(message, exception.message));
 })();

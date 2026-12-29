@@ -207,7 +207,7 @@ final class DashboardService
     {
         $open = $this->orders->page(['status' => 'open', 'sort' => 'updated', 'per_page' => '10'], $actor);
         $progress = $this->orders->page(['status' => 'in_progress', 'sort' => 'updated', 'per_page' => '10'], $actor);
-        // Abrechnung offen (Phase 5.1): operativ abgeschlossen UND kaufmännisch offen. Ohne Preisrecht
+        // Abschluss ausstehend (Phase 5.1, vormals „Abrechnung offen“): operativ abgeschlossen UND kaufmännisch offen. Ohne Preisrecht
         // wird der Abrechnungsfilter serverseitig entfernt; dann zählen alle abgeschlossenen Aufträge
         // und die Zeile heißt neutral „Abgeschlossen“. Summe nur aus vereinbarten Auftragssummen
         // (Angebotsgrundlage + angenommene Nachträge); Regie ohne Summe wird gezählt.
@@ -222,17 +222,19 @@ final class DashboardService
             }
         }
         $rows = [];
-        foreach ([...$progress['items'], ...$open['items'], ...array_slice($completed['items'], 0, 10)] as $order) {
+        // UI-003: operativ abgeschlossene Aufträge stehen in der Kennzahl „Abschluss ausstehend“ und im
+        // Handlungsbedarf, nicht zusätzlich unter „Offene Vorgänge“.
+        foreach ([...$progress['items'], ...$open['items']] as $order) {
             $rows[] = $this->row(
                 $order['orderType'] === 'regie' ? 'Regieauftrag' : 'Auftrag', (string) $order['orderNumber'], (string) $order['title'], (string) $order['customerName'],
-                (string) ($order['projectName'] ?? ''), $order['status'] === 'completed' && $commercial ? 'Abrechnung offen' : (self::ORDER_STATUS[$order['status']] ?? (string) $order['status']), 'status-' . $order['status'],
+                (string) ($order['projectName'] ?? ''), $order['status'] === 'completed' && $commercial ? 'Abschluss ausstehend' : (self::ORDER_STATUS[$order['status']] ?? (string) $order['status']), 'status-' . $order['status'],
                 $order['updatedAt'], 'geändert', $commercial ? $order['contractNetTotal'] : null, '/orders/' . rawurlencode((string) $order['id']), (string) $order['updatedAt'],
             );
         }
         return [
             'open' => $open['total'], 'inProgress' => $progress['total'], 'completed' => $completed['total'], 'completedItems' => $completed['items'],
             'completedSum' => $commercial && $completed['total'] > $withoutSum ? (string) $sum->toScale(2) : null, 'completedWithoutSum' => $withoutSum,
-            'group' => $this->group('orders', 'Aufträge', 'clipboard-list', $open['total'] + $progress['total'] + $completed['total'], $rows, '/orders'),
+            'group' => $this->group('orders', 'Aufträge', 'clipboard-list', $open['total'] + $progress['total'], $rows, '/orders?status=active'),
         ];
     }
 
@@ -459,8 +461,8 @@ final class DashboardService
 
     /**
      * Ein Satz aus den wichtigsten aktuellen Vorgängen (höchstens drei Teile, dringliche zuerst).
-     * Aufeinanderfolgende „wartet auf …“-Teile teilen sich das Verb („… wartet auf Entscheidung,
-     * 1 Rapport auf Bearbeitung …“).
+     * Aufeinanderfolgende „wartet auf …“-Teile teilen sich das Verb nur bei gleichem Numerus
+     * („1 Angebot wartet auf Entscheidung, 1 Rapport auf Bearbeitung …“).
      *
      * @param array<string,mixed> $actor
      */
@@ -479,7 +481,7 @@ final class DashboardService
             $part($billing['billable']['orders'], 'Auftrag', 'Aufträge', 'hat', 'haben', 'abrechenbare Leistungen');
             $part($billing['closable']['orders'], 'Auftrag', 'Aufträge', 'ist', 'sind', 'kaufmännisch abzuschließen');
         } elseif ($orders !== null && $this->can($actor, 'orders.write')) {
-            $part($orders['completed'], 'Auftrag', 'Aufträge', 'ist', 'sind', 'abzurechnen');
+            $part($orders['completed'], 'Auftrag', 'Aufträge', 'ist', 'sind', 'kaufmännisch abzuschließen');
         }
         if ($daily !== null) $part($daily['ownOpen'], 'eigener Tagesbericht', 'eigene Tagesberichte', 'ist', 'sind', 'noch offen');
         if ($workReports !== null) $part($workReports['ownDrafts'], 'Rapportentwurf', 'Rapportentwürfe', 'ist', 'sind', 'noch einzureichen');
@@ -491,31 +493,47 @@ final class DashboardService
         $parts = array_slice($parts, 0, 3);
         $texts = [];
         foreach ($parts as $index => $entry) {
-            $shareVerb = $index > 0 && $entry['waits'] && $parts[$index - 1]['waits'];
+            // Verb nur weglassen, wenn es identisch ist (gleicher Numerus) – UI-006.
+            $shareVerb = $index > 0 && $entry['waits'] && $parts[$index - 1]['waits'] && $entry['verb'] === $parts[$index - 1]['verb'];
             $texts[] = $entry['subject'] . ' ' . ($shareVerb ? '' : $entry['verb'] . ' ') . $entry['rest'];
         }
         $last = array_pop($texts);
         return ($texts === [] ? $last : implode(', ', $texts) . ' und ' . $last) . '.';
     }
 
-    /** @param array<string,mixed> $actor @param array<string,bool> $features @return list<array{label:string,icon:string,url:string}> */
+    /** Höchstens so viele Schnellaktionen sichtbar; weitere stehen unter „Weitere“. */
+    public const VISIBLE_ACTIONS = 5;
+
+    /**
+     * Schnellaktionen nach Rechten und Modulen, Schema „<Objekt> anlegen“ (UI-005). Die erste ist die
+     * Primäraktion (`primary`); die Reihenfolge ist fachlich festgelegt, nicht zufällig.
+     *
+     * @param array<string,mixed> $actor @param array<string,bool> $features
+     * @return list<array{label:string,icon:string,url:string,primary:bool}>
+     */
     private function quickActions(array $actor, array $features, ?array $billing = null): array
     {
         $actions = [];
-        if ($features['offers'] && $this->can($actor, 'offers.write')) $actions[] = ['label' => 'Angebot anlegen', 'icon' => 'file-plus', 'url' => '/offers?new=1'];
-        if ($features['orders'] && $this->can($actor, 'orders.write')) $actions[] = ['label' => 'Regieauftrag anlegen', 'icon' => 'clipboard-list', 'url' => '/orders?new=1'];
-        if ($features['billing'] && $this->can($actor, 'billing.write') && ($billing['billable']['orders'] ?? 0) > 0) {
-            $actions[] = ['label' => 'Abrechnen', 'icon' => 'badge-euro', 'url' => '/billings?state=billable'];
-        }
-        if ($features['time']) $actions[] = ['label' => 'Zeit erfassen', 'icon' => 'clock-3', 'url' => '/time-tracking'];
-        if ($features['dailyReports'] && $this->can($actor, 'reports.write')) $actions[] = ['label' => 'Tagesbericht', 'icon' => 'calendar-days', 'url' => '/daily-reports'];
-        return array_slice($actions, 0, 4);
+        $add = static function (string $label, string $icon, string $url) use (&$actions): void {
+            $actions[] = ['label' => $label, 'icon' => $icon, 'url' => $url, 'primary' => $actions === []];
+        };
+        $work = $this->modules->isEnabled('work_tracking');
+        if ($features['billing'] && $this->can($actor, 'billing.write') && ($billing['billable']['orders'] ?? 0) > 0) $add('Abrechnen', 'badge-euro', '/billings?state=billable');
+        if ($features['offers'] && $this->can($actor, 'offers.write')) $add('Angebot anlegen', 'file-plus', '/offers?new=1');
+        if ($features['orders'] && $this->can($actor, 'orders.write')) $add('Regieauftrag anlegen', 'clipboard-list', '/orders?new=1');
+        if ($features['time']) $add('Zeit erfassen', 'clock-3', '/time-tracking');
+        if ($features['dailyReports'] && $this->can($actor, 'reports.write')) $add('Tagesbericht anlegen', 'calendar-days', '/daily-reports?new=1');
+        if ($work && $this->workReports !== null && $this->can($actor, 'workreports.write')) $add('Rapport anlegen', 'clipboard-check', '/work-reports?new=1');
+        if ($this->can($actor, 'contacts.write')) $add('Kontakt anlegen', 'user-plus', '/contacts/new');
+        if ($features['purchases'] && $this->can($actor, 'purchases.write')) $add('Bestellung anlegen', 'truck', '/purchase-orders?new=1');
+        return $actions;
     }
 
     /**
-     * Höchstens vier Kennzahlen, je nach Rolle. Büro: Angebote in Entscheidung, laufende Aufträge,
-     * Abrechnung offen, offene Bestellungen. Monteure: eigene offene Erfassungen. Jede Kennzahl
-     * verlinkt auf eine Liste mit identischem Filter.
+     * Höchstens sechs Kennzahlen, je nach Rolle. Büro: Angebote in Entscheidung, aktive Aufträge,
+     * Abschluss ausstehend, jetzt abrechenbar, vorbereitet, offene Bestellungen. Monteure: eigene offene
+     * Erfassungen. Jede Kennzahl verlinkt auf eine Liste mit identischem Filter und trägt eine
+     * Satzdefinition (`definition`, als Tooltip). Beträge sind netto.
      *
      * @param array<string,mixed> $actor
      * @return list<array<string,mixed>>
@@ -526,40 +544,50 @@ final class DashboardService
         if ($offers !== null) {
             $kpis[] = ['label' => 'Angebote in Entscheidung', 'value' => $offers['submitted'], 'money' => $offers['submitted'] > 0 ? $offers['volume'] : null, 'moneyLabel' => 'netto',
                 'hint' => $offers['oldestWaitingDays'] !== null && $offers['submitted'] > 0 ? 'ältestes seit ' . self::count($offers['oldestWaitingDays'], 'Tag', 'Tagen') : 'keine abgegebenen Angebote offen',
-                'url' => '/offers?status=awaiting&type=offer', 'icon' => 'file-text'];
+                'url' => '/offers?status=awaiting&type=offer', 'icon' => 'file-text',
+                'definition' => 'Abgegebene Angebote ohne Entscheidung, je Angebotskette die neueste abgegebene Revision; Summe netto.'];
         }
         if ($orders !== null) {
-            $kpis[] = ['label' => 'Laufende Aufträge', 'value' => $orders['open'] + $orders['inProgress'], 'money' => null, 'moneyLabel' => '',
-                'hint' => self::join([$orders['inProgress'] > 0 ? $orders['inProgress'] . ' in Bearbeitung' : '', $orders['open'] > 0 ? $orders['open'] . ' offen' : '']) ?: 'keine offenen Aufträge', 'url' => '/orders?status=active', 'icon' => 'clipboard-list'];
+            $kpis[] = ['label' => 'Aktive Aufträge', 'value' => $orders['open'] + $orders['inProgress'], 'money' => null, 'moneyLabel' => '',
+                'hint' => self::join([$orders['inProgress'] > 0 ? $orders['inProgress'] . ' in Bearbeitung' : '', $orders['open'] > 0 ? $orders['open'] . ' offen' : '']) ?: 'keine aktiven Aufträge', 'url' => '/orders?status=active', 'icon' => 'clipboard-list',
+                'definition' => 'Aufträge mit Status „Offen“ oder „In Bearbeitung“.'];
             if ($billing !== null) {
-                // Phase 5.8.2: kaufmännische Kennzahlen aus der Abrechnungsübersicht (gleiche Treffer wie die verlinkte Ansicht).
-                $kpis[] = ['label' => 'Abrechnung offen', 'value' => $billing['completedOpen']['orders'], 'money' => null, 'moneyLabel' => '',
-                    'hint' => $billing['closable']['orders'] > 0 ? 'davon ' . $billing['closable']['orders'] . ' abschließbar' : 'abgeschlossen, nicht abgerechnet',
-                    'url' => '/billings?state=completed_open', 'icon' => 'clipboard-check'];
+                // Kaufmännische Kennzahlen ausschließlich aus der Abrechnungsübersicht (UI-002/CODE-003: eine
+                // Quelle, gleiche Treffer wie die verlinkte Ansicht). „Jetzt abrechenbar“ bleibt eigene Kennzahl.
+                $kpis[] = ['label' => 'Abschluss ausstehend', 'value' => $billing['completedOpen']['orders'], 'money' => null, 'moneyLabel' => '',
+                    'hint' => $billing['closable']['orders'] > 0 ? 'davon ' . $billing['closable']['orders'] . ' abschließbar' : 'operativ abgeschlossen',
+                    'url' => '/billings?state=completed_open', 'icon' => 'clipboard-check',
+                    'definition' => 'Operativ abgeschlossene Aufträge, die kaufmännisch noch nicht abgeschlossen sind.'];
                 $kpis[] = ['label' => 'Jetzt abrechenbar', 'value' => self::money($billing['billable']['net']), 'isMoney' => true, 'money' => null, 'moneyLabel' => '',
                     'hint' => $billing['billable']['orders'] > 0 ? self::count($billing['billable']['orders'], 'Auftrag', 'Aufträge') . ' · netto' : 'keine offenen Leistungen',
-                    'url' => '/billings?state=billable', 'icon' => 'badge-euro', 'accent' => $billing['billable']['orders'] > 0];
+                    'url' => '/billings?state=billable', 'icon' => 'badge-euro', 'accent' => $billing['billable']['orders'] > 0,
+                    'definition' => 'Erbrachte, noch nicht abgerechnete Leistungen aller Aufträge; Summe netto.'];
                 $kpis[] = ['label' => 'Vorbereitet', 'value' => self::money($billing['prepared']['net']), 'isMoney' => true, 'money' => null, 'moneyLabel' => '',
-                    'hint' => $billing['preparedDocuments'] > 0 ? self::count($billing['preparedDocuments'], 'Abrechnung', 'Abrechnungen') . ' · Rechnung erfassen' : 'keine Abrechnung vorbereitet',
-                    'url' => '/billings?state=prepared', 'icon' => 'file-text'];
+                    'hint' => $billing['preparedDocuments'] > 0 ? self::count($billing['preparedDocuments'], 'Abrechnung', 'Abrechnungen') . ' · noch keine Rechnung erfasst' : 'keine Abrechnung vorbereitet',
+                    'url' => '/billings?state=prepared', 'icon' => 'file-text',
+                    'definition' => 'Vorbereitete Abrechnungen, zu denen noch keine Rechnung erfasst ist; Summe netto.'];
             } elseif ($this->can($actor, 'orders.write')) {
-                $kpis[] = ['label' => 'Abrechnung offen', 'value' => $orders['completed'], 'money' => $orders['completedSum'], 'moneyLabel' => 'netto vereinbart',
-                    'hint' => $orders['completedWithoutSum'] > 0 ? self::count($orders['completedWithoutSum'], 'Regieauftrag', 'Regieaufträge') . ' ohne vereinbarte Summe' : 'abgeschlossen, kaufmännisch offen',
-                    'url' => '/orders?status=completed&billing=open', 'icon' => 'badge-euro'];
+                // Ohne Abrechnungsmodul: dieselbe Definition aus der Auftragsliste (Status „Abgeschlossen“).
+                $kpis[] = ['label' => 'Abschluss ausstehend', 'value' => $orders['completed'], 'money' => $orders['completedSum'], 'moneyLabel' => 'netto vereinbart',
+                    'hint' => $orders['completedWithoutSum'] > 0 ? self::count($orders['completedWithoutSum'], 'Regieauftrag', 'Regieaufträge') . ' ohne vereinbarte Summe' : 'operativ abgeschlossen',
+                    'url' => '/orders?status=completed&billing=open', 'icon' => 'clipboard-check',
+                    'definition' => 'Operativ abgeschlossene Aufträge, die kaufmännisch noch nicht abgeschlossen sind.'];
             }
         }
         if ($purchases !== null) {
             $kpis[] = ['label' => 'Offene Bestellungen', 'value' => $purchases['waiting'], 'money' => null, 'moneyLabel' => '',
                 'hint' => $purchases['overdue'] > 0 ? self::count($purchases['overdue'], 'Liefertermin', 'Liefertermine') . ' überschritten' : 'bestellt, nicht vollständig geliefert',
-                'url' => '/purchase-orders?status=ordered&delivery=open', 'icon' => 'truck', 'alert' => $purchases['overdue'] > 0];
+                'url' => '/purchase-orders?status=ordered&delivery=open', 'icon' => 'truck', 'alert' => $purchases['overdue'] > 0,
+                'definition' => 'Bestellte, noch nicht vollständig gelieferte Bestellungen.'];
         } elseif ($materials !== null && $this->can($actor, 'materials.manage')) {
-            $kpis[] = ['label' => 'Materialbedarf offen', 'value' => $materials['open'], 'money' => null, 'moneyLabel' => '', 'hint' => 'Anforderungen aus der Ausführung', 'url' => '/material-requests', 'icon' => 'package'];
+            $kpis[] = ['label' => 'Materialbedarf offen', 'value' => $materials['open'], 'money' => null, 'moneyLabel' => '', 'hint' => 'Anforderungen aus der Ausführung', 'url' => '/material-requests', 'icon' => 'package',
+                'definition' => 'Gemeldeter, noch nicht erledigter Materialbedarf.'];
         }
         if ($offers === null && !$this->can($actor, 'orders.write')) {
             // Monteure: eigene offene Erfassungen statt kaufmännischer Werte.
-            if ($daily !== null) $kpis[] = ['label' => 'Eigene Tagesberichte offen', 'value' => $daily['ownOpen'], 'money' => null, 'moneyLabel' => '', 'hint' => 'Entwurf oder zur Korrektur', 'url' => '/daily-reports?status=open', 'icon' => 'calendar-days'];
-            if ($workReports !== null) $kpis[] = ['label' => 'Rapportentwürfe', 'value' => $workReports['ownDrafts'], 'money' => null, 'moneyLabel' => '', 'hint' => 'noch einzureichen', 'url' => '/work-reports?status=draft', 'icon' => 'clipboard-check'];
-            if ($measurements !== null) $kpis[] = ['label' => 'Aufmaßentwürfe', 'value' => $measurements['ownDrafts'], 'money' => null, 'moneyLabel' => '', 'hint' => 'noch abzuschließen', 'url' => '/measurements?status=draft', 'icon' => 'ruler'];
+            if ($daily !== null) $kpis[] = ['label' => 'Eigene Tagesberichte offen', 'value' => $daily['ownOpen'], 'money' => null, 'moneyLabel' => '', 'hint' => 'Entwurf oder zur Korrektur', 'url' => '/daily-reports?status=open', 'icon' => 'calendar-days', 'definition' => 'Eigene Tagesberichte im Entwurf oder zur Korrektur.'];
+            if ($workReports !== null) $kpis[] = ['label' => 'Rapportentwürfe', 'value' => $workReports['ownDrafts'], 'money' => null, 'moneyLabel' => '', 'hint' => 'noch einzureichen', 'url' => '/work-reports?status=draft', 'icon' => 'clipboard-check', 'definition' => 'Eigene Rapporte im Entwurf.'];
+            if ($measurements !== null) $kpis[] = ['label' => 'Aufmaßentwürfe', 'value' => $measurements['ownDrafts'], 'money' => null, 'moneyLabel' => '', 'hint' => 'noch abzuschließen', 'url' => '/measurements?status=draft', 'icon' => 'ruler', 'definition' => 'Eigene Aufmaße im Entwurf.'];
         }
         return array_slice($kpis, 0, 6);
     }
@@ -619,13 +647,13 @@ final class DashboardService
         } elseif ($orders !== null && $orders['completed'] > 0 && $this->can($actor, 'orders.write')) {
             $first = $orders['completedItems'][0];
             if ($orders['completed'] === 1) {
-                $add(50, 'warning', 'badge-euro', 'Abrechnung offen', self::join([$first['orderNumber'], $first['title'], $first['customerName']]),
-                    'Abgeschlossen, noch nicht abgerechnet' . ($commercial && $first['contractNetTotal'] !== null ? ' · ' . self::money((string) $first['contractNetTotal']) . ' netto' : ''),
+                $add(50, 'warning', 'badge-euro', 'Auftrag kaufmännisch abschließen', self::join([$first['orderNumber'], $first['title'], $first['customerName']]),
+                    'Operativ abgeschlossen, kaufmännisch offen' . ($commercial && $first['contractNetTotal'] !== null ? ' · ' . self::money((string) $first['contractNetTotal']) . ' netto' : ''),
                     '/orders/' . rawurlencode((string) $first['id']), 'Auftrag öffnen');
             } else {
                 $meta = $commercial && $orders['completedSum'] !== null ? self::money($orders['completedSum']) . ' netto vereinbart' : '';
                 if ($orders['completedWithoutSum'] > 0) $meta = self::join([$meta, self::count($orders['completedWithoutSum'], 'Regieauftrag', 'Regieaufträge') . ' ohne Summe']);
-                $add(50, 'warning', 'badge-euro', self::count($orders['completed'], 'Auftrag', 'Aufträge') . ' abzurechnen',
+                $add(50, 'warning', 'badge-euro', self::count($orders['completed'], 'Auftrag', 'Aufträge') . ' kaufmännisch abschließen',
                     self::names(array_map(static fn (array $order): string => (string) $order['customerName'], $orders['completedItems']), 3), $meta, '/orders?status=completed&billing=open', 'Aufträge öffnen');
             }
         }
@@ -996,8 +1024,11 @@ final class DashboardService
         return $names === [] ? $last : implode(', ', $names) . ' und ' . $last;
     }
 
-    private static function money(string $value): string
+    /** Zentraler Geldformatierer der Übersicht (UI-008): rundet kaufmännisch auf Cent, „1.234,50 €“. */
+    public static function money(?string $value): string
     {
+        if ($value === null || trim($value) === '') return '';
+        $value = (string) \Brick\Math\BigDecimal::of(trim($value))->toScale(2, \Brick\Math\RoundingMode::HalfUp);
         $negative = str_starts_with($value, '-');
         [$whole, $fraction] = array_pad(explode('.', ltrim($value, '+-'), 2), 2, '');
         $whole = preg_replace('/(?<=\d)(?=(?:\d{3})+$)/', '.', $whole) ?? $whole;

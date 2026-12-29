@@ -29,6 +29,17 @@
     });
   }
 
+  // „Weitere“ Schnellaktionen: schließt bei Klick außerhalb und mit Escape (Fokus zurück auf den Knopf).
+  const more = document.querySelector('.dash-actions-more');
+  if (more) {
+    document.addEventListener('click', (event) => { if (more.open && !more.contains(event.target)) more.open = false; });
+    more.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !more.open) return;
+      more.open = false;
+      more.querySelector('summary')?.focus();
+    });
+  }
+
   let loading = null;
   document.addEventListener('click', async (event) => {
     const link = event.target.closest('[data-week-nav]');

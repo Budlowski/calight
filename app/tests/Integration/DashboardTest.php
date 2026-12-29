@@ -55,13 +55,13 @@ final class DashboardTest extends TestCase
             $data = $this->overview($application, 'office');
 
             // Phase 5.8.2: kaufmännische Kennzahlen aus der Abrechnungsübersicht (Modul „Abrechnung“ aktiv).
-            $billing = $this->kpi($data, 'Abrechnung offen');
+            $billing = $this->kpi($data, 'Abschluss ausstehend');
             $this->assertSame([2, '/billings?state=completed_open', 'davon 2 abschließbar'], [$billing['value'], $billing['url'], $billing['hint']], 'Operativ abgeschlossen, kaufmännisch offen.');
             $billable = $this->kpi($data, 'Jetzt abrechenbar');
             $this->assertSame(['0,00 €', '/billings?state=billable'], [$billable['value'], $billable['url']], 'Ohne Leistungen nichts abrechenbar.');
             $this->assertSame('/billings?state=prepared', $this->kpi($data, 'Vorbereitet')['url']);
-            $this->assertSame(6, count($data['kpis']), 'Angebote, Aufträge, Abrechnung offen, abrechenbar, vorbereitet, Bestellungen.');
-            $running = $this->kpi($data, 'Laufende Aufträge');
+            $this->assertSame(6, count($data['kpis']), 'Angebote, Aufträge, Abschluss ausstehend, abrechenbar, vorbereitet, Bestellungen.');
+            $running = $this->kpi($data, 'Aktive Aufträge');
             $this->assertSame([1, '/orders?status=active'], [$running['value'], $running['url']]);
             $purchases = $this->kpi($data, 'Offene Bestellungen');
             $this->assertSame([2, true, '/purchase-orders?status=ordered&delivery=open'], [$purchases['value'], $purchases['alert'], $purchases['url']], 'Bestellt, nicht vollständig geliefert.');
@@ -106,7 +106,7 @@ final class DashboardTest extends TestCase
 
             $response = $application->handle($this->get('/dashboard'));
             $this->assertSame(200, $response->status, 'Übersicht erreichbar.');
-            foreach (['dash-count is-critical', 'id="dash-tab-all"', 'Offene Bestellungen', 'Abrechnung offen', '/offers?new=1', 'Zuletzt geändert'] as $needle) {
+            foreach (['dash-count is-critical', 'id="dash-tab-all"', 'Offene Bestellungen', 'Abschluss ausstehend', '/offers?new=1', 'Zuletzt geändert', 'Tagesbericht anlegen', 'title="Operativ abgeschlossene Aufträge'] as $needle) {
                 $this->assertTrue(str_contains($response->body, $needle), 'Übersicht enthält: ' . $needle);
             }
         });
@@ -185,7 +185,7 @@ final class DashboardTest extends TestCase
             $this->login('technician');
             $response = $application->handle($this->get('/dashboard'));
             $this->assertSame(200, $response->status, 'Übersicht für Monteure erreichbar.');
-            foreach (['€', 'Angebote in Entscheidung', 'Abrechnung offen', 'Jetzt abrechenbar', 'Vorbereitet', '/billings', 'Angebot anlegen', 'Regieauftrag anlegen', 'AN-1', 'BE-LATE', '/offers/'] as $needle) {
+            foreach (['€', 'Angebote in Entscheidung', 'Abschluss ausstehend', 'Jetzt abrechenbar', 'Vorbereitet', '/billings', 'Angebot anlegen', 'Regieauftrag anlegen', 'AN-1', 'BE-LATE', '/offers/'] as $needle) {
                 $this->assertTrue(!str_contains($response->body, $needle), 'Monteur sieht nicht: ' . $needle);
             }
             $data = $this->overview($application, 'technician');
@@ -213,7 +213,7 @@ final class DashboardTest extends TestCase
             $this->scenario($pdo);
             $data = $this->overview($application, 'office');
             $this->assertTrue(!in_array('Jetzt abrechenbar', array_column($data['kpis'], 'label'), true) && !in_array('Vorbereitet', array_column($data['kpis'], 'label'), true));
-            $this->assertSame('/orders?status=completed&billing=open', $this->kpi($data, 'Abrechnung offen')['url']);
+            $this->assertSame('/orders?status=completed&billing=open', $this->kpi($data, 'Abschluss ausstehend')['url']);
             $this->assertTrue(!in_array('billing', array_column($data['open'], 'key'), true), 'Kein Reiter „Abrechnungen“.');
         }, ['billing' => '0']);
     }

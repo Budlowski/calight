@@ -10,13 +10,8 @@ $greeting = $hour < 11 ? 'Guten Morgen' : ($hour < 18 ? 'Guten Tag' : 'Guten Abe
 $weekdays = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
 $months = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 $firstName = trim(explode(' ', trim((string) ($currentUser['displayName'] ?? '')))[0] ?? '');
-$money = static function (?string $value): string {
-    if ($value === null || $value === '') return '';
-    $negative = str_starts_with($value, '-');
-    [$whole, $fraction] = array_pad(explode('.', ltrim($value, '+-'), 2), 2, '');
-    $whole = preg_replace('/(?<=\d)(?=(?:\d{3})+$)/', '.', $whole) ?? $whole;
-    return ($negative ? '−' : '') . $whole . ',' . str_pad(substr($fraction, 0, 2), 2, '0') . ' €';
-};
+// Zentraler Geldformatierer des Dienstes (rundet kaufmännisch statt abzuschneiden).
+$money = static fn (?string $value): string => \App\Application\DashboardService::money($value);
 // Stunden wie in der Zeiterfassung: „7:30 h“.
 $hours = static fn (int $minutes): string => intdiv($minutes, 60) . ':' . str_pad((string) ($minutes % 60), 2, '0', STR_PAD_LEFT) . ' h';
 $clock = static fn (int $minutes): string => intdiv($minutes, 60) . ':' . str_pad((string) ($minutes % 60), 2, '0', STR_PAD_LEFT);
@@ -37,14 +32,21 @@ $attentionVisible = 5;
 <div class="dash">
   <header class="dash-hero">
     <div class="dash-hero-text">
-      <p class="dash-eyebrow"><?= $escape($dateText) ?> · KW <?= $escape($now->format('W')) ?></p>
+      <p class="dash-eyebrow"><?= $escape($dateText) ?></p>
       <h1><?= $escape($greeting . ($firstName !== '' ? ', ' . $firstName : '')) ?></h1>
       <?php if (($data['summary'] ?? '') !== ''): ?><p class="dash-summary"><?= $escape($data['summary']) ?></p><?php endif; ?>
       <?php if (($data['quickActions'] ?? []) !== []): ?>
+      <?php $visibleActions = array_slice($data['quickActions'], 0, \App\Application\DashboardService::VISIBLE_ACTIONS); $moreActions = array_slice($data['quickActions'], \App\Application\DashboardService::VISIBLE_ACTIONS); ?>
       <nav class="dash-actions" aria-label="Schnellaktionen">
-        <?php foreach ($data['quickActions'] as $action): ?>
-        <a class="dash-action" href="<?= $escape($action['url']) ?>"><?= $icon($action['icon']) ?><span><?= $escape($action['label']) ?></span></a>
+        <?php foreach ($visibleActions as $action): ?>
+        <a class="dash-action<?= !empty($action['primary']) ? ' is-primary' : '' ?>" href="<?= $escape($action['url']) ?>"><?= $icon($action['icon']) ?><span><?= $escape($action['label']) ?></span></a>
         <?php endforeach; ?>
+        <?php if ($moreActions !== []): ?>
+        <details class="dash-actions-more">
+          <summary class="dash-action"><?= $icon('ellipsis') ?><span>Weitere</span></summary>
+          <div class="dash-actions-menu"><?php foreach ($moreActions as $action): ?><a href="<?= $escape($action['url']) ?>"><?= $icon($action['icon']) ?><span><?= $escape($action['label']) ?></span></a><?php endforeach; ?></div>
+        </details>
+        <?php endif; ?>
       </nav>
       <?php endif; ?>
     </div>
@@ -65,7 +67,7 @@ $attentionVisible = 5;
   <?php // Spaltenzahl als Klasse: die Content-Security-Policy (style-src 'self') blockiert Inline-Styles. ?>
   <section class="dash-ledger dash-kpis-<?= count($data['kpis']) ?>" aria-label="Kennzahlen">
     <?php foreach ($data['kpis'] as $kpi): ?>
-    <a class="dash-kpi<?= !empty($kpi['alert']) ? ' is-alert' : '' ?><?= !empty($kpi['isMoney']) ? ' is-money' : '' ?><?= !empty($kpi['accent']) ? ' is-accent' : '' ?>" href="<?= $escape($kpi['url']) ?>">
+    <a class="dash-kpi<?= !empty($kpi['alert']) ? ' is-alert' : '' ?><?= !empty($kpi['isMoney']) ? ' is-money' : '' ?><?= !empty($kpi['accent']) ? ' is-accent' : '' ?>" href="<?= $escape($kpi['url']) ?>"<?php if (($kpi['definition'] ?? '') !== ''): ?> title="<?= $escape($kpi['definition']) ?>"<?php endif; ?>>
       <span class="dash-kpi-label"><?= $icon($kpi['icon']) ?><?= $escape($kpi['label']) ?></span>
       <strong class="dash-kpi-value"><?= $escape((string) $kpi['value']) ?></strong>
       <?php if (($kpi['money'] ?? null) !== null): ?><span class="dash-kpi-money"><?= $escape($money($kpi['money'])) ?><?php if (($kpi['moneyLabel'] ?? '') !== ''): ?> <small><?= $escape($kpi['moneyLabel']) ?></small><?php endif; ?></span><?php endif; ?>
@@ -120,7 +122,7 @@ $attentionVisible = 5;
           <ul class="dash-rows">
             <?php foreach ($group['rows'] as $row): $meta = implode(' · ', array_filter([$row['partner'], $row['object']], static fn ($part): bool => $part !== '')); ?>
             <li><a class="dash-row" href="<?= $escape($row['url']) ?>">
-              <span class="dash-row-id"><?= $escape($row['type']) ?><?php if ($row['number'] !== ''): ?><b><?= $escape($row['number']) ?></b><?php endif; ?></span>
+              <span class="dash-row-id"><?php if ($group['key'] === 'all'): ?><?= $escape($row['type']) ?><?php endif; ?><?php if ($row['number'] !== ''): ?><b><?= $escape($row['number']) ?></b><?php endif; ?></span>
               <span class="dash-row-main"><strong><?= $escape($row['title']) ?></strong><?php if ($meta !== ''): ?><small><?= $escape($meta) ?></small><?php endif; ?></span>
               <span class="dash-row-status"><span class="status-badge <?= $escape($row['statusClass']) ?>"><?= $escape($row['status']) ?></span></span>
               <span class="dash-row-date"><?php if ($row['date'] !== null): ?><small><?= $escape($row['dateLabel']) ?></small><?= $escape($germanDate($row['date'])) ?><?php endif; ?></span>
@@ -131,7 +133,7 @@ $attentionVisible = 5;
           <?php if ($group['key'] === 'all'): ?>
           <nav class="dash-pane-foot" aria-label="Alle offenen Vorgänge je Bereich">
             <span><?= $group['more'] > 0 ? 'Die ' . count($group['rows']) . ' zuletzt geänderten von ' . (int) $group['total'] . ' · vollständig in:' : 'Vollständig in:' ?></span>
-            <?php foreach ($group['links'] as $link): ?><a href="<?= $escape($link['url']) ?>"><?= $escape($link['label']) ?> <b><?= (int) $link['total'] ?></b></a><?php endforeach; ?>
+            <?php foreach ($group['links'] as $link): ?><a href="<?= $escape($link['url']) ?>"><?= $escape($link['label']) ?></a><?php endforeach; ?>
           </nav>
           <?php else: ?>
           <div class="dash-pane-foot"><a class="dash-more" href="<?= $escape($group['url']) ?>"><?= $group['more'] > 0 ? 'Alle ' . (int) $group['total'] . ' anzeigen' : 'Zur Liste' ?><?= $icon('chevron-right') ?></a></div>
@@ -164,7 +166,7 @@ $attentionVisible = 5;
         <div class="dash-week-figures">
           <div class="is-main"><small><?= $week['isCurrent'] ? 'Diese Woche' : 'Woche' ?></small><strong><?= $escape($hours($week['totalMinutes'])) ?></strong></div>
           <?php if ($week['todayMinutes'] !== null): ?><div><small>Heute</small><strong><?= $escape($hours($week['todayMinutes'])) ?></strong></div><?php endif; ?>
-          <div><small>Davon Reisezeit</small><strong><?= $escape($hours($week['travelMinutes'])) ?></strong></div>
+          <?php if ($week['travelMinutes'] > 0): ?><div><small>Davon Reisezeit</small><strong><?= $escape($hours($week['travelMinutes'])) ?></strong></div><?php endif; ?>
           <span class="status-badge <?= $escape($week['statusClass']) ?>"><?= $escape($week['status']) ?></span>
         </div>
         <?php endif; ?>

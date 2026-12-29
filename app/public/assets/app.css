@@ -2652,9 +2652,18 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 .dash-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .dash-action { display: inline-flex; min-height: var(--control-height); align-items: center; gap: 7px; padding: 6px 13px; border: 1px solid rgba(255,255,255,.28); border-radius: var(--radius); background: rgba(255,255,255,.08); color: #fff; font-weight: var(--weight-semibold); text-decoration: none; transition: background-color .15s, border-color .15s; }
 .dash-action:hover { border-color: rgba(255,255,255,.55); background: rgba(255,255,255,.16); }
-.dash-action:first-child { border-color: #fff; background: #fff; color: var(--navy); }
-.dash-action:first-child:hover { background: #e9f1f7; }
+.dash-action.is-primary { border-color: #fff; background: #fff; color: var(--navy); }
+.dash-action.is-primary:hover { background: #e9f1f7; }
 .dash-action .ui-icon { width: 15px; height: 15px; }
+/* Weitere Schnellaktionen (UI-005): kompaktes Menü statt einer langen Knopfreihe. */
+.dash-actions-more { position: relative; }
+.dash-actions-more > summary { cursor: pointer; list-style: none; }
+.dash-actions-more > summary::-webkit-details-marker { display: none; }
+.dash-actions-menu { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; display: grid; min-width: 220px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-md); background: #fff; box-shadow: var(--shadow-overlay); }
+.dash-hero:has(.dash-actions-more[open]) { overflow: visible; }
+.dash-actions-menu a { display: flex; align-items: center; gap: 8px; min-height: var(--control-height); padding: 6px 10px; border-radius: var(--radius); color: var(--ink); font-weight: var(--weight-semibold); text-decoration: none; }
+.dash-actions-menu a:hover, .dash-actions-menu a:focus-visible { background: var(--surface-hover); }
+.dash-actions-menu .ui-icon { width: 15px; height: 15px; color: var(--primary); }
 .dash-sheet { display: grid; flex: 0 0 112px; align-content: start; justify-items: center; overflow: hidden; border-radius: var(--radius-md); background: #fff; color: var(--ink); box-shadow: 0 10px 24px rgba(5,20,34,.35); transform: rotate(2deg); align-self: flex-start; }
 .dash-sheet-month { width: 100%; padding: 5px 0; background: #b5402f; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-align: center; text-transform: uppercase; }
 .dash-sheet strong { margin-top: 4px; font-size: 44px; font-weight: 700; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
@@ -2666,13 +2675,13 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 .dash-kpi:hover { background: var(--surface-hover); }
 .dash-kpi:first-child { border-radius: var(--radius-md) 0 0 var(--radius-md); }
 .dash-kpi:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
-.dash-kpi-label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--font-small); font-weight: var(--weight-semibold); letter-spacing: .03em; text-transform: uppercase; }
+.dash-kpi-label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--font-small); font-weight: var(--weight-semibold); }
 .dash-kpi-label .ui-icon { width: 14px; height: 14px; color: var(--primary); }
-.dash-kpi-value { font-size: 30px; font-weight: 700; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+/* Eine Wertgröße für Anzahlen und Beträge (UI-001): gleiche Basislinie, Nebenwert einheitlich als Hinweis. */
+.dash-kpi-value { font-size: 26px; font-weight: 700; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dash-kpi.is-alert .dash-kpi-value, .dash-kpi.is-alert .dash-kpi-label .ui-icon { color: var(--danger); }
 .dash-kpi-money { font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
 .dash-kpi-money small, .dash-kpi-hint { color: var(--muted); font-size: var(--font-small); font-weight: 400; }
-.dash-kpi.is-money .dash-kpi-value { font-size: 22px; line-height: 1.5; white-space: nowrap; }
 .dash-kpi.is-accent .dash-kpi-value { color: var(--primary); }
 /* Spaltenzahl je Anzahl Kennzahlen (Klassen statt Inline-Style wegen CSP). Bis 1500 px: fünf als 3 + 2 mit
    breiteren unteren Kennzahlen, sechs als 3 × 2 – keine leeren Felder. */
@@ -2825,8 +2834,10 @@ nav.dash-pane-foot b { color: var(--ink); font-variant-numeric: tabular-nums; }
   .dash-sheet { display: none; }
   .dash-ledger { margin: -46px 8px 0; }
   .dash-kpi { padding: 12px; }
-  .dash-kpi-value { font-size: 24px; }
+  .dash-kpi-value { font-size: 22px; }
   .dash-action { flex: 1 1 auto; justify-content: center; }
+  .dash-actions-more { flex: 1 1 auto; display: grid; }
+  .dash-actions-menu { right: 0; left: auto; }
   .dash-todo-item { grid-template-columns: 30px minmax(0, 1fr) 32px; gap: 10px; }
   .dash-todo-mark { width: 30px; height: 30px; }
   .dash-todo-text span { white-space: normal; }
