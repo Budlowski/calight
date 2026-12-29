@@ -90,7 +90,7 @@ Ergebnis: Die Vertragsseite ist **vollständig, unveränderlich und positionsgen
   - Templates `orders/show.php` und `mobile/order.php`.
 - **Verlauf:**
   - `order_status_history` mit Benutzer, Art, Begründung und bestätigten offenen Vorgängen;
-  - `order_project_history` für Objektwechsel (`0053`).
+  - `order_object_history` für Objektwechsel (`0053`, umbenannt in `0085`).
 - **Bezüge:**
   - Kunde ist Pflicht; Objekt optional.
   - Ansprechpartner liegen in `order_contacts` (`0059`).
@@ -180,7 +180,7 @@ Ergebnis: Die Vertragsseite ist **vollständig, unveränderlich und positionsgen
 5. **Ein Aufmaßkorrektur** darf die Menge unter einen (künftig) bereits abgerechneten Stand senken.
 6. **Nachträge** werden ohne Statusprüfung angelegt und angenommen, auch an „abgerechneten“ Aufträgen (`OfferService::createChangeOrder`, `OrderService::acceptChangeOrder`).
 7. **Die Status-Konstante `invoiced`** und ihre Beschriftung „Abgerechnet“ stehen verteilt in Templates und JavaScript:
-   - `orders/show.php`, `orders/index.php`, `projects/show.php`, `contacts/show.php`;
+   - `orders/show.php`, `orders/index.php`, `objects/show.php`, `contacts/show.php`;
    - `orders.js`, `app.css` (`.status-invoiced`);
    - `MobileWorkspace`, `DashboardService`.
 

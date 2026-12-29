@@ -40,7 +40,7 @@ Grundlage: Code und Migrationen bis `0055` (kundenunabhängige Objekte), `AGENTS
 | `customer_contacts` | Ansprechpartner je Kunde: Anrede, Vor-/Nachname, Funktion, E-Mail, Telefon, Mobil, Sortierung | `customer_id` **ON DELETE CASCADE** |
 | `customer_addresses` | Weitere Anschriften je Kunde, Typ `invoice`/`site`/`other`, Bezeichnung | `customer_id` **ON DELETE CASCADE** |
 | `suppliers` | Lieferant = Name, Freitext `contact` (mehrzeilig, wird im Bestell-PDF als Empfängerzeilen gedruckt), Anschrift, `supplier_number` (UNIQUE NOCASE), `customer_number` (= unsere Kundennummer beim Lieferanten), `active` | Teil der Stammdaten (Artikelstamm, JSON-Austausch) |
-| `projects` | seit `0055` **kundenunabhängige Objekte**; `customer_id`, `contact_id`, `customer_name` sind per Trigger dauerhaft leer | `project_legacy_customers` sichert frühere Kundenbezüge als Text |
+| `objects` | seit `0055` (bis `0085`: `projects`) **kundenunabhängige Objekte**; `customer_id`, `contact_id`, `customer_name` sind per Trigger dauerhaft leer | `object_legacy_customers` sichert frühere Kundenbezüge als Text |
 
 ### 1.2 Fremdschlüssel auf Kunden, Lieferanten und Ansprechpartner
 
@@ -51,7 +51,7 @@ Grundlage: Code und Migrationen bis `0055` (kundenunabhängige Objekte), `AGENTS
 | `work_reports.customer_id` | `customers` | RESTRICT |
 | `daily_reports.customer_id` (nullable seit `0041`) | `customers` | RESTRICT |
 | `material_requests.customer_id` (nullable) | `customers` | RESTRICT |
-| `projects.customer_id` / `projects.contact_id` | `customers` / `customer_contacts` | RESTRICT / SET NULL (seit `0055` immer NULL) |
+| `objects.customer_id` / `objects.contact_id` | `customers` / `customer_contacts` | RESTRICT / SET NULL (seit `0055` immer NULL) |
 | `customer_contacts.customer_id`, `customer_addresses.customer_id` | `customers` | **CASCADE** |
 | `purchase_orders.supplier_id` | `suppliers` | RESTRICT |
 | `cost_items.supplier_id` | `suppliers` | RESTRICT |
@@ -139,7 +139,7 @@ Grundlage: Code und Migrationen bis `0055` (kundenunabhängige Objekte), `AGENTS
 
 **Anbindung ohne Plugin-System:** `ContactService` erhält wie bestehende Dienste einen optionalen Parameter `?CardDavContactGateway $remote = null` und `?ModuleService $modules = null`. Schreiben in ein CardDAV-Buch ist nur möglich, wenn das Gateway vorhanden ist **und** das Buch aktiv beschreibbar ist (6.6); sonst Ablehnung mit 409. `Bootstrap` verdrahtet wie bisher alle Dienste ohne DI-Framework.
 
-`CustomerProjectService` und `MasterDataService` behalten ihre Rolle für Objekte beziehungsweise Artikel. Ihre Kunden- und Lieferantenteile gehen in Phase 1 in `BusinessRoleService` über.
+`ObjectService` und `MasterDataService` behalten ihre Rolle für Objekte beziehungsweise Artikel. Ihre Kunden- und Lieferantenteile gehen in Phase 1 in `BusinessRoleService` über.
 
 ### 3.2 Keine allgemeine Quellenabstraktion
 
@@ -744,7 +744,7 @@ Alle Prüfungen müssen bestanden sein; das Ergebnis steht in `contact_migration
 | P6 | Beziehungen: Anzahl = Anzahl `customer_contacts`; Bezugskontakt = Kontakt des jeweiligen Kunden; Ansprechpartner sind Personen; genau ein `is_primary` je Kunde mit Ansprechpartnern |
 | P7 | Art: `company → org`, `private → individual` |
 | P8 | Dokumentverknüpfungen: jede `attachment_links (contact)`-Zeile hat eine Zuordnung; nach Umschreibung keine Kollision im Primärschlüssel |
-| P9 | **Unveränderte Geschäftsdaten:** Prüfsummen (Verfahren wie `SystemPurgeBackup::contentHash`) über `offers`, `orders`, `work_reports`, `daily_reports`, `material_requests`, `purchase_orders`, `cost_items`, `assigned_numbers`, `number_ranges`, `number_range_history`, `attachment_links (customer)`, `project_legacy_customers` zu Beginn des jeweiligen Übernahmelaufs und nach der Prüfung identisch (Übernahme und Prüfung verändern keine Geschäftsdaten) |
+| P9 | **Unveränderte Geschäftsdaten:** Prüfsummen (Verfahren wie `SystemPurgeBackup::contentHash`) über `offers`, `orders`, `work_reports`, `daily_reports`, `material_requests`, `purchase_orders`, `cost_items`, `assigned_numbers`, `number_ranges`, `number_range_history`, `attachment_links (customer)`, `object_legacy_customers` zu Beginn des jeweiligen Übernahmelaufs und nach der Prüfung identisch (Übernahme und Prüfung verändern keine Geschäftsdaten) |
 | P10 | `PRAGMA foreign_key_check` leer, `PRAGMA integrity_check` = `ok` |
 | P11 | Nummern: jede Kunden-/Lieferantennummer weiterhin genau einmal in `assigned_numbers` bzw. unverändert in den Rollen |
 
@@ -764,7 +764,7 @@ Alle Prüfungen müssen bestanden sein; das Ergebnis steht in `contact_migration
 | Fall | Behandlung |
 |---|---|
 | Firma als Kunde **und** Lieferant | ein Kontakt kann beide Rollen tragen; bereits getrennt migrierte Kontakte bleiben getrennt. Ein Zusammenführungswerkzeug ist nicht vorgesehen (Abschnitt 27). |
-| `projects.contact_id` (seit `0055` NULL) / `project_legacy_customers` | keine Änderung |
+| `objects.contact_id` (seit `0055` NULL) / `object_legacy_customers` | keine Änderung |
 | Archivierte PDFs, `snapshot.json`, `basis_json`, `supplier_snapshot` | keine Änderung |
 | Stammdaten-JSON (Lieferanten) | Export liefert weiterhin das bisherige Format (abgeleitet aus Kontakt + Rolle); Import älterer Dateien legt Kontakt + Rolle an bzw. aktualisiert sie über `supplierNumber`. `docs/master-data-json.md` anpassen. |
 | `customers.copied_from_id` | bleibt als historischer Wert; keine Entsprechung im Kontaktmodell |
@@ -801,7 +801,7 @@ Eine Rückumwandlung gibt es nicht; ein lokaler Kontakt kann später einzeln in 
 
 ### 11.2 Datenbereinigung (`SystemPurgePlanner`)
 
-- Neuer Bereich **„Kontakte“** (Geschäftsbereich): `contacts`, `contact_relations`, `contact_remote`, `contact_photos` (abgeleitet, Dateispalte), `contact_events`. `contact_migration_map` und `contact_migration_runs` sind Migrationsnachweis und werden wie `project_legacy_customers` nur zusammen mit ihren Bezugsdaten bereinigt.
+- Neuer Bereich **„Kontakte“** (Geschäftsbereich): `contacts`, `contact_relations`, `contact_remote`, `contact_photos` (abgeleitet, Dateispalte), `contact_events`. `contact_migration_map` und `contact_migration_runs` sind Migrationsnachweis und werden wie `object_legacy_customers` nur zusammen mit ihren Bezugsdaten bereinigt.
 - Bereich „Kunden“ umfasst künftig die **Kundenrolle** (`customers`) und die eingefrorenen Alt-Tabellen; Bereich „Lieferanten“ die Lieferantenrolle.
 - Die generische Fremdschlüsselprüfung erzwingt: Kontakte nur mit Kunden- **und** Lieferantenbereich (bzw. wenn keine Rollen auf sie zeigen); Kunden nur mit allen Vorgängen (wie heute).
 - **CardDAV-Kontakte:** Die Bereinigung löscht ausschließlich den lokalen Cache, **nie** Daten auf dem Server. Kontaktbücher, Verbindungen und Rechte sind Konfiguration und werden nicht bereinigt.
@@ -1258,7 +1258,7 @@ Tests: `VCardDocumentTest` (Typen, kombinierte TYPE-Werte, Byte-Stabilität), `A
 
 ## 29. Umsetzungsstand Phase 4.5 (technische Konsolidierung)
 
-**Entfernt:** Kundenseiten (`templates/customers/*`), Kunden-Schreib-APIs (`POST/PUT /api/customers…`, `/copy`, `/archive` → 410), `GET /api/customers` (404), Lieferanten-Schreibrouten der Stammdaten und die Lieferanten-Schnellanlage der Bestellungen (→ 410), die verlustbehafteten Pflegewege `BusinessRoleService::create/updateCustomer`, `create/update/upsertSupplier`, Ansprechpartnerabgleich, Kundenfunktionen in `CustomerProjectService`/`-Repository`, `ContactBookAccess::legacyPartner`, Lieferantenimport (422), Rechte `customers.*` (Routen verlangen `contacts.*`; office/admin hatten beide, keine Rechteänderung).
+**Entfernt:** Kundenseiten (`templates/customers/*`), Kunden-Schreib-APIs (`POST/PUT /api/customers…`, `/copy`, `/archive` → 410), `GET /api/customers` (404), Lieferanten-Schreibrouten der Stammdaten und die Lieferanten-Schnellanlage der Bestellungen (→ 410), die verlustbehafteten Pflegewege `BusinessRoleService::create/updateCustomer`, `create/update/upsertSupplier`, Ansprechpartnerabgleich, Kundenfunktionen in `ObjectService`/`-Repository`, `ContactBookAccess::legacyPartner`, Lieferantenimport (422), Rechte `customers.*` (Routen verlangen `contacts.*`; office/admin hatten beide, keine Rechteänderung).
 
 **Weiterleitungen:** `/customers` → `/contacts?role=customer`; `/customers/{id}` und `/edit` → Kontakt (ohne Buchrecht 404). Bestehende Dokumentlinks bleiben gültig.
 
@@ -1274,15 +1274,15 @@ Tests: `VCardDocumentTest` (Typen, kombinierte TYPE-Werte, Byte-Stabilität), `A
 
 ## 30. Objektbezogene Ansprechpartner (Migration 0063, Abschluss Kapitel 4)
 
-**Modell.** `project_contacts` (id, project_id → projects CASCADE, contact_id → contacts RESTRICT, role, role_label, note, is_primary, sort_order). Feste Rollen: Eigentümer, Betreiber, Bauherr, Bauleitung, Projektleitung, Technische Leitung, Technischer Ansprechpartner, Hausverwaltung, Hausmeister, Facility Management, Fachplaner, Elektroplaner, Elektroinstallateur, Ansprechpartner vor Ort, Sonstige sowie `custom` mit freier Bezeichnung. Eindeutig je (Objekt, Kontakt, Rolle, Bezeichnung ohne Groß-/Kleinschreibung); höchstens ein Hauptansprechpartner je Objekt (Teilindex). Ein Kontakt kann mehreren Objekten und je Objekt mehreren Rollen zugeordnet sein; mehrere Kontakte dürfen dieselbe Rolle haben. Keine Kopie von Kontaktdaten; Kommunikationsdaten werden aus der aktuellen vCard gelesen. Die Zuordnung ist lokal und nie Teil der vCard.
+**Modell.** `object_contacts` (id, object_id → objects CASCADE, contact_id → contacts RESTRICT, role, role_label, note, is_primary, sort_order). Feste Rollen: Eigentümer, Betreiber, Bauherr, Bauleitung, Projektleitung, Technische Leitung, Technischer Ansprechpartner, Hausverwaltung, Hausmeister, Facility Management, Fachplaner, Elektroplaner, Elektroinstallateur, Ansprechpartner vor Ort, Sonstige sowie `custom` mit freier Bezeichnung. Eindeutig je (Objekt, Kontakt, Rolle, Bezeichnung ohne Groß-/Kleinschreibung); höchstens ein Hauptansprechpartner je Objekt (Teilindex). Ein Kontakt kann mehreren Objekten und je Objekt mehreren Rollen zugeordnet sein; mehrere Kontakte dürfen dieselbe Rolle haben. Keine Kopie von Kontaktdaten; Kommunikationsdaten werden aus der aktuellen vCard gelesen. Die Zuordnung ist lokal und nie Teil der vCard.
 
 **Bearbeiten.** Bereich „Ansprechpartner“ in der Objektbearbeitung (neue Objekte öffnen nach dem Anlegen direkt dort). Suche über die zentrale Kontaktsuche (`CalightPartnerPicker.contactSearch`, `/api/contacts/search`): alle aktiven Kontakte lesbarer Bücher, unabhängig von Geschäftsrollen. Rolle, eigene Bezeichnung, Bemerkung und Stern für den Hauptansprechpartner je Zeile; gespeichert gemeinsam mit dem Objekt, Abbrechen verwirft. Speichern prüft serverseitig jede ID; Stammdaten und Zuordnungen werden in einer Transaktion gespeichert. Zwischenzeitliche Änderungen erkennt seit Migration `0064` eine Versionsnummer atomar (`UPDATE … WHERE version = erwartet`, siehe Abschnitt 32); vorher wurde der sekundengenaue Zeitstempel `updatedAt` verglichen.
 
-**Anzeige.** Objektdetail: Hauptansprechpartner zuerst, Rolle, Organisation, Telefon/E-Mail als direkte Links, Bemerkung, Link zum Kontakt nur mit Buchleserecht. Kontaktdetail (Reiter „Rollen & Beziehungen“): Bereich „Objekte“ mit Nummer, Bezeichnung, Ort und Rollen (nur mit `projects.read`).
+**Anzeige.** Objektdetail: Hauptansprechpartner zuerst, Rolle, Organisation, Telefon/E-Mail als direkte Links, Bemerkung, Link zum Kontakt nur mit Buchleserecht. Kontaktdetail (Reiter „Rollen & Beziehungen“): Bereich „Objekte“ mit Nummer, Bezeichnung, Ort und Rollen (nur mit `objects.read`).
 
 **Vorgänge.** Aufträge zeigen „Ansprechpartner am Objekt“ als eigene Gruppe (Büro und mobile Auftragsansicht, ohne archivierte Kontakte) und bieten Personen daraus bei der Auswahl der Auftragsansprechpartner in einer eigenen Gruppe an; ihre Funktion erscheint als „Rolle (Objekt)“. Organisationen sind keine Auftragsansprechpartner (bestehende Regel). Angebote und Rapporte behalten bewusst den kaufmännischen Ansprechpartner des Kunden (erscheint in Dokumenten und PDFs); Objektansprechpartner werden dort nicht angeboten, damit Objekt- und kaufmännische Rolle getrennt bleiben. Keine Person wird dadurch Kunde, Auftraggeber oder Rechnungsempfänger; bestehende Zuordnungen und Archive bleiben unverändert.
 
-**Rechte und Lebenszyklus.** Schreiben mit `projects.write`; neue Zuordnung zusätzlich `contacts.read` und Leserecht im Kontaktbuch, nur aktive Kontakte. Archivierte und extern fehlende Kontakte bleiben in bestehenden Zuordnungen (gekennzeichnet). Monteure haben keinen Objekt- oder Kontaktzugriff, sehen aber in sichtbaren Aufträgen Name, Rolle, Bemerkung und geschäftliche Kommunikationsdaten. Eine Objektzuordnung zählt als Verwendung (`references()['objects']`): kein Löschen, CardDAV-Löschung führt zu `source_missing`. Entfernen einer Zuordnung ändert den Kontakt nicht. Datenbereinigung: Bereich „Objekte“; Kontaktbereinigung entfernt die Zuordnungen mit.
+**Rechte und Lebenszyklus.** Schreiben mit `objects.write`; neue Zuordnung zusätzlich `contacts.read` und Leserecht im Kontaktbuch, nur aktive Kontakte. Archivierte und extern fehlende Kontakte bleiben in bestehenden Zuordnungen (gekennzeichnet). Monteure haben keinen Objekt- oder Kontaktzugriff, sehen aber in sichtbaren Aufträgen Name, Rolle, Bemerkung und geschäftliche Kommunikationsdaten. Eine Objektzuordnung zählt als Verwendung (`references()['objects']`): kein Löschen, CardDAV-Löschung führt zu `source_missing`. Entfernen einer Zuordnung ändert den Kontakt nicht. Datenbereinigung: Bereich „Objekte“; Kontaktbereinigung entfernt die Zuordnungen mit.
 
 ## 31. Abschlussreview Kapitel 4 (Kontaktintegration)
 
@@ -1306,7 +1306,7 @@ Bewusst unverändert (Begründung): Geschäftspartnerinformation in Vorgängen b
 
 **Kommunikationsdaten für Monteure.** Benutzer ohne `contacts.read` (Monteure) erhalten in Auftragsdetail (`OrderService::readableDetail`, auch API) und mobilem Ausführungskontext (`OrderRepository::executionContext`) nur `VCardDocument::businessCommunication()`: Mobil geschäftlich vor Mobil ohne Bereich, Telefon geschäftlich vor nicht typisiert, E-Mail geschäftlich vor nicht typisiert. Ausdrücklich private Werte (TYPE=HOME, auch kombiniert) werden nie geliefert, auch wenn bevorzugt; Fax ist nie Anrufziel. Büro und Administration sehen unverändert die bevorzugten Werte.
 
-**Änderungserkennung.** `projects.version` (Migration `0064`, additiv, Startwert 1) wird beim Speichern im selben `UPDATE` geprüft und erhöht; Stammdaten und Ansprechpartner liegen in derselben Transaktion. Bei Konflikt wird nichts gespeichert (HTTP 422 mit verständlichem Hinweis); die Eingaben bleiben im Editor erhalten.
+**Änderungserkennung.** `objects.version` (Migration `0064`, additiv, Startwert 1) wird beim Speichern im selben `UPDATE` geprüft und erhöht; Stammdaten und Ansprechpartner liegen in derselben Transaktion. Bei Konflikt wird nichts gespeichert (HTTP 422 mit verständlichem Hinweis); die Eingaben bleiben im Editor erhalten.
 
 **Einzahl/Mehrzahl.** Zählangaben nutzen `$countLabel()` (Templates) bzw. `Calight.format.count()` (JavaScript), z. B. „1 Auftrag“, „1 Zuordnung“, „1 Position“.
 

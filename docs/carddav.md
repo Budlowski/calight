@@ -218,4 +218,4 @@ Kontaktanlage und Partnerauswahl (Schnellanlage in Vorgängen) verwenden dasselb
 
 ## Objektbezogene Ansprechpartner (Migration 0063)
 
-Die Zuordnung von Kontakten zu Objekten (Rolle, Bemerkung, Hauptansprechpartner) ist ausschließlich lokal in `project_contacts` gespeichert und wird nie in vCards oder auf den CardDAV-Server geschrieben. Eine Objektzuordnung zählt als Verwendung: Wird ein solcher Kontakt auf dem Server gelöscht, bleibt er als „Quelle fehlt“ (`source_missing`) erhalten und wird in Objekt- und Kontaktansicht gekennzeichnet; eine Neuzuordnung ist dann nicht möglich.
+Die Zuordnung von Kontakten zu Objekten (Rolle, Bemerkung, Hauptansprechpartner) ist ausschließlich lokal in `object_contacts` gespeichert und wird nie in vCards oder auf den CardDAV-Server geschrieben. Eine Objektzuordnung zählt als Verwendung: Wird ein solcher Kontakt auf dem Server gelöscht, bleibt er als „Quelle fehlt“ (`source_missing`) erhalten und wird in Objekt- und Kontaktansicht gekennzeichnet; eine Neuzuordnung ist dann nicht möglich.
