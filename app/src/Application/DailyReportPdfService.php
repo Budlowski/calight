@@ -58,24 +58,31 @@ final readonly class DailyReportPdfService
         $numbers = new PdfNumberFormatter();
         $date = (new DateTimeImmutable((string) $report['report_date']))->format('d.m.Y');
         $pdf = new LetterheadPdf($settings, $watermark, 'daily_report', $layout);
+        $title = trim((string) $report['title']);
+        $orderTitle = $report['order_id'] !== null ? trim((string) ($report['order_title'] ?? '')) : '';
+        // Wie beim Rapport (Phase 5.7.4): Der Informationsblock nennt nur Nummern, Titel und Bezeichnungen
+        // stehen als Projektüberschrift bzw. im Angabenblock. Fehlende Angaben entfallen (keine künstlichen Nummern).
         $pdf->begin(
             'Tagesbericht',
-            trim((string) $report['title']) !== '' ? (string) $report['title'] : 'Interne Dokumentation vom ' . $date,
+            $title !== '' ? $title : ($orderTitle !== '' ? $orderTitle : 'Interne Dokumentation vom ' . $date),
             // Ohne Kunde kein Empfängerblock (leere Zeilen entfallen im Briefbogen).
             $report['customer_id'] !== null ? [(string) $report['customer_name']] : [],
-            // Objekt und Auftrag nur bei Angabe – ohne Auftrag keine leere oder künstliche Auftragsnummer.
             array_values(array_filter([
                 ['Berichtsdatum', $date],
-                // Primär das Kostenziel (Auftrag ODER Kostenstelle), dann Objekt und Kunde als Kontext.
-                // Fehlende Angaben entfallen – nie eine künstliche Auftrags- oder Kundennummer.
-                $report['order_id'] !== null ? ['Auftrag', trim($report['order_number'] . ' · ' . $report['order_title'])] : null,
-                ($report['cost_center_id'] ?? null) !== null ? ['Kostenstelle', trim($report['cost_center_number'] . ' · ' . $report['cost_center_name'])] : null,
-                $report['project_id'] !== null ? ['Objekt', trim(($report['project_number'] ?? '') . ' · ' . ($report['project_name'] ?? ''), ' ·')] : null,
-                ['Kundennummer', (string) ($report['customer_number'] ?? '')],
-                ['Erstellt von', (string) ($report['creator_name'] ?? '')],
                 $revision !== null ? ['Revision', (string) $revision] : null,
+                ['Kundennummer', (string) ($report['customer_number'] ?? '')],
+                // Primär das Kostenziel (Auftrag ODER Kostenstelle), dann das Objekt.
+                $report['order_id'] !== null ? ['Auftrag', (string) $report['order_number']] : null,
+                ($report['cost_center_id'] ?? null) !== null ? ['Kostenstelle', (string) $report['cost_center_number']] : null,
+                $report['project_id'] !== null && trim((string) ($report['project_number'] ?? '')) !== '' ? ['Objekt', (string) $report['project_number']] : null,
             ])),
         );
+        $pdf->facts([
+            ['Auftrag', $orderTitle],
+            ['Kostenstelle', ($report['cost_center_id'] ?? null) !== null ? trim((string) ($report['cost_center_name'] ?? '')) : ''],
+            ['Objekt', $report['project_id'] !== null ? trim((string) ($report['project_name'] ?? '')) : ''],
+            ['Erstellt von', (string) ($report['creator_name'] ?? '')],
+        ], true);
 
         $pdf->section('Tätigkeiten');
         $pdf->paragraph(trim((string) $report['activities']) !== '' ? (string) $report['activities'] : '–');

@@ -82,11 +82,13 @@ final readonly class OfferPdfService
   $revision=(int)($offer['revision']??0);$documentIdentifier=(string)($offer['offerNumber']??'').($revision>0?' / Rev. '.$revision:'');
   $meta=($settings['showProjectInfo']??true)?[
    ['Belegnummer',$isDraft&&$documentIdentifier===''?'folgt bei verbindlicher Ausgabe':$documentIdentifier],['Datum',$formattedDate],
-   ['Objektnummer',(string)($project['project_number']??'')],['Objekt',(string)($project['name']??'')],
+   // Phase 5.7.4: im Informationsblock nur Nummern; die Objektbezeichnung steht im Angabenblock darunter.
+   ['Objekt',(string)($project['project_number']??'')],
   ]:[];
   if($documentIdentifier!=='')$pdf->reference($documentIdentifier);
   $recipient=[(string)($project['customer_display']??'')?:'Kein Kunde zugeordnet',...array_map('strval',$project['recipient_lines']??[])];
   $pdf->begin($isDraft?$documentLabel.' – Entwurf':$documentLabel,(string)$offer['title'],$recipient,$meta);
+  if($settings['showProjectInfo']??true)$pdf->facts([['Objekt',trim((string)($project['name']??''))]],true);
   if(trim($terms['introText'])!=='')$pdf->paragraph($terms['introText']);
 
   // Positionstabelle: Spalten in mm relativ zum Satzspiegel der Vorlage.
@@ -96,7 +98,7 @@ final readonly class OfferPdfService
   $tableHeader=function()use($pdf,$font,$left,$right,$textLeft,$quantityRight,$priceRight,$totalRight,$muted):void{
    $size=$pdf->headerSize();$y=$pdf->y();$p=$pdf->pdf();
    $p->text($left,$y,$size,'Pos.',true,$muted);$p->text($textLeft,$y,$size,'Bezeichnung',true,$muted);
-   $p->textRight($quantityRight,$y,$size,'Menge',true,$muted);$p->textRight($priceRight,$y,$size,'Einzelpreis',true,$muted);$p->textRight($totalRight,$y,$size,'Gesamt',true,$muted);
+   $p->textRight($quantityRight,$y,$size,'Menge',true,$muted);$p->textRight($priceRight,$y,$size,'EP netto',true,$muted);$p->textRight($totalRight,$y,$size,'Gesamt netto',true,$muted);
    $pdf->down(4);$p->rule($left,$pdf->y(),$right,$pdf->y(),.8,$pdf->accent());$pdf->down($font*.74+4.5);
   };
   $pdf->ensure(60);$pdf->down(6);$tableHeader();$pdf->repeatOnNewPage($tableHeader);
@@ -169,12 +171,20 @@ final readonly class OfferPdfService
     continue;
    }
    if($row['kind']==='subtotal'){
-    $different=$row['calculatedTotal']!==$row['total'];$labelRight=$priceRight-4;
-    $pdf->ensure(($different?$pitch:0)+$pitch+14+(($next['kind']??null)==='subtotal'?$pitch+14:0)+($index>$lastContent?$tail:0));
-    if($different){$p->textRight($labelRight,$pdf->y(),$font,$pdf->clip('Rechnerischer Titelwert '.$row['label'],$labelRight-$textLeft,$font),false,$muted);$p->textRight($totalRight,$pdf->y(),$font,$numbers->money($row['calculatedTotal']),false,$muted);$pdf->down($pitch+2);}
+    // Titelsummen nie kürzen (Phase 5.7.4): lange Bezeichnungen brechen rechtsbündig um, der Betrag steht in der ersten Zeile.
+    $different=$row['calculatedTotal']!==$row['total'];$labelRight=$priceRight-4;$labelWidth=$labelRight-$textLeft;
+    $calculated=$different?$pdf->lines('Rechnerischer Titelwert '.$row['label'],$labelWidth,$font):[];
+    $sum=$pdf->lines('Summe '.$row['label'].($different?' (enthalten)':''),$labelWidth,$font,true)?:[''];
+    $extra=(max(count($calculated),1)-1+count($sum)-1)*$pitch;
+    $pdf->ensure(($different?$pitch:0)+$pitch+14+$extra+(($next['kind']??null)==='subtotal'?$pitch+14:0)+($index>$lastContent?$tail:0));
+    if($different){
+     $p->textRight($totalRight,$pdf->y(),$font,$numbers->money($row['calculatedTotal']),false,$muted);
+     foreach($calculated as $line){$p->textRight($labelRight,$pdf->y(),$font,$line,false,$muted);$pdf->down($pitch);}
+     $pdf->down(2);
+    }
     $p->rule($quantityRight-10*$mm,$pdf->y()+$font+2.5,$totalRight,$pdf->y()+$font+2.5,.6,$muted);
-    $p->textRight($labelRight,$pdf->y(),$font,$pdf->clip('Summe '.$row['label'].($different?' (enthalten)':''),$labelRight-$textLeft,$font,true),true,$text);
     $p->textRight($totalRight,$pdf->y(),$font,$numbers->money($row['total']),true,$text);
+    foreach($sum as $position=>$line){if($position>0)$pdf->down($pitch);$p->textRight($labelRight,$pdf->y(),$font,$line,true,$text);}
     $pdf->down($pitch+12);
     continue;
    }
