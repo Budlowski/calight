@@ -763,3 +763,48 @@ FUNC-005, FUNC-010 (Kontakt zwischen CardDAV-Büchern verschieben), FUNC-018 (XS
 **Hinweis zur Unterteilung:**
 - Die vorgeschlagene Struktur passt. Vorgeschlagen wird nur eine **Änderung der Reihenfolge**: 5.9.4 vor 5.9.2/5.9.3 und 5.9.5 parallel. Die Nummern bleiben, damit Verweise stabil sind.
 - 5.8.3 (CSV-Export) wird nach 1.0.0 verschoben. 5.8.4 geht in 5.9.4 auf.
+
+## 17. Zwischenaufgabe: Objects-Umstellung und Altlastenprüfung
+
+**Status:** umgesetzt (Commits `66ae801`, StorageTest, `bef896b`). Auf OMV noch **nicht** geprüft: PHP-Tests, Migration und `db:verify` stehen aus. Lokal geprüft: PHP-Syntax, JS-Build, JS-Tests und Migration `0085` gegen SQLite-Kopien mit Testdaten.
+
+### 17.1 Umgesetzt
+- Migration `0085_objects_naming`:
+  - Tabellen umbenannt: `objects`, `object_contacts`, `object_legacy_customers`, `order_object_history`;
+  - Spalten umbenannt: `object_id`, `object_number`;
+  - Indizes und Trigger neu angelegt; `attachment_links.target_type` `'project'` → `'object'`;
+  - Nummernkreis `project` → `object`, `assigned_numbers` mitgezogen;
+  - Einstellung `showProjectInfo` → `showObjectInfo`.
+- Routen `/objects`, `/api/objects` und Berechtigungen `objects.*`. Die alten Routen `/projects` sind **ersatzlos entfallen**.
+- Klassen, Templates, JS, CSS und Tests umbenannt. Die Dokument-Verweisliste heißt jetzt `links`, um eine Kollision mit dem Fachbegriff „Objekt“ zu vermeiden.
+- Lesezuordnungen für unveränderliche Altdaten; gespeicherte Dateien werden nicht umgeschrieben:
+  - `OfferNormalizer::withObjectId` (`projectId` → `objectId`);
+  - `BillingService::statementSource` (`projectNumber`/`projectName` in Abrechnungs-Snapshots).
+
+### 17.2 Verbleibende Treffer für „project“, jeweils begründet
+| Fundstelle | Begründung |
+|---|---|
+| Objekttyp `'project'` („Projekt / Bauvorhaben“) in `ObjectService`, `ObjectRepository` und CHECK | Fachbegriff: Ein Objekt kann ein Bauprojekt sein |
+| Rolle `'project_management'` (`ObjectContacts`) | Fachbegriff „Projektleitung“ |
+| Migrationen `0001`–`0084`, Kommentare und alte Namen in `0085` | Historisch, bleiben unverändert |
+| `OfferNormalizer`, `BillingService` | Lesezuordnung für archivierte Altdaten |
+| `ObjectMigrationTest`, `ObjectNamingTest`, `ServiceStatementTest`, `FoundationTest` (Migrationsdateinamen) | Testen den Altbestand |
+| `StorageTest` (…ProjectFolders) | Meint den Anwendungsordner |
+| `composer.json`/`.lock`, Lucide-LICENSE, OFL-Fonts | Fremdtexte |
+| `order_deletions.snapshot_json`, `number_range_history`, `system_purge_*` | Historische Protokolle, unveränderlich |
+| `docs/SYSTEM_AUDIT.md`, CONTACTS_CONCEPT (entfernter Endpunkt), ROADMAP-Migrationshinweis, OPS-006 (`COMPOSE_PROJECT_NAME`) | Historisch bzw. Docker-Begriff |
+
+### 17.3 Weitere Altlasten (nur bewertet, nicht geändert)
+| Fund | Bewertung | Empfehlung |
+|---|---|---|
+| Rolle `employee` => `['*']` (SEC-002) | Echte Altlast, sicherheitsrelevant | Vor 1.0.0 entfernen bzw. migrieren (P0) |
+| Ungenutzte Spalten: `daily_reports.labor_assigned_at` und `labor_assigned_by_user_id`, `order_billing_history.changed_at_estimated` und `source_status_history_id`, `offers.latest_revision` | Echte Altlast, harmlos | Nach Prüfung auf OMV per Tabellenumbau entfernen oder belassen |
+| `objects`: `customer_id`, `contact_id`, `customer_name`, `site_address`; Status-CHECK enthält noch `draft`/`completed` | Altlast, durch Trigger leer gehalten | Bereinigung erst nach Abschluss der Kontaktmigration |
+| Tabellen `customers`, `suppliers`, `customer_contacts` | Wird noch für die Kontaktmigration (`ContactMigrationService`, Konsolenbefehle, MaintenanceGate) benötigt | Nach 1.0.0 mit der Kontaktmigration abbauen |
+| Nummernkreise `order_confirmation`, `supplement` (durch `change_order` abgelöst), `material_requirement`, `supplier` | Ungenutzt | Deaktivieren oder entfernen; Historie bleibt erhalten |
+| Weiterleitungen `/customers…`, `/suppliers/{id}`, `/settings/employees`, `/settings/operations`; 410-Antworten der alten Kunden- und Lieferanten-APIs | Übergangsschicht; die Kundenrouten liegen fälschlich im `ObjectController` | Für 1.0.0 ersatzlos entfernen (wie `/projects`) |
+| `ObjectLookupRepository` neben `ObjectRepository`; enthält zusätzlich `customers()` | Doppelung | Zusammenführen |
+| SQL-Alias `p` für `objects` in `OrderRepository` | Kosmetisch | Bei Gelegenheit auf `o` umstellen |
+| `offer-schema-v1.json` | Veraltet (siehe AGENTS) | Aktualisieren oder entfernen |
+| Etwa 129 CSS-Klassen ohne direkten Treffer | Teilweise dynamisch zusammengesetzt (z. B. `dash-bar-h*`, `toast-*`, `work-status-*`) | Einzeln prüfen, bevor etwas gelöscht wird |
+| Kompatibilitätszweige in `ContactMigrationService`, `BillingService`, `InvoiceService`, `DocumentSettingsService::OBSOLETE`, `OrderWorkRules` und beim alten gesperrten Preis im Angebot | Werden für unveränderliche Altdaten weiterhin benötigt | Belassen; erst nach dem Datenstand von 1.0.0 neu bewerten |
