@@ -1174,12 +1174,14 @@
    * „Leistungszuordnung vollständig“ (Phase 5.5.4): bewusster Abschluss statt Betragsgleichheit. Übersteigt die
    * zugeordnete Leistung den Rechnungsbetrag, wird die Abweichung wie eine Rechnungsdifferenz eingeordnet.
    */
+  const absUnits = (units) => (units < 0n ? -units : units);
   async function completeAssignment() {
     const summary = billing.assignmentSummary ?? { invoiceNetTotal: "0.00", assignedNetTotal: "0.00", differenceNetTotal: "0.00" };
     const difference = Number(summary.differenceNetTotal);
     const over = difference < 0;
     const kinds = [
-      ...(Math.abs(difference) <= Number(billing.roundingTolerance ?? "0.05") + 1e-9 ? [["rounding", "Rundungsdifferenz", "Gilt nicht als offen."]] : []),
+      // Exakt in Cent wie die Serverprüfung (BillingService::ROUNDING_TOLERANCE), nicht über Gleitkommazahlen.
+      ...(absUnits(exact.toUnits(summary.differenceNetTotal, 2)) <= exact.toUnits(billing.roundingTolerance ?? "0.05", 2) ? [["rounding", "Rundungsdifferenz", "Gilt nicht als offen."]] : []),
       ["discount", "Preisnachlass", `Erlös ${format.money(Number(summary.invoiceNetTotal))}, Nachlass ${format.money(difference)}, kein offener Rest.`],
       ["goodwill", "Kulanz", "Kulanznachlass, kein offener Rest."],
       ["partial", "Restbetrag bleibt offen", `${format.money(-difference)} bleiben offen und können noch berechnet werden.`],
