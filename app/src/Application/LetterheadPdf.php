@@ -1120,7 +1120,9 @@ final class LetterheadPdf
                 }
             }
             $extra = $needed + $this->padding($index, $count) + .5 - $column['width'];
-            $spare = $columns[$flexible]['width'] - $this->width() * .3;
+            // Die umbrechende Textspalte gibt höchstens bis auf 20 % der Breite ab (5.7.4: neunspaltige Tabellen in
+            // „Klassisch“ brauchen das, damit Köpfe wie „Vereinbart“ nie gekürzt werden; sie bricht dafür öfter um).
+            $spare = $columns[$flexible]['width'] - $this->width() * .2;
             if ($extra > 0 && $spare > 0) {
                 $extra = min($extra, $spare);
                 $columns[$index]['width'] += $extra;
