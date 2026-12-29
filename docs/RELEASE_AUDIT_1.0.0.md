@@ -17,6 +17,19 @@ Ziel ist die erste stabile Version 1.0.0 als **getrennte, leere Produktivinstall
 
 ---
 
+## Umsetzungsstand Phase 5.9.3 (umgesetzt, Messung auf OMV offen, Stand 29.12.2026)
+
+Keine der folgenden Laufzeitverbesserungen ist gemessen. Bestätigt werden sie erst durch die OMV-Läufe von `bin/billing-performance-check.php --synthetic` und `bin/offer-performance-synthetic.php`.
+
+| Befund | Stand |
+|---|---|
+| PERF-001 | Stufe 1: Die Abschlussprüfung (offene Vorgänge, vorbereitete Rechnungen und Entwürfe) zählt für alle kaufmännisch offenen Aufträge gebündelt (`OrderWorkRules::openItemsFor`, `billingCountsFor`). Pro Auftrag entfallen 8 Einzelabfragen. Die Berechnung selbst (`BillingService::orderFigures`) ist unverändert. Ob Stufe 2 nötig ist, entscheidet die OMV-Messung. |
+| PERF-002 / CODE-003 | Das Dashboard berechnet die Abrechnungszahlen nur noch über dieselbe Quelle wie die Übersicht. Abgeschlossene Aufträge werden nur gezählt. Die stille 2.000er-Grenze in `allPages` ist entfernt. |
+| PERF-004 / PERF-005 | Messskript `bin/offer-performance-synthetic.php` für 300 und 1.000 Positionen: Neuberechnung, Antwortgröße, PDF beider Vorlagen. Editor und PDF-Renderer sind unverändert. |
+| CODE-006 | Das Frontend übernimmt die Summen vom Server und rechnet in exakten Cent. Der Toleranzvergleich der Leistungszuordnung nutzt keine Gleitkommazahlen mehr. Es gab keine Debug-Ausgaben. |
+| Listen | Seitengrößen sind auf höchstens 100 begrenzt. Ein N+1-Muster wurde nicht gefunden. Indizes auf `order_id` sind vorhanden, neue Indizes nicht begründbar. |
+| PERF-003 / PERF-006 | Unverändert offen. |
+
 ## Umsetzungsstand Phase 5.9.2 (abgeschlossen, Stand 29.12.2026)
 
 „OMV offen“ heißt: Die PHP-Tests sind geschrieben bzw. angepasst, aber noch nicht ausgeführt (Projektregel). Lokal liefen PHP-Syntaxprüfung, JS-Build (`bun build --no-bundle`) und alle JS-Tests (`tests/js/*.test.js`, alle grün).
