@@ -10,7 +10,7 @@ use DateTimeImmutable;
  * Gesetzliche Feiertage in Deutschland, offline berechnet (keine externen Dienste).
  *
  * Bundesweit: Neujahr, Karfreitag, Ostermontag, Tag der Arbeit, Christi Himmelfahrt, Pfingstmontag,
- * Tag der Deutschen Einheit, 1. und 2. Weihnachtstag. Mit Bundesland zusätzlich die landesweit
+ * Tag der Deutschen Einheit, 1. und 2. Weihnachtstag (2017 zusätzlich Reformationstag). Mit Bundesland zusätzlich die landesweit
  * geltenden Feiertage. Nur gemeindeweise geltende Feiertage (Fronleichnam in Teilen Sachsens und
  * Thüringens, Mariä Himmelfahrt in Bayern, Augsburger Friedensfest) sowie Ostersonntag und
  * Pfingstsonntag (Brandenburg; ohnehin Sonntage) werden nicht automatisch berücksichtigt und
@@ -39,6 +39,9 @@ final class PublicHolidays
         if (isset($fixed[$md])) {
             return $fixed[$md];
         }
+        if ($md === '10-31' && $year === 2017) {
+            return 'Reformationstag'; // 500. Jahrestag, einmalig bundesweit.
+        }
         $easter = self::easter($year);
         $offset = (int) round(((new DateTimeImmutable($date))->getTimestamp() - $easter->getTimestamp()) / 86400);
         $movable = [-2 => 'Karfreitag', 1 => 'Ostermontag', 39 => 'Christi Himmelfahrt', 50 => 'Pfingstmontag'];
@@ -56,7 +59,7 @@ final class PublicHolidays
             $offset === 60 && $in(['BW', 'BY', 'HE', 'NW', 'RP', 'SL']) => 'Fronleichnam',
             $md === '08-15' && $state === 'SL' => 'Mariä Himmelfahrt',
             $md === '09-20' && $state === 'TH' && $year >= 2019 => 'Weltkindertag',
-            $md === '10-31' && ($in(['BB', 'MV', 'SN', 'ST', 'TH']) || $in(['HB', 'HH', 'NI', 'SH']) && $year >= 2018 || $year === 2017) => 'Reformationstag',
+            $md === '10-31' && ($in(['BB', 'MV', 'SN', 'ST', 'TH']) || $in(['HB', 'HH', 'NI', 'SH']) && $year >= 2018) => 'Reformationstag',
             $md === '11-01' && $in(['BW', 'BY', 'NW', 'RP', 'SL']) => 'Allerheiligen',
             $state === 'SN' && $date === self::repentanceDay($year) => 'Buß- und Bettag',
             default => null,

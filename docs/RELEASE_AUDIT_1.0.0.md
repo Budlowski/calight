@@ -17,6 +17,47 @@ Ziel ist die erste stabile Version 1.0.0 als **getrennte, leere Produktivinstall
 
 ---
 
+## Umsetzungsstand Phase 5.9.2 (abgeschlossen, Stand 29.12.2026)
+
+„OMV offen“ heißt: Die PHP-Tests sind geschrieben bzw. angepasst, aber noch nicht ausgeführt (Projektregel). Lokal liefen PHP-Syntaxprüfung, JS-Build (`bun build --no-bundle`) und alle JS-Tests (`tests/js/*.test.js`, alle grün).
+
+| Befund | Stand | Umsetzung | Test |
+|---|---|---|---|
+| Feiertage (Entscheidung aus 5.9.1) | umgesetzt | `PublicHolidays`: bundesweite und landesweite gesetzliche Feiertage offline berechnet (Ostern nach gregorianischem Algorithmus, Buß- und Bettag als Mittwoch vor dem 23.11.). Bundesland in Einstellungen → Unternehmen („Bundesland (Feiertage)“, leer = nur bundesweit; gespeichert in den Dokumenteinstellungen, ohne Migration). Erkannte Feiertage erzeugen keinen Hinweis „Keine Arbeitszeit erfasst“, keine Buchung, keine Gutschrift; Arbeit bleibt erfassbar (nur Hinweis „Arbeit am Feiertag“); manuelle Abwesenheiten „Feiertag“ bleiben unverändert und zählen nicht doppelt. Kalender (Büro, mobil) kennzeichnen Feiertage wie bisher über `holiday`. Festgeschriebene Zeiträume und archivierte Stundennachweise bleiben unverändert (Feiertag wird nur zur Anzeige und Prüfung berechnet). | `TimeApprovalTest::testHolidaysAreRecognizedAutomaticallyPerFederalStateWithoutBookings` ersetzt den bisherigen Test zur manuellen Eintragung (fachlich geänderte Regel); OMV offen |
+| FUNC-004 | umgesetzt | Kategorien, Stammartikel, Stammpositionen und Schlepptexte liefern `updatedAt`; die Bearbeitungsdialoge senden `expectedUpdatedAt`. Abweichung → 409 mit verständlicher Meldung, Dialog und Eingaben bleiben erhalten. Ohne Angabe (Import) unverändert. Auflösung des Stands: Sekunden. | `MasterDataTest::testConcurrentEditsAreDetectedInsteadOfSilentlyOverwritten`; OMV offen |
+| UI-001 | umgesetzt | Eine Wertgröße (26 px, `tabular-nums`) für Anzahlen und Beträge, Nebenwert einheitlich als Hinweiszeile | Sichtprüfung (Nachbau) |
+| UI-002 / CODE-003 | umgesetzt | „Abrechnung offen“ → „Abschluss ausstehend“; „Laufende“ → „Aktive Aufträge“; „Jetzt abrechenbar“ und „Vorbereitet“ (noch keine Rechnung erfasst) bleiben eigene Kennzahlen; je Kennzahl eine Satzdefinition als Tooltip. Mit Abrechnungsmodul kommen alle kaufmännischen Kennzahlen ausschließlich aus der Abrechnungsübersicht; ohne Modul gilt dieselbe Definition aus der Auftragsliste (die Abrechnungsdaten fehlen dann). „Kaufmännisch abschließen“ nur im Handlungsbedarf. | `DashboardTest` fachlich angepasst; OMV offen |
+| UI-003 | umgesetzt | Fußzeile „Alle“ ohne wiederholte Zähler, Vorgangsart nur in „Alle“, operativ abgeschlossene Aufträge nicht mehr unter „Offene Vorgänge“ | OMV offen |
+| UI-004 | teilweise | KW aus der Kopfzeile entfernt; Tagesblatt bleibt als Charakterelement erhalten (bewusst) | – |
+| UI-005 | umgesetzt | Schnellaktionen „<Objekt> anlegen“ nach Rechten und Modulen (Abrechnen, Angebot, Regieauftrag, Zeit, Tagesbericht, Rapport, Kontakt, Bestellung), Primäraktion aus dem Dienst, höchstens fünf sichtbar, Rest unter „Weitere“; Tagesberichte und Rapporte öffnen den Anlegedialog über `?new=1`. „Materialbedarf melden“ entfällt, weil Materialanforderungen nur aus Bericht oder Auftrag entstehen. | Sichtprüfung (Nachbau) |
+| UI-006 | umgesetzt | Verb in der Zusammenfassung nur bei gleichem Numerus geteilt; Satzschreibung der Kennzahlen; „Aktive Aufträge“ passend zur Zählung | – |
+| UI-007 | teilweise | Reisezeit 0:00 h ausgeblendet; `chevron-left` fehlt in den Icons, daher bleibt das gedrehte `chevron-right` | – |
+| UI-008 | umgesetzt | Template nutzt den zentralen, kaufmännisch rundenden Formatierer `DashboardService::money` | – |
+| UI-010 | verschoben | Breakpoints nicht konsolidiert: ohne Sichtprüfung aller Module zu riskant; schrittweise je Modul | – |
+| UI-011 | verschoben | Hartfarben in Modulregeln nicht flächig ersetzt; Zeiterfassungsfarben bewusst unverändert | – |
+| UI-012 | begonnen | Brotkrümel-Regeln aus fünf Blöcken zusammengeführt (Screenshot-Vergleich pixelgleich), `--text` als Alias von `--ink` | Sichtprüfung |
+| UI-013 | verschoben | Randstreifen im Angebotseditor (Abgrenzung: keine Editor-Überarbeitung); Zeiterfassungsblöcke behalten ihre Farbleiste bewusst | – |
+| UI-014 | umgesetzt | Pflichtfeldstern zentral (`calight.js` `markRequired`, auch in Dialogen, ohne Doppelung) | Sichtprüfung offen |
+| UI-015 | umgesetzt | Glossar in `docs/ui-guidelines.md`; „Rollen & Rechte“ → „Rollen und Berechtigungen“, Zeitfreigaben im Dashboard „Festschreiben“ | – |
+| UI-016 | teilweise | Format-API um `duration` („7:30 h“) und `percent` ergänzt, Formate verbindlich dokumentiert; bestehende Modulformatierer noch nicht umgestellt | `tests/js/calight.test.js` |
+| UI-017 / UI-018 | verschoben | Umstellung der Stammdaten- und Mitarbeiterlisten auf `createListPage` und zentrale `.num`-Klasse ist eine größere Änderung | – |
+| UI-019 | unverändert | – | – |
+| UI-020 | umgesetzt | Unter `pointer: coarse` `.button-small` und `.icon-button` mindestens 40 px | – |
+| UI-021 / UI-022 | offen | Ladezustand der Detailköpfe und Fokusführung der Modale bleiben für die Praxisabnahme | – |
+| UI-023 | teilweise | Dashboard-Beträge durchgängig als netto gekennzeichnet; übrige Listen nach Glossar bei Berührung | – |
+| SMALL-002/007/008/010/011 | verschoben | nicht Teil dieses Durchgangs (keine größeren Funktionen) | – |
+
+**Nebenbefund behoben:** `DailyReportService::orderTotals()` liefert seit 5.9.1 zusätzlich `costsComplete`. Die Erwartung in `DailyReportTest` (Zeile 43) war darauf nicht angepasst und wäre auf OMV gescheitert; sie ist ergänzt. Ohne `costs.read` blendet die API `costsComplete` jetzt zusammen mit `costs` aus.
+
+**Feiertage – berücksichtigt und Grenzen:**
+- Bundesweit: Neujahr, Karfreitag, Ostermontag, Tag der Arbeit, Christi Himmelfahrt, Pfingstmontag, Tag der Deutschen Einheit, 1. und 2. Weihnachtstag.
+- Landesweit: Heilige Drei Könige (BW, BY, ST), Internationaler Frauentag (BE ab 2019, MV ab 2023), Fronleichnam (BW, BY, HE, NW, RP, SL), Mariä Himmelfahrt (SL), Weltkindertag (TH ab 2019), Reformationstag (BB, MV, SN, ST, TH; HB, HH, NI, SH ab 2018; bundesweit 2017), Allerheiligen (BW, BY, NW, RP, SL), Buß- und Bettag (SN).
+- Nicht automatisch, weil sie nur in einzelnen Gemeinden gelten: Fronleichnam in Teilen Sachsens und Thüringens, Mariä Himmelfahrt in überwiegend katholischen Gemeinden Bayerns, Augsburger Friedensfest. Ostersonntag und Pfingstsonntag (Brandenburg) sind ohnehin Sonntage. Diese Fälle bleiben als manuelle Abwesenheit „Feiertag“ erfassbar.
+- Das Bundesland gilt für das ganze Unternehmen, nicht je Mitarbeiter oder Einsatzort.
+- Eine nachträgliche Änderung des Bundeslands ändert nur Anzeige und Prüfhinweise, nicht festgeschriebene Zeiträume oder archivierte Nachweise.
+
+**Sichtprüfung 5.9.2:** Dashboard als statischer Nachbau der Vorlage (eigene Testdaten, echtes `app.css`/`dashboard.js`, CSP aktiv) bei 1920, 1440, 1280, 768 und 390 px (390 px im Iframe), zusätzlich mit geöffnetem Menü „Weitere“; Brotkrümel als Vorher-/Nachher-Screenshot. **Nicht visuell geprüft** (nur Code): Einstellungsseite mit Bundeslandauswahl, Stammdaten-Konfliktmeldung, Pflichtfeldsterne in den übrigen Formularen, Touch-Größen auf echten Geräten, Feiertagskennzeichnung mit echten Serverdaten (die Darstellung selbst ist seit dem Kalenderumbau unverändert).
+
 ## Umsetzungsstand Phase 5.9.1 (abgeschlossen, Stand 29.12.2026)
 
 „Umgesetzt“ heißt: Code und Migration fertig, lokale Prüfungen (PHP-Syntax, JS-Tests, Migrationstest mit repräsentativen Daten per SQLite) bestanden. „OMV-Test offen“ heißt: Die PHP-Tests sind geschrieben, aber noch nicht ausgeführt.
@@ -27,8 +68,8 @@ Ziel ist die erste stabile Version 1.0.0 als **getrennte, leere Produktivinstall
 | FUNC-002 | umgesetzt, getestet (OMV) | Sperre im Dienst und per Trigger `offers_order_status_guard`; Statusmenü bei verknüpftem Auftrag ausgeblendet; Altbestände unverändert | auf OMV grün |
 | FUNC-003 | umgesetzt | Löschprüfung über alle Auftragsbezüge, Bestätigung per Auftragsnummer, Protokoll `order_deletions`, Trigger gegen Nummernwiederverwendung, Ursprungsangebot zurück auf „Abgegeben“ | auf OMV grün |
 | SMALL-001 | umgesetzt | Angebot zeigt „Zum Auftrag X“; Auftrag verlinkte bereits auf Angebot und Revision | Sichtprüfung offen |
-| FUNC-011 | umgesetzt | „Gültig bis“ und „Abgelaufen“ im Angebot und in der Liste. Der bestehende Dashboard-Hinweis wird zu „Angebot(e) nachfassen“, sobald abgegebene Angebote abgelaufen sind oder in 7 Tagen ablaufen. Kein automatischer Statuswechsel; Angebote ohne Gültigkeit erhalten keinen Hinweis. | PHP-Test offen, Sichtprüfung offen |
-| DATA-008 / SMALL-012 | umgesetzt | Kostensatz am Mitarbeiter optional („nicht hinterlegt“ statt 0,00 €). Zeiten bleiben erfassbar. Zeitbuchungen speichern NULL, Tagesberichtszeilen einen leeren Satz und leere Kosten. Summen werden als unvollständig ausgewiesen. Dashboard-Hinweis „Mitarbeiter ohne Kostensatz“ nur mit `costs.read`. Historische Sätze bleiben je Buchung fest. | `TimeTrackingTest::testMissingCostRateStaysUnknownAndHistoricRatesAreStable` (OMV offen); Tagesberichtspfad ohne eigenen Test |
+| FUNC-011 | umgesetzt | „Gültig bis“ und „Abgelaufen“ im Angebot und in der Liste. Der bestehende Dashboard-Hinweis wird zu „Angebot(e) nachfassen“, sobald abgegebene Angebote abgelaufen sind oder in 7 Tagen ablaufen. Kein automatischer Statuswechsel; Angebote ohne Gültigkeit erhalten keinen Hinweis. | seit 5.9.2 `DashboardTest::testOffersToFollowUpUseValidityExpiredOrWithinSevenDays` (OMV offen); Sichtprüfung offen |
+| DATA-008 / SMALL-012 | umgesetzt | Kostensatz am Mitarbeiter optional („nicht hinterlegt“ statt 0,00 €). Zeiten bleiben erfassbar. Zeitbuchungen speichern NULL, Tagesberichtszeilen einen leeren Satz und leere Kosten. Summen werden als unvollständig ausgewiesen. Dashboard-Hinweis „Mitarbeiter ohne Kostensatz“ nur mit `costs.read`. Historische Sätze bleiben je Buchung fest. | `TimeTrackingTest::testMissingCostRateStaysUnknownAndHistoricRatesAreStable`; Tagesberichtspfad seit 5.9.2 `DailyReportTest::testMissingCostRateIsShownAsUnknownNeverAsZero` (beide OMV offen) |
 
 **Zwischenschritt UI Zeiterfassung (29.12.2026, außerhalb der Befundliste):**
 - Büroansicht (`/time-tracking`) und mobile Ansicht (`/mobile/times`) nutzen jetzt den gemeinsamen Baustein `time-calendar.js` mit gemeinsamen CSS-Regeln.
@@ -61,7 +102,7 @@ Ziel ist die erste stabile Version 1.0.0 als **getrennte, leere Produktivinstall
 - In 5.9.1 nicht umgesetzt, weil nicht risikoarm oder eigene Entscheidung nötig: FUNC-004, UI-002/CODE-003, SMALL-002/005/007/008/010/011.
 - Empfehlung: in 5.9.2 gebündelt mit der UI-Vereinheitlichung. Die Einrichtungscheckliste (OPS-009) gehört zu 5.9.5.
 
-**Offene Entscheidung (Zeiterfassung):** Bundesweite Feiertage ohne eingetragene Abwesenheit „Feiertag“ erzeugen weiterhin den Hinweis „Keine Arbeitszeit erfasst (… – bitte als Abwesenheit „Feiertag“ eintragen)“. Das ist die bestehende Regel ohne automatische Feiertagsverwaltung, geprüft in `TimeApprovalTest::testHolidaysAreEnteredManually…`. Ob Feiertage künftig automatisch als dokumentiert gelten, ist fachlich zu entscheiden.
+**Entscheidung Zeiterfassung (umgesetzt in 5.9.2):** Gesetzliche Feiertage werden automatisch erkannt, siehe „Umsetzungsstand Phase 5.9.2“.
 
 Der Migrator kennt die Markierung `-- calight:foreign-keys-off`. Damit lassen sich Tabellen nach dem offiziellen SQLite-Verfahren neu aufbauen. Die Fremdschlüsselprüfung ist vor dem Commit Pflicht.
 
