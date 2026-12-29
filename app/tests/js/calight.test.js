@@ -16,6 +16,10 @@ assert(format.quantity("350", "m").replace(/\s/g, " ") === "350 m", `quantity wi
 assert(format.quantity("1234.125").replace(/\s/g, " ") === "1.234,125", `quantity keeps significant decimals: ${format.quantity("1234.125")}`);
 assert(format.money("1234.5").replace(/\s/g, " ") === "1.234,50 €", `money uses German format: ${format.money("1234.5")}`);
 assert(format.number("1.23456", 4) === "1,2346", "number rounds to digits");
+assert(format.duration(450).replace(/\s/g, " ") === "7:30 h", `duration as h:mm: ${format.duration(450)}`);
+assert(format.duration(5).replace(/\s/g, " ") === "0:05 h", `duration pads minutes: ${format.duration(5)}`);
+assert(format.percent("19.00").replace(/\s/g, " ") === "19 %", `percent drops zeros: ${format.percent("19.00")}`);
+assert(format.percent("12.5").replace(/\s/g, " ") === "12,5 %", `percent keeps decimals: ${format.percent("12.5")}`);
 
 const query = normalize("MÜLLER");
 assert(matches(query, "AU1", null, "Elektro Müller GmbH"), "matches ignores case and empty fields");

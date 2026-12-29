@@ -59,6 +59,15 @@
       return unit ? `${text}\u00a0${unit}` : text;
     },
     hours: (value) => `${decimal(value, 3).replace(/,?0+$/, "") || "0"}\u00a0h`,
+    // Arbeitsdauer aus Minuten wie in der Zeiterfassung: 450 → „7:30 h“ (Glossar, docs/ui-guidelines.md).
+    duration: (minutes) => {
+      const total = Math.round(Number(minutes) || 0);
+      const sign = total < 0 ? "−" : "";
+      const value = Math.abs(total);
+      return `${sign}${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}\u00a0h`;
+    },
+    // Prozent mit bis zu zwei Nachkommastellen ohne überflüssige Nullen: „19 %“, „12,5 %“.
+    percent: (value) => `${decimal(value, 2).replace(/,?0+$/, "") || "0"}\u00a0%`,
     money: (value) => moneyFormat.format(Number(value || 0)),
     date: (value) => (value ? dateFormat.format(toDate(value)) : "–"),
     dateTime: (value) => (value ? dateTimeFormat.format(toDate(value)) : "–"),
@@ -663,6 +672,36 @@
     element.style.overflowY = element.scrollHeight + border > max ? "auto" : "hidden";
   }
   const autosize = (root = document) => root.querySelectorAll?.("textarea[data-autogrow]").forEach(autosizeOne);
+
+  /**
+   * Pflichtfelder einheitlich kennzeichnen (UI-014): Beschriftungen mit einem Pflichtfeld erhalten einen Stern,
+   * sofern sie noch keinen haben – auch in später geöffneten Dialogen. Formulare mit `data-no-required-marks`
+   * bleiben unberührt.
+   */
+  function markRequired(root = document) {
+    root.querySelectorAll?.("label:has(> :is(input, select, textarea):required)").forEach((label) => {
+      if (label.dataset.requiredMarked || label.closest("[data-no-required-marks]") || label.textContent.includes("*")) return;
+      const control = label.querySelector(":scope > :is(input, select, textarea)");
+      if (!control || ["checkbox", "radio", "hidden"].includes(control.type)) return;
+      const mark = document.createElement("span");
+      mark.className = "required-mark";
+      mark.setAttribute("aria-hidden", "true");
+      mark.textContent = "*";
+      const caption = label.querySelector(":scope > .field-label");
+      if (caption) caption.append(" ", mark);
+      else if (label.firstChild?.nodeType === 3 && label.firstChild.textContent.trim()) label.insertBefore(mark, label.firstChild.nextSibling);
+      else return;
+      label.dataset.requiredMarked = "1";
+    });
+  }
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function" && typeof MutationObserver === "function") {
+    let markFrame = 0;
+    const scheduleMarks = () => { cancelAnimationFrame(markFrame); markFrame = requestAnimationFrame(() => markRequired()); };
+    document.addEventListener("DOMContentLoaded", () => {
+      markRequired();
+      new MutationObserver(scheduleMarks).observe(document.body, { childList: true, subtree: true });
+    });
+  }
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     document.addEventListener("input", (event) => { if (event.target.matches?.("textarea[data-autogrow]")) autosizeOne(event.target); });
     document.addEventListener("toggle", (event) => autosize(event.target), true);
