@@ -277,6 +277,48 @@ try {
         exit($counts['error'] > 0 ? 2 : (($counts['mismatch'] + $counts['missing']) > 0 ? 1 : 0));
     }
 
+    if ($command === 'db:verify') {
+        // Rein lesend (DATA-004): Die Verbindung wird vor jeder Prüfung in den Nur-Lese-Modus geschaltet, jede
+        // Schreibanweisung schlüge fehl. Keine Reparatur, keine Neuberechnung gespeicherter Werte.
+        $bootstrap->pdo->exec('PRAGMA query_only = ON');
+        $orderRepository = new \App\Infrastructure\Persistence\OrderRepository($bootstrap->pdo);
+        $measurements = new \App\Application\MeasurementService($bootstrap->pdo, new \App\Infrastructure\Persistence\MeasurementRepository($bootstrap->pdo), $orderRepository,
+            new \App\Infrastructure\Persistence\NumberRangeRepository($bootstrap->pdo), new \App\Domain\Order\OrderBasisPositions(),
+            new \App\Infrastructure\Persistence\QuantityDecisionRepository($bootstrap->pdo));
+        $verifier = new \App\Application\DatabaseVerifier($bootstrap->pdo, $root . '/migrations',
+            new \App\Application\ArchiveIntegrityService($bootstrap->pdo, $bootstrap->config->documentsPath, $bootstrap->config->offersPath),
+            new \App\Application\PositionBillingService($measurements, new \App\Infrastructure\Persistence\PositionBillingRepository($bootstrap->pdo)));
+        try {
+            $result = $verifier->run();
+        } catch (Throwable $exception) {
+            fwrite(STDERR, 'Pruefung abgebrochen: ' . $exception->getMessage() . "\n");
+            exit(3);
+        }
+        $totals = array_fill_keys(array_keys(\App\Application\DatabaseVerifier::SEVERITIES), 0);
+        $area = '';
+        foreach ($result as $check) {
+            if ($check['area'] !== $area) {
+                $area = $check['area'];
+                echo "\n{$area}\n";
+            }
+            $worst = '';
+            foreach ($check['findings'] as $finding) {
+                $totals[$finding['severity']]++;
+                $worst = $worst === 'error' || $finding['severity'] === 'error' ? 'error' : ($worst === 'warning' || $finding['severity'] === 'warning' ? 'warning' : 'info');
+            }
+            $mark = ['' => 'OK     ', 'info' => 'HINWEIS', 'warning' => 'WARNUNG', 'error' => 'FEHLER '][$worst];
+            echo sprintf("  [%s] %-40s %6d geprueft\n", $mark, $check['check'], $check['checked']);
+            foreach ($check['findings'] as $finding) {
+                echo sprintf("      %s: %s (%d)\n", \App\Application\DatabaseVerifier::SEVERITIES[$finding['severity']], $finding['message'], $finding['count']);
+                if ($finding['references'] !== []) {
+                    echo '        ' . implode(', ', $finding['references']) . ($finding['count'] > count($finding['references']) ? ', …' : '') . "\n";
+                }
+            }
+        }
+        echo sprintf("\nZusammenfassung: %d Fehler, %d Warnungen, %d Hinweise. Es wurden keine Daten veraendert.\n", $totals['error'], $totals['warning'], $totals['info']);
+        exit(\App\Application\DatabaseVerifier::exitCode($result));
+    }
+
     echo "Verfuegbare Befehle:\n";
     echo "  migrate\n";
     echo "  contacts:backup                       Sicherung vor der Kontaktmigration\n";
@@ -286,6 +328,7 @@ try {
     echo "  contacts:status\n";
     echo "  storage:check\n";
     echo "  documents:verify [--type=<Art>]       archivierte Originale gegen ihre SHA-256-Pruefsumme pruefen (nur lesend)\n";
+    echo "  db:verify                             Konsistenz des Datenbestands pruefen (nur lesend; Exitcode 0 ok, 1 Warnungen, 2 Fehler, 3 Abbruch)\n";
     echo "  secrets:generate-key [--file=<Pfad>]   Schluessel fuer Zugangsdaten erzeugen (nie ueberschreiben)\n";
     echo "  secrets:status                        Schluesselzustand pruefen\n";
     echo "  secrets:reset --confirm               nach Schluesselverlust gespeicherte Passwoerter verwerfen\n";
