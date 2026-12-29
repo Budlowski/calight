@@ -35,7 +35,7 @@ final class ObjectManagementTest extends TestCase
             $this->assertSame('building',$object['objectType']);
             $this->assertSame('Bauort',$object['siteCity']);
             $this->assertTrue(!array_key_exists('customerId',$object),'Objekt liefert einen Kundenbezug.');
-            $this->assertSame([null,null,''],array_values($pdo->query('SELECT customer_id,contact_id,customer_name FROM objects WHERE id='.$pdo->quote($object['id']))->fetch(PDO::FETCH_NUM)));
+            $this->assertSame([null,''],array_values($pdo->query('SELECT customer_id,customer_name FROM objects WHERE id='.$pdo->quote($object['id']))->fetch(PDO::FETCH_NUM)));
             $this->assertSame(null,$service->objectDetail($object['id'])['legacyCustomer']);
             $untyped=$service->createObject(['name'=>'Ohne Typ']);
             $this->assertSame(null,$untyped['objectType']);

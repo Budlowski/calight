@@ -263,9 +263,9 @@ final class ContactPickerTest extends TestCase
         $this->withApplication(function (Application $app, PDO $pdo): void {
             $this->login('office');
             $setup = $this->setupPartners($app);
-            // Lesbarer Kunde: alte Bearbeitungsseite leitet in den Kontakteditor (verlustfrei, Versionsprüfung).
-            $edit = $app->handle($this->get('/customers/' . $setup['customer'] . '/edit'));
-            $this->assertSame('/contacts/' . $setup['customerContact'] . '/edit', $edit->headers['Location'] ?? null);
+            // Lesbarer Kunde: der Partnerlink leitet auf den Kontakt; die frühere Bearbeitungsweiterleitung ist entfernt.
+            $this->assertSame('/contacts/' . $setup['customerContact'], $app->handle($this->get('/customers/' . $setup['customer']))->headers['Location'] ?? null);
+            $this->assertTrue(in_array($app->handle($this->get('/customers/' . $setup['customer'] . '/edit'))->status, [403, 404], true));
 
             // Kunde und Lieferant in einem Buch ohne Rechte für Büro: keine Weiterleitung, keine Daten.
             $pdo->exec("INSERT INTO contact_books(id, kind, name, created_at, updated_at) VALUES('book-private', 'local', 'Privat', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')");
@@ -273,7 +273,6 @@ final class ContactPickerTest extends TestCase
             $move->execute(['id' => $setup['customerContact']]);
             $move->execute(['id' => $setup['supplierContact']]);
             $this->assertSame(404, $app->handle($this->get('/customers/' . $setup['customer']))->status, 'Keine Kundenansicht ohne Buchrecht.');
-            $this->assertSame(404, $app->handle($this->get('/customers/' . $setup['customer'] . '/edit'))->status);
             // Geschäftspartnerinformation in Vorgängen bleibt unabhängig vom Buch (Konzept 7.3/7.4).
             $found = $this->data($app->handle($this->get('/api/contact-picker', ['purpose' => 'offers', 'q' => 'muster'])));
             $this->assertSame([$setup['customer']], array_column($found['items'], 'id'));
