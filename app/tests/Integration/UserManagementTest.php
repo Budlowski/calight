@@ -38,6 +38,11 @@ final class UserManagementTest extends TestCase
         $this->assertSame(['operations.manage'], $required('GET', '/settings/operations'));
         $this->assertSame(['master_data.read', 'costs.read'], $required('GET', '/master-data'));
         $this->assertTrue(!RolePermissions::allows('office', 'users.manage') && RolePermissions::allows('admin', 'users.manage'));
+        // SEC-002: Die frühere Rolle „employee“ (vor 0020) und unbekannte Rollen erhalten keinerlei Rechte.
+        foreach (['employee', 'unknown', ''] as $role) {
+            $this->assertSame([], RolePermissions::forRole($role));
+            $this->assertTrue(!RolePermissions::allows($role, 'dashboard.read') && !RolePermissions::allows($role, 'users.manage'), $role);
+        }
         $described = array_merge(...array_values(array_map('array_keys', RolePermissions::DESCRIPTIONS)));
         foreach (['office', 'technician'] as $role) {
             foreach (RolePermissions::forRole($role) as $permission) {

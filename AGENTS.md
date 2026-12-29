@@ -370,7 +370,7 @@ Folgende Punkte sind Zielbild, soweit nicht durch aktuelle Migrationen/Code impl
 - `office`: Kontakte (Kunden/Lieferanten), Objekte, Angebote, Aufträge, Stammdaten, Kosten, Einstellungen, Mitarbeiter und Berichte gemäß Matrix;
 - `technician`: Dashboard, freigegebene Aufträge und Berichte; keine vertraulichen Kosten und keine verkaufsseitigen Werte (`commercial.read`).
 
-Die historische Rolle `employee` wird nur für bereits bestehende PHP-Sessions als Vollzugriff toleriert; Datenbankrollen sind `admin`, `office`, `technician`. Migration `0020` hat bestehende Benutzer zu Administratoren übernommen, um Rechteverlust zu verhindern.
+Datenbankrollen sind ausschließlich `admin`, `office`, `technician` (CHECK-Constraint). Die frühere Rolle `employee` hat seit SEC-002 (vor 1.0.0) keinerlei Rechte mehr; unbekannte Rollen erhalten nie Rechte (deny by default).
 
 Verbindliche Regeln:
 

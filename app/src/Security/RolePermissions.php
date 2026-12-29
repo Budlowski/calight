@@ -9,9 +9,6 @@ final class RolePermissions
     /** @var array<string,list<string>> */
     private const PERMISSIONS = [
         'admin' => ['*'],
-        // Nur fuer bereits vor der Migration bestehende PHP-Sitzungen. In der
-        // Datenbank wird die alte Rolle beim Migrieren zu admin uebernommen.
-        'employee' => ['*'],
         'office' => [
             'dashboard.read', 'objects.read', 'objects.write',
             // Kontaktverwaltung (Phase 4.1; seit 4.5 auch für Kunden, früher customers.*): zusätzlich Buchrechte je Kontaktbuch (ContactBookAccess);

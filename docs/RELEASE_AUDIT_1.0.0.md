@@ -520,7 +520,7 @@ Was sich später nicht rekonstruieren lässt, muss **ab dem ersten produktiven A
 | SEC-003 | `APP_SECURE_COOKIES` standardmäßig 0, kein HSTS | `compose.yml`, `app/src/Http/Session.php:18–24` | Produktivbetrieb nur über HTTPS-Proxy mit `APP_SECURE_COOKIES=1`; Warnung, wenn HTTPS erkannt wird, das Cookie aber nicht sicher ist | P1 | XS | bestätigt |
 | SEC-004 | Keine bewusste Sitzungsdauer (PHP-Standard 1440 s), Sitzungen in `/tmp` des Containers | – | `session.gc_maxlifetime` (z. B. 10 h) und `session.save_path` auf das Datenvolume per ini | P1 | XS | Risiko |
 | SEC-009 / OPS-003 | `display_errors` nicht ausdrücklich aus; kein `expose_php=Off` | `Dockerfile:12` | Produktions-ini: `display_errors=Off`, `log_errors=On`, `expose_php=Off`, opcache | P1 | XS | Annahme |
-| SEC-002 | Altrolle `employee => ['*']` | `app/src/Security/RolePermissions.php:14` | Für 1.0 entfernen bzw. auf keine Rechte setzen (die Produktivinstanz hat keine Altsitzungen) | P2 | XS | bestätigt |
+| SEC-002 | Altrolle `employee => ['*']` | `app/src/Security/RolePermissions.php:14` | Für 1.0 entfernen bzw. auf keine Rechte setzen (die Produktivinstanz hat keine Altsitzungen) | P2 | XS | **erledigt** (Gesamtbereinigung, Abschnitt 20): Rolle entfernt, Regressionstest in `UserManagementTest` |
 | SEC-005 | Hinter einem Proxy ohne `APP_TRUSTED_PROXIES` teilen sich alle dieselbe IP → 20 Fehlversuche sperren alle | `LoginThrottle.php:25–27` | In die Betriebsanleitung aufnehmen | P2 | XS | bestätigt |
 | SEC-001 | Datensatzrechte (fremde Auftrags-ID) nur stichprobenartig | `OrderVisibility` | → TEST-003 | P1 | S | Annahme |
 | SEC-007 | Sicherheitsheader nur über `.htaccess` | `app/public/.htaccess` | Im Docker-Betrieb ausreichend; im Healthcheck mitprüfen | P3 | XS | bestätigt |
