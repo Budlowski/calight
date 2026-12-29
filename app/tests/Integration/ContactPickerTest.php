@@ -278,7 +278,7 @@ final class ContactPickerTest extends TestCase
             $found = $this->data($app->handle($this->get('/api/contact-picker', ['purpose' => 'offers', 'q' => 'muster'])));
             $this->assertSame([$setup['customer']], array_column($found['items'], 'id'));
 
-            // Entfernte Schreibwege (Phase 4.5): verständliche Ablehnung, keine Änderung – auch mit Buchrecht.
+            // Entfernte Schreibwege (Phase 4.5, Routen vor 1.0.0 entfernt): abgelehnt, keine Änderung – auch mit Buchrecht.
             $move->execute(['id' => $setup['customerContact']]);
             $pdo->exec("UPDATE contacts SET book_id = (SELECT id FROM contact_books WHERE is_default = 1) WHERE book_id = 'book-private'");
             $before = (string) $pdo->query("SELECT group_concat(id || version, ',') FROM contacts")->fetchColumn();
@@ -289,7 +289,7 @@ final class ContactPickerTest extends TestCase
                 ['POST', '/api/master-data/suppliers', ['name' => 'Alt KG']], ['PUT', '/api/master-data/suppliers/' . $setup['supplier'], ['name' => 'Überschrieben']],
                 ['POST', '/api/master-data/suppliers/' . $setup['supplier'] . '/archive', ['archived' => true]],
                 ['POST', '/api/purchase-orders/suppliers', ['name' => 'Schnell GmbH']]] as [$method, $path, $body]) {
-                $this->assertSame(410, $this->send($app, $method, $path, $body)->status, $method . ' ' . $path);
+                $this->assertTrue(in_array($this->send($app, $method, $path, $body)->status, [403, 404], true), $method . ' ' . $path);
             }
             $this->assertSame($before, (string) $pdo->query("SELECT group_concat(id || version, ',') FROM contacts")->fetchColumn(), 'Keine Kontaktänderung.');
             $this->assertSame($roles, (string) $pdo->query("SELECT (SELECT group_concat(id || active, ',') FROM customers) || '/' || (SELECT group_concat(id || active, ',') FROM suppliers)")->fetchColumn(), 'Keine Rollenänderung.');

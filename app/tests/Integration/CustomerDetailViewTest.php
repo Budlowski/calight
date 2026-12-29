@@ -29,9 +29,9 @@ use App\Tests\TestCase;
 use PDO;
 
 /**
- * Frühere Kundenlinks (/customers/{id}, /customers/{id}/edit) leiten auf die Kontaktseite; dort
+ * Geschäftspartnerlinks (/customers/{id}, /suppliers/{id}) leiten auf die Kontaktseite; dort
  * Angebote und Aufträge ausschließlich über ihren Kunden, auch wenn mehrere Kunden dasselbe Objekt
- * verwenden. Seit Phase 4.5 keine eigene Kundenseite und keine Kunden-Schreib-API mehr.
+ * verwenden. Keine eigene Kundenseite und keine Kunden-API mehr (die Übergangsrouten sind vor 1.0.0 entfernt).
  */
 final class CustomerDetailViewTest extends TestCase
 {
@@ -81,10 +81,8 @@ final class CustomerDetailViewTest extends TestCase
             $this->assertTrue(!str_contains($empty, '/offers/' . $offers['own']) && !str_contains($empty, '/orders/' . $orders['own']), 'Keine fremden Vorgänge im Leerzustand.');
             $this->assertSame(404, $application->handle($this->get('/customers/00000000-0000-4000-8000-000000000000'))->status);
 
-            // Bearbeitung: mit Kontaktzugriff im Kontakteditor (verlustfrei, Versionsprüfung; Review vor 4.4).
-            $edit = $application->handle($this->get('/customers/' . $customer['id'] . '/edit'));
-            $this->assertSame([303, '/contacts/' . $contactId . '/edit'], [$edit->status, $edit->headers['Location'] ?? null]);
-            $this->assertSame(404, $application->handle($this->get('/customers/00000000-0000-4000-8000-000000000000/edit'))->status);
+            // Bearbeitung nur noch im Kontakteditor; die frühere Weiterleitung /customers/{id}/edit ist entfernt.
+            $this->assertTrue(in_array($application->handle($this->get('/customers/' . $customer['id'] . '/edit'))->status, [403, 404], true));
 
             // Lieferantenname in Bestellungen verlinkt ebenso über die Rollen-ID auf den Kontakt.
             $supplier = self::insertSupplier($pdo, ['supplier_number' => '70001', 'name' => 'Großhandel Link AG']);
@@ -95,15 +93,18 @@ final class CustomerDetailViewTest extends TestCase
         });
     }
 
-    public function testLegacyCustomerRoutesRedirectOrRejectWithoutWriting(): void
+    public function testRemovedLegacyCustomerRoutesAreRejectedWithoutWriting(): void
     {
         $this->withApplication(function (Application $application, PDO $pdo, string $tmp): void {
             ['customer' => $customer, 'orderService' => $orderService, 'orders' => $orders] = $this->scenario($pdo, $tmp);
 
-            // Default-Deny-Matrix (Phase 4.5): frühere Kundenrouten unterliegen den Kontaktrechten.
+            // Default-Deny-Matrix: nur der Partnerlink ist geregelt, die entfernten Übergangsrouten sind es nicht mehr.
             $this->assertSame(['contacts.read'], AuthorizationPolicy::required($this->get('/customers/x')));
-            $this->assertSame(['contacts.read', 'contacts.write'], AuthorizationPolicy::required($this->get('/customers/x/edit')));
-            $this->assertSame(['contacts.read', 'contacts.write'], AuthorizationPolicy::required(new Request('PUT', '/api/customers/x', [], [], [], '{}')));
+            $this->assertSame(['contacts.read'], AuthorizationPolicy::required($this->get('/suppliers/x')));
+            foreach (['/customers', '/customers/x/edit', '/api/customers', '/api/customers/x'] as $path) {
+                $this->assertSame([AuthorizationPolicy::UNREGISTERED], AuthorizationPolicy::required($this->get($path)), $path);
+            }
+            $this->assertSame([AuthorizationPolicy::UNREGISTERED], AuthorizationPolicy::required(new Request('PUT', '/api/customers/x', [], [], [], '{}')));
             $this->login('technician');
             foreach (['/customers', '/customers/' . $customer['id'], '/customers/' . $customer['id'] . '/edit'] as $path) {
                 $this->assertSame(403, $application->handle($this->get($path))->status, 'Monteur: ' . $path);
@@ -113,23 +114,21 @@ final class CustomerDetailViewTest extends TestCase
             $this->assertSame(1, count($orderService->forCustomer($customer['id'], ['id' => 'u-office', 'role' => 'office'])));
             $this->assertSame([], $orderService->forCustomer($customer['id'], ['id' => 'u-technician', 'role' => 'technician']));
 
-            // Büro: Übersicht leitet auf die Kontaktliste, alte Schreibwege sind entfernt (410) und ändern nichts.
+            // Büro: frühere Übersicht und Schreibwege sind entfernt, abgelehnt und ändern nichts.
             $this->login('office');
-            $list = $application->handle($this->get('/customers'));
-            $this->assertSame([303, '/contacts?role=customer'], [$list->status, $list->headers['Location'] ?? null]);
+            $this->assertTrue(in_array($application->handle($this->get('/customers'))->status, [403, 404], true), 'Frühere Kundenübersicht entfernt.');
             $vcard = (string) $pdo->query('SELECT k.vcard FROM customers c JOIN contacts k ON k.id = c.contact_id WHERE c.id = ' . $pdo->quote($customer['id']))->fetchColumn();
             $counts = (string) $pdo->query('SELECT (SELECT COUNT(*) FROM customers) || \'/\' || (SELECT COUNT(*) FROM contacts)')->fetchColumn();
             foreach ([['POST', '/api/customers', '{"customerType":"company","companyName":"Neu GmbH"}'], ['PUT', '/api/customers/' . $customer['id'], '{"phone":"0711999"}'],
                 ['POST', '/api/customers/' . $customer['id'] . '/copy', '{}'], ['POST', '/api/customers/' . $customer['id'] . '/archive', '{"archived":true}']] as [$method, $path, $body]) {
                 $response = $application->handle(new Request($method, $path, [], [], ['x-csrf-token' => 'token'], $body));
-                $this->assertSame(410, $response->status, $method . ' ' . $path);
-                $this->assertTrue(str_contains($response->body, 'Kontaktverwaltung'), 'Verständlicher Hinweis: ' . $path);
+                $this->assertTrue(in_array($response->status, [403, 404], true), $method . ' ' . $path);
             }
             $this->assertSame($vcard, (string) $pdo->query('SELECT k.vcard FROM customers c JOIN contacts k ON k.id = c.contact_id WHERE c.id = ' . $pdo->quote($customer['id']))->fetchColumn(), 'vCard unverändert.');
             $this->assertSame($counts, (string) $pdo->query('SELECT (SELECT COUNT(*) FROM customers) || \'/\' || (SELECT COUNT(*) FROM contacts)')->fetchColumn(), 'Keine neuen Kunden oder Kontakte.');
             $this->assertSame(1, (int) $pdo->query('SELECT active FROM customers WHERE id = ' . $pdo->quote($customer['id']))->fetchColumn(), 'Rolle nicht beendet.');
             $this->assertTrue(!is_file(dirname(__DIR__, 2) . '/templates/customers/show.php') && !is_file(dirname(__DIR__, 2) . '/templates/customers/edit.php'), 'Alte Kundenseiten entfernt.');
-            $this->assertSame(404, $application->handle($this->get('/api/customers'))->status, 'Alte Kundenliste entfernt.');
+            $this->assertTrue(in_array($application->handle($this->get('/api/customers'))->status, [403, 404], true), 'Alte Kundenliste entfernt.');
         });
     }
 

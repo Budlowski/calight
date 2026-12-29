@@ -105,7 +105,6 @@ final readonly class ContactController
             }
             return $this->contacts->detail($p['id'], $this->actor()) + ['refreshed' => $result];
         }));
-        $router->add('GET', '/api/contacts/{id}/events', fn (Request $r, array $p): Response => $this->api(fn () => Response::json(['data' => $this->contacts->events($p['id'], $this->actor())])));
         $router->add('GET', '/api/contacts/{id}/photo', fn (Request $r, array $p): Response => $this->api(function () use ($p): Response {
             $jpeg = $this->contacts->thumbnail($p['id'], $this->actor());
             return $jpeg === null ? new Response('', 404) : FileResponse::make($jpeg, 'kontakt.jpg', 'image/jpeg', true);

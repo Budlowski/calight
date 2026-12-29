@@ -44,11 +44,11 @@ final class AuthorizationPolicy
         // Nummernkreise beeinflussen alle künftigen Geschäftsnummern und sind ausschließlich administrativ.
         if ($path === '/settings/number-ranges' || str_starts_with($path, '/api/number-ranges')) return ['number_ranges.manage'];
         if (str_starts_with($path, '/api/users')) return ['users.manage'];
-        if ($path === '/settings/employees' || $path === '/master-data/employees' || str_starts_with($path, '/api/employees')) return ['employees.manage', 'costs.read'];
+        if ($path === '/master-data/employees' || str_starts_with($path, '/api/employees')) return ['employees.manage', 'costs.read'];
         // Benutzerverwaltung: Benutzerkonten und Berechtigungsübersicht nur für Administratoren.
         if ($path === '/settings/users' || $path === '/settings/permissions') return ['users.manage'];
         // Betriebseinstellungen (Einstellungen → Arbeitserfassung): nur Administratoren.
-        if ($path === '/settings/operations' || $path === '/settings/work-tracking' || $path === '/settings/orders' || str_starts_with($path, '/api/operational-settings')) return ['operations.manage'];
+        if ($path === '/settings/work-tracking' || $path === '/settings/orders' || str_starts_with($path, '/api/operational-settings')) return ['operations.manage'];
         // Modulverwaltung (Einstellungen → Module): global für den Betrieb, nur Administratoren.
         if ($path === '/settings/modules' || $path === '/api/modules' || str_starts_with($path, '/api/modules/')) return ['operations.manage'];
         if (str_starts_with($path, '/daily-reports') || str_starts_with($path, '/api/daily-reports')) return [$write ? 'reports.write' : 'reports.read'];
@@ -98,12 +98,8 @@ final class AuthorizationPolicy
         if (str_starts_with($path, '/api/cost-centers')) return [$write ? 'cost_centers.manage' : 'master_data.read'];
         if ($path === '/master-data/cost-centers') return ['master_data.read'];
         if (str_starts_with($path, '/master-data') || str_starts_with($path, '/api/master-data')) return [$write ? 'master_data.write' : 'master_data.read', 'costs.read'];
-        // Kundenbearbeitung: eigene Seite neben der schreibgeschützten Detailansicht, nur mit Schreibrecht.
-        // Frühere Kundenseiten und -API (Phase 4.5): Weiterleitung bzw. Ablehnung, Rechte der Kontaktverwaltung.
-        if (preg_match('#^/customers/[^/]+/edit$#', $path) === 1) return ['contacts.read', 'contacts.write'];
-        if (str_starts_with($path, '/customers') || str_starts_with($path, '/api/customers')) return $write ? ['contacts.read', 'contacts.write'] : ['contacts.read'];
-        // Lieferantenlink aus Vorgängen: nur Weiterleitung auf den Kontakt (Buchrecht prüft der Dienst).
-        if (preg_match('#^/suppliers/[^/]+$#', $path) === 1 && !$write) return ['contacts.read'];
+        // Geschäftspartnerlinks aus Vorgängen: nur Weiterleitung auf den Kontakt (Buchrecht prüft der Dienst).
+        if (preg_match('#^/(customers|suppliers)/[^/]+$#', $path) === 1 && !$write) return ['contacts.read'];
         if (str_starts_with($path, '/objects') || str_starts_with($path, '/api/objects')) return [$write ? 'objects.write' : 'objects.read'];
         if (str_starts_with($path, '/api/offer-calculation/save-')) return ['offers.write','master_data.write','costs.read'];
         if (str_starts_with($path, '/api/offer-calculation')) return [$write ? 'offers.write' : 'offers.read', 'costs.read'];

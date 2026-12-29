@@ -32,9 +32,6 @@ final readonly class PurchaseOrderController
             ($request->query['supplier'] ?? '') !== '' ? (string) $request->query['supplier'] : null,
             $this->actor(),
         )]));
-        // Lieferant direkt aus dem Bestelldialog anlegen: gleiches Stammdatenmodell, keine Doppelanlage gleichen Namens.
-        // Frühere Lieferanten-Schnellanlage (Phase 4.5 entfernt): Anlage über die zentrale Partnerauswahl.
-        $router->add('POST', '/api/purchase-orders/suppliers', fn (): Response => Session::user() === null ? Response::json(['error' => 'Anmeldung erforderlich.'], 401) : MasterDataController::supplierRemoved());
         $router->add('GET', '/api/purchase-orders', fn (Request $request): Response => Response::json(['data' => $this->service->page($request->query, $this->actor())]));
         $router->add('GET', '/api/purchase-orders/{id}', fn (Request $request, array $parameters): Response => Response::json(['data' => $this->service->detail($parameters['id'], $this->actor())]));
         $router->add('POST', '/api/purchase-orders', fn (Request $request): Response => $this->mutate($request, fn (array $data): array => ($data['origin'] ?? '') === 'external'

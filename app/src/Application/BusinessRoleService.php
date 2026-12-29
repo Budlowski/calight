@@ -21,9 +21,9 @@ use App\Support\Uuid;
  * Rollen-IDs bleiben das Ziel aller Geschäftsreferenzen. Kontaktdaten (Namen, Anschriften,
  * Kommunikation) schreibt ausschließlich ContactService in die vCard.
  *
- * Seit Phase 4.5 gibt es keine Schreibwege des früheren Kunden-/Lieferantenmodells mehr (alte
- * Formulare, /api/customers…, Stammdaten-Lieferanten, Lieferanten-JSON-Import, Schnellanlage in
- * Bestellungen): Kontaktdaten ändert nur die Kontaktverwaltung, Rollen nur die Methoden hier.
+ * Schreibwege des früheren Kunden-/Lieferantenmodells gibt es nicht mehr (alte Formulare und APIs,
+ * Stammdaten-Lieferanten, Lieferanten-JSON-Import, Schnellanlage in Bestellungen): Kontaktdaten ändert
+ * nur die Kontaktverwaltung, Rollen nur die Methoden hier.
  * Alle Methoden laufen in der Transaktion des Aufrufers.
  */
 final readonly class BusinessRoleService

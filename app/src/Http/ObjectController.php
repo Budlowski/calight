@@ -30,14 +30,11 @@ final readonly class ObjectController
 
     public function register(Router $router): void
     {
-        // Kunden werden seit Phase 4.2 unter „Kontakte“ geführt; seit Phase 4.5 gibt es keine eigene
-        // Kundenseite mehr. Bisherige Links (Lesezeichen, Mails, Dokumente) leiten weiter.
-        $router->add('GET', '/customers', fn (): Response => $this->page(fn () => Response::redirect('/contacts?role=customer')));
         $router->add('GET', '/objects', fn (): Response => $this->page(fn () => $this->view->render('objects/index')));
-        $router->add('GET', '/customers/{id}', fn (Request $r, array $p): Response => $this->page(fn () => $this->customerRedirect($p['id'], '')));
-        $router->add('GET', '/customers/{id}/edit', fn (Request $r, array $p): Response => $this->page(fn () => $this->customerRedirect($p['id'], '/edit')));
-        // Lieferantenname in Vorgängen verlinkt über die Rollen-ID auf den Kontakt (wie Kunden).
-        $router->add('GET', '/suppliers/{id}', fn (Request $r, array $p): Response => $this->page(fn () => $this->customerRedirect($p['id'], '', 'supplier')));
+        // Geschäftspartnerlinks: Vorgänge (Partnerlinks in calight.js, Auftragsansicht, Dokumentverknüpfungen) verlinken
+        // Kunden und Lieferanten über ihre Rollen-ID; die Route löst sie nach Prüfung des Kontaktbuchrechts auf den Kontakt auf.
+        $router->add('GET', '/customers/{id}', fn (Request $r, array $p): Response => $this->page(fn () => $this->partnerRedirect($p['id'])));
+        $router->add('GET', '/suppliers/{id}', fn (Request $r, array $p): Response => $this->page(fn () => $this->partnerRedirect($p['id'], 'supplier')));
         $router->add('GET', '/objects/{id}', fn (Request $r, array $p): Response => $this->page(function () use ($p): Response {
             try {
                 $data = $this->overview($p['id']);
@@ -55,10 +52,6 @@ final readonly class ObjectController
             return $this->view->render('objects/edit', ['object' => $object, 'contacts' => $this->service->contacts($p['id'], Session::user() ?? [])]);
         }));
         $router->add('GET', '/api/objects', fn (Request $r): Response => $this->api(fn () => Response::json(['data' => $this->service->objectPage($r->query)])));
-        // Frühere Kunden-Schreib-API (Phase 4.5 entfernt): verständliche Ablehnung statt 404.
-        foreach ([['POST', '/api/customers'], ['PUT', '/api/customers/{id}'], ['POST', '/api/customers/{id}/copy'], ['POST', '/api/customers/{id}/archive']] as [$method, $path]) {
-            $router->add($method, $path, fn (): Response => $this->api(fn () => self::removed()));
-        }
         $router->add('POST', '/api/objects', fn (Request $r): Response => $this->mutation($r, fn ($d) => $this->service->createObject($d, Session::user() ?? []), 201));
         $router->add('PUT', '/api/objects/{id}', fn (Request $r, array $p): Response => $this->mutation($r, fn ($d) => $this->service->updateObject($p['id'], $d, Session::user() ?? []) + ['contacts' => $this->service->contacts($p['id'], Session::user() ?? [])]));
     }
@@ -77,19 +70,13 @@ final readonly class ObjectController
         return ['object' => $object, 'offers' => $offers, 'orders' => $orders, 'contacts' => $this->service->contacts($id, Session::user() ?? [])];
     }
 
-    /** Weiterleitung einer Kundenrolle auf ihren Kontakt (nur mit Leserecht im Kontaktbuch). */
-    private function customerRedirect(string $roleId, string $suffix, string $type = 'customer'): Response
+    /** Weiterleitung einer Kunden- oder Lieferantenrolle auf ihren Kontakt (nur mit Leserecht im Kontaktbuch). */
+    private function partnerRedirect(string $roleId, string $type = 'customer'): Response
     {
         $contactId = $this->contacts?->contactForRole($type, $roleId, Session::user() ?? []);
         return $contactId === null
             ? new Response(($type === 'supplier' ? 'Lieferant' : 'Kunde') . ' nicht gefunden oder keine Berechtigung für das Kontaktbuch.', 404)
-            : Response::redirect('/contacts/' . rawurlencode($contactId) . $suffix);
-    }
-
-    /** Antwort der entfernten Kunden-Schreibwege. */
-    public static function removed(): Response
-    {
-        return Response::json(['error' => 'Kunden werden in der Kontaktverwaltung gepflegt (Kontakt bearbeiten, Rolle „Kunde“). Diese Schnittstelle wurde entfernt.'], 410);
+            : Response::redirect('/contacts/' . rawurlencode($contactId));
     }
 
     private function page(callable $handler): Response { return Session::user()===null?Response::redirect('/login'):$handler(); }

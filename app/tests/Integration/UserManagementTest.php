@@ -33,9 +33,7 @@ final class UserManagementTest extends TestCase
         $this->assertSame(['users.manage'], $required('POST', '/api/users'));
         $this->assertSame(['users.manage'], $required('POST', '/api/users/x/password'));
         $this->assertSame(['employees.manage', 'costs.read'], $required('GET', '/master-data/employees'));
-        $this->assertSame(['employees.manage', 'costs.read'], $required('GET', '/settings/employees'), 'Alter Pfad (Weiterleitung) bleibt geschützt.');
         $this->assertSame(['operations.manage'], $required('GET', '/settings/work-tracking'));
-        $this->assertSame(['operations.manage'], $required('GET', '/settings/operations'));
         $this->assertSame(['master_data.read', 'costs.read'], $required('GET', '/master-data'));
         $this->assertTrue(!RolePermissions::allows('office', 'users.manage') && RolePermissions::allows('admin', 'users.manage'));
         // SEC-002: Die frühere Rolle „employee“ (vor 0020) und unbekannte Rollen erhalten keinerlei Rechte.

@@ -16,7 +16,6 @@ final readonly class EmployeeController
     {
         // Mitarbeiter gehören zu Stammdaten → Organisation; der frühere Pfad leitet weiter.
         $router->add('GET','/master-data/employees',fn():Response=>$this->view->render('employees/index'));
-        $router->add('GET','/settings/employees',fn():Response=>Response::redirect('/master-data/employees',301));
         $router->add('GET','/api/employees',fn():Response=>Response::json($this->service->overview()));
         $router->add('POST','/api/employees',fn(Request $request):Response=>$this->save($request,null));
         $router->add('PUT','/api/employees/{id}',fn(Request $request,array $parameters):Response=>$this->save($request,$parameters['id']));

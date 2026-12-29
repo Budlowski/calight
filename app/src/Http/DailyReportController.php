@@ -21,7 +21,6 @@ final readonly class DailyReportController
         $router->add('GET','/daily-reports/{id}',fn(Request $request,array $parameters):Response=>$this->view->render('daily-reports/show',['reportId'=>$parameters['id']]));
         $router->add('GET','/api/daily-reports/reference-data',fn():Response=>Response::json($this->service->referenceData($this->actor())));
         $router->add('GET','/api/daily-reports',fn(Request $request):Response=>Response::json(['data'=>$this->service->page($request->query,$this->actor())]));
-        $router->add('GET','/api/daily-reports/order/{id}/totals',fn(Request $request,array $parameters):Response=>$this->totals($parameters['id']));
         $router->add('GET','/api/daily-reports/{id}',fn(Request $request,array $parameters):Response=>$this->respond(fn()=>$this->detail($parameters['id'])));
         $router->add('GET','/api/daily-reports/{id}/pdf',fn(Request $request,array $parameters):Response=>$this->respondPdf($parameters['id'],PdfTemplates::requested($request->query['layout']??null)));
         $router->add('POST','/api/daily-reports/{id}/attachments',fn(Request $request,array $parameters):Response=>$this->upload($request,$parameters['id']));
@@ -106,5 +105,4 @@ final readonly class DailyReportController
         if(!Session::verifyCsrf($request->headers['x-csrf-token']??null))throw new CsrfException('Sicherheitsprüfung fehlgeschlagen.');try{$data=$request->body===''?[]:json_decode($request->body,true,flags:JSON_THROW_ON_ERROR);}catch(JsonException){return Response::json(['error'=>'Ungültiger JSON-Anfrageinhalt.'],400);}if(!is_array($data))return Response::json(['error'=>'JSON-Objekt erwartet.'],400);return$this->respond(fn()=>$operation($data),$status);
     }
     private function respond(callable $operation,int $status=200):Response{try{return Response::json(['data'=>$operation()],$status);}catch(DailyReportValidationException $e){return Response::json(['error'=>$e->getMessage(),'details'=>$e->errors],422);}}
-    private function totals(string $orderId):Response{$this->service->assertOrderReadable($orderId,$this->actor());$totals=$this->service->orderTotals($orderId);if(!Session::can('costs.read'))unset($totals['costs'],$totals['costsComplete']);return Response::json(['data'=>$totals]);}
 }

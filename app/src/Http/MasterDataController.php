@@ -62,11 +62,6 @@ final readonly class MasterDataController
             $request, fn (array $data): array => $this->service->setCategoryArchived($parameters['id'], (bool) ($data['archived'] ?? true))
         ));
 
-        // Lieferanten werden seit Phase 4.5 nur in der Kontaktverwaltung gepflegt (Rolle „Lieferant“).
-        foreach ([['POST', '/api/master-data/suppliers'], ['PUT', '/api/master-data/suppliers/{id}'], ['POST', '/api/master-data/suppliers/{id}/archive']] as [$method, $path]) {
-            $router->add($method, $path, fn (): Response => $this->api(fn () => self::supplierRemoved()));
-        }
-
         $router->add('POST', '/api/master-data/cost-items', fn (Request $request): Response => $this->mutation(
             $request, fn (array $data): array => $this->service->createCostItem($data), 201
         ));
@@ -112,12 +107,6 @@ final readonly class MasterDataController
         $document=$this->service->exportScope($scope);
         $name='calight-'.($names[$scope]??'stammdaten').'-'.date('Y-m-d').'.json';
         return Response::json($document,200,['Content-Disposition'=>'attachment; filename="'.$name.'"','Cache-Control'=>'no-store']);
-    }
-
-    /** Antwort der entfernten Lieferanten-Schreibwege (Stammdaten, Bestellungs-Schnellanlage). */
-    public static function supplierRemoved(): Response
-    {
-        return Response::json(['error' => 'Lieferanten werden in der Kontaktverwaltung gepflegt (Kontakt bearbeiten, Rolle „Lieferant“). Diese Schnittstelle wurde entfernt.'], 410);
     }
 
     private function mutation(Request $request, callable $operation, int $status = 200): Response

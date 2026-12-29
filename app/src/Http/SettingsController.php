@@ -78,7 +78,6 @@ final readonly class SettingsController
     {
         // Betriebseinstellungen der Arbeitserfassung (früher „Betrieb“); der frühere Pfad leitet weiter.
         $router->add('GET', '/settings/work-tracking', fn (): Response => $this->auth(fn () => $this->view->render('settings/operations')));
-        $router->add('GET', '/settings/operations', fn (): Response => Response::redirect('/settings/work-tracking', 301));
         // Auftragsabwicklung: Auftragssichtbarkeit für Monteure (gleiche Betriebseinstellungen und API).
         $router->add('GET', '/settings/orders', fn (): Response => $this->auth(fn () => $this->view->render('settings/order-settings')));
         $router->add('GET', '/api/operational-settings', fn (): Response => $this->auth(fn () => Response::json(['data' => $this->operationsService()->all(Session::user() ?? [])]), true));

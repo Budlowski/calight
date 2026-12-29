@@ -47,7 +47,6 @@ final class PurchaseOrderTest extends TestCase
         $this->assertSame(['purchases.read'], $policy('GET', '/purchase-orders'));
         $this->assertSame(['purchases.read'], $policy('GET', '/api/purchase-orders/x/documents/y'));
         $this->assertSame(['purchases.write'], $policy('POST', '/api/purchase-orders/x/issue'));
-        $this->assertSame(['purchases.write'], $policy('POST', '/api/purchase-orders/suppliers'));
         $this->assertSame(['purchases.write'], $policy('POST', '/api/purchase-orders/x/confirmations'));
         $this->assertSame(['purchases.write'], $policy('POST', '/api/purchase-orders/x/deliveries'));
         $this->assertSame(['purchases.write', 'costs.read'], $policy('POST', '/api/purchase-orders/x/invoices'));
