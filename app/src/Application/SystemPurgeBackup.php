@@ -122,19 +122,7 @@ final readonly class SystemPurgeBackup
      */
     public function contentHash(PDO $pdo): string
     {
-        $hash = hash_init('sha256');
-        $tables = $pdo->query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")->fetchAll(PDO::FETCH_COLUMN);
-        foreach ($tables as $table) {
-            if (in_array($table, self::VOLATILE_TABLES, true)) {
-                continue;
-            }
-            hash_update($hash, "\x1d" . $table);
-            $rows = $pdo->query('SELECT * FROM ' . SystemPurgePlanner::quote((string) $table) . ' ORDER BY rowid');
-            while (($row = $rows->fetch(PDO::FETCH_NUM)) !== false) {
-                hash_update($hash, json_encode($row, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE) . "\x1e");
-            }
-        }
-        return hash_final($hash);
+        return BackupFiles::contentHash($pdo, self::VOLATILE_TABLES);
     }
 
     /** Sicherungsziel: absolut, beschreibbar, nicht in bzw. über den bereinigten Verzeichnissen. */
@@ -177,22 +165,12 @@ final readonly class SystemPurgeBackup
     /** Prüft, dass keine Datei und kein Verzeichnis der Sicherung für Gruppe oder andere zugänglich ist. */
     private function assertPrivate(string $directory): void
     {
-        $paths = [$directory];
-        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::SELF_FIRST) as $item) {
-            /** @var \SplFileInfo $item */
-            $paths[] = $item->getPathname();
-        }
-        foreach ($paths as $path) {
-            $mode = (int) (@fileperms($path) ?: 0) & 0777;
-            if (($mode & 0077) !== 0 && !@chmod($path, is_dir($path) ? 0700 : 0600)) {
-                throw new RuntimeException(sprintf('Rechte der Sicherung konnten nicht eingeschränkt werden (%s, %04o).', basename($path), $mode));
-            }
-        }
+        BackupFiles::assertPrivate($directory);
     }
 
     private static function within(string $path, string $base): bool
     {
-        return $path === $base || str_starts_with($path . '/', rtrim($base, '/') . '/');
+        return BackupFiles::within($path, $base);
     }
 
     /** @return list<array{path:string,size:int,sha256:string}> */
@@ -231,28 +209,11 @@ final readonly class SystemPurgeBackup
 
     private function directorySize(string $path): int
     {
-        if (!is_dir($path)) {
-            return 0;
-        }
-        $size = 0;
-        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS)) as $item) {
-            /** @var \SplFileInfo $item */
-            if ($item->isFile() && !$item->isLink()) {
-                $size += $item->getSize();
-            }
-        }
-        return $size;
+        return BackupFiles::directorySize($path);
     }
 
     private function removeTree(string $path): void
     {
-        if (!is_dir($path)) {
-            return;
-        }
-        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $item) {
-            /** @var \SplFileInfo $item */
-            $item->isDir() && !$item->isLink() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
-        }
-        @rmdir($path);
+        BackupFiles::removeTree($path);
     }
 }

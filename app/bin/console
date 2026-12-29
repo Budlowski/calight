@@ -23,8 +23,84 @@ if (!class_exists(\Sabre\VObject\Reader::class)) {
     exit(1);
 }
 
-$bootstrap = Bootstrap::create($root);
 $command = $argv[1] ?? 'help';
+
+// Gesamtsicherung (BAK-001, docs/backup.md). Prüfen, Auflisten und Wiederherstellen öffnen die Datenbank der
+// Installation nicht über Bootstrap: Die Wiederherstellung ersetzt die (leere) Datenbank, die Prüfung ist rein lesend.
+if (in_array($command, ['backup:verify', 'backup:restore', 'backup:list'], true)) {
+    /** @var \App\Application\Config $config */
+    $config = require $root . '/config/app.php';
+    date_default_timezone_set($config->timezone);
+    try {
+        if ($command === 'backup:list') {
+            $directory = \App\Application\FullBackup::directory($config);
+            $entries = is_dir($directory) ? \App\Application\FullBackup::list($directory) : [];
+            echo "Gesamtsicherungen in {$directory}:\n";
+            foreach ($entries as $entry) {
+                echo $entry['complete']
+                    ? sprintf("  %s  %s  %8.1f MB  Migration %s\n", $entry['name'], $entry['createdAt'], $entry['bytes'] / 1048576, $entry['latestMigration'] ?? '-')
+                    : sprintf("  %s  UNVOLLSTAENDIG (kein gueltiges Manifest)\n", $entry['name']);
+            }
+            if ($entries === []) {
+                echo "  (keine)\n";
+            }
+            exit(0);
+        }
+        $arguments = array_slice($argv, 2);
+        $path = '';
+        $allowMissingKey = false;
+        foreach ($arguments as $argument) {
+            if ($argument === '--allow-missing-key' && $command === 'backup:restore') {
+                $allowMissingKey = true;
+            } elseif (!str_starts_with($argument, '--') && $path === '') {
+                $path = $argument;
+            } else {
+                throw new \App\Application\BackupException('Unbekanntes Argument: ' . $argument, 3);
+            }
+        }
+        if ($path === '') {
+            throw new \App\Application\BackupException('Aufruf: php bin/console ' . $command . ' <Sicherungsverzeichnis>' . ($command === 'backup:restore' ? ' [--allow-missing-key]' : ''), 3);
+        }
+        if ($command === 'backup:verify') {
+            $report = (new \App\Application\BackupVerifier($root . '/migrations'))->verify($path);
+            printBackupReport($report);
+            if ($report['errors'] !== []) {
+                echo "\nErgebnis: Sicherung NICHT verwendbar.\n";
+                exit(2);
+            }
+            echo $report['warnings'] === [] ? "\nErgebnis: Sicherung vollstaendig und unbeschaedigt.\n" : "\nErgebnis: Sicherung vollstaendig, mit Hinweisen zum gesicherten Datenbestand.\n";
+            exit($report['warnings'] === [] ? 0 : 1);
+        }
+        $result = (new \App\Application\BackupRestore($config, $root, $root . '/migrations'))->restore($path, $allowMissingKey, static function (string $line): void {
+            echo $line . "\n";
+        });
+        echo "Wiederhergestellt: Datenbank und {$result['files']} Dateien.\n";
+        foreach ($result['infos'] as $info) {
+            echo "  Hinweis: {$info}\n";
+        }
+        foreach ($result['warnings'] as $warning) {
+            echo "  Warnung: {$warning}\n";
+        }
+        if ($result['chown'] !== null) {
+            echo "  {$result['chown']}\n";
+        }
+        if ($result['pendingMigrations']) {
+            echo "\nDie Sicherung hat einen aelteren Migrationsstand. Naechste Schritte:\n  php bin/console migrate\n  php bin/console db:verify\n  php bin/console documents:verify\n";
+            exit(1);
+        }
+        echo "\nFachliche Gesamtpruefung (db:verify):\n";
+        $verifyCode = runDatabaseVerify(Bootstrap::create($root), $root);
+        exit(max($result['warnings'] === [] ? 0 : 1, $verifyCode === 0 ? 0 : 1));
+    } catch (\App\Application\BackupException $exception) {
+        fwrite(STDERR, 'Fehler: ' . $exception->getMessage() . "\n");
+        exit($exception->getCode() ?: 3);
+    } catch (Throwable $exception) {
+        fwrite(STDERR, 'Fehler: ' . $exception->getMessage() . "\n");
+        exit(3);
+    }
+}
+
+$bootstrap = Bootstrap::create($root);
 
 try {
     if ($command === 'migrate') {
@@ -47,6 +123,41 @@ try {
             }
         }
         exit(0);
+    }
+
+    if ($command === 'backup:create') {
+        // Gesamtsicherung (BAK-001): Datenbank, Dokumente, Angebote, Vorlagen und Manifest; Exitcodes siehe docs/backup.md.
+        $keep = null;
+        $reason = 'manual';
+        foreach (array_slice($argv, 2) as $argument) {
+            if (preg_match('/^--keep=(\d+)$/', $argument, $match) === 1) {
+                $keep = (int) $match[1];
+            } elseif (preg_match('/^--reason=([a-z0-9:_-]{1,40})$/', $argument, $match) === 1) {
+                $reason = $match[1];
+            } else {
+                fwrite(STDERR, "Unbekanntes Argument: {$argument}\nAufruf: php bin/console backup:create [--keep=<Anzahl>] [--reason=<Anlass>]\n");
+                exit(3);
+            }
+        }
+        try {
+            $version = trim((string) (getenv('APP_VERSION') ?: ''));
+            $backup = (new \App\Application\FullBackup($bootstrap->pdo, $bootstrap->config, $root . '/migrations', $version !== '' ? $version : null))->create($reason, $keep);
+        } catch (\App\Application\BackupException $exception) {
+            fwrite(STDERR, 'Sicherung NICHT erstellt: ' . $exception->getMessage() . "\n");
+            exit($exception->getCode() ?: 3);
+        }
+        echo "Sicherung erstellt und geprueft:\n";
+        echo "  Verzeichnis: {$backup['path']}\n";
+        echo sprintf("  Umfang:      Datenbank und %d Dateien, %.1f MB\n", $backup['fileCount'], $backup['totalBytes'] / 1048576);
+        echo "  Datenbank:   SHA-256 {$backup['databaseSha256']}\n";
+        foreach ($backup['warnings'] as $warning) {
+            echo "  Warnung: {$warning}\n";
+        }
+        foreach ($backup['pruned'] as $name) {
+            echo "  Aeltere Sicherung entfernt (Aufbewahrung): {$name}\n";
+        }
+        echo "Nicht enthalten: Schluesseldatei (APP_SECRET_KEY_FILE) und Container-Konfiguration - getrennt sichern (docs/backup.md).\n";
+        exit($backup['warnings'] === [] ? 0 : 1);
     }
 
     if ($command === 'contacts:backup') {
@@ -278,45 +389,7 @@ try {
     }
 
     if ($command === 'db:verify') {
-        // Rein lesend (DATA-004): Die Verbindung wird vor jeder Prüfung in den Nur-Lese-Modus geschaltet, jede
-        // Schreibanweisung schlüge fehl. Keine Reparatur, keine Neuberechnung gespeicherter Werte.
-        $bootstrap->pdo->exec('PRAGMA query_only = ON');
-        $orderRepository = new \App\Infrastructure\Persistence\OrderRepository($bootstrap->pdo);
-        $measurements = new \App\Application\MeasurementService($bootstrap->pdo, new \App\Infrastructure\Persistence\MeasurementRepository($bootstrap->pdo), $orderRepository,
-            new \App\Infrastructure\Persistence\NumberRangeRepository($bootstrap->pdo), new \App\Domain\Order\OrderBasisPositions(),
-            new \App\Infrastructure\Persistence\QuantityDecisionRepository($bootstrap->pdo));
-        $verifier = new \App\Application\DatabaseVerifier($bootstrap->pdo, $root . '/migrations',
-            new \App\Application\ArchiveIntegrityService($bootstrap->pdo, $bootstrap->config->documentsPath, $bootstrap->config->offersPath),
-            new \App\Application\PositionBillingService($measurements, new \App\Infrastructure\Persistence\PositionBillingRepository($bootstrap->pdo)));
-        try {
-            $result = $verifier->run();
-        } catch (Throwable $exception) {
-            fwrite(STDERR, 'Pruefung abgebrochen: ' . $exception->getMessage() . "\n");
-            exit(3);
-        }
-        $totals = array_fill_keys(array_keys(\App\Application\DatabaseVerifier::SEVERITIES), 0);
-        $area = '';
-        foreach ($result as $check) {
-            if ($check['area'] !== $area) {
-                $area = $check['area'];
-                echo "\n{$area}\n";
-            }
-            $worst = '';
-            foreach ($check['findings'] as $finding) {
-                $totals[$finding['severity']]++;
-                $worst = $worst === 'error' || $finding['severity'] === 'error' ? 'error' : ($worst === 'warning' || $finding['severity'] === 'warning' ? 'warning' : 'info');
-            }
-            $mark = ['' => 'OK     ', 'info' => 'HINWEIS', 'warning' => 'WARNUNG', 'error' => 'FEHLER '][$worst];
-            echo sprintf("  [%s] %-40s %6d geprueft\n", $mark, $check['check'], $check['checked']);
-            foreach ($check['findings'] as $finding) {
-                echo sprintf("      %s: %s (%d)\n", \App\Application\DatabaseVerifier::SEVERITIES[$finding['severity']], $finding['message'], $finding['count']);
-                if ($finding['references'] !== []) {
-                    echo '        ' . implode(', ', $finding['references']) . ($finding['count'] > count($finding['references']) ? ', …' : '') . "\n";
-                }
-            }
-        }
-        echo sprintf("\nZusammenfassung: %d Fehler, %d Warnungen, %d Hinweise. Es wurden keine Daten veraendert.\n", $totals['error'], $totals['warning'], $totals['info']);
-        exit(\App\Application\DatabaseVerifier::exitCode($result));
+        exit(runDatabaseVerify($bootstrap, $root));
     }
 
     echo "Verfuegbare Befehle:\n";
@@ -327,6 +400,10 @@ try {
     echo "  contacts:migrate --discard --confirm  uebernommene Kontakte verwerfen (nur vor der Umschaltung)\n";
     echo "  contacts:status\n";
     echo "  storage:check\n";
+    echo "  backup:create [--keep=<Anzahl>]       Gesamtsicherung erstellen und pruefen (docs/backup.md)\n";
+    echo "  backup:list                           vorhandene Gesamtsicherungen anzeigen\n";
+    echo "  backup:verify <Verzeichnis>           Gesamtsicherung pruefen (nur lesend)\n";
+    echo "  backup:restore <Verzeichnis> [--allow-missing-key]  in eine leere Installation wiederherstellen\n";
     echo "  documents:verify [--type=<Art>]       archivierte Originale gegen ihre SHA-256-Pruefsumme pruefen (nur lesend)\n";
     echo "  db:verify                             Konsistenz des Datenbestands pruefen (nur lesend; Exitcode 0 ok, 1 Warnungen, 2 Fehler, 3 Abbruch)\n";
     echo "  secrets:generate-key [--file=<Pfad>]   Schluessel fuer Zugangsdaten erzeugen (nie ueberschreiben)\n";
@@ -339,6 +416,75 @@ try {
 } catch (Throwable $exception) {
     fwrite(STDERR, 'Fehler: ' . $exception->getMessage() . "\n");
     exit(1);
+}
+
+/** Fachliche Gesamtprüfung (db:verify), auch nach einer Wiederherstellung. Gibt den Exitcode zurück. */
+function runDatabaseVerify(Bootstrap $bootstrap, string $root): int
+{
+    // Rein lesend (DATA-004): Die Verbindung wird vor jeder Prüfung in den Nur-Lese-Modus geschaltet, jede
+    // Schreibanweisung schlüge fehl. Keine Reparatur, keine Neuberechnung gespeicherter Werte.
+    $bootstrap->pdo->exec('PRAGMA query_only = ON');
+    $orderRepository = new \App\Infrastructure\Persistence\OrderRepository($bootstrap->pdo);
+    $measurements = new \App\Application\MeasurementService($bootstrap->pdo, new \App\Infrastructure\Persistence\MeasurementRepository($bootstrap->pdo), $orderRepository,
+        new \App\Infrastructure\Persistence\NumberRangeRepository($bootstrap->pdo), new \App\Domain\Order\OrderBasisPositions(),
+        new \App\Infrastructure\Persistence\QuantityDecisionRepository($bootstrap->pdo));
+    $verifier = new \App\Application\DatabaseVerifier($bootstrap->pdo, $root . '/migrations',
+        new \App\Application\ArchiveIntegrityService($bootstrap->pdo, $bootstrap->config->documentsPath, $bootstrap->config->offersPath),
+        new \App\Application\PositionBillingService($measurements, new \App\Infrastructure\Persistence\PositionBillingRepository($bootstrap->pdo)));
+    try {
+        $result = $verifier->run();
+    } catch (Throwable $exception) {
+        fwrite(STDERR, 'Pruefung abgebrochen: ' . $exception->getMessage() . "\n");
+        return 3;
+    }
+    $totals = array_fill_keys(array_keys(\App\Application\DatabaseVerifier::SEVERITIES), 0);
+    $area = '';
+    foreach ($result as $check) {
+        if ($check['area'] !== $area) {
+            $area = $check['area'];
+            echo "\n{$area}\n";
+        }
+        $worst = '';
+        foreach ($check['findings'] as $finding) {
+            $totals[$finding['severity']]++;
+            $worst = $worst === 'error' || $finding['severity'] === 'error' ? 'error' : ($worst === 'warning' || $finding['severity'] === 'warning' ? 'warning' : 'info');
+        }
+        $mark = ['' => 'OK     ', 'info' => 'HINWEIS', 'warning' => 'WARNUNG', 'error' => 'FEHLER '][$worst];
+        echo sprintf("  [%s] %-40s %6d geprueft\n", $mark, $check['check'], $check['checked']);
+        foreach ($check['findings'] as $finding) {
+            echo sprintf("      %s: %s (%d)\n", \App\Application\DatabaseVerifier::SEVERITIES[$finding['severity']], $finding['message'], $finding['count']);
+            if ($finding['references'] !== []) {
+                echo '        ' . implode(', ', $finding['references']) . ($finding['count'] > count($finding['references']) ? ', …' : '') . "\n";
+            }
+        }
+    }
+    echo sprintf("\nZusammenfassung: %d Fehler, %d Warnungen, %d Hinweise. Es wurden keine Daten veraendert.\n", $totals['error'], $totals['warning'], $totals['info']);
+    return \App\Application\DatabaseVerifier::exitCode($result);
+}
+
+/** @param array{errors:list<string>,warnings:list<string>,infos:list<string>,checkedFiles:int,manifest:?array<string,mixed>} $report */
+function printBackupReport(array $report): void
+{
+    $manifest = $report['manifest'];
+    if ($manifest !== null) {
+        echo "Sicherung:   " . (string) ($manifest['name'] ?? '?') . "\n";
+        echo "Erstellt:    " . (string) ($manifest['createdAt'] ?? '?') . " (Anlass: " . (string) ($manifest['reason'] ?? '?') . ")\n";
+        echo "Version:     " . (string) ($manifest['application']['version'] ?? 'unbekannt') . ", Migration " . (string) ($manifest['database']['latestMigration'] ?? '?') . "\n";
+        echo "Dateien:     " . $report['checkedFiles'] . " geprueft\n";
+        $secrets = $manifest['secrets'] ?? [];
+        if ((int) ($secrets['encryptedCredentials'] ?? 0) > 0) {
+            echo "Zugangsdaten: " . (int) $secrets['encryptedCredentials'] . " verschluesselt; zur Wiederherstellung wird die urspruengliche Schluesseldatei benoetigt.\n";
+        }
+    }
+    foreach ($report['errors'] as $error) {
+        echo "  FEHLER:  {$error}\n";
+    }
+    foreach ($report['warnings'] as $warning) {
+        echo "  WARNUNG: {$warning}\n";
+    }
+    foreach ($report['infos'] as $info) {
+        echo "  Hinweis: {$info}\n";
+    }
 }
 
 function readPassword(string $prompt): string

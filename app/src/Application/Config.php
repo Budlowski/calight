@@ -31,6 +31,9 @@ final readonly class Config
         // Erlaubte Zielports externer WebDAV-Anbindungen (APP_DAV_PORTS, kommagetrennt).
         /** @var list<int> */
         public array $davPorts = [80, 443, 5232, 8443],
+        // Aufbewahrung der Gesamtsicherungen (APP_BACKUP_KEEP): Anzahl der neuesten vollständigen
+        // Sicherungen, die nach einer erfolgreichen Sicherung erhalten bleiben. 0: nie löschen.
+        public int $backupKeep = 0,
     ) {
     }
 }

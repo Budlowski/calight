@@ -21,4 +21,6 @@ return new Config(
     secretKey: trim((string) (getenv('APP_SECRET_KEY') ?: '')),
     davPorts: array_values(array_filter(array_map('intval', explode(',', (string) (getenv('APP_DAV_PORTS') ?: '80,443,5232,8443'))),
         static fn (int $port): bool => $port > 0 && $port < 65536)),
+    // Gesamtsicherung (backup:create): Anzahl aufzubewahrender Sicherungen; leer/0 = nie automatisch löschen.
+    backupKeep: max(0, (int) (getenv('APP_BACKUP_KEEP') ?: 0)),
 );
