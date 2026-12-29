@@ -39,6 +39,7 @@ Lokal nur Syntaxprüfung; die PHP-Tests wurden nicht ausgeführt und sind auf OM
 
   Deaktivierte Module sind weiterhin durch `ModuleTest` abgedeckt.
 - **TEST-004 teilweise:** Es gibt Regressionstests zu PDF-001 (Festschreiben vor dem ersten Abruf, Archivfehler, Altbestand), zu `db:verify` (leere Installation, präparierte Fehldaten, Daten danach unverändert) und zur Bereinigung.
+- **Behobener Fehler (durch den Rollen-Test gefunden):** `GET /api/orders/{id}/deletion-check` prüfte nur `orders.read` ohne Sichtbarkeitsregel. Ein Monteur konnte darüber Nummer und Folgedaten nicht zugewiesener Aufträge abfragen. Die Route verlangt jetzt zusätzlich `orders.write`.
 - **Bereinigung und Migration 0084:** `offer_events`, `order_deletions` und verworfene Angebote waren bereits erfasst. Ein Regressionstest wurde ergänzt; ein Fehler wurde nicht festgestellt.
 - **Unveränderlichkeit historischer Daten:** Snapshots und Trigger wurden geprüft. Darüber hinaus wurde kein konkreter Fehler festgestellt.
 - **Offen:**
