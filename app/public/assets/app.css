@@ -2447,11 +2447,17 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 .dash-kpi-money small, .dash-kpi-hint { color: var(--muted); font-size: var(--font-small); font-weight: 400; }
 .dash-kpi.is-money .dash-kpi-value { font-size: 22px; line-height: 1.5; white-space: nowrap; }
 .dash-kpi.is-accent .dash-kpi-value { color: var(--primary); }
+/* Spaltenzahl je Anzahl Kennzahlen (Klassen statt Inline-Style wegen CSP). Bis 1500 px: fünf als 3 + 2 mit
+   breiteren unteren Kennzahlen, sechs als 3 × 2 – keine leeren Felder. */
+.dash-kpis-1 { --dash-kpis: 1; } .dash-kpis-2 { --dash-kpis: 2; } .dash-kpis-3 { --dash-kpis: 3; }
+.dash-kpis-4 { --dash-kpis: 4; } .dash-kpis-5 { --dash-kpis: 5; } .dash-kpis-6 { --dash-kpis: 6; }
 @media (max-width: 1500px) {
-  .dash-ledger.is-wide { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .dash-ledger.is-wide .dash-kpi:nth-child(3n+1) { border-left: 0; }
-  .dash-ledger.is-wide .dash-kpi:nth-child(n+4) { border-top: 1px solid var(--hairline); }
-  .dash-ledger.is-wide .dash-kpi:first-child, .dash-ledger.is-wide .dash-kpi:last-child { border-radius: 0; }
+  .dash-ledger:is(.dash-kpis-5, .dash-kpis-6) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .dash-ledger:is(.dash-kpis-5, .dash-kpis-6) .dash-kpi { grid-column: span 2; }
+  .dash-ledger.dash-kpis-5 .dash-kpi:nth-child(n+4) { grid-column: span 3; }
+  .dash-ledger:is(.dash-kpis-5, .dash-kpis-6) .dash-kpi:nth-child(4) { border-left: 0; }
+  .dash-ledger:is(.dash-kpis-5, .dash-kpis-6) .dash-kpi:nth-child(n+4) { border-top: 1px solid var(--hairline); }
+  .dash-ledger:is(.dash-kpis-5, .dash-kpis-6) .dash-kpi:first-child, .dash-ledger:is(.dash-kpis-5, .dash-kpis-6) .dash-kpi:last-child { border-radius: 0; }
 }
 .dash-welcome { align-items: flex-start; }
 .dash-welcome-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2) !important; }
@@ -2538,6 +2544,8 @@ nav.dash-pane-foot b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .dash-bar { position: relative; display: flex; width: 100%; max-width: 30px; align-items: flex-end; border-bottom: 2px solid var(--border); }
 .dash-bar > span { width: 100%; min-height: 0; border-radius: 3px 3px 0 0; background: #8fb0c7; }
 .dash-bars .is-empty .dash-bar > span { display: none; }
+/* Balkenhöhe in 5-%-Stufen als Klasse (Inline-Styles blockiert die CSP). */
+.dash-bar-h0 { height: 0%; } .dash-bar-h5 { height: 5%; } .dash-bar-h10 { height: 10%; } .dash-bar-h15 { height: 15%; } .dash-bar-h20 { height: 20%; } .dash-bar-h25 { height: 25%; } .dash-bar-h30 { height: 30%; } .dash-bar-h35 { height: 35%; } .dash-bar-h40 { height: 40%; } .dash-bar-h45 { height: 45%; } .dash-bar-h50 { height: 50%; } .dash-bar-h55 { height: 55%; } .dash-bar-h60 { height: 60%; } .dash-bar-h65 { height: 65%; } .dash-bar-h70 { height: 70%; } .dash-bar-h75 { height: 75%; } .dash-bar-h80 { height: 80%; } .dash-bar-h85 { height: 85%; } .dash-bar-h90 { height: 90%; } .dash-bar-h95 { height: 95%; } .dash-bar-h100 { height: 100%; }
 .dash-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 2px 0 0; padding: 0; list-style: none; }
 .dash-days a { display: grid; justify-items: center; gap: 1px; padding: 6px 2px; border: 1px dashed var(--border); border-radius: var(--radius-md); color: var(--muted); text-decoration: none; font-variant-numeric: tabular-nums; }
 .dash-days a:hover { border-style: solid; border-color: #9fb3c3; background: var(--surface-hover); color: var(--ink); }
@@ -2573,10 +2581,11 @@ nav.dash-pane-foot b { color: var(--ink); font-variant-numeric: tabular-nums; }
   .dash-kpi:nth-child(odd) { border-left: 0; }
   .dash-kpi:nth-child(n+3) { border-top: 1px solid var(--hairline); }
   .dash-kpi:first-child, .dash-kpi:last-child { border-radius: 0; }
-  .dash-ledger.is-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dash-ledger.is-wide .dash-kpi:nth-child(3n+1) { border-left: 1px solid var(--hairline); }
-  .dash-ledger.is-wide .dash-kpi:nth-child(odd) { border-left: 0; }
-  .dash-ledger.is-wide .dash-kpi:nth-child(n+3) { border-top: 1px solid var(--hairline); }
+  .dash-ledger:is(.dash-kpis-5, .dash-kpis-6) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash-ledger:is(.dash-kpis-5, .dash-kpis-6) .dash-kpi { grid-column: auto; border-left: 1px solid var(--hairline); }
+  .dash-ledger:is(.dash-kpis-5, .dash-kpis-6) .dash-kpi:nth-child(odd) { border-left: 0; }
+  .dash-ledger.dash-kpis-5 .dash-kpi:last-child { grid-column: 1 / -1; }
+  .dash-ledger:is(.dash-kpis-5, .dash-kpis-6) .dash-kpi:nth-child(n+3) { border-top: 1px solid var(--hairline); }
   .dash-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
   .dash-row-id { grid-column: 1; display: flex; gap: 6px; }
   .dash-row-main { grid-column: 1; }

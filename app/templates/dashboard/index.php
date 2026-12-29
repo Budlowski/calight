@@ -62,7 +62,8 @@ $attentionVisible = 5;
 
   <?php // Neue Installation: keine Leiste voller Nullen, sondern der Einstieg unter „Handlungsbedarf“.
   if ($data['kpis'] !== [] && empty($data['isEmpty'])): ?>
-  <section class="dash-ledger<?= count($data['kpis']) > 4 ? ' is-wide' : '' ?>" aria-label="Kennzahlen" style="--dash-kpis: <?= count($data['kpis']) ?>">
+  <?php // Spaltenzahl als Klasse: die Content-Security-Policy (style-src 'self') blockiert Inline-Styles. ?>
+  <section class="dash-ledger dash-kpis-<?= count($data['kpis']) ?>" aria-label="Kennzahlen">
     <?php foreach ($data['kpis'] as $kpi): ?>
     <a class="dash-kpi<?= !empty($kpi['alert']) ? ' is-alert' : '' ?><?= !empty($kpi['isMoney']) ? ' is-money' : '' ?><?= !empty($kpi['accent']) ? ' is-accent' : '' ?>" href="<?= $escape($kpi['url']) ?>">
       <span class="dash-kpi-label"><?= $icon($kpi['icon']) ?><?= $escape($kpi['label']) ?></span>
@@ -181,7 +182,7 @@ $attentionVisible = 5;
           <?php foreach ($week['days'] as $day): $height = (int) round($day['minutes'] / max(1, $week['maxMinutes']) * 100); ?>
           <li><a class="<?= trim(($day['isToday'] ? 'is-today ' : '') . ($day['isFuture'] ? 'is-future ' : '') . ($day['minutes'] === 0 ? 'is-empty' : '')) ?>" href="<?= $escape($day['url']) ?>" title="<?= $escape($day['label'] . ' ' . $germanDate($day['date']) . ': ' . $hours($day['minutes']) . ($day['absences'] !== [] ? ' · ' . implode(', ', $day['absences']) : '') . ' – Tagesansicht öffnen') ?>">
             <span class="dash-bar-value"><?= $day['minutes'] > 0 ? $escape($clock($day['minutes'])) : ($day['absences'] !== [] ? $escape(mb_substr($day['absences'][0], 0, 6)) : '') ?></span>
-            <span class="dash-bar"><span style="height: <?= $height ?>%"></span></span>
+            <span class="dash-bar"><span class="dash-bar-h<?= $day['minutes'] > 0 ? max(5, (int) (round($height / 5) * 5)) : 0 ?>"></span></span>
             <span class="dash-bar-label"><?= $escape($day['label']) ?></span>
           </a></li>
           <?php endforeach; ?>
