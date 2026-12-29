@@ -50,7 +50,9 @@ final class ContactMigrationService
     private const BUSINESS_TABLES = [
         'offers' => null, 'orders' => null, 'work_reports' => null, 'daily_reports' => null, 'material_requests' => null,
         'purchase_orders' => null, 'cost_items' => null, 'assigned_numbers' => null, 'number_ranges' => null,
-        'number_range_history' => null, 'attachment_links' => "target_type = 'customer'", 'object_legacy_customers' => null,
+        'number_range_history' => null, 'attachment_links' => "target_type = 'customer'",
+        // Die Kontaktübernahme läuft vor Migration 0057 und damit vor 0085: historischer Tabellenname.
+        'project_legacy_customers' => null,
     ];
 
     /** @var (callable(string):void)|null */

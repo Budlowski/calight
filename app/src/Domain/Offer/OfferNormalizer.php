@@ -24,13 +24,19 @@ final class OfferNormalizer
      */
     public static function withObjectId(array $offer): array
     {
-        if (array_key_exists('projectId', $offer)) {
-            if (!array_key_exists('objectId', $offer)) {
-                $offer['objectId'] = $offer['projectId'];
-            }
-            unset($offer['projectId']);
+        if (!array_key_exists('projectId', $offer)) {
+            return $offer;
         }
-        return $offer;
+        if (array_key_exists('objectId', $offer)) {
+            unset($offer['projectId']);
+            return $offer;
+        }
+        // Schlüssel an derselben Stelle umbenennen (Reihenfolge des Dokuments bleibt erhalten).
+        $renamed = [];
+        foreach ($offer as $key => $value) {
+            $renamed[$key === 'projectId' ? 'objectId' : $key] = $value;
+        }
+        return $renamed;
     }
 
     /** @param array<string,mixed> $offer @return array<string,mixed> */

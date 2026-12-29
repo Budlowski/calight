@@ -94,11 +94,8 @@ final class ObjectMigrationTest extends TestCase
             $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE projects SET customer_id='c1' WHERE id='p4'"));
             $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE projects SET status='completed' WHERE id='p4'"));
 
-            // Migration 0085 (alle weiteren Migrationen): Umbenennung in „objects“, Daten unverändert.
-            foreach (glob(dirname(__DIR__, 2) . '/migrations/*.sql') ?: [] as $file) {
-                copy($file, $tmp . '/migrations/' . basename($file));
-            }
-            (new Migrator($pdo, $tmp . '/migrations'))->migrate();
+            // Alle weiteren Migrationen samt Kontaktübernahme (0057) und Umbenennung in „objects“ (0085), Daten unverändert.
+            self::migrateAll($pdo);
             $this->assertSame($before, $this->assignments($pdo, false), 'Zuordnungen nach der Umbenennung unverändert.');
             $this->assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE '%project%'")->fetchColumn(), 'Keine Tabelle, kein Index und kein Trigger mit altem Namen.');
             $this->assertSame(['Objekte', 'PR', 5], array_values($pdo->query("SELECT label,prefix,next_counter FROM number_ranges WHERE code='object'")->fetch(PDO::FETCH_NUM)));
