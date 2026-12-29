@@ -231,7 +231,15 @@
         state.period = period;
         renderDay();
       } else {
-        state.period = await api(`/api/time-tracking/period?type=${periodType()}&date=${state.date}`);
+        // Ein gemeinsamer Abruf der Einzelbuchungen des Zeitraums (keine Abrufe je Tag).
+        const from = state.view === "week" ? weekStart(state.date) : monthStart(state.date);
+        const to = state.view === "week" ? addDays(from, 6) : addDays(addMonths(from, 1), -1);
+        const [period, range] = await Promise.all([
+          api(`/api/time-tracking/period?type=${periodType()}&date=${state.date}`),
+          api(`/api/time-tracking/range?from=${from}&to=${to}`).catch(() => null),
+        ]);
+        state.period = period;
+        state.range = range;
         renderPeriod();
       }
     } catch (error) {
@@ -260,7 +268,7 @@
     ].filter(Boolean).join(" · ");
     const editable = canEdit() && entry.canEditTimes;
     const tag = editable ? "button" : "div";
-    return `<li><${tag} class="mobile-list-item mobile-entry"${editable ? ` type="button" data-edit-entry="${esc(entry.id)}"` : ""}>
+    return `<li><${tag} class="mobile-list-item mobile-entry mobile-booking tc-src-${esc(entry.sourceKind)}"${editable ? ` type="button" data-edit-entry="${esc(entry.id)}"` : ""}>
       <span class="mobile-list-main">
         <small class="mobile-list-kicker">${time} · ${esc(entry.sourceLabel)}</small>
         <strong>${target}</strong>
@@ -283,6 +291,7 @@
         <div class="mobile-card-heading"><h2>Arbeitszeit</h2><span class="status-badge mobile-lock-${esc(day.lockStatus)}">${esc(day.lockLabel)}</span></div>
         <p class="mobile-today"><strong class="mobile-today-value">${formatMinutes(day.totals.netMinutes)}</strong>
           <span class="muted">${day.entries.length === 1 ? "1 Buchung" : `${day.entries.length} Buchungen`}${day.totals.travelMinutes ? ` · davon Reisezeit ${formatMinutes(day.totals.travelMinutes)}` : ""}</span></p>
+        ${global.CalightTimeCalendar && day.entries.some((entry) => entry.hasTimes) ? global.CalightTimeCalendar.strip(day.entries, (day.carriedOver || []).map((item) => ({ hasTimes: true, endsNextDay: true, start: item.start, end: item.end, sourceKind: item.sourceKind }))) : ""}
         ${locked ? '<p class="mobile-card-text muted">Dieser Tag ist eingereicht oder festgeschrieben und kann nur gelesen werden. Korrekturen öffnet das Büro.</p>' : ""}
       </section>
       ${hintList(hints.errors, hints.warnings)}
@@ -325,13 +334,24 @@
         </div>` : ""}
       </section>
       ${state.period ? `<button class="button button-light mobile-wide-button" type="button" data-open-week>Woche ansehen und einreichen</button>` : ""}`;
+    global.CalightTimeCalendar?.applyStrip(content);
   }
 
   // --- Woche und Monat -----------------------------------------------------------
 
   function dayMarkers(date, hints) {
     const hint = hints[date];
-    return `${hint?.errors.length ? '<span class="mobile-marker-error" aria-label="Sperrfehler">✕</span>' : ""}${hint?.warnings.length ? '<span class="mobile-marker-warning" aria-label="Hinweis">⚠</span>' : ""}`;
+    if (hint?.errors.length) return '<span class="tc-marker is-error" role="img" aria-label="Sperrfehler">!</span>';
+    return hint?.warnings.length && date <= today ? '<span class="tc-marker is-warning" role="img" aria-label="Hinweis"></span>' : "";
+  }
+
+  /** Einzelbuchungen eines Tages kompakt (Wochenansicht), chronologisch, ohne Uhrzeit mit Dauer. */
+  function bookings(date) {
+    const day = (state.range?.days || []).find((item) => item.date === date);
+    const entries = [...(day?.entries || [])].sort((a, b) => String(a.start || "99").localeCompare(String(b.start || "99")));
+    if (!entries.length || !global.CalightTimeCalendar) return "";
+    const calendar = global.CalightTimeCalendar;
+    return `<span class="mobile-week-bookings">${entries.map((entry) => `<span class="tc-month-item tc-src-${esc(entry.sourceKind)}"><b>${entry.hasTimes ? esc(entry.start) : formatMinutes(entry.netMinutes)}</b> ${esc(calendar.entryTitle(entry))}${calendar.entryActivity(entry) ? ` · ${esc(calendar.entryActivity(entry))}` : ""}</span>`).join("")}</span>`;
   }
 
   function renderPeriod() {
@@ -345,6 +365,7 @@
             <span>${DAY_SYMBOL[day.status] ? `<span aria-hidden="true">${DAY_SYMBOL[day.status]}</span> ` : ""}<small class="muted">${esc(DAY_STATUS[day.status] || day.status)}</small> ${dayMarkers(day.date, hints)}</span>
             ${day.absences.length ? `<small>${esc(day.absences.map((absence) => absence.label).join(", "))}</small>` : ""}
             ${day.holiday ? `<small class="muted">${esc(day.holiday)}</small>` : ""}
+            ${bookings(day.date)}
           </span>
           <span class="mobile-entry-hours">${day.netMinutes ? formatMinutes(day.netMinutes) : "–"}</span>
         </button></li>`).join("")}</ul>`
@@ -358,6 +379,7 @@
                 aria-label="${germanDate(date)}: ${formatMinutes(day.netMinutes)}, ${esc(DAY_STATUS[day.status] || day.status)}">
               <span class="mobile-month-number">${Number(date.slice(8, 10))}${DAY_SYMBOL[day.status] ? `<span aria-hidden="true">${DAY_SYMBOL[day.status]}</span>` : ""}</span>
               <span class="mobile-month-hours">${day.netMinutes ? formatMinutes(day.netMinutes).replace(" h", "") : ""}</span>${absence}${dayMarkers(date, hints)}
+              ${global.CalightTimeCalendar ? global.CalightTimeCalendar.indicators((state.range?.days || []).find((item) => item.date === date) || {}, 3) : ""}
             </button>`;
           }).join("")}
         </div>`;

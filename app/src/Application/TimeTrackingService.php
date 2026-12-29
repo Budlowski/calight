@@ -176,6 +176,20 @@ final readonly class TimeTrackingService
         }
         $expenses = $this->times->expenses((string) $employee['id'], $from, $to);
         $locks = $this->times->dayLocks((string) $employee['id'], $from, $to);
+        // Einzelbuchungen je Tag für die Kalenderdarstellung (Phase 5.9.1, UI Zeiterfassung): dieselbe Abbildung wie
+        // in der Tagesansicht, ein gemeinsamer Abruf je Zeitraum. Summen bleiben ausschließlich die von dayShares().
+        $costs = $this->can($actor, 'costs.read');
+        $mayEdit = $this->canEdit($employee, $actor);
+        $previousDay = (new DateTimeImmutable($from))->modify('-1 day')->format('Y-m-d');
+        $entriesByDay = [];
+        $carriedIn = [];
+        foreach ($entries as $entry) {
+            if ($entry['work_date'] === $previousDay) {
+                if ((bool) $entry['ends_next_day']) $carriedIn[] = $this->mapEntry($entry, $employee, $costs, $timesOptional, false);
+                continue;
+            }
+            $entriesByDay[$entry['work_date']][] = $this->mapEntry($entry, $employee, $costs, $timesOptional, $mayEdit && !self::locked($locks[$entry['work_date']] ?? 'open'));
+        }
         $days = [];
         $totals = ['netMinutes' => 0, 'travelMinutes' => 0, 'workMinutes' => 0, 'incompleteMinutes' => 0, 'untimedMinutes' => 0,
             'bySource' => ['work_report' => 0, 'daily_report' => 0, 'manual' => 0]];
@@ -197,6 +211,8 @@ final readonly class TimeTrackingService
                 'hasDetails' => isset($details[$key]),
                 'lockStatus' => $locks[$key] ?? 'open',
                 'absences' => $absences[$key] ?? [],
+                'entries' => $entriesByDay[$key] ?? [],
+                'holiday' => TimeApprovalService::holiday($key),
             ];
         }
         return [
@@ -205,6 +221,7 @@ final readonly class TimeTrackingService
             'to' => $to,
             'timesOptional' => $timesOptional,
             'days' => $days,
+            'carriedIn' => $carriedIn,
             'totals' => $totals + [
                 'expenseTotal' => $this->sum(array_column($expenses, 'amount')),
                 'absences' => self::absenceTotals(array_merge([], ...array_values($absences))),

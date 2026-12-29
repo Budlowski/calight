@@ -30,6 +30,24 @@ Ziel ist die erste stabile Version 1.0.0 als **getrennte, leere Produktivinstall
 | FUNC-011 | teilweise | „Gültig bis“ und „Abgelaufen“ im Angebot und in der Liste; Dashboard-Hinweis „Nachfassen“ noch offen | offen |
 | DATA-008 / SMALL-012 | offen | Analyse in Abschnitt 9; Umsetzung folgt | – |
 
+**Zwischenschritt UI Zeiterfassung (29.12.2026, außerhalb der Befundliste):**
+- Büroansicht (`/time-tracking`) und mobile Ansicht (`/mobile/times`) nutzen jetzt den gemeinsamen Baustein `time-calendar.js` mit gemeinsamen CSS-Regeln.
+- Segmentierte Umschalter: Tag, Woche und Monat zusammen, Auswertung und Freigaben abgesetzt.
+- Tag und Woche als Stundenraster:
+  - 00–24 Uhr erreichbar, Öffnen ab 06:00, Hinweis auf frühere und spätere Buchungen;
+  - Überlappungen nebeneinander, Linie für die aktuelle Uhrzeit;
+  - Bereich „Ohne Uhrzeit“ (keine künstlichen Uhrzeiten).
+- Monat mit kompakten Buchungseinträgen, „+n weitere“ und KW-Spalte.
+- Herkunftsfarben mit Textbezeichnung; ein Kennzeichen je Sachverhalt.
+- Klick auf eine Buchung öffnet die Details mit dem vorhandenen Bearbeitungsdialog. Klick in ein freies Zeitfenster öffnet die Erfassung mit vorbelegter Startzeit.
+- Serverseitig liefert `TimeTrackingService::range()` zusätzlich die Einzelbuchungen je Tag (`entries`, Abbildung wie in der Tagesansicht), Feiertage und `carriedIn`. Das ist ein Abruf je Zeitraum. Berechnungen, Sperren und Freigaberegeln sind unverändert, es gibt keine Migration.
+- Getestet:
+  - JS-Test `tests/js/time-calendar.test.js`;
+  - Sichtprüfung mit simulierten Daten bei 1920, 1440, 1280, 768 und 390 px.
+- Noch offen:
+  - Praxisprüfung auf OMV mit echten Daten;
+  - PHP-Abdeckung der erweiterten `range()`-Antwort.
+
 Der Migrator kennt die Markierung `-- calight:foreign-keys-off`. Damit lassen sich Tabellen nach dem offiziellen SQLite-Verfahren neu aufbauen. Die Fremdschlüsselprüfung ist vor dem Commit Pflicht.
 
 ## 1. Zusammenfassung und Gesamtbewertung

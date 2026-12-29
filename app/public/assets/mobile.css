@@ -210,8 +210,6 @@ button.mobile-list-item:active { background: #f5f9fc; }
 .mobile-page > .mobile-action-row { margin-top: 0; }
 .mobile-action-row > .button { min-height: var(--mobile-touch); flex: 1 1 140px; }
 .mobile-warning-text { color: #8a5a00; font-weight: 600; }
-.mobile-marker-error { color: var(--danger); font-weight: 700; }
-.mobile-marker-warning { color: #b26b00; font-weight: 700; }
 .mobile-lock-mixed { background: var(--status-warning-bg); color: var(--status-warning-fg); }
 
 .mobile-week { padding: var(--space-2) var(--space-5); }
@@ -368,3 +366,13 @@ button.mobile-list-item:active { background: #f5f9fc; }
 
 /* Einsatzort im mobilen Erfassungsformular wie die übrigen Felder. */
 .mobile-app .work-location-switch { min-height: var(--mobile-touch); }
+
+/* Zeitkalender mobil (gemeinsamer Baustein time-calendar.js, Farben aus app.css): Buchungen mit Herkunftsstreifen,
+   Wochentage mit Einzelbuchungen, Monatsfelder mit kleinen Indikatoren statt Text. */
+.mobile-list-item.mobile-booking { border-left: 3px solid var(--tc-bar); border-radius: 0 8px 8px 0; background: linear-gradient(to right, var(--tc-bg), #fff 65%); }
+.mobile-booking .mobile-list-kicker { color: var(--tc-fg); }
+.mobile-today + .tc-strip { margin-top: var(--space-2); }
+.mobile-week-bookings { display: grid; gap: 2px; margin-top: 4px; min-width: 0; }
+.mobile-week-bookings .tc-month-item { font-size: 12px; }
+.mobile-month-cell .tc-indicators { display: flex; margin-top: auto; }
+.mobile-month-cell .tc-marker { margin-top: 1px; }

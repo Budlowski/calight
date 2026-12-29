@@ -8,21 +8,29 @@
     </div>
     <div class="notice" data-message role="status" hidden></div>
     <div class="time-toolbar">
-        <div class="view-switch time-view-switch" role="tablist" aria-label="Ansicht">
-            <button class="button button-light button-small" type="button" role="tab" data-view="day">Tag</button>
-            <button class="button button-light button-small" type="button" role="tab" data-view="week">Woche</button>
-            <button class="button button-light button-small" type="button" role="tab" data-view="month">Monat</button>
-            <button class="button button-light button-small" type="button" role="tab" data-view="report" hidden>Auswertung</button>
-            <button class="button button-light button-small" type="button" role="tab" data-view="approvals" hidden>Freigaben</button>
+        <div class="time-toolbar-views">
+            <div class="segmented time-view-switch" role="group" aria-label="Kalenderansicht">
+                <button type="button" data-view="day" aria-pressed="false">Tag</button>
+                <button type="button" data-view="week" aria-pressed="false">Woche</button>
+                <button type="button" data-view="month" aria-pressed="false">Monat</button>
+            </div>
+            <div class="segmented time-view-switch time-office-switch" role="group" aria-label="Büro" data-office-views hidden>
+                <button type="button" data-view="report" aria-pressed="false">Auswertung</button>
+                <button type="button" data-view="approvals" aria-pressed="false">Freigaben</button>
+            </div>
         </div>
         <div class="time-period">
-            <button class="icon-button" type="button" data-step="-1" title="Zurück" aria-label="Zurück">‹</button>
-            <strong data-period-label aria-live="polite"></strong>
-            <button class="icon-button" type="button" data-step="1" title="Weiter" aria-label="Weiter">›</button>
+            <button class="time-step" type="button" data-step="-1" title="Vorheriger Zeitraum" aria-label="Vorheriger Zeitraum"><span aria-hidden="true">‹</span></button>
+            <button class="time-step" type="button" data-step="1" title="Nächster Zeitraum" aria-label="Nächster Zeitraum"><span aria-hidden="true">›</span></button>
+            <strong class="time-period-label" data-period-label aria-live="polite"></strong>
             <button class="button button-light button-small" type="button" data-today>Heute</button>
         </div>
-        <label class="time-employee" data-employee-field hidden><span class="visually-hidden">Mitarbeiter</span><select data-employee></select></label>
+        <div class="time-toolbar-end">
+            <label class="time-employee" data-employee-field hidden><span class="visually-hidden">Mitarbeiter</span><select data-employee></select></label>
+            <button class="button" type="button" data-add-entry-global data-icon="plus" hidden>Zeit erfassen</button>
+        </div>
     </div>
     <div data-content aria-live="polite"><p class="empty-state">Wird geladen …</p></div>
 </div>
+<script src="/assets/time-calendar.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/time-calendar.js')) ?>" defer></script>
 <script src="/assets/time-tracking.js?v=<?= $escape((string) filemtime(dirname(__DIR__, 2) . '/public/assets/time-tracking.js')) ?>" defer></script>

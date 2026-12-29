@@ -1,7 +1,7 @@
 <?php
 // Persönliche mobile Zeiterfassung. Inhalte, Formulare und Aktionen baut mobile-times.js über die
 // bestehende API auf; der Server prüft Rechte, Sperren und Validierung wie in der Büroansicht.
-$pageScripts = ['mobile-times.js'];
+$pageScripts = ['time-calendar.js', 'mobile-times.js'];
 ?>
 <div class="mobile-page mobile-times" id="mobile-times"
      data-csrf="<?= $escape($csrfToken) ?>"

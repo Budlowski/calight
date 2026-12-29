@@ -181,6 +181,7 @@
   let reference = null;
   let current = null;
   let currentPeriod = null;
+  let rangeData = null;
   const money = (value) => format.money(value);
   const km = (value) => (value === null || value === undefined || value === "" ? "–" : `${format.number(value, 1)} km`);
   const employeeQuery = () => (state.employee ? `&employee=${encodeURIComponent(state.employee)}` : "");
@@ -195,13 +196,12 @@
 
   async function render() {
     writeUrl();
-    root.querySelectorAll("[data-view]").forEach((button) => {
-      const active = button.dataset.view === state.view;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-selected", String(active));
-    });
-    employeeSelect.closest("[data-employee-field]").hidden = !reference.canManage || state.view === "report" || state.view === "approvals";
+    root.querySelectorAll("[data-view]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.view === state.view)));
+    const calendarView = ["day", "week", "month"].includes(state.view);
+    employeeSelect.closest("[data-employee-field]").hidden = !reference.canManage || !calendarView;
     root.querySelector(".time-period").hidden = state.view === "approvals";
+    root.querySelector("[data-add-entry-global]").hidden = !calendarView || Calight.moduleReadOnly || (reference.canManage && !state.employee && !reference.ownEmployeeId);
+    root.classList.toggle("is-calendar", calendarView);
     try {
       if (state.view === "day") await renderDay();
       else if (state.view === "report") await renderReport();
@@ -226,7 +226,7 @@
     const untimed = totals.untimedMinutes || 0;
     const incomplete = Boolean(totals.incompleteMinutes);
     return `<div class="time-summary">
-      <div><span>Arbeitszeit</span><strong>${hours(totals.netMinutes)}</strong></div>
+      <div class="is-primary"><span>Arbeitszeit</span><strong>${hours(totals.netMinutes)}</strong></div>
       <div><span>Davon Reisezeit</span><strong>${hours(totals.travelMinutes)}</strong></div>
       <div class="${incomplete ? "is-incomplete" : ""}"><span>Ohne Uhrzeit${incomplete ? " · unvollständig" : ""}</span><strong>${hours(untimed)}</strong></div>${extra}
     </div>${sourceLine(totals)}`;
@@ -237,18 +237,30 @@
     const parts = Object.entries(reference.sourceKinds).map(([kind, label]) => (totals.bySource[kind] ? `${label} ${hours(totals.bySource[kind])}` : "")).filter(Boolean);
     return parts.length > 1 ? `<p class="time-source-line">${parts.join(" · ")}</p>` : "";
   };
+  /**
+   * Ein Kennzeichen je Sachverhalt, dezent: Sperrfehler (rot) vor Hinweisen (Punkt), Freigabestatus als
+   * kleines Symbol. Hinweise an künftigen Tagen sind regulärer Zustand eines laufenden Zeitraums und
+   * werden im Kalender nicht markiert (Prüfung und Freigaberegeln bleiben unverändert).
+   */
+  const dayMarker = (date, lockStatus, issues) => {
+    const future = date > localToday();
+    const issue = issues?.errors.length
+      ? `<span class="tc-marker is-error" title="${esc(issues.errors.map((item) => item.message).join("\n"))}" aria-label="${issues.errors.length} Sperrfehler">!</span>`
+      : issues?.warnings.length && !future ? `<span class="tc-marker is-warning" title="${esc(issues.warnings.map((item) => item.message).join("\n"))}" aria-label="${issues.warnings.length} ${issues.warnings.length === 1 ? "Hinweis" : "Hinweise"}"></span>` : "";
+    return `${issue}${LOCK_SYMBOLS[lockStatus] ? `<span class="tc-marker tc-lock is-${esc(lockStatus)}" title="${LOCK_LABELS[lockStatus]}" aria-label="${LOCK_LABELS[lockStatus]}">${LOCK_SYMBOLS[lockStatus]}</span>` : ""}`;
+  };
   const calendarCell = (day, { outside = false, showWeek = false, issues = null } = {}) => {
     const today = day.date === localToday();
-    const week = showWeek ? `<span class="time-cal-week">KW ${isoWeek(day.date).week}</span>` : "";
     const selected = day.date === state.date;
+    const weekend = CalightTimeCalendar.isWeekend(day.date);
     const untimed = day.untimedMinutes ? `, davon ${hours(day.untimedMinutes)} ohne Uhrzeit` : "";
-    return `<button type="button" class="time-cal-day${issues?.errors.length ? " has-error" : issues?.warnings.length ? " has-warning" : ""}${day.absences?.length ? " has-absence" : ""}${today ? " is-today" : ""}${selected ? " is-selected" : ""}${outside ? " is-outside" : ""}${day.netMinutes ? " has-time" : ""}" data-open-day="${day.date}"
-        ${selected ? 'aria-current="date" ' : ""}aria-label="${weekday(day.date)} ${format.date(day.date)}: ${day.netMinutes ? hours(day.netMinutes) + untimed : "keine Einträge"}${day.lockStatus && day.lockStatus !== "open" ? `, ${LOCK_LABELS[day.lockStatus]}` : ""}${(day.absences || []).map((absence) => `, ${absence.label}`).join("")}${issues?.errors.length ? ", Sperrfehler" : issues?.warnings.length ? ", Hinweise" : ""}">
-        <span class="time-cal-head"><span class="time-cal-weekday">${weekday(day.date)}</span><span class="time-cal-date">${Number(day.date.slice(8, 10))}.${showWeek || state.view === "week" ? `${Number(day.date.slice(5, 7))}.` : ""}</span>${week}</span>
-        <strong class="time-cal-hours">${day.netMinutes ? hours(day.netMinutes).replace(" h", "") : "–"}</strong>
-        <small class="time-cal-travel">${travelShort(day.travelMinutes)}</small>${absenceShort(day.absences)}
-        <span class="time-cal-flags" aria-hidden="true">${issueFlag(issues)}${lockFlag(day.lockStatus)}${day.untimedMinutes ? `<span class="time-cal-flag${day.incompleteMinutes ? " is-incomplete" : ""}" title="${hours(day.untimedMinutes)} ohne Uhrzeit">◷</span>` : ""}${day.privateKm || day.expenseTotal || (day.mealAllowance && Number(day.mealAllowance) > 0) ? '<span class="time-cal-flag" title="Reisekosten oder Auslagen erfasst">•</span>' : ""}</span>
-      </button>`;
+    return `<div class="time-cal-day${today ? " is-today" : ""}${selected ? " is-selected" : ""}${outside ? " is-outside" : ""}${weekend ? " is-weekend" : ""}${day.holiday ? " is-holiday" : ""}${day.netMinutes ? " has-time" : ""}" data-open-day="${day.date}" role="button" tabindex="0"
+        ${today ? 'aria-current="date" ' : ""}aria-label="${weekday(day.date)} ${format.date(day.date)}: ${day.netMinutes ? hours(day.netMinutes) + untimed : "keine Einträge"}${day.lockStatus && day.lockStatus !== "open" ? `, ${LOCK_LABELS[day.lockStatus]}` : ""}${(day.absences || []).map((absence) => `, ${absence.label}`).join("")}${day.holiday ? `, ${day.holiday}` : ""}${issues?.errors.length ? ", Sperrfehler" : ""} – Tag öffnen">
+        <span class="time-cal-head"><span class="time-cal-date">${Number(day.date.slice(8, 10))}</span>${showWeek ? `<span class="time-cal-week">KW ${isoWeek(day.date).week}</span>` : ""}<span class="time-cal-flags">${dayMarker(day.date, day.lockStatus, issues)}</span><strong class="time-cal-hours">${day.netMinutes ? hours(day.netMinutes) : ""}</strong></span>
+        ${day.holiday ? `<small class="time-cal-holiday" title="${esc(day.holiday)}">${esc(day.holiday)}</small>` : ""}
+        <span class="time-cal-items">${CalightTimeCalendar.monthItems(day, 3)}</span>
+        ${CalightTimeCalendar.indicators(day)}
+      </div>`;
   };
 
   async function renderRange() {
@@ -271,14 +283,22 @@
     const byDate = Object.fromEntries(data.days.map((day) => [day.date, day]));
     const inMonth = (date) => date >= monthFrom && date <= monthTo;
     const totals = week ? data.totals : monthData.totals;
-    const head = '<div class="time-cal-weekdays" aria-hidden="true">' + ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((name) => `<span>${name}</span>`).join("") + "</div>";
+    const holidays = Object.fromEntries((period.days || []).filter((day) => day.holiday).map((day) => [day.date, day.holiday]));
+    const withHoliday = (day) => ({ ...day, holiday: day.holiday ?? holidays[day.date] ?? null });
+    const now = new Date();
     const body = week
-      ? `<div class="time-cal-row">${data.days.map((day) => calendarCell(day, { issues: issues[day.date] })).join("")}</div>`
-      : grid.map((days) => `<div class="time-cal-row">${days.map((date, index) => calendarCell(byDate[date] || { date, netMinutes: 0, travelMinutes: 0 }, { outside: !inMonth(date), showWeek: index === 0, issues: issues[date] })).join("")}</div>`).join("");
-    content.innerHTML = `${summaryTiles(totals, week ? "" : `<div><span>Privat-Pkw</span><strong>${km(totals.privateKm)}</strong></div>${totals.mealAllowance !== null && totals.mealAllowance !== undefined ? `<div><span>Verpflegung</span><strong>${money(totals.mealAllowance)}</strong></div>` : ""}<div><span>Auslagen</span><strong>${money(totals.expenseTotal)}</strong></div>`)}
-      ${absenceSummary(totals.absences) ? `<p class="time-source-line">Abwesenheiten: ${esc(absenceSummary(totals.absences))}</p>` : ""}
-      <div class="time-calendar ${week ? "is-week" : "is-month"}" role="group" aria-label="${week ? "Wochenkalender" : "Monatskalender"}">${head}${body}</div>
-      ${periodPanel(period)}`;
+      ? CalightTimeCalendar.grid(data.days.map((day) => ({ ...withHoliday(day), marker: dayMarker(day.date, day.lockStatus, issues[day.date]) })), { today: localToday(), nowMinutes: now.getHours() * 60 + now.getMinutes(), carriedIn: data.carriedIn || [] })
+      : `<div class="time-calendar is-month" role="group" aria-label="Monatskalender"><div class="time-cal-weekdays" aria-hidden="true"><span>KW</span>${["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((name) => `<span>${name}</span>`).join("")}</div>
+          ${grid.map((days) => `<div class="time-cal-row"><span class="time-cal-kw" aria-hidden="true">${isoWeek(days[0]).week}</span>${days.map((date) => calendarCell(withHoliday(byDate[date] || { date, netMinutes: 0, travelMinutes: 0, entries: [], absences: [] }), { outside: !inMonth(date), issues: issues[date] })).join("")}</div>`).join("")}</div>`;
+    content.innerHTML = `<div class="time-range-layout">
+      <div class="time-range-main card">${body}${CalightTimeCalendar.legend()}</div>
+      <aside class="time-range-side">
+        ${summaryTiles(totals, week ? "" : `<div><span>Privat-Pkw</span><strong>${km(totals.privateKm)}</strong></div>${totals.mealAllowance !== null && totals.mealAllowance !== undefined ? `<div><span>Verpflegung</span><strong>${money(totals.mealAllowance)}</strong></div>` : ""}<div><span>Auslagen</span><strong>${money(totals.expenseTotal)}</strong></div>`)}
+        ${absenceSummary(totals.absences) ? `<p class="time-source-line">Abwesenheiten: ${esc(absenceSummary(totals.absences))}</p>` : ""}
+      ${periodPanel(period)}
+      </aside></div>`;
+    rangeData = data;
+    CalightTimeCalendar.applyLayout(content);
   }
 
   /**
@@ -420,15 +440,31 @@
     const editable = day.canEdit && !Calight.moduleReadOnly;
     const travel = day.travel;
     const travelText = travel ? travelSummary(travel, reference.travelCategories) : "";
-    content.innerHTML = `
+    const strip = (text) => text.replace(/^\d{2}\.\d{2}\.\d{4}: /, "");
+    const now = new Date();
+    const holiday = (dayPeriod?.days || []).find((item) => item.date === state.date)?.holiday || null;
+    const calendar = CalightTimeCalendar.grid([{ date: state.date, entries: day.entries, absences: day.absences, holiday }], {
+      today: localToday(), nowMinutes: now.getHours() * 60 + now.getMinutes(), showHeader: false,
+      carriedIn: day.carriedOver.map((block) => ({ id: "", hasTimes: true, endsNextDay: true, start: block.start, end: block.end, netMinutes: block.netMinutes, travelMinutes: block.travelMinutes, breakMinutes: 0, sourceKind: block.sourceKind, sourceLabel: block.sourceLabel })),
+    });
+    // Hinweise gebündelt: Sperrfehler klar sichtbar, Hinweise eingeklappt (eine Zeile je Sachverhalt).
+    const notes = `${dayIssues.errors.length ? `<ul class="time-issues is-error" role="note">${dayIssues.errors.map((item) => `<li>${esc(strip(item.message))}</li>`).join("")}</ul>` : ""}
+      ${dayIssues.warnings.length && state.date <= localToday() ? `<details class="time-issues-details"><summary>${dayIssues.warnings.length} ${dayIssues.warnings.length === 1 ? "Hinweis" : "Hinweise"}</summary><ul class="time-issues is-warning">${[...new Set(dayIssues.warnings.map((item) => strip(item.message)))].map((text) => `<li>${esc(text)}</li>`).join("")}</ul></details>` : ""}`;
+    content.innerHTML = `<div class="time-day-layout">
+      <div class="time-range-main card">
+        ${holiday ? `<p class="time-day-holiday">${esc(holiday)}</p>` : ""}
+        ${calendar}
+        ${day.carriedOver.map((block) => `<p class="time-carried">Fortsetzung vom Vortag (${esc(block.sourceLabel)}) ${esc(block.start)}–${esc(block.end)}: anteilig ${hours(block.netMinutes)}${block.travelMinutes ? `, davon ${hours(block.travelMinutes)} Reise` : ""} (in den Summen enthalten)</p>`).join("")}
+        ${CalightTimeCalendar.legend()}
+      </div>
+      <aside class="time-range-side">
       ${day.lockStatus && day.lockStatus !== "open" ? `<p class="time-lock-note">${lockBadge(day.lockStatus)} ${day.lockStatus === "reopened" ? "Nach der Korrektur bitte erneut einreichen." : "Bearbeitung gesperrt."}</p>` : ""}
       ${summaryTiles(day.totals)}
-      ${dayIssues.errors.map((item) => `<p class="time-hint is-error" role="note"><span aria-hidden="true">✕</span> ${esc(item.message.replace(/^\d{2}\.\d{2}\.\d{4}: /, ""))}</p>`).join("")}
-      ${dayIssues.warnings.map((item) => item.message.replace(/^\d{2}\.\d{2}\.\d{4}: /, "")).map((warning) => `<p class="time-hint" role="note"><span aria-hidden="true">⚠</span> ${esc(warning)}</p>`).join("")}
+      ${notes}
       ${!day.employee.active ? '<p class="notice notice-warning">Dieser Mitarbeiter ist archiviert.</p>' : ""}
       <section class="card form-stack">
         <div class="step-section-heading">
-          <div><h2>Arbeitszeiten</h2>${reference.canManage && state.employee ? `<small>${esc(day.employee.name)}</small>` : ""}</div>
+          <div><h2>Buchungen</h2>${reference.canManage && state.employee ? `<small>${esc(day.employee.name)}</small>` : ""}</div>
           <div class="step-section-actions">${editable ? '<button class="button" type="button" data-add-entry data-icon="plus">Erfassen</button>' : ""}</div>
         </div>
         ${day.absences.length ? `<ul class="time-blocks">${day.absences.map((absence) => `<li class="time-block is-absence is-${esc(absence.type)}">
@@ -438,7 +474,6 @@
             <span class="time-block-actions">${absence.canEdit && !Calight.moduleReadOnly ? `<button class="icon-button" type="button" data-edit-absence="${esc(absence.id)}" data-icon="square-pen" title="Abwesenheit bearbeiten" aria-label="Abwesenheit bearbeiten"></button><button class="icon-button icon-button-danger" type="button" data-delete-absence="${esc(absence.id)}" data-icon="trash" title="Abwesenheit entfernen" aria-label="Abwesenheit entfernen"></button>` : ""}</span>
           </li>`).join("")}</ul>` : ""}
         ${day.entries.length ? `<ul class="time-blocks">${day.entries.map(entryRow).join("")}</ul>` : day.absences.length ? "" : '<p class="empty-state">Für diesen Tag sind noch keine Arbeitszeiten oder Abwesenheiten erfasst.</p>'}
-        ${day.carriedOver.map((block) => `<p class="time-carried">Fortsetzung vom Vortag (${esc(block.sourceLabel)}) ${esc(block.start)}–${esc(block.end)}: anteilig ${hours(block.netMinutes)}${block.travelMinutes ? `, davon ${hours(block.travelMinutes)} Reise` : ""} (in den Summen enthalten)</p>`).join("")}
       </section>
       <section class="card form-stack">
         <div class="step-section-heading">
@@ -449,7 +484,9 @@
         ${day.trips.length ? `<ul class="time-expenses">${day.trips.map((trip) => `<li><span>${esc(tripLabel(trip))}</span><strong>${km(trip.kilometers)}</strong></li>`).join("")}</ul><p class="time-expense-total">Privat-Pkw gesamt: <strong>${km(travel.privateKm)}</strong> <small class="muted">rechnerisch ${money(travel.kmAmount)}</small></p>` : ""}
         ${day.travelWarnings.map((warning) => `<p class="time-hint" role="note"><span aria-hidden="true">⚠</span> ${esc(warning)}</p>`).join("")}
         ${day.expenses.length ? `<ul class="time-expenses">${day.expenses.map((expense) => `<li><span>${esc(expense.purpose)}${expense.orderNumber || expense.costCenterNumber ? ` <small class="muted">· ${esc(expense.orderNumber || expense.costCenterNumber)}</small>` : ""}${expense.hasReceipt ? ` <a href="/api/time-tracking/expenses/${encodeURIComponent(expense.id)}/receipt" target="_blank" rel="noopener" data-icon="file-down">Beleg</a>` : ""}</span><strong>${money(expense.amount)}</strong></li>`).join("")}</ul><p class="time-expense-total">Auslagen gesamt: <strong>${money(day.expenseTotal)}</strong></p>` : ""}
-      </section>`;
+      </section>
+      </aside></div>`;
+    CalightTimeCalendar.applyLayout(content);
   }
 
   // ---------------------------------------------------------------------------
@@ -601,7 +638,7 @@
             : { kind: "absence" };
           if (!form.reportValidity()) return false;
           if (await run(save)) {
-            await renderDay();
+            await render();
             setTimeout(() => entryDialog(null, next), 0);
           }
           return false;
@@ -609,7 +646,7 @@
       }],
       submit: async () => {
         await save();
-        await renderDay();
+        await render();
       },
     });
   }
@@ -853,7 +890,86 @@
   // ---------------------------------------------------------------------------
   // Bedienung
   // ---------------------------------------------------------------------------
+  /** Tagesdaten für Dialoge laden (Woche/Monat), ohne die Ansicht zu wechseln. */
+  async function loadDay(date) {
+    state.date = date;
+    writeUrl();
+    current = await api(`/api/time-tracking/day?date=${date}${employeeQuery()}`);
+    return current;
+  }
+
+  /**
+   * Details einer Buchung aus dem Kalender: alle Angaben, Bearbeiten im vorhandenen Dialog (Rechte und
+   * Sperren vom Server), Verweis auf Rapport bzw. Tagesbericht, Löschen nur bei manuellen Buchungen.
+   */
+  async function entryDetails(id, date) {
+    try {
+      const day = state.view === "day" ? current : await loadDay(date);
+      const entry = day.entries.find((item) => item.id === id);
+      if (!entry) return;
+      const editable = entry.canEditTimes && !Calight.moduleReadOnly;
+      const content = document.createElement("div");
+      content.className = "time-entry-details";
+      const rows = [
+        ["Zeit", entry.hasTimes ? `${entry.start}–${entry.end}${entry.endsNextDay ? " (+1 Tag)" : ""}` : "Ohne Uhrzeit"],
+        ["Nettoarbeitszeit", hours(entry.netMinutes)],
+        ["Pause", entry.breakMinutes ? `${entry.breakMinutes} min` : ""],
+        ["Enthaltene Reisezeit", entry.travelMinutes ? hours(entry.travelMinutes) : ""],
+        ["Kunde", entry.customerName || ""],
+        ["Auftrag / Kostenstelle", CalightTimeCalendar.entryContext(entry) || "Ohne Zuordnung"],
+        ["Tätigkeit", CalightTimeCalendar.entryActivity(entry)],
+        ["Einsatz", [entry.assignmentLabel, entry.workLocation].filter(Boolean).join(" · ")],
+        ["Herkunft", `${entry.sourceLabel}${entry.reportDraft ? " (Entwurf)" : ""}`],
+      ].filter(([, value]) => value);
+      content.innerHTML = `<dl class="time-detail-list">${rows.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>
+        ${entry.reportUrl ? `<p><a href="${esc(entry.reportUrl)}" data-icon="file-text">${esc(entry.reportLabel)} öffnen</a></p>` : ""}
+        ${!editable ? `<p class="muted">${day.lockStatus && day.lockStatus !== "open" ? `${LOCK_LABELS[day.lockStatus]} – nur lesbar.` : "Nur lesbar."}</p>` : entry.durationFixed ? `<p class="muted">Die Dauer stammt aus dem ${esc(entry.sourceLabel)}; hier lassen sich nur Uhrzeiten, Pause und Reisezeit ergänzen.</p>` : ""}`;
+      const actions = [{ label: "Schließen", value: null }];
+      if (entry.canDelete && !Calight.moduleReadOnly) actions.unshift({ label: "Löschen", value: "delete", danger: true });
+      actions.push({ label: "Tag öffnen", value: "day" });
+      if (editable) actions.push({ label: entry.durationFixed ? (entry.hasTimes ? "Uhrzeiten bearbeiten" : "Uhrzeiten ergänzen") : "Bearbeiten", value: "edit", primary: true });
+      const choice = await CalightModal.open({ title: CalightTimeCalendar.entryTitle(entry), content, actions });
+      if (choice === "edit") entryDialog(entry);
+      else if (choice === "day") { state.view = "day"; render(); }
+      else if (choice === "delete") deleteEntry(entry);
+    } catch (exception) {
+      notify(message, exception.message);
+    }
+  }
+
+  async function deleteEntry(entry) {
+    if (!(await CalightModal.confirm({ title: "Zeitblock löschen", content: `${entry.hasTimes ? `${entry.start}–${entry.end}` : hours(entry.netMinutes)} (${entry.activityLabel}) wird gelöscht.`, confirmLabel: "Löschen", danger: true }))) return;
+    try {
+      current = await api(`/api/time-tracking/entries/${encodeURIComponent(entry.id)}`, { method: "DELETE", body: { version: entry.version } });
+      await render();
+    } catch (exception) {
+      notify(message, exception.message);
+    }
+  }
+
+  /** Neue Buchung mit vorbelegtem Datum (und Startzeit bei Klick ins Raster); nur bei Schreibrecht. */
+  async function newEntryAt(date, start = null) {
+    try {
+      const day = state.view === "day" && current?.date === date ? current : await loadDay(date);
+      if (!day.canEdit || Calight.moduleReadOnly) {
+        notify(message, day.lockStatus && day.lockStatus !== "open" ? `Der Tag ist ${LOCK_LABELS[day.lockStatus].toLowerCase()} und kann nicht bearbeitet werden.` : "Für diesen Tag besteht keine Bearbeitungsberechtigung.");
+        return;
+      }
+      entryDialog(null, start ? { start } : {});
+    } catch (exception) {
+      notify(message, exception.message);
+    }
+  }
+
   root.addEventListener("click", async (event) => {
+    const block = event.target.closest("[data-tc-entry]");
+    if (block) {
+      if (block.dataset.tcEntry) entryDetails(block.dataset.tcEntry, block.dataset.tcDate);
+      return;
+    }
+    if (event.target.closest("[data-add-entry-global]")) return newEntryAt(state.date);
+    const slot = CalightTimeCalendar.slotFromClick(event);
+    if (slot) return newEntryAt(slot.date, slot.start);
     const view = event.target.closest("[data-view]");
     if (view) {
       state.view = view.dataset.view;
@@ -908,23 +1024,17 @@
     const edit = event.target.closest("[data-edit-entry]");
     if (edit) return entryDialog(current.entries.find((entry) => entry.id === edit.dataset.editEntry));
     const remove = event.target.closest("[data-delete-entry]");
-    if (remove) {
-      const entry = current.entries.find((item) => item.id === remove.dataset.deleteEntry);
-      if (!(await CalightModal.confirm({ title: "Zeitblock löschen", content: `${entry.hasTimes ? `${entry.start}–${entry.end}` : hours(entry.netMinutes)} (${entry.activityLabel}) wird gelöscht.`, confirmLabel: "Löschen", danger: true }))) return;
-      try {
-        current = await api(`/api/time-tracking/entries/${encodeURIComponent(entry.id)}`, { method: "DELETE", body: { version: entry.version } });
-        await renderDay();
-      } catch (exception) {
-        notify(message, exception.message);
-      }
-    }
+    if (remove) deleteEntry(current.entries.find((item) => item.id === remove.dataset.deleteEntry));
   });
   root.addEventListener("keydown", (event) => {
     const row = event.target.closest?.("[data-open-day]");
+    if (row && row.tagName === "BUTTON") return;
     if (!row || event.target !== row || !["Enter", " "].includes(event.key)) return;
     event.preventDefault();
     row.click();
   });
+  let resizeTimer = 0;
+  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => CalightTimeCalendar.applyLayout(content), 150); });
   employeeSelect.addEventListener("change", () => {
     state.employee = employeeSelect.value;
     render();
@@ -938,8 +1048,7 @@
           + reference.employees.map((item) => `<option value="${esc(item.id)}">${esc(item.name)}${item.active ? "" : " (archiviert)"}</option>`).join("");
         if (!state.employee) state.employee = reference.ownEmployeeId ? "" : (reference.employees.find((item) => item.active)?.id || "");
         employeeSelect.value = state.employee || reference.ownEmployeeId || "";
-        root.querySelector('[data-view="report"]').hidden = false;
-        root.querySelector('[data-view="approvals"]').hidden = false;
+        root.querySelector("[data-office-views]").hidden = false;
       }
       return render();
     })
