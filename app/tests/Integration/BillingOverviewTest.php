@@ -175,6 +175,8 @@ final class BillingOverviewTest extends TestCase
 
             $this->evaluatedReport($regieEnv, '2026-12-15', [['Arbeitszeit Monteur', '8', 'h', '60.00']]);
             $this->assertSame(['480.00', 'reports', '480.00'], [$figures()['forecast'], $figures()['forecastBasis'], $figures()['billable']]);
+            $this->assertSame([0, 1], [$figures()['counts']['measurements'], $figures()['counts']['reports']], 'Detail: Anzahl abrechenbarer Aufmaße/Rapporte.');
+            $this->assertSame(1, BillingOverviewService::totals([$figures()])['counts']['provisional'], 'Kennzahl: davon vorläufig.');
             $env['billing']->record(['orderId' => $regie, 'kind' => 'progress', 'externalNumber' => 'AB-OV-R', 'externalDate' => '2026-12-16',
                 'externalNetTotal' => '200.00', 'confirm' => true], null, $env['office']);
             $this->assertSame(['480.00', '200.00'], [$figures()['forecast'], $figures()['invoiced']], 'Abschlag erhöht die Prognose nicht.');

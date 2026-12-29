@@ -104,6 +104,12 @@ final class InvoiceTest extends TestCase
             $number = (string) $booked['externalNumber'];
             $this->assertSame([$form['numberPreview'], 'booked', '700.00', '833.00'], [$number, $booked['status'], $booked['externalNetTotal'], $booked['externalGrossTotal']]);
             $this->assertSame(['133.00', 'standard', 'invoice'], [$booked['ownInvoice']['taxTotal'], $booked['ownInvoice']['taxMode'], $booked['ownInvoice']['documentKind']]);
+            // Regression 5.8.1.1/5.8.1.2: das Listenkennzeichen isOwnInvoice überschreibt nicht das Detailobjekt ownInvoice.
+            $listed = array_values(array_filter($env['billing']->page(['status' => 'all'], $env['office'])['items'], static fn (array $item): bool => $item['id'] === $prepared['id']));
+            $this->assertSame([1, true, true], [count($listed), $listed[0]['isOwnInvoice'], $listed[0]['hasFile']], 'Liste: eigene Rechnung mit PDF.');
+            $detail = $env['billing']->detail($prepared['id'], $env['office']);
+            $this->assertTrue(is_array($detail['ownInvoice']) && str_ends_with((string) $detail['ownInvoice']['pdfUrl'], '/invoice-pdf'), 'Detail: ownInvoice bleibt Objekt mit PDF.');
+            $this->assertSame(['133.00', 'standard'], [$detail['ownInvoice']['taxTotal'], $detail['ownInvoice']['taxMode']]);
             $this->assertSame([false, false, false], [$booked['permissions']['correct'], $booked['permissions']['upload'], $booked['permissions']['issueInvoice']]);
             // Doppelklick bzw. paralleles Fenster: dieselbe Rechnung, keine zweite Nummer und kein zweites PDF.
             $again = $env['invoices']->issue($prepared['id'], self::INPUT + ['confirmIssue' => true], $env['office']);
