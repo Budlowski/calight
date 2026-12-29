@@ -451,11 +451,11 @@ final class ContactPickerTest extends TestCase
     private function withApplication(callable $test): void
     {
         $tmp = sys_get_temp_dir() . '/calight-contact-picker-' . bin2hex(random_bytes(6));
-        foreach (['database', 'offers', 'documents', 'templates', 'backups'] as $directory) {
+        foreach (['database', 'offers', 'documents', 'backups'] as $directory) {
             mkdir($tmp . '/' . $directory, 0770, true);
         }
         try {
-            $config = new Config($tmp . '/database/app.sqlite', $tmp . '/offers', $tmp . '/documents', $tmp . '/templates', 'calight_test', false, 'Europe/Berlin', '', $tmp . '/backups');
+            $config = new Config($tmp . '/database/app.sqlite', $tmp . '/offers', $tmp . '/documents', 'calight_test', false, 'Europe/Berlin', '', $tmp . '/backups');
             $pdo = ConnectionFactory::create($config->databasePath);
             (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate();
             foreach (['technician', 'office'] as $role) {

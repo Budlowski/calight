@@ -21,7 +21,6 @@ Calight trennt strikt zwischen **Quellcode**, **interner Anwendungsdaten** und (
 │   ├── purchase-orders/<bestellung>/<datei>.<ext>  Bestell-PDFs je Fassung, Belege des Lieferanten
 │   ├── attachments/<JJJJ>/<MM>/<uuid>.<ext>        allgemeine Anhänge zu Kunde/Projekt/Angebot/Auftrag (Phase 3.4.2)
 │   └── expenses/<mitarbeiter>/<uuid>.<ext>         Belege zu Auslagen der Zeiterfassung (Phase 3.4.3)
-├── templates/                   benutzerdefinierte Vorlagen   APP_TEMPLATES_PATH (derzeit ungenutzt)
 └── backups/                     Sicherungen                   APP_BACKUPS_PATH
     ├── full/                    Gesamtsicherungen von `backup:create` (siehe docs/backup.md)
     ├── calight-purge-…/         Sicherungen der Datenbereinigung (siehe docs/system-purge.md)
@@ -30,7 +29,9 @@ Calight trennt strikt zwischen **Quellcode**, **interner Anwendungsdaten** und (
 
 Weitere Unterordner von `documents/` (z. B. `measurements/`, `reports/`, `orders/`, `delivery-notes/`) entstehen erst, wenn die jeweilige Funktion Dateien speichert.
 
-Die Pfade werden ausschließlich über die Umgebungsvariablen `APP_DATABASE_PATH`, `APP_OFFERS_PATH`, `APP_DOCUMENTS_PATH`, `APP_TEMPLATES_PATH` und `APP_BACKUPS_PATH` festgelegt (`app/config/app.php`, Standardwerte wie oben). Im Docker-Betrieb genügt es, **ein** persistentes Verzeichnis nach `/var/www/data` einzubinden; die Variablen müssen dann nicht geändert werden.
+Die Pfade werden ausschließlich über die Umgebungsvariablen `APP_DATABASE_PATH`, `APP_OFFERS_PATH`, `APP_DOCUMENTS_PATH` und `APP_BACKUPS_PATH` festgelegt (`app/config/app.php`, Standardwerte wie oben). Im Docker-Betrieb genügt es, **ein** persistentes Verzeichnis nach `/var/www/data` einzubinden; die Variablen müssen dann nicht geändert werden. Die Produktion bindet genau drei Verzeichnisse ein (Daten, Sicherungen, Schlüssel), siehe `docs/production.md`.
+
+Der frühere Pfad `APP_TEMPLATES_PATH` (`templates/`) wurde nie genutzt und ist entfallen. Ein vorhandenes leeres `templates/`-Verzeichnis auf dem Host stört nicht und kann von Hand entfernt werden; Calight liest und schreibt dort nichts.
 
 ## Regeln
 
@@ -74,11 +75,10 @@ Beispiel mit einem neuen Datenverzeichnis `/srv/calight-data` (Pfad frei wählba
 3. **Sicherung** der bisherigen Host-Verzeichnisse anlegen (z. B. `tar czf calight-backup-$(date +%F).tar.gz <alte Verzeichnisse>`).
 4. **Zielstruktur anlegen** und Daten **kopieren** (nicht verschieben):
    ```bash
-   mkdir -p /srv/calight-data/{database,offers,documents,templates}
+   mkdir -p /srv/calight-data/{database,offers,documents}
    cp -a <alt>/database/.  /srv/calight-data/database/     # inkl. app.sqlite, ggf. -wal/-shm
    cp -a <alt>/offers/.    /srv/calight-data/offers/
    cp -a <alte Dokumentenablage>/daily-reports /srv/calight-data/documents/   # z. B. ./docs/daily-reports
-   cp -a <alt>/templates/. /srv/calight-data/templates/
    chown -R 33:33 /srv/calight-data      # www-data im Container
    ```
 5. **Compose-Konfiguration** auf einen einzigen Mount umstellen und die `APP_*_PATH`-Standardwerte verwenden:
@@ -91,7 +91,7 @@ Beispiel mit einem neuen Datenverzeichnis `/srv/calight-data` (Pfad frei wählba
 
 ## Sicherungsverzeichnis persistent einbinden
 
-`APP_BACKUPS_PATH` (Standard `/var/www/data/backups`) muss persistent sein, sonst gehen Sicherungen der Datenbereinigung und von `contacts:backup` beim Neuerstellen des Containers verloren. Mit dem Standard aus `compose.yml` (ein Volume für ganz `/var/www/data`) ist das gegeben. Wer – wie bei Einzel-Mounts für `database`, `documents`, `offers`, `templates` – Unterverzeichnisse einzeln einbindet, ergänzt einen weiteren Mount, z. B.:
+`APP_BACKUPS_PATH` (Standard `/var/www/data/backups`) muss persistent sein, sonst gehen Sicherungen der Datenbereinigung und von `contacts:backup` beim Neuerstellen des Containers verloren. Mit dem Standard aus `compose.yml` (ein Volume für ganz `/var/www/data`) ist das gegeben. Wer – wie bei Einzel-Mounts für `database`, `documents`, `offers` – Unterverzeichnisse einzeln einbindet, ergänzt einen weiteren Mount, z. B.:
 
 ```yaml
     volumes:

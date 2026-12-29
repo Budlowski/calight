@@ -1,0 +1,31 @@
+# Calight – Produktion (Vorlage, siehe docs/production.md).
+# Auf OMV kopieren nach:  <DOCKER>/COMPOSE/Calight/compose.yml  (daneben die .env aus prod.env.example)
+# Persistente Daten liegen getrennt unter <DOCKER>/APPDATA/Calight (Pfad über CALIGHT_APPDATA in .env).
+#
+# Grundsätze:
+# - Der Programmcode steckt vollständig im versionierten, lokal gebauten Image (deploy/build.sh).
+#   Kein build:, kein Bind-Mount des Quellcodes.
+# - Genau drei Einbindungen: Daten, Sicherungen, Schlüssel (nur lesend).
+services:
+  calight:
+    image: ${CALIGHT_IMAGE:?CALIGHT_IMAGE in .env setzen, z. B. calight:1.0.0}
+    pull_policy: never              # ausschließlich lokal gebaute Images
+    container_name: calight
+    restart: unless-stopped
+    ports:
+      # Erreichbar im LAN und über WireGuard (Host-Schnittstellen). Keine Portfreigabe am Router.
+      # Später mit Caddy: diese Zeile entfernen oder auf "127.0.0.1:85:80" beschränken, siehe docs/production.md.
+      - "${CALIGHT_PORT:-85}:80"
+    environment:
+      APP_SESSION_NAME: calight_prod
+      APP_SECURE_COOKIES: "${APP_SECURE_COOKIES:-0}"   # mit HTTPS über Caddy: 1
+      APP_TIMEZONE: "${APP_TIMEZONE:-Europe/Berlin}"
+      APP_MOBILE_HOST: "${APP_MOBILE_HOST:-}"
+      APP_SECRET_KEY_FILE: /run/secrets/calight/calight.key
+      APP_BACKUP_KEEP: "${APP_BACKUP_KEEP:-14}"
+      # Nur hinter Caddy: dessen Netz, damit X-Forwarded-For ausgewertet wird.
+      # APP_TRUSTED_PROXIES: 172.18.0.0/16
+    volumes:
+      - ${CALIGHT_APPDATA:?CALIGHT_APPDATA in .env setzen}/data:/var/www/data
+      - ${CALIGHT_APPDATA}/backups:/var/www/data/backups
+      - ${CALIGHT_APPDATA}/secrets:/run/secrets/calight:ro

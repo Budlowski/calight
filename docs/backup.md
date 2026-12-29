@@ -15,7 +15,6 @@ C="docker exec -u www-data -w /var/www/app kalkulationssoftware"
 | SQLite-Datenbank: alle Geschäftsdaten, Einstellungen inkl. Firmenlogo und PDF-Vorlagenwahl, Nummernkreise und vergebene Nummern, Benutzer, Rechte, Module, Protokolle, verschlüsselte CardDAV-Zugangsdaten, Fingerabdruck des Schlüssels | `APP_DATABASE_PATH` | `database.sqlite` (konsistente Kopie über `VACUUM INTO`) |
 | Archivierte Originale (Angebots-, Rapport-, Aufmaß-, Rechnungs-PDFs, Stundennachweise, Tagesberichte), Anhänge, Fotos, Belege, Kontaktfotos | `APP_DOCUMENTS_PATH` | `documents/` |
 | Angebotsentwürfe, Snapshots, Angebots-PDFs | `APP_OFFERS_PATH` | `offers/` |
-| Benutzerdefinierte Vorlagen (derzeit ungenutzt, vorsorglich) | `APP_TEMPLATES_PATH` | `templates/` |
 | Prüfdaten | – | `manifest.json` |
 
 **Nicht** enthalten (bewusst, getrennt sichern):
@@ -34,8 +33,7 @@ C="docker exec -u www-data -w /var/www/app kalkulationssoftware"
     ├── manifest.json
     ├── database.sqlite
     ├── documents/…
-    ├── offers/…
-    └── templates/…
+    └── offers/…
 ```
 
 `manifest.json` enthält:
@@ -201,8 +199,14 @@ sudo mkdir -p /srv/calight-restore-probe/data /srv/calight-restore-probe/restore
 docker cp kalkulationssoftware:/var/www/data/backups/full/$NAME /srv/calight-restore-probe/restore/
 sudo chown -R 33:33 /srv/calight-restore-probe && sudo chmod -R go-rwx /srv/calight-restore-probe
 
-# 3. Dritte Instanz aus demselben Image, nur auf localhost, eigener Sitzungsname
-IMAGE=$(docker inspect kalkulationssoftware --format '{{.Config.Image}}')
+# 3. Dritte Instanz, nur auf localhost, eigener Sitzungsname.
+#    Image: in Produktion das laufende Produktions-Image (z. B. calight:1.0.0; alternativ
+#    deploy/compose.restore-probe.yml). Für die Entwicklungsinstanz NICHT deren Image verwenden:
+#    sie bindet den Quellcode live ein, ihr Image enthält einen älteren Programmstand.
+#    Stattdessen ein Probe-Image aus dem aktuellen Stand bauen (ändert keine Instanz):
+cd /srv/dev-disk-by-uuid-ae80280b-9d9b-462e-8530-78a566de4a65/DOCKER/APPDATA/Kalkulationssoftware
+docker build -t calight:restore-probe .
+IMAGE=calight:restore-probe
 docker run -d --name calight-restore-probe -p 127.0.0.1:8095:80 \
   -e APP_SESSION_NAME=calight_restore_probe \
   -v /srv/calight-restore-probe/data:/var/www/data \
@@ -225,8 +229,9 @@ $P php bin/console storage:check
 # 6. Gegenprobe: Zweite Wiederherstellung in dieselbe Probeinstanz muss abgelehnt werden (Exitcode 5)
 $P php bin/console backup:restore /restore/$NAME;  echo "Exitcode: $?"
 
-# 7. Aufräumen (nur die Probeinstanz)
+# 7. Aufräumen (nur die Probeinstanz und ihr Image)
 docker rm -f calight-restore-probe
+docker image rm calight:restore-probe      # nur wenn in Schritt 3 gebaut
 sudo rm -rf /srv/calight-restore-probe
 ```
 
@@ -238,7 +243,7 @@ Erwartung: Exitcode 0 in Schritt 4 (bzw. 1 nur mit erklärtem Hinweis), `db:veri
 |---|---|---|
 | `contacts:backup` (`DatabaseBackup`) | Pflichtnachweis vor der Kontaktübernahme (nur Datenbank) | bleibt; ersetzt keine Gesamtsicherung |
 | Sicherung vor einer Datenbereinigung (`SystemPurgeBackup`) | Pflicht vor dem Löschen über die Oberfläche (Datenbank, `documents/`, `offers/`) | nutzt dieselben Bausteine (`BackupFiles`: Lage, Kopie mit SHA-256, Rechte, Fingerabdruck); eigenes Format `calight-purge-backup-1` |
-| Gesamtsicherung (`FullBackup`) | Katastrophenfall, automatisierbar | vollständig inkl. Vorlagen, Manifest, Prüfung und Wiederherstellung |
+| Gesamtsicherung (`FullBackup`) | Katastrophenfall, automatisierbar | vollständig inkl. Manifest, Prüfung und Wiederherstellung |
 
 **Vorbereitung für 5.9.5c (Sicherung vor Migrationen):** `FullBackup::create('vor-migration')` ist programmatisch aufrufbar. Das Ergebnis enthält Pfad und Prüfsumme, der Anlass steht im Manifest. Wann `migrate` diese Sicherung verpflichtend auslöst, legt die Update-Strategie in 5.9.5c fest.
 

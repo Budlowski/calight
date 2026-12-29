@@ -257,7 +257,7 @@ final class CardDavConnectionTest extends TestCase
 
     private function application(PDO $pdo, string $tmp): Application
     {
-        $config = new Config($tmp . '/database/app.sqlite', $tmp . '/offers', $tmp . '/documents', $tmp . '/templates', 'calight_test', false, 'Europe/Berlin', '', $tmp . '/backups',
+        $config = new Config($tmp . '/database/app.sqlite', $tmp . '/offers', $tmp . '/documents', 'calight_test', false, 'Europe/Berlin', '', $tmp . '/backups',
             secretKeyFile: $tmp . '/secrets/calight.key');
         return (new Bootstrap($config, $pdo))->application(dirname(__DIR__, 2));
     }
@@ -265,7 +265,7 @@ final class CardDavConnectionTest extends TestCase
     private function withApplication(callable $test): void
     {
         $tmp = sys_get_temp_dir() . '/calight-carddav-' . bin2hex(random_bytes(6));
-        foreach (['database', 'offers', 'documents', 'templates', 'backups', 'secrets'] as $directory) {
+        foreach (['database', 'offers', 'documents', 'backups', 'secrets'] as $directory) {
             mkdir($tmp . '/' . $directory, 0770, true);
         }
         try {

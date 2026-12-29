@@ -90,7 +90,7 @@ final class StorageTest extends TestCase
 
     private function config(string $documentsPath): Config
     {
-        return new Config('/var/www/data/database/app.sqlite', '/var/www/data/offers', $documentsPath, '/var/www/data/templates', 'test', false, 'Europe/Berlin');
+        return new Config('/var/www/data/database/app.sqlite', '/var/www/data/offers', $documentsPath, 'test', false, 'Europe/Berlin');
     }
 
     private function remove(string $path): void

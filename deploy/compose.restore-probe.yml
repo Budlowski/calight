@@ -1,0 +1,17 @@
+# Calight – temporäre Instanz für Wiederherstellungsproben (docs/backup.md Abschnitt 9).
+# Nutzt dasselbe Produktions-Image, nur 127.0.0.1, leere eigene Daten. Nach der Probe: down und Ordner löschen.
+services:
+  calight-restore-probe:
+    image: ${CALIGHT_IMAGE:?}
+    pull_policy: never
+    container_name: calight-restore-probe
+    ports:
+      - "127.0.0.1:8095:80"
+    environment:
+      APP_SESSION_NAME: calight_restore_probe
+      APP_TIMEZONE: Europe/Berlin
+      # Nur bei Probe mit Schlüssel: APP_SECRET_KEY_FILE: /run/secrets/calight/calight.key
+    volumes:
+      - ${PROBE_DIR:?}/data:/var/www/data
+      - ${PROBE_DIR}/backups:/var/www/data/backups
+      # - ${CALIGHT_APPDATA}/secrets:/run/secrets/calight:ro

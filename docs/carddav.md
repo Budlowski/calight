@@ -46,7 +46,7 @@ Im Dienst des Containers `kalkulationssoftware` (eigene Compose-Datei, getrennt 
       # optional: erlaubte Zielports externer Server (Standard 80,443,5232,8443)
       # APP_DAV_PORTS: "80,443,5232,8443"
     volumes:
-      # … bestehende Bind-Mounts (app, database, documents, offers, templates, backups) bleiben …
+      # … bestehende Bind-Mounts (app, database, documents, offers, backups) bleiben …
       - /srv/calight-secrets:/run/secrets/calight:ro
 ```
 
@@ -60,7 +60,7 @@ docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/console sec
 
 Erwartet: `Schluessel: ok` und ein Fingerabdruck.
 
-Calight verweigert eine Schlüsseldatei in einem Datenverzeichnis (`APP_DATABASE_PATH`, `APP_OFFERS_PATH`, `APP_DOCUMENTS_PATH`, `APP_TEMPLATES_PATH`, `APP_BACKUPS_PATH`) oder unter `public/`.
+Calight verweigert eine Schlüsseldatei in einem Datenverzeichnis (`APP_DATABASE_PATH`, `APP_OFFERS_PATH`, `APP_DOCUMENTS_PATH`, `APP_BACKUPS_PATH`) oder unter `public/`.
 
 ### 3. Sichern
 

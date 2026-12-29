@@ -80,6 +80,12 @@ final readonly class BackupVerifier
         if (!is_array($manifest['files'] ?? null)) {
             $errors[] = 'Das Manifest enthält keine Dateiliste.';
         }
+        // Sicherungen vor Entfernung von APP_TEMPLATES_PATH führen einen (stets leeren) Bereich „templates“.
+        // Leer ist er bedeutungslos; Dateien darin könnte diese Version nicht mehr zurückspielen.
+        $legacyTemplates = is_array($manifest['directories'] ?? null) ? ($manifest['directories']['templates'] ?? null) : null;
+        if (is_array($legacyTemplates) && (int) ($legacyTemplates['files'] ?? 0) !== 0) {
+            $errors[] = 'Die Sicherung enthält Dateien im entfallenen Bereich „templates“ (APP_TEMPLATES_PATH); diese Programmversion kann sie nicht wiederherstellen.';
+        }
         if ($errors !== []) {
             return $result($manifest);
         }

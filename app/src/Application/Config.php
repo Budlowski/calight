@@ -10,7 +10,6 @@ final readonly class Config
         public string $databasePath,
         public string $offersPath,
         public string $documentsPath,
-        public string $templatesPath,
         public string $sessionName,
         public bool $secureCookies,
         public string $timezone,

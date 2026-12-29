@@ -13,7 +13,7 @@ use Pdo\Sqlite;
  *
  * Inhalt: SQLite-Datenbank (Geschäftsdaten, Einstellungen inkl. Firmenlogo, Nummernkreise, Benutzer,
  * verschlüsselte Zugangsdaten), APP_DOCUMENTS_PATH (Archiv-PDFs, Anhänge, Fotos, Belege),
- * APP_OFFERS_PATH (Angebotsentwürfe, Snapshots, Angebots-PDFs) und APP_TEMPLATES_PATH sowie ein
+ * APP_OFFERS_PATH (Angebotsentwürfe, Snapshots, Angebots-PDFs) sowie ein
  * Manifest mit Prüfsummen. Nicht enthalten: der Schlüssel APP_SECRET_KEY_FILE (wird bewusst getrennt
  * aufbewahrt) und die Container-Konfiguration (compose.yml/.env).
  *
@@ -35,7 +35,7 @@ final readonly class FullBackup
     public const FORMAT_VERSION = 1;
     public const SUBDIRECTORY = 'full';
     public const NAME_PATTERN = '/^calight-backup-\d{8}-\d{6}-[0-9a-f]{6}$/';
-    public const SOURCES = ['documents', 'offers', 'templates'];
+    public const SOURCES = ['documents', 'offers'];
     private const PARTIAL_PREFIX = '.partial-';
     /** Wartezeit auf laufende Schreibvorgänge der Anwendung, bevor die Sicherung abbricht. */
     private const LOCK_TIMEOUT_MS = 30000;
@@ -205,7 +205,7 @@ final readonly class FullBackup
     /** @return array<string,string> Bestandteil => Quellverzeichnis */
     private function sources(): array
     {
-        return ['documents' => rtrim($this->config->documentsPath, '/'), 'offers' => rtrim($this->config->offersPath, '/'), 'templates' => rtrim($this->config->templatesPath, '/')];
+        return ['documents' => rtrim($this->config->documentsPath, '/'), 'offers' => rtrim($this->config->offersPath, '/')];
     }
 
     /** Sicherungsverzeichnis: absolut, außerhalb (und nicht oberhalb) der gesicherten Verzeichnisse, nur für den Webserver-Benutzer. */

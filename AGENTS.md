@@ -104,10 +104,9 @@ Laufzeitdaten liegen außerhalb des Anwendungscodes in den über `Config` konfig
 - `APP_DATABASE_PATH` – SQLite-Datei;
 - `APP_OFFERS_PATH` – Entwürfe, Snapshots und archivierte Angebots-PDFs;
 - `APP_DOCUMENTS_PATH` – Dokumentdaten;
-- `APP_TEMPLATES_PATH` – Vorlagendaten;
-- `APP_BACKUPS_PATH` – Sicherungen der Datenbereinigung (außerhalb von Dokument- und Angebotsverzeichnis; siehe `docs/system-purge.md`; Gesamtsicherungen unter `full/` per `backup:create`, siehe `docs/backup.md`). Neue persistente Dateiablagen müssen unter `APP_DOCUMENTS_PATH`, `APP_OFFERS_PATH` oder `APP_TEMPLATES_PATH` liegen, sonst fehlen sie in der Gesamtsicherung (`FullBackup::SOURCES`).
+- `APP_BACKUPS_PATH` – Sicherungen der Datenbereinigung (außerhalb von Dokument- und Angebotsverzeichnis; siehe `docs/system-purge.md`; Gesamtsicherungen unter `full/` per `backup:create`, siehe `docs/backup.md`). Neue persistente Dateiablagen müssen unter `APP_DOCUMENTS_PATH` oder `APP_OFFERS_PATH` liegen, sonst fehlen sie in der Gesamtsicherung (`FullBackup::SOURCES`).
 
-In Docker sind diese Pfade Unterverzeichnisse von `/var/www/data` im Volume `calight-data`. Datenbanken, Angebote, Dokumente, Logs, `.env` und andere Laufzeitdateien dürfen nicht eingecheckt werden. Datenverzeichnisse dürfen nie im Projektordner oder unter `app/public` liegen; `StoragePaths` verhindert den Start bei Datenpfaden im Webverzeichnis, `php bin/console storage:check` zeigt die Konfiguration. Neue Dateiablagen nutzen Unterordner von `APP_DOCUMENTS_PATH` (z. B. `daily-reports/`), speichern Pfade relativ und nur aus internen IDs. Details: `docs/storage.md`.
+In Docker sind diese Pfade Unterverzeichnisse von `/var/www/data`. Produktion: versioniertes Image ohne Quellcode-Mount, genau drei Einbindungen (Daten, Sicherungen, Schlüssel nur lesend), siehe `docs/production.md` und `deploy/`. Datenbanken, Angebote, Dokumente, Logs, `.env` und andere Laufzeitdateien dürfen nicht eingecheckt werden. Datenverzeichnisse dürfen nie im Projektordner oder unter `app/public` liegen; `StoragePaths` verhindert den Start bei Datenpfaden im Webverzeichnis, `php bin/console storage:check` zeigt die Konfiguration. Neue Dateiablagen nutzen Unterordner von `APP_DOCUMENTS_PATH` (z. B. `daily-reports/`), speichern Pfade relativ und nur aus internen IDs. Details: `docs/storage.md`.
 
 ### Laufzeitfluss
 

@@ -164,11 +164,11 @@ final class PermissionMatrixTest extends TestCase
     private function withApplication(PDO $pdo, callable $test): void
     {
         $tmp = sys_get_temp_dir() . '/calight-permissions-' . bin2hex(random_bytes(6));
-        foreach (['offers', 'documents', 'templates', 'backups'] as $directory) {
+        foreach (['offers', 'documents', 'backups'] as $directory) {
             mkdir($tmp . '/' . $directory, 0770, true);
         }
         try {
-            $config = new Config($tmp . '/unused.sqlite', $tmp . '/offers', $tmp . '/documents', $tmp . '/templates', 'calight_test', false, 'Europe/Berlin', '', $tmp . '/backups');
+            $config = new Config($tmp . '/unused.sqlite', $tmp . '/offers', $tmp . '/documents', 'calight_test', false, 'Europe/Berlin', '', $tmp . '/backups');
             $test((new Bootstrap($config, $pdo))->application(dirname(__DIR__, 2)));
         } finally {
             $_SESSION = [];

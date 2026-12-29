@@ -369,13 +369,35 @@ final class BackupTest extends TestCase
         });
     }
 
+    public function testBackupsWithTheRemovedEmptyTemplatesAreaRemainRestorable(): void
+    {
+        $this->withTemp(function (string $tmp): void {
+            $source = $this->installation($tmp . '/source', true);
+            $backup = $this->backup($source)->create()['path'];
+            // Manifest wie vor Entfernung von APP_TEMPLATES_PATH: zusätzlicher, leerer Bereich „templates“.
+            $manifest = json_decode((string) file_get_contents($backup . '/manifest.json'), true);
+            $manifest['directories']['templates'] = ['source' => '/var/www/data/templates', 'files' => 0];
+            chmod($backup . '/manifest.json', 0600);
+            file_put_contents($backup . '/manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            $this->assertSame([], (new BackupVerifier(self::MIGRATIONS))->verify($backup)['errors']);
+            $target = $this->config($tmp . '/target');
+            (new BackupRestore($target, dirname(__DIR__, 2), self::MIGRATIONS))->restore($backup);
+            $this->assertSame($this->state($source['config'], $source['pdo']), $this->state($target, ConnectionFactory::create($target->databasePath)));
+
+            // Mit Dateien im entfallenen Bereich: klar abgelehnt statt stillschweigend unvollständig.
+            $manifest['directories']['templates']['files'] = 1;
+            file_put_contents($backup . '/manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            $this->assertTrue(str_contains(implode(' ', (new BackupVerifier(self::MIGRATIONS))->verify($backup)['errors']), 'templates'));
+        });
+    }
+
     // ---------------------------------------------------------------- Hilfen
 
     /** @return array{config:Config,pdo:PDO} */
     private function installation(string $base, bool $withData, ?string $keyFile = null, ?string $migrations = null): array
     {
         $config = $this->config($base, $keyFile ?? '');
-        foreach ([dirname($config->databasePath), $config->documentsPath, $config->offersPath, $config->templatesPath] as $directory) {
+        foreach ([dirname($config->databasePath), $config->documentsPath, $config->offersPath] as $directory) {
             mkdir($directory, 0770, true);
         }
         $pdo = ConnectionFactory::create($config->databasePath);
@@ -403,7 +425,6 @@ final class BackupTest extends TestCase
         }
         $pdo->exec($sql);
         file_put_contents($config->offersPath . '/angebot.json', '{"objectId":"p1","positions":[{"price":"1234.56"}]}');
-        file_put_contents($config->templatesPath . '/vorlage.txt', 'Vorlage');
         return ['config' => $config, 'pdo' => $pdo];
     }
 
@@ -413,7 +434,6 @@ final class BackupTest extends TestCase
             databasePath: $base . '/data/database/app.sqlite',
             offersPath: $base . '/data/offers',
             documentsPath: $base . '/data/documents',
-            templatesPath: $base . '/data/templates',
             sessionName: 'test',
             secureCookies: false,
             timezone: 'Europe/Berlin',
@@ -438,7 +458,7 @@ final class BackupTest extends TestCase
     private function state(Config $config, PDO $pdo): array
     {
         $files = [];
-        foreach (['documents' => $config->documentsPath, 'offers' => $config->offersPath, 'templates' => $config->templatesPath] as $key => $path) {
+        foreach (['documents' => $config->documentsPath, 'offers' => $config->offersPath] as $key => $path) {
             foreach ($this->hashes($path) as $relative => $hash) {
                 $files[$key . '/' . $relative] = $hash;
             }

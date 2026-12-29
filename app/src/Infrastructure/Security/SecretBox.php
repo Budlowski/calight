@@ -43,7 +43,7 @@ final class SecretBox
     public static function fromConfig(\App\Application\Config $config, string $applicationRoot, ?PDO $pdo): self
     {
         return new self($config->secretKeyFile, $config->secretKey, array_values(array_filter([
-            dirname($config->databasePath), $config->offersPath, $config->documentsPath, $config->templatesPath,
+            dirname($config->databasePath), $config->offersPath, $config->documentsPath,
             $config->backupsPath, $applicationRoot . '/public',
         ])), $pdo);
     }

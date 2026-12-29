@@ -50,7 +50,7 @@ final class ObjectNamingTest extends TestCase
             $pdo->exec('PRAGMA foreign_keys = ON');
 
             // Routen und Rechte: nur noch /objects, /api/objects und objects.read/objects.write.
-            $config = new Config($tmp . '/unused.sqlite', $tmp . '/offers', $tmp . '/documents', $tmp . '/templates', 'calight_test', false, 'Europe/Berlin', '', $tmp . '/backups');
+            $config = new Config($tmp . '/unused.sqlite', $tmp . '/offers', $tmp . '/documents', 'calight_test', false, 'Europe/Berlin', '', $tmp . '/backups');
             $routes = (new Bootstrap($config, $pdo))->application(dirname(__DIR__, 2))->routes();
             $patterns = array_column($routes, 'pattern');
             $this->assertSame([], array_values(array_filter($patterns, static fn (string $pattern): bool => str_contains($pattern, 'project'))));
@@ -109,7 +109,7 @@ final class ObjectNamingTest extends TestCase
     private function withDatabase(callable $test): void
     {
         $tmp = sys_get_temp_dir() . '/calight-object-naming-' . bin2hex(random_bytes(6));
-        foreach (['offers', 'documents', 'templates', 'backups'] as $directory) {
+        foreach (['offers', 'documents', 'backups'] as $directory) {
             mkdir($tmp . '/' . $directory, 0770, true);
         }
         try {

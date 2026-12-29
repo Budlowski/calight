@@ -9,7 +9,6 @@ services:
       APP_DATABASE_PATH: /var/www/data/database/app.sqlite
       APP_OFFERS_PATH: /var/www/data/offers
       APP_DOCUMENTS_PATH: /var/www/data/documents
-      APP_TEMPLATES_PATH: /var/www/data/templates
       APP_BACKUPS_PATH: /var/www/data/backups
       # Gesamtsicherung (backup:create): Anzahl aufzubewahrender Sicherungen; ohne Angabe wird nie gelöscht.
       # APP_BACKUP_KEEP: "14"
@@ -25,7 +24,7 @@ services:
       # APP_SECRET_KEY_FILE: /run/secrets/calight/calight.key
       # APP_DAV_PORTS: "80,443,5232,8443"
     volumes:
-      # Alle Anwendungsdaten (Datenbank, Angebote, Dokumente, Vorlagen) liegen unter /var/www/data.
+      # Alle Anwendungsdaten (Datenbank, Angebote, Dokumente) liegen unter /var/www/data.
       # Standard ist ein benanntes Volume. Alternativ ein Host-Verzeichnis AUSSERHALB des
       # Projektordners einbinden, z. B.:
       #   - /srv/calight-data:/var/www/data

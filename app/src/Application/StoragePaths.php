@@ -24,7 +24,6 @@ final readonly class StoragePaths
             'Datenbank (APP_DATABASE_PATH)' => dirname($this->config->databasePath),
             'Angebote (APP_OFFERS_PATH)' => $this->config->offersPath,
             'Dokumente und Anhänge (APP_DOCUMENTS_PATH)' => $this->config->documentsPath,
-            'Vorlagen (APP_TEMPLATES_PATH)' => $this->config->templatesPath,
         ] + ($this->config->backupsPath !== '' ? ['Sicherungen (APP_BACKUPS_PATH)' => $this->config->backupsPath] : []);
     }
 

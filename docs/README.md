@@ -194,7 +194,7 @@ docker compose exec calight php bin/console migrate
 docker compose exec calight php bin/console user:create admin "Administrator"
 ```
 
-Die Anwendung ist anschließend standardmäßig unter `http://localhost:8085` erreichbar. Anwendungsdaten liegen im benannten Docker-Volume `calight-data`. Vor Updates und täglich per OMV-Zeitplan erstellt `php bin/console backup:create` eine geprüfte Gesamtsicherung; Prüfung, Wiederherstellung und Aufbewahrung beschreibt [backup.md](backup.md). Wer stattdessen ein Host-Verzeichnis einbindet, muss es **außerhalb des Projektordners** anlegen; Aufbau, Prüfung (`php bin/console storage:check`) und Umzug beschreibt [storage.md](storage.md). Regeln für eine einheitliche Oberfläche stehen in [ui-guidelines.md](ui-guidelines.md). Die optionale CardDAV-Anbindung (Schlüsseldatei, Compose-Ergänzung, erste Verbindung mit Radicale) (einschließlich erstem Abgleich und optionalem Zeitplan `contacts:sync`) beschreibt [carddav.md](carddav.md).
+Die Anwendung ist anschließend standardmäßig unter `http://localhost:8085` erreichbar. Anwendungsdaten liegen im benannten Docker-Volume `calight-data`. Vor Updates und täglich per OMV-Zeitplan erstellt `php bin/console backup:create` eine geprüfte Gesamtsicherung; Prüfung, Wiederherstellung und Aufbewahrung beschreibt [backup.md](backup.md). Den Produktionsbetrieb (versioniertes Image, Container `calight`, Port 85, Verzeichnisse unter OMV `COMPOSE`/`APPDATA`) beschreibt [production.md](production.md). Wer stattdessen ein Host-Verzeichnis einbindet, muss es **außerhalb des Projektordners** anlegen; Aufbau, Prüfung (`php bin/console storage:check`) und Umzug beschreibt [storage.md](storage.md). Regeln für eine einheitliche Oberfläche stehen in [ui-guidelines.md](ui-guidelines.md). Die optionale CardDAV-Anbindung (Schlüsseldatei, Compose-Ergänzung, erste Verbindung mit Radicale) (einschließlich erstem Abgleich und optionalem Zeitplan `contacts:sync`) beschreibt [carddav.md](carddav.md).
 
 Für den Betrieb hinter HTTPS muss `APP_SECURE_COOKIES=1` in der lokalen, von Git ignorierten `.env` gesetzt werden. Dort kann bei Bedarf auch der Host-Port über `CALIGHT_PORT` geändert werden. Zugangsdaten gehören nicht in Compose-Dateien oder das Git-Repository.
 
@@ -237,7 +237,6 @@ composer install --no-dev --classmap-authoritative
 export APP_DATABASE_PATH=/absoluter/pfad/database/app.sqlite
 export APP_OFFERS_PATH=/absoluter/pfad/offers
 export APP_DOCUMENTS_PATH=/absoluter/pfad/documents
-export APP_TEMPLATES_PATH=/absoluter/pfad/templates
 export APP_BACKUPS_PATH=/absoluter/pfad/backups
 php bin/console migrate
 php bin/console user:create admin "Administrator"

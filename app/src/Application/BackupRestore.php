@@ -173,7 +173,6 @@ final readonly class BackupRestore
         return rtrim(match ($key) {
             'documents' => $this->config->documentsPath,
             'offers' => $this->config->offersPath,
-            'templates' => $this->config->templatesPath,
         }, '/');
     }
 
