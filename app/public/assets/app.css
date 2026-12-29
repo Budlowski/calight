@@ -1836,6 +1836,41 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
     .tc-grid.is-multi { overflow-x: auto; }
     .tc-grid.is-multi > * { min-width: 640px; }
 }
+/* Feinschliff: größere Schrift im Tagesraster, mehrzeilige Inhalte bei ausreichender Höhe, einheitliche Abstände. */
+.tc-block { padding: 4px 8px 4px 9px; }
+.tc-grid.is-single .tc-block { font-size: 13px; }
+.tc-grid.is-single .tc-block-time { font-size: 12px; }
+.tc-grid.is-single .tc-block-line { font-size: 12.5px; }
+.tc-block { container-type: inline-size; }
+.tc-block.is-xtall > .tc-block-title, .tc-block.is-xtall > .tc-block-line:not(.tc-block-meta) { display: -webkit-box; overflow: hidden; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+@container (max-width: 135px) { .tc-block > .tc-block-time b { display: none; } }
+@container (max-width: 72px) {
+    .tc-block > .tc-block-title, .tc-block > .tc-block-line { display: none !important; }
+    .tc-block > .tc-block-time b { display: none; }
+}
+.tc-block.is-short { padding-top: 0; padding-bottom: 0; }
+.tc-axis-label { font-size: 9.5px; hyphens: auto; overflow-wrap: anywhere; }
+.time-period-label { padding: 2px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-weight: 700; font-size: 17px; }
+.time-period-label:hover { background: var(--surface-hover); }
+.time-period-label:focus-visible { outline: var(--focus-outline); }
+.time-date-picker { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.time-period, .mobile-day-nav { position: relative; }
+.time-info-note { margin: 0; padding: 6px 10px; border-radius: 6px; background: var(--surface-sunken); color: var(--muted); font-size: var(--font-small); }
+.time-summary-sources { display: flex; flex-wrap: wrap; grid-column: 1 / -1; gap: 4px 12px; padding: 7px 14px; border-top: 1px solid var(--hairline); color: var(--muted); font-size: var(--font-small); }
+.time-summary-sources b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+.time-range-side > .card { padding: var(--space-3); }
+.time-range-side > .card h2 { font-size: 15px; }
+.time-range-side .step-section-heading { gap: var(--space-2); margin-bottom: 0; }
+.time-range-side .time-block { min-height: 0; padding: 8px 0; }
+.time-range-side .time-block-title, .time-range-side .time-block-meta { white-space: normal; overflow-wrap: anywhere; }
+.time-empty-card { display: flex; align-items: center; gap: var(--space-4); max-width: 640px; padding: var(--space-5); }
+.time-empty-card h2 { margin: 0 0 4px; font-size: 16px; }
+.time-empty-card p { margin: 0; }
+.time-empty-icon { display: inline-flex; flex: 0 0 auto; width: 44px; height: 44px; align-items: center; justify-content: center; border-radius: 50%; background: #e9f5ed; color: var(--success); }
+.time-report-filters { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+.time-report-filters select { min-width: 220px; }
+.time-report-absences > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); cursor: pointer; list-style-position: inside; }
+.time-report-absences > summary h3 { display: inline; margin: 0; }
 /* Buchungsdetails (Dialog aus dem Kalender) */
 .time-detail-list { display: grid; gap: 6px; margin: 0; }
 .time-detail-list > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: var(--space-2); }

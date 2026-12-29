@@ -22,7 +22,7 @@
         <div class="time-period">
             <button class="time-step" type="button" data-step="-1" title="Vorheriger Zeitraum" aria-label="Vorheriger Zeitraum"><span aria-hidden="true">‹</span></button>
             <button class="time-step" type="button" data-step="1" title="Nächster Zeitraum" aria-label="Nächster Zeitraum"><span aria-hidden="true">›</span></button>
-            <strong class="time-period-label" data-period-label aria-live="polite"></strong>
+            <button class="time-period-label" type="button" data-period-label aria-live="polite" title="Datum wählen"></button><input class="time-date-picker" type="date" data-date-picker tabindex="-1" aria-label="Datum wählen">
             <button class="button button-light button-small" type="button" data-today>Heute</button>
         </div>
         <div class="time-toolbar-end">

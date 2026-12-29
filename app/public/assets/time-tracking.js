@@ -88,7 +88,7 @@
       ? esc(entry.notes || entry.activityLabel)
       : `<a href="${esc(entry.reportUrl)}">${esc(entry.reportLabel)}</a>${entry.reportDraft ? ' <span class="time-meta-note">Entwurf</span>' : ""}`;
     const meta = [
-      `<span class="time-source">${esc(entry.sourceLabel)}</span>`,
+      manual ? `<span class="time-source">${esc(entry.sourceLabel)}</span>` : "",
       !manual && entry.reportActivity ? esc(entry.reportActivity) : "",
       context ? `<span class="time-context" title="${esc(context)}">${esc(context)}</span>` : manual ? "Ohne Zuordnung" : "",
       entry.workLocation ? `<span>${esc(entry.workLocation)}</span>` : "",
@@ -115,6 +115,13 @@
   const lockFlag = (status) => (LOCK_SYMBOLS[status] ? `<span class="time-cal-flag time-lock-flag is-${status}" title="${LOCK_LABELS[status]}">${LOCK_SYMBOLS[status]}</span>` : "");
   /** Statuskennzeichen als Text (Tag, Woche, Monat). */
   const lockBadge = (status) => `<span class="time-lock-badge is-${esc(status)}">${esc(LOCK_LABELS[status] || status)}</span>`;
+  /**
+   * Zustände, die das Einreichen (noch) verhindern, aber kein Fehler sind (laufender Zeitraum, Rhythmus,
+   * bereits eingereicht): neutral als Information. Die Sperre selbst bleibt serverseitig bestehen.
+   */
+  const INFO_CODES = ["unfinished", "rhythm", "nothing_open"];
+  const splitInfo = (errors = []) => [errors.filter((item) => !INFO_CODES.includes(item.code)), errors.filter((item) => INFO_CODES.includes(item.code))];
+  const infoNotes = (infos) => infos.map((item) => `<p class="time-info-note">${esc(item.code === "unfinished" ? item.message.replace(/^Der Zeitraum ist noch nicht abgeschlossen und kann ab dem (.+) eingereicht werden\.$/, "Einreichung ab $1 möglich.") : item.message)}</p>`).join("");
   /** Sperrfehler und Warnungen als kompakte Listen. */
   const issueList = (errors, warnings, collapsed = false) => collapsed
     ? (errors.length || warnings.length ? `<details class="time-issues-details"><summary>${[errors.length ? `<span class="time-issue-count is-error">✕ ${errors.length} Sperrfehler</span>` : "", warnings.length ? `<span class="time-issue-count is-warning">⚠ ${warnings.length} ${warnings.length === 1 ? "Hinweis" : "Hinweise"}</span>` : ""].filter(Boolean).join(" · ")}</summary>${issueList(errors, warnings)}</details>` : "")
@@ -229,13 +236,14 @@
       <div class="is-primary"><span>Arbeitszeit</span><strong>${hours(totals.netMinutes)}</strong></div>
       <div><span>Davon Reisezeit</span><strong>${hours(totals.travelMinutes)}</strong></div>
       <div class="${incomplete ? "is-incomplete" : ""}"><span>Ohne Uhrzeit${incomplete ? " · unvollständig" : ""}</span><strong>${hours(untimed)}</strong></div>${extra}
-    </div>${sourceLine(totals)}`;
+      ${sourceLine(totals)}
+    </div>`;
   };
   /** Herkunft der Summe (Rapport, Tagesbericht, manuell) als dezente Zeile. */
   const sourceLine = (totals) => {
     if (!totals.bySource) return "";
     const parts = Object.entries(reference.sourceKinds).map(([kind, label]) => (totals.bySource[kind] ? `${label} ${hours(totals.bySource[kind])}` : "")).filter(Boolean);
-    return parts.length > 1 ? `<p class="time-source-line">${parts.join(" · ")}</p>` : "";
+    return parts.length > 1 ? `<div class="time-summary-sources">${Object.entries(reference.sourceKinds).filter(([kind]) => totals.bySource[kind]).map(([kind, label]) => `<span class="tc-legend-item tc-src-${esc(kind)}"><i aria-hidden="true"></i>${esc(label)} <b>${hours(totals.bySource[kind])}</b></span>`).join("")}</div>` : "";
   };
   /**
    * Ein Kennzeichen je Sachverhalt, dezent: Sperrfehler (rot) vor Hinweisen (Punkt), Freigabestatus als
@@ -319,7 +327,8 @@
         <div><h2>Freigabe ${esc(period.period.label)}</h2><small>${lockBadge(period.status)}${period.status === "mixed" ? ` <span class="muted">${Object.entries(period.statusCounts).map(([key, count]) => `${count} ${LOCK_LABELS[key]}`).join(" · ")}</span>` : ""}</small></div>
         <div class="step-section-actions">${actions}</div>
       </div>
-      ${openDays ? issueList(period.errors, period.warnings, true) : ""}
+      ${infoNotes(splitInfo(period.errors)[1])}
+      ${openDays ? issueList(splitInfo(period.errors)[0], period.warnings, true) : ""}
       ${!allowed && openDays ? `<p class="muted">Eingereicht wird laut Betriebseinstellung ${period.rhythm === "week" ? "wöchentlich" : "monatlich"}.</p>` : ""}
       ${statementList(period.statements)}
       ${period.events.length ? `<details class="time-issues-details"><summary>Protokoll</summary><ul class="time-events">${period.events.map((event) => `<li>${format.dateTime(event.at)} · ${esc(events[event.action] || event.action)} (${format.date(event.from)}–${format.date(event.to)}) von ${esc(event.userName)}${event.reason ? ` – ${esc(event.reason)}` : ""}</li>`).join("")}</ul></details>` : ""}
@@ -332,7 +341,7 @@
     const form = document.createElement("form");
     form.className = "form-stack";
     form.innerHTML = `<div class="time-summary"><div><span>Arbeitszeit</span><strong>${hours(period.totals.netMinutes)}</strong></div><div><span>Davon Reisezeit</span><strong>${hours(period.totals.travelMinutes)}</strong></div><div><span>Auslagen</span><strong>${money(period.totals.expenseTotal)}</strong></div></div>
-      ${issueList(period.errors, period.warnings)}
+      ${infoNotes(splitInfo(period.errors)[1])}${issueList(splitInfo(period.errors)[0], period.warnings)}
       <p class="muted">Nach dem Einreichen sind Arbeitszeiten, Abwesenheiten, Reiseangaben und Auslagen dieser Tage gesperrt; das Büro prüft und schreibt sie fest. Auch arbeitsfreie Tage werden gesperrt.</p>
       <label class="check-inline"><input type="checkbox" name="confirmComplete" required> Ich bestätige, dass die Angaben für diesen Zeitraum vollständig sind.</label>
       <p class="field-error" data-dialog-error hidden></p>`;
@@ -396,7 +405,7 @@
 `}
       </article>`;
     const decided = { approved: "Festgeschrieben", returned: "Zurückgegeben" };
-    content.innerHTML = `${data.items.length ? data.items.map(card).join("") : '<p class="empty-state">Keine eingereichten Zeiträume.</p>'}
+    content.innerHTML = `${data.items.length ? data.items.map(card).join("") : `<section class="card time-empty-card"><span class="time-empty-icon" data-icon="clipboard-check" aria-hidden="true"></span><div><h2>Alles erledigt</h2><p class="muted">Zurzeit warten keine eingereichten Zeiträume auf Festschreibung. Neue Einreichungen erscheinen hier automatisch.</p></div></section>`}
       ${data.recent.length ? `<section class="card form-stack"><h2>Zuletzt bearbeitet</h2><ul class="time-events">${data.recent.map((item) => `<li>${esc(item.employeeName)} · ${esc(item.label)}: ${esc(decided[item.status] || item.status)} ${item.decidedAt ? format.dateTime(item.decidedAt) : ""} ${item.decidedByName ? `von ${esc(item.decidedByName)}` : ""}${item.comment ? ` – ${esc(item.comment)}` : ""}</li>`).join("")}</ul></section>` : ""}`;
   }
 
@@ -465,7 +474,7 @@
       <section class="card form-stack">
         <div class="step-section-heading">
           <div><h2>Buchungen</h2>${reference.canManage && state.employee ? `<small>${esc(day.employee.name)}</small>` : ""}</div>
-          <div class="step-section-actions">${editable ? '<button class="button" type="button" data-add-entry data-icon="plus">Erfassen</button>' : ""}</div>
+          <div class="step-section-actions">${editable ? '<button class="button button-light button-small" type="button" data-add-entry data-add-absence-only data-icon="plus">Abwesenheit</button>' : ""}</div>
         </div>
         ${day.absences.length ? `<ul class="time-blocks">${day.absences.map((absence) => `<li class="time-block is-absence is-${esc(absence.type)}">
             <span class="time-block-range">${esc(absenceDuration(absence))}</span>
@@ -858,14 +867,14 @@
     const order = new URLSearchParams(location.search).get("order") || "";
     const data = await api(`/api/time-tracking/report?from=${defaultFrom}&to=${defaultTo}${employee ? `&employee=${encodeURIComponent(employee)}` : ""}${order ? `&order=${encodeURIComponent(order)}` : ""}`);
     content.innerHTML = `
-      <div class="overview-toolbar">
+      <div class="overview-toolbar time-report-filters">
         <select data-report-employee aria-label="Mitarbeiter"><option value="">Alle Mitarbeiter</option>${reference.employees.map((item) => `<option value="${esc(item.id)}"${item.id === employee ? " selected" : ""}>${esc(item.name)}${item.active ? "" : " (archiviert)"}</option>`).join("")}</select>
         <select data-report-order aria-label="Auftrag"><option value="">Alle Aufträge</option>${reference.orders.map((item) => `<option value="${esc(item.id)}"${item.id === order ? " selected" : ""}>${esc(item.orderNumber)} · ${esc(item.title)}</option>`).join("")}</select>
       </div>
       ${summaryTiles(data.totals)}
-      <h3 class="purchase-subheading">Abwesenheiten <small class="muted">(getrennt von der Arbeitszeit)</small></h3>
+      ${Object.values(data.absences || {}).some((item) => item.days || item.minutes) ? `<details class="time-report-absences"><summary><h3 class="purchase-subheading">Abwesenheiten</h3><span class="muted">${esc(absenceSummary(data.absences))}</span></summary>
       <div class="overview-table-wrap"><table class="overview-table"><thead><tr><th class="cell-title">Art</th><th class="cell-money">Ganztägig</th><th class="cell-money">Stundenweise</th></tr></thead>
-        <tbody>${Object.values(data.absences || {}).map((item) => `<tr><td class="cell-title">${esc(item.label)}</td><td class="cell-money">${item.days ? `${item.days} ${item.days === 1 ? "Tag" : "Tage"}` : "–"}</td><td class="cell-money">${item.minutes ? hours(item.minutes) : "–"}</td></tr>`).join("")}</tbody></table></div>
+        <tbody>${Object.values(data.absences || {}).filter((item) => item.days || item.minutes).map((item) => `<tr><td class="cell-title">${esc(item.label)}</td><td class="cell-money">${item.days ? `${item.days} ${item.days === 1 ? "Tag" : "Tage"}` : "–"}</td><td class="cell-money">${item.minutes ? hours(item.minutes) : "–"}</td></tr>`).join("")}</tbody></table></div></details>` : '<p class="time-source-line">Keine Abwesenheiten im Zeitraum.</p>'}
       <h3 class="purchase-subheading">Nach Auftrag / Kostenstelle</h3>
       <div class="overview-table-wrap"><table class="overview-table"><thead><tr><th class="cell-title">Auftrag / Kostenstelle</th><th class="cell-money">Nettozeit</th><th class="cell-money">Davon Reise</th><th class="cell-money">Übrige Arbeit</th><th class="cell-status">Herkunft</th></tr></thead>
         <tbody>${data.byOrder.map((row) => `<tr><td class="cell-title">${row.orderId ? `${esc(row.orderNumber)} · ${esc(row.orderTitle)}` : row.costCenterId ? `${esc(row.costCenterNumber)} · ${esc(row.costCenterName)} <small class="muted">Kostenstelle</small>` : '<span class="muted">Ohne Zuordnung</span>'}</td><td class="cell-money">${hours(row.netMinutes)}</td><td class="cell-money">${hours(row.travelMinutes)}</td><td class="cell-money">${hours(row.workMinutes)}</td>
@@ -981,6 +990,12 @@
       state.date = state.view === "day" ? addDays(state.date, direction) : state.view === "week" ? addDays(state.date, 7 * direction) : addMonths(state.date, direction);
       return render();
     }
+    if (event.target.closest("[data-period-label]")) {
+      const picker = root.querySelector("[data-date-picker]");
+      picker.value = state.date;
+      try { picker.showPicker(); } catch { picker.focus(); picker.click(); }
+      return;
+    }
     if (event.target.closest("[data-today]")) {
       state.date = localToday();
       return render();
@@ -1005,6 +1020,7 @@
       state.date = openPeriod.dataset.periodDate;
       return render();
     }
+    if (event.target.closest("[data-add-absence-only]")) return entryDialog(null, { kind: "absence" });
     if (event.target.closest("[data-add-entry]")) return entryDialog();
     const editAbsence = event.target.closest("[data-edit-absence]");
     if (editAbsence) return entryDialog(null, {}, current.absences.find((item) => item.id === editAbsence.dataset.editAbsence));
@@ -1032,6 +1048,11 @@
     if (!row || event.target !== row || !["Enter", " "].includes(event.key)) return;
     event.preventDefault();
     row.click();
+  });
+  root.querySelector("[data-date-picker]").addEventListener("change", (event) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(event.target.value)) return;
+    state.date = event.target.value;
+    render();
   });
   let resizeTimer = 0;
   window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => CalightTimeCalendar.applyLayout(content), 150); });

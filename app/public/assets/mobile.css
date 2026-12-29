@@ -376,3 +376,16 @@ button.mobile-list-item:active { background: #f5f9fc; }
 .mobile-week-bookings .tc-month-item { font-size: 12px; }
 .mobile-month-cell .tc-indicators { display: flex; margin-top: auto; }
 .mobile-month-cell .tc-marker { margin-top: 1px; }
+/* Feinschliff Zeitkalender mobil */
+.mobile-list-item.mobile-booking { padding-left: 12px; }
+.mobile-week-bookings { gap: 4px; margin-top: 6px; }
+.mobile-week-bookings .tc-month-item { padding: 4px 8px 4px 9px; border-radius: 6px; font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+.mobile-month-cell { position: relative; }
+.mobile-month-marker { position: absolute; top: 3px; right: 3px; line-height: 0; }
+.mobile-month-cell .tc-indicators { padding-top: 3px; border-top: 1px solid #eef1f4; width: 80%; }
+.mobile-day-label { padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; font: inherit; }
+.mobile-day-label:active { background: #eef3f7; }
+.mobile-times .mobile-today-link { min-height: 32px; padding: 2px 14px; border-radius: 999px; font-size: var(--font-small); }
+.mobile-today-link:disabled { opacity: .45; cursor: default; }
+.mobile-times { padding-bottom: var(--space-5); }
+.mobile-day-nav > .mobile-day-label { width: auto; min-height: 0; font-size: inherit; line-height: 1.35; }

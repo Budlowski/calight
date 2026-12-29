@@ -25,7 +25,7 @@
     return entry.customerName || (entry.costCenterId ? entry.costCenterName : "") || entry.orderTitle || "Ohne Zuordnung";
   }
   function entryActivity(entry) {
-    return entry.sourceKind === "manual" ? (entry.notes || entry.activityLabel || "") : (entry.reportActivity || entry.reportLabel || "");
+    return entry.sourceKind === "manual" ? (entry.notes || entry.activityLabel || "") : (entry.reportActivity || "");
   }
   function entryContext(entry) {
     if (entry.orderNumber) return `${entry.orderNumber}${entry.orderTitle ? ` · ${entry.orderTitle}` : ""}`;
@@ -88,7 +88,7 @@
     const { entry } = segment;
     const duration = segment.end - segment.start;
     const extras = entryExtras(entry);
-    return `<button type="button" class="tc-block tc-src-${esc(entry.sourceKind)}${duration < 30 ? " is-short" : ""}${duration >= 75 ? " is-tall" : ""}${segment.continued ? " is-continued" : ""}${entry.reportDraft ? " is-draft" : ""}"
+    return `<button type="button" class="tc-block tc-src-${esc(entry.sourceKind)}${duration < 30 ? " is-short" : ""}${duration >= 75 ? " is-tall" : ""}${duration >= 150 ? " is-xtall" : ""}${segment.continued ? " is-continued" : ""}${entry.reportDraft ? " is-draft" : ""}"
         data-tc-entry="${esc(entry.id)}" data-tc-date="${esc(date)}" data-tc-start="${segment.start}" data-tc-end="${segment.end}" data-tc-lane="${segment.lane}" data-tc-lanes="${segment.lanes}"
         title="${esc(entryDescription(entry, segment))}" aria-label="${esc(entryDescription(entry, segment))}">
       <span class="tc-block-time">${segment.continued ? "↳ " : ""}${esc(toTime(segment.start))}–${esc(segment.end >= 1440 ? "24:00" : toTime(segment.end))}<b>${hours(entry.netMinutes)}</b></span>
@@ -169,7 +169,9 @@
       gridElement.querySelectorAll("[data-tc-now]").forEach((element) => { element.style.top = `${(Number(element.dataset.tcNow) / 1440) * 100}%`; });
       // Kopfzeile und „Ohne Uhrzeit“ stehen fest über dem Raster (sticky); sichtbarer Bereich ohne diese Höhe.
       const sticky = () => gridElement.querySelector("[data-tc-sticky]")?.getBoundingClientRect().height || 0;
-      scroll.scrollTop = startHour * 60 * perMinute;
+      const ownStarts = [...gridElement.querySelectorAll(".tc-block:not(.is-continued)")].map((element) => Number(element.dataset.tcStart));
+      const first = Math.min(startHour * 60, ...ownStarts.map((start) => Math.max(0, start - 30)));
+      scroll.scrollTop = Math.max(0, first * perMinute - 8);
       const update = () => {
         const top = scroll.scrollTop / perMinute;
         const bottom = (scroll.scrollTop + scroll.clientHeight - sticky()) / perMinute;
@@ -249,7 +251,8 @@
 
   /** Kleine Legende (Herkunft nicht nur über Farbe: Bezeichnung in jedem Block und Tooltip). */
   function legend() {
-    return `<p class="tc-legend" aria-label="Legende">${Object.entries(SOURCE_SHORT).map(([kind, label]) => `<span class="tc-legend-item tc-src-${kind}"><i aria-hidden="true"></i>${label}</span>`).join("")}<span class="tc-legend-item tc-absence"><i aria-hidden="true"></i>Abwesenheit</span></p>`;
+    return `<p class="tc-legend" aria-label="Legende">${Object.entries(SOURCE_SHORT).map(([kind, label]) => `<span class="tc-legend-item tc-src-${kind}"><i aria-hidden="true"></i>${label}</span>`).join("")}<span class="tc-legend-item tc-absence"><i aria-hidden="true"></i>Abwesenheit</span>
+      <span class="tc-legend-item"><span class="tc-marker is-warning" aria-hidden="true"></span>Hinweis (Details im Tag)</span><span class="tc-legend-item"><span class="tc-marker is-error" aria-hidden="true">!</span>Sperrfehler</span></p>`;
   }
 
   global.CalightTimeCalendar = Object.freeze({ segments, lanes, grid, applyLayout, slotFromClick, monthItems, indicators, strip, applyStrip, legend, entryTitle, entryActivity, entryContext, entryExtras, entryDescription, toMinutes, toTime, isWeekend });

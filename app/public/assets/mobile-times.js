@@ -218,8 +218,12 @@
     writeUrl(push);
     root.querySelectorAll("[data-view-switch]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.viewSwitch === state.view)));
     root.querySelector("[data-period-label]").innerHTML = periodLabel();
-    root.querySelector("[data-go-today]").hidden = state.view === "day" ? state.date === today
+    // „Heute“ dauerhaft dezent; im aktuellen Zeitraum nur als Markierung (deaktiviert).
+    const atToday = state.view === "day" ? state.date === today
       : state.view === "week" ? weekStart(state.date) === weekStart(today) : monthStart(state.date) === monthStart(today);
+    const goToday = root.querySelector("[data-go-today]");
+    goToday.hidden = false;
+    goToday.disabled = atToday;
     content.setAttribute("aria-busy", "true");
     try {
       if (state.view === "day") {
@@ -378,7 +382,7 @@
             return `<button class="mobile-month-cell${date === today ? " is-today" : ""}${day.absences.length ? " has-absence" : ""}" type="button" data-open-day="${esc(date)}"
                 aria-label="${germanDate(date)}: ${formatMinutes(day.netMinutes)}, ${esc(DAY_STATUS[day.status] || day.status)}">
               <span class="mobile-month-number">${Number(date.slice(8, 10))}${DAY_SYMBOL[day.status] ? `<span aria-hidden="true">${DAY_SYMBOL[day.status]}</span>` : ""}</span>
-              <span class="mobile-month-hours">${day.netMinutes ? formatMinutes(day.netMinutes).replace(" h", "") : ""}</span>${absence}${dayMarkers(date, hints)}
+              <span class="mobile-month-hours">${day.netMinutes ? formatMinutes(day.netMinutes).replace(" h", "") : ""}</span>${absence}${dayMarkers(date, hints) ? `<span class="mobile-month-marker">${dayMarkers(date, hints)}</span>` : ""}
               ${global.CalightTimeCalendar ? global.CalightTimeCalendar.indicators((state.range?.days || []).find((item) => item.date === date) || {}, 3) : ""}
             </button>`;
           }).join("")}
@@ -390,7 +394,9 @@
     const type = periodType();
     const allowed = (period.allowedTypes || []).includes(type);
     const totals = period.totals || {};
-    const general = (period.errors || []).filter((issue) => !issue.date);
+    const infoCodes = ["unfinished", "rhythm", "nothing_open"];
+    const infos = (period.errors || []).filter((issue) => infoCodes.includes(issue.code));
+    const general = (period.errors || []).filter((issue) => !issue.date && !infoCodes.includes(issue.code));
     const dated = (period.errors || []).filter((issue) => issue.date);
     const returned = (period.submissions || []).filter((submission) => submission.status === "returned" && submission.comment);
     const reasons = (period.events || []).filter((event) => event.reason && ["return", "reopen"].includes(event.action));
@@ -398,6 +404,7 @@
       <div class="mobile-card-heading"><h2>${esc(period.period.label)}</h2><span class="status-badge mobile-lock-${esc(period.status)}">${esc(PERIOD_STATUS[period.status] || period.status)}</span></div>
       <p class="mobile-today"><strong class="mobile-today-value">${formatMinutes(totals.netMinutes ?? period.days.reduce((sum, day) => sum + day.netMinutes, 0))}</strong>
         <span class="muted">Arbeitszeit im Zeitraum${totals.travelMinutes ? ` · davon Reisezeit ${formatMinutes(totals.travelMinutes)}` : ""}</span></p>
+      ${infos.map((issue) => `<p class="mobile-card-text time-info-note">${esc(issue.code === "unfinished" ? issue.message.replace(/^Der Zeitraum ist noch nicht abgeschlossen und kann ab dem (.+) eingereicht werden\.$/, "Einreichung ab $1 möglich.") : issue.message)}</p>`).join("")}
       ${dated.length || general.length ? `<h3>Sperrfehler</h3>${hintList([...general, ...dated].map((issue) => issue.message), [])}` : ""}
       ${(period.warnings || []).length ? `<details class="mobile-disclosure"><summary>${period.warnings.length} Hinweise</summary>${hintList([], period.warnings.map((issue) => issue.message))}</details>` : ""}
       ${returned.length || reasons.length ? `<h3>Rückgaben und Korrekturen</h3><ul class="mobile-list">${[
@@ -412,7 +419,7 @@
           <span class="status-badge">${statement.current ? "Aktuell" : "Ersetzt"}</span></a></li>`).join("")}</ul>` : ""}
       ${readOnlyModule ? "" : allowed
         ? (period.canSubmit ? `<button class="button mobile-wide-button" type="button" data-submit-period>${type === "week" ? "Woche" : "Monat"} einreichen</button>`
-          : (period.status === "approved" || period.status === "submitted" ? "" : '<p class="mobile-card-text muted">Einreichen ist möglich, sobald keine Sperrfehler mehr bestehen und der Zeitraum abgeschlossen ist.</p>'))
+          : (period.status === "approved" || period.status === "submitted" || infos.length ? "" : '<p class="mobile-card-text muted">Einreichen ist möglich, sobald keine Sperrfehler mehr bestehen.</p>'))
         : `<p class="mobile-card-text muted">Eingereicht wird laut Betriebseinstellung ${type === "week" ? "monatlich" : "wöchentlich"}.</p>`}
     </section>`;
   }
@@ -701,6 +708,17 @@
     load(true);
   }));
   root.querySelectorAll("[data-step]").forEach((button) => button.addEventListener("click", () => step(Number(button.dataset.step))));
+  // Datum antippen: kompakte native Datumsauswahl zum direkten Springen.
+  root.querySelector("[data-period-label]").addEventListener("click", () => {
+    const picker = root.querySelector("[data-date-picker]");
+    picker.value = state.date;
+    try { picker.showPicker(); } catch { picker.focus(); picker.click(); }
+  });
+  root.querySelector("[data-date-picker]").addEventListener("change", (event) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(event.target.value)) return;
+    state.date = event.target.value;
+    load(true);
+  });
   root.querySelector("[data-go-today]").addEventListener("click", () => {
     state.date = today;
     load(true);
