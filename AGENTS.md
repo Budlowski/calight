@@ -445,7 +445,7 @@ Vor jeder Migration sind Upgrade-Pfad, Datenübernahme, Downtime/Locking, eindeu
 - `app/templates/layout/mobile.php`, `app/public/assets/mobile.css`, `app/public/assets/mobile.js`: Layout und Hilfen des mobilen Frontends (siehe 4.19); nutzen `app.css` und die globalen Helfer weiter.
 - Lokale Lucide-SVGs liegen in `app/public/assets/icons/lucide`; keine CDN-Icons.
 - Kontakte in Vorgängen: Kontaktkarte als PHP-Partial `app/templates/partials/contact-card.php` (liefert eine Funktion) und gleiches Markup per `Calight.contactCard`; Kunden-/Lieferantennamen über `Calight.partnerLink` (Links `/customers/{id}` bzw. `/suppliers/{id}` leiten mit Buchrechtprüfung auf den Kontakt).
-- Startseite: `DashboardService` liest ausschließlich über die `page()`-Methoden der Fachdienste (gleiche Rechte, Sichtbarkeit und Filter wie die Modullisten); keine eigene Statuslogik, keine Angebots-JSONs. Gestaltung in `docs/ui-guidelines.md`, Abschnitt „Übersicht (Startseite)“.
+- Startseite: `DashboardService` liest ausschließlich über die `page()`-Methoden der Fachdienste (gleiche Rechte, Sichtbarkeit und Filter wie die Modullisten) und für Abrechnungen über `BillingOverviewService::dashboard()` (dieselben Zeilen und Filter wie `/billings`, Phase 5.8.2); keine eigene Status- oder Berechnungslogik, keine Angebots-JSONs. Gestaltung in `docs/ui-guidelines.md`, Abschnitt „Übersicht (Startseite)“.
 
 Vor einer neuen UI-Komponente vorhandene Helfer und CSS-Klassen durchsuchen und wiederverwenden.
 
