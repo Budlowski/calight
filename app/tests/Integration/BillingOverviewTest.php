@@ -35,9 +35,13 @@ final class BillingOverviewTest extends TestCase
             // A: alles ausgeführt, nichts abgerechnet.
             $this->assertScenario($env, 'A', ['5753.34', '0.00', '0.00', '5753.34']);
 
-            // B: Teilrechnung (AM1) vorbereitet – reserviert, nicht abrechenbar.
+            // Praxisfall: AM1 2.984,20 + AM2 1.964,94 + AM3 454,20 + Rapport 350,00 = 5.753,34 €.
             $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
-            $draft = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => $this->items($view, $this->rootOf($view, '2026-12-10'))], $env['office']);
+            $this->assertSame(['2984.20', '1964.94', '454.20'], array_map(fn (string $date): string => $this->measurementValue($view, $date), ['2026-12-10', '2026-12-17', '2026-12-20']));
+            // B: Teilrechnung AM2 + AM3 (2.419,14 €) vorbereitet – reserviert, nicht abrechenbar.
+            $draft = $env['billing']->fromPositions(['orderId' => $env['orderId'], 'items' => [...$this->items($view, $this->rootOf($view, '2026-12-17')),
+                ...$this->items($view, $this->rootOf($view, '2026-12-20'))]], $env['office']);
+            $this->assertSame('2419.14', $draft['draftNetTotal']);
             // Ein Entwurf reserviert nichts.
             $this->assertScenario($env, 'Entwurf', ['5753.34', '0.00', '0.00', '5753.34']);
             $this->assertSame(1, $this->row($env)['counts']['drafts']);
@@ -51,7 +55,7 @@ final class BillingOverviewTest extends TestCase
             $first = (string) $draft['id'];
             $this->assertScenario($env, 'C', ['5753.34', '2419.14', '0.00', '3334.20']);
 
-            // D: Schlussrechnung (Rest einschließlich Rapport) vorbereitet.
+            // D: Rest AM1 + Rapport (3.334,20 €) vorbereitet.
             $view = $env['billing']->positionSelection($env['orderId'], null, $env['office']);
             $rest = $env['billing']->fromSelection(['orderId' => $env['orderId'], 'items' => $this->allAvailable($view), 'reportIds' => [$report['id']]], $env['office']);
             $restPrepared = $env['billing']->prepare($rest['id'], ['version' => $rest['version'], 'confirm' => true], $env['office']);
@@ -156,6 +160,35 @@ final class BillingOverviewTest extends TestCase
         });
     }
 
+    /**
+     * Phase 5.8.1.1: Regieauftrag ohne Vertragswert – vorläufige Erlösprognose aus bewerteten Rapporten.
+     * Abschlag, Entwurf, Vorbereitung und Rechnung derselben Leistung erhöhen sie nicht.
+     */
+    public function testRegieForecastFromEvaluatedReports(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $customer = (string) $env['pdo']->query("SELECT customer_id FROM orders WHERE id = '" . $env['orderId'] . "'")->fetchColumn();
+            $regie = (string) $env['orders']->createRegie(['customerId' => $customer, 'title' => 'Regiearbeiten Übersicht', 'orderDate' => '2026-12-01'])['id'];
+            $regieEnv = ['orderId' => $regie] + $env;
+            $figures = fn (): array => $this->overview($env)->orderDetail($regie, $env['office']);
+            $this->assertSame([null, '0.00'], [$figures()['forecast'], $figures()['billable']], 'Ohne Bewertungsgrundlage keine Prognose.');
+
+            $this->evaluatedReport($regieEnv, '2026-12-15', [['Arbeitszeit Monteur', '8', 'h', '60.00']]);
+            $this->assertSame(['480.00', 'reports', '480.00'], [$figures()['forecast'], $figures()['forecastBasis'], $figures()['billable']]);
+            $env['billing']->record(['orderId' => $regie, 'kind' => 'progress', 'externalNumber' => 'AB-OV-R', 'externalDate' => '2026-12-16',
+                'externalNetTotal' => '200.00', 'confirm' => true], null, $env['office']);
+            $this->assertSame(['480.00', '200.00'], [$figures()['forecast'], $figures()['invoiced']], 'Abschlag erhöht die Prognose nicht.');
+            $draft = $env['billing']->createDraft(['orderId' => $regie, 'kind' => 'final'], $env['office']);
+            $this->assertSame('480.00', $figures()['forecast'], 'Entwurf erhöht die Prognose nicht.');
+            $prepared = $env['billing']->prepare($draft['id'], ['version' => $draft['version'], 'confirm' => true], $env['office']);
+            $this->assertSame(['480.00', '0.00'], [$figures()['forecast'], $figures()['billable']]);
+            $env['billing']->book($draft['id'], ['version' => $prepared['version'], 'externalNumber' => 'SR-OV-R', 'externalDate' => '2026-12-20',
+                'externalNetTotal' => $prepared['preparedNetTotal'] ?? $draft['draftNetTotal'], 'confirm' => true], null, $env['office']);
+            $this->assertSame(['480.00', '480.00', '0.00'], [$figures()['forecast'], $figures()['invoiced'], $figures()['billable']]);
+            $this->assertMatchesTab($env, $regie);
+        });
+    }
+
     /** Zeitraumvorgaben über Monats- und Jahresgrenzen. */
     public function testPeriodPresets(): void
     {
@@ -200,6 +233,17 @@ final class BillingOverviewTest extends TestCase
     private function overview(array $env): BillingOverviewService
     {
         return new BillingOverviewService($env['pdo'], $env['billing'], new BillingRepository($env['pdo']), $env['closure'], $env['modules']);
+    }
+
+    /** @param array<string,mixed> $view */
+    private function measurementValue(array $view, string $date): string
+    {
+        foreach ($view['measurements'] as $measurement) {
+            if (($measurement['date'] ?? '') === $date) {
+                return (string) $measurement['availableValue'];
+            }
+        }
+        throw new \RuntimeException('Aufmaß nicht gefunden.');
     }
 
     /** @param array<string,mixed> $view */
