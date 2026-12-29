@@ -122,7 +122,7 @@ $reportForecast=$hasReportBilling?(string)($reportBilling['forecastAmount']??'0.
 // Phase 5.5.3: zentrale Erlösprognose (BillingService::forecast) – zusätzlich abzüglich endgültiger Nachlässe aus Korrekturen.
 $forecastData=$billingOverview['forecast']??null;
 $forecastDeduction=$forecastData!==null?(string)$forecastData['deductionValue']:'0.00';
-$orderForecast=$forecastData!==null?(string)$forecastData['total']:($totals!==null?(string)\Brick\Math\BigDecimal::of((string)$totals['forecastValue'])->plus($reportForecast)->toScale(2):null);
+$orderForecast=$forecastData!==null?(string)$forecastData['total']:($totals!==null&&$commercial?(string)\Brick\Math\BigDecimal::of((string)$totals['forecastValue'])->plus($reportForecast)->toScale(2):null);
 $forecastLabel=static function(bool $overrun,bool $reports,bool $omitted)use($forecastDeduction):string{$parts=array_filter([$overrun?'Mehrmengen':'',$reports?'Rapporten':'']);$text=$parts!==[]?'Inkl. '.implode(' und ',$parts):'Entspricht dem Auftragswert';$minus=array_filter([$omitted?'Entfall':'',(float)$forecastDeduction>0?'Nachlässe':'']);return $minus!==[]?($parts!==[]?$text.', abzgl. ':'Abzgl. ').implode(' und ',$minus):$text;};
 $canBillNow=($billingOverview['permissions']['create']??false)===true&&!($billingOverview['review']['pending']??false);
 $invoiceCount=(int)($billingSummary['counts']['invoices']??$billingSummary['counts']['booked']??0);
