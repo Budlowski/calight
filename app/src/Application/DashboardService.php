@@ -686,7 +686,26 @@ final class DashboardService
                 $single ? self::join([$first['title'], $first['orderNumber'], $first['customerName']]) : self::names(array_map(static fn (array $measurement): string => (string) $measurement['customerName'], $measurements['ownDraftItems']), 3),
                 'Mengen vervollständigen und abschließen', $single ? '/measurements/' . rawurlencode((string) $first['id']) : '/measurements?status=draft', 'Fortsetzen');
         }
+        // FUNC-011 (Phase 5.9.1): Gültigkeit abgegebener Angebote in den bestehenden Nachfass-Hinweis einbeziehen –
+        // abgelaufen oder in den nächsten 7 Tagen ablaufend. Kein automatischer Statuswechsel; ohne Gültigkeit kein Hinweis.
+        $validity = null;
         if ($offers !== null && $offers['submitted'] > 0) {
+            $today = $now->format('Y-m-d');
+            $soon = $now->modify('+7 days')->format('Y-m-d');
+            $expired = array_values(array_filter($offers['awaitingItems'], static fn (array $offer): bool => ($offer['validUntil'] ?? null) !== null && $offer['validUntil'] < $today));
+            $expiring = array_values(array_filter($offers['awaitingItems'], static fn (array $offer): bool => ($offer['validUntil'] ?? null) !== null && $offer['validUntil'] >= $today && $offer['validUntil'] <= $soon));
+            if ($expired !== [] || $expiring !== []) $validity = ['expired' => $expired, 'expiring' => $expiring];
+        }
+        if ($validity !== null) {
+            $items = [...$validity['expired'], ...$validity['expiring']];
+            $first = $items[0];
+            $single = count($items) === 1;
+            $detail = self::join([$validity['expired'] !== [] ? self::count(count($validity['expired']), 'abgelaufen', 'abgelaufen') : '', $validity['expiring'] !== [] ? self::count(count($validity['expiring']), 'läuft', 'laufen') . ' in den nächsten 7 Tagen ab' : '']);
+            $add(125, 'info', 'file-text', $single ? 'Angebot nachfassen' : self::count(count($items), 'Angebot', 'Angebote') . ' nachfassen',
+                $single ? self::join([$first['offerNumber'], $first['title'], $first['customerName']]) : self::names(array_map(static fn (array $offer): string => (string) $offer['customerName'], $items), 3),
+                $single ? ((string) $first['validUntil'] < $now->format('Y-m-d') ? 'Gültigkeit abgelaufen am ' : 'Gültig bis ') . self::germanDate((string) $first['validUntil']) : $detail,
+                $single ? '/offers/' . rawurlencode((string) $first['id']) : '/offers?status=awaiting&type=offer', 'Nachfassen');
+        } elseif ($offers !== null && $offers['submitted'] > 0) {
             $first = $offers['awaitingItems'][0];
             if ($offers['submitted'] === 1) {
                 $since = ($first['submittedAt'] ?? null) !== null ? 'Abgegeben am ' . self::germanDate((string) $first['submittedAt']) . ' (vor ' . self::count(self::daysSince((string) $first['submittedAt'], $now), 'Tag', 'Tagen') . ')' : '';
@@ -712,6 +731,15 @@ final class DashboardService
             $add(150, 'info', 'shopping-cart', $single ? 'Bestellentwurf noch nicht ausgelöst' : self::count($purchases['drafts'], 'Bestellentwurf', 'Bestellentwürfe') . ' noch nicht ausgelöst',
                 $single ? self::join([$first['title'] ?: null, $first['supplierName'], $first['jobNumber'] ?? null]) : self::names(array_map(static fn (array $order): string => (string) $order['supplierName'], $purchases['draftItems']), 3),
                 'Prüfen und beim Lieferanten bestellen', $single ? '/purchase-orders/' . rawurlencode((string) $first['id']) : '/purchase-orders?status=draft', 'Anzeigen');
+        }
+        // SMALL-012 (Phase 5.9.1): aktive Mitarbeiter ohne Kostensatz – nur für Nutzer mit Kosteneinsicht. Zeiten bleiben
+        // erfassbar; Lohnkosten werden bis zur Pflege als unvollständig ausgewiesen (nie als 0,00 €).
+        if ($this->can($actor, 'costs.read')) {
+            $missing = $this->pdo->query("SELECT display_name FROM employees WHERE active = 1 AND trim(hourly_cost_rate) = '' ORDER BY display_name COLLATE NOCASE")->fetchAll(PDO::FETCH_COLUMN);
+            if ($missing !== []) {
+                $add(160, 'info', 'users', count($missing) === 1 ? 'Kostensatz fehlt' : self::count(count($missing), 'Mitarbeiter', 'Mitarbeiter') . ' ohne Kostensatz',
+                    self::names(array_map('strval', $missing), 3), 'Zeiten werden ohne Lohnkosten gespeichert, bis ein Satz hinterlegt ist', '/master-data/employees', 'Pflegen');
+            }
         }
         $levels = ['critical' => 0, 'warning' => 1, 'info' => 2];
         usort($items, static fn (array $a, array $b): int => [$levels[$a['level']], $a['rank']] <=> [$levels[$b['level']], $b['rank']]);

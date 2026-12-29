@@ -57,7 +57,10 @@ final readonly class EmployeeService
             throw new DailyReportValidationException(['Die Personalnummer darf höchstens 50 Zeichen lang sein.']);
         }
         try {
-            $rate = (string) Decimal::parse((string) ($input['hourlyCostRate'] ?? ''), Decimal::COST_SCALE, 'Interner Stundenkostensatz')->toScale(Decimal::COST_SCALE, RoundingMode::HalfUp);
+            // DATA-008/SMALL-012: Kostensatz optional; leer = „nicht hinterlegt“ (Zeiten bleiben erfassbar, Kosten
+            // werden als unvollständig ausgewiesen). 0 bleibt als bewusst hinterlegter Wert zulässig.
+            $rawRate = trim((string) ($input['hourlyCostRate'] ?? ''));
+            $rate = $rawRate === '' ? '' : (string) Decimal::parse($rawRate, Decimal::COST_SCALE, 'Interner Stundenkostensatz')->toScale(Decimal::COST_SCALE, RoundingMode::HalfUp);
         } catch (\InvalidArgumentException $e) {
             throw new DailyReportValidationException([$e->getMessage()]);
         }

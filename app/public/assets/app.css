@@ -1024,6 +1024,7 @@ td { font-variant-numeric: tabular-nums; }
 /* Mitarbeiter und Tagesberichte */
 .employee-toolbar { grid-template-columns: minmax(260px,1fr) auto auto; }
 .employee-form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.employee-rate.is-missing { color: var(--status-warning-fg); font-weight: 600; }
 .management-card.is-inactive { opacity:.72; background:#f3f5f6; }
 .report-toolbar { grid-template-columns: minmax(260px,1.5fr) minmax(190px,1fr) 150px minmax(170px,.8fr) auto auto; }
 .report-head-grid { display:grid; grid-template-columns: 200px minmax(0,1fr); gap:var(--space-2); align-items:end; }

@@ -485,7 +485,7 @@ final readonly class TimeTrackingService
         $now = Clock::now();
         $this->times->insertEntry($values + [
             'id' => Uuid::v4(), 'employee_id' => $employee['id'], 'source_kind' => 'manual',
-            'hourly_cost_rate_snapshot' => $employee['hourly_cost_rate'],
+            'hourly_cost_rate_snapshot' => \App\Infrastructure\Persistence\ReportTimeBookings::rate($employee['hourly_cost_rate']),
             'created_by_user_id' => (string) $actor['id'], 'created_at' => $now, 'updated_by_user_id' => (string) $actor['id'], 'updated_at' => $now,
         ]);
         return $this->day((string) $employee['id'], $values['work_date'], $actor);

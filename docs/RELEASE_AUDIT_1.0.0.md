@@ -17,18 +17,18 @@ Ziel ist die erste stabile Version 1.0.0 als **getrennte, leere Produktivinstall
 
 ---
 
-## Umsetzungsstand Phase 5.9.1 (laufend)
+## Umsetzungsstand Phase 5.9.1 (abgeschlossen, Stand 29.12.2026)
 
 „Umgesetzt“ heißt: Code und Migration fertig, lokale Prüfungen (PHP-Syntax, JS-Tests, Migrationstest mit repräsentativen Daten per SQLite) bestanden. „OMV-Test offen“ heißt: Die PHP-Tests sind geschrieben, aber noch nicht ausgeführt.
 
 | Befund | Stand | Umsetzung | Test |
 |---|---|---|---|
-| FUNC-021 | umgesetzt | Migration `0084` (Neuaufbau `offers` mit Status `discarded`, Verwerfungs- und Reaktivierungsdaten, `offer_events`), Aktionen „Entwurf verwerfen“ und „Als Entwurf reaktivieren“, Statusfilter, graues Badge, ausgeblendet in Listen, Dashboard und Quoten | Migrationstest lokal bestanden; `OfferDiscardOrderDeletionTest` OMV-Test offen |
-| FUNC-002 | umgesetzt | Sperre im Dienst und per Trigger `offers_order_status_guard`; Statusmenü bei verknüpftem Auftrag ausgeblendet; Altbestände unverändert | OMV-Test offen |
-| FUNC-003 | umgesetzt | Löschprüfung über alle Auftragsbezüge, Bestätigung per Auftragsnummer, Protokoll `order_deletions`, Trigger gegen Nummernwiederverwendung, Ursprungsangebot zurück auf „Abgegeben“ | OMV-Test offen |
+| FUNC-021 | umgesetzt, getestet (OMV) | Migration `0084` (Neuaufbau `offers` mit Status `discarded`, Verwerfungs- und Reaktivierungsdaten, `offer_events`), Aktionen „Entwurf verwerfen“ und „Als Entwurf reaktivieren“, Statusfilter, graues Badge, ausgeblendet in Listen, Dashboard und Quoten | Migrationstest lokal bestanden; `OfferDiscardOrderDeletionTest` auf OMV grün |
+| FUNC-002 | umgesetzt, getestet (OMV) | Sperre im Dienst und per Trigger `offers_order_status_guard`; Statusmenü bei verknüpftem Auftrag ausgeblendet; Altbestände unverändert | auf OMV grün |
+| FUNC-003 | umgesetzt | Löschprüfung über alle Auftragsbezüge, Bestätigung per Auftragsnummer, Protokoll `order_deletions`, Trigger gegen Nummernwiederverwendung, Ursprungsangebot zurück auf „Abgegeben“ | auf OMV grün |
 | SMALL-001 | umgesetzt | Angebot zeigt „Zum Auftrag X“; Auftrag verlinkte bereits auf Angebot und Revision | Sichtprüfung offen |
-| FUNC-011 | teilweise | „Gültig bis“ und „Abgelaufen“ im Angebot und in der Liste; Dashboard-Hinweis „Nachfassen“ noch offen | offen |
-| DATA-008 / SMALL-012 | offen | Analyse in Abschnitt 9; Umsetzung folgt | – |
+| FUNC-011 | umgesetzt | „Gültig bis“ und „Abgelaufen“ im Angebot und in der Liste. Der bestehende Dashboard-Hinweis wird zu „Angebot(e) nachfassen“, sobald abgegebene Angebote abgelaufen sind oder in 7 Tagen ablaufen. Kein automatischer Statuswechsel; Angebote ohne Gültigkeit erhalten keinen Hinweis. | PHP-Test offen, Sichtprüfung offen |
+| DATA-008 / SMALL-012 | umgesetzt | Kostensatz am Mitarbeiter optional („nicht hinterlegt“ statt 0,00 €). Zeiten bleiben erfassbar. Zeitbuchungen speichern NULL, Tagesberichtszeilen einen leeren Satz und leere Kosten. Summen werden als unvollständig ausgewiesen. Dashboard-Hinweis „Mitarbeiter ohne Kostensatz“ nur mit `costs.read`. Historische Sätze bleiben je Buchung fest. | `TimeTrackingTest::testMissingCostRateStaysUnknownAndHistoricRatesAreStable` (OMV offen); Tagesberichtspfad ohne eigenen Test |
 
 **Zwischenschritt UI Zeiterfassung (29.12.2026, außerhalb der Befundliste):**
 - Büroansicht (`/time-tracking`) und mobile Ansicht (`/mobile/times`) nutzen jetzt den gemeinsamen Baustein `time-calendar.js` mit gemeinsamen CSS-Regeln.
@@ -47,6 +47,21 @@ Ziel ist die erste stabile Version 1.0.0 als **getrennte, leere Produktivinstall
 - Noch offen:
   - Praxisprüfung auf OMV mit echten Daten;
   - PHP-Abdeckung der erweiterten `range()`-Antwort.
+
+**DATA-008, Bewertung für die spätere Nachkalkulation:**
+- Entschieden:
+  - Materialkosten nur über Bestellungen und Lieferantenbelege mit Kostenverteilung.
+  - Berichtsmaterial bleibt Freitext.
+  - Kein Pflichtartikel, keine Lagerverwaltung, keine doppelte Kostenerfassung.
+- Lohnkosten: Für eine Nachkalkulation reicht das, weil jede Buchung den Satz zum Buchungszeitpunkt trägt. Fehlende Sätze sind erkennbar, nicht als 0,00 € versteckt.
+- Materialkosten: Material ohne Bestellung, etwa aus dem Lager, erscheint bewusst nicht. Das muss in der Nachkalkulation als Einschränkung sichtbar sein.
+- Plan: kalkulierte Kosten und Stunden aus der angenommenen Revision (DATA-008b, P2) bleiben für die Nachkalkulation geplant.
+
+**Weitere FUNC/SMALL-Punkte:**
+- In 5.9.1 nicht umgesetzt, weil nicht risikoarm oder eigene Entscheidung nötig: FUNC-004, UI-002/CODE-003, SMALL-002/005/007/008/010/011.
+- Empfehlung: in 5.9.2 gebündelt mit der UI-Vereinheitlichung. Die Einrichtungscheckliste (OPS-009) gehört zu 5.9.5.
+
+**Offene Entscheidung (Zeiterfassung):** Bundesweite Feiertage ohne eingetragene Abwesenheit „Feiertag“ erzeugen weiterhin den Hinweis „Keine Arbeitszeit erfasst (… – bitte als Abwesenheit „Feiertag“ eintragen)“. Das ist die bestehende Regel ohne automatische Feiertagsverwaltung, geprüft in `TimeApprovalTest::testHolidaysAreEnteredManually…`. Ob Feiertage künftig automatisch als dokumentiert gelten, ist fachlich zu entscheiden.
 
 Der Migrator kennt die Markierung `-- calight:foreign-keys-off`. Damit lassen sich Tabellen nach dem offiziellen SQLite-Verfahren neu aufbauen. Die Fremdschlüsselprüfung ist vor dem Commit Pflicht.
 

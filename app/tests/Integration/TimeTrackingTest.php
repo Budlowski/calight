@@ -606,6 +606,29 @@ final class TimeTrackingTest extends TestCase
         }
     }
 
+    /** Phase 5.9.1 (DATA-008/SMALL-012): fehlender Kostensatz wird nie zu 0,00 €; historische Sätze bleiben; range() liefert Einzelbuchungen. */
+    public function testMissingCostRateStaysUnknownAndHistoricRatesAreStable(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['service' => $service, 'tech' => $tech, 'pdo' => $pdo, 'employee' => $employee] = $env;
+            $pdo->prepare("UPDATE employees SET hourly_cost_rate = '' WHERE id = :id")->execute(['id' => $employee]);
+            $service->createEntry(['date' => '2026-11-16', 'start' => '07:00', 'end' => '09:00'], $tech);
+            $snapshot = $pdo->query("SELECT hourly_cost_rate_snapshot FROM time_entries WHERE work_date = '2026-11-16'")->fetchColumn();
+            $this->assertSame(null, $snapshot, 'Fehlender Kostensatz bleibt unbekannt (NULL), nie 0,00.');
+            $pdo->prepare("UPDATE employees SET hourly_cost_rate = '50.0000' WHERE id = :id")->execute(['id' => $employee]);
+            $service->createEntry(['date' => '2026-11-17', 'start' => '07:00', 'end' => '09:00'], $tech);
+            $pdo->prepare("UPDATE employees SET hourly_cost_rate = '60.0000' WHERE id = :id")->execute(['id' => $employee]);
+            $this->assertSame('50.0000', (string) $pdo->query("SELECT hourly_cost_rate_snapshot FROM time_entries WHERE work_date = '2026-11-17'")->fetchColumn(), 'Stammdatenänderung ändert historische Sätze nicht.');
+            $this->assertSame(null, $pdo->query("SELECT hourly_cost_rate_snapshot FROM time_entries WHERE work_date = '2026-11-16'")->fetchColumn());
+            $range = $service->range(null, '2026-11-16', '2026-11-22', $tech);
+            $this->assertSame(1, count($range['days'][0]['entries']), 'range() liefert Einzelbuchungen je Tag.');
+            $this->assertSame('07:00', $range['days'][0]['entries'][0]['start']);
+            $this->assertSame(null, $range['days'][0]['entries'][0]['hourlyCostRate'], 'Monteur sieht keine Kostensätze.');
+            $this->assertSame(240, $range['totals']['netMinutes'], 'Summen unverändert.');
+            $this->assertTrue(array_key_exists('holiday', $range['days'][0]) && array_key_exists('carriedIn', $range));
+        });
+    }
+
     private function employee(PDO $pdo, string $userId, string $name, string $now): string
     {
         $id = Uuid::v4();

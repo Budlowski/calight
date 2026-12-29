@@ -57,7 +57,8 @@ final readonly class ReportTimeBookings
             $this->upsert('daily_report', 'daily_report_entry_id', (string) $row['id'], [
                 'employee_id' => (string) $row['employee_id'], 'work_date' => (string) $row['work_date'],
                 'net_minutes' => self::minutes((string) $row['duration_hours']), 'order_id' => $report['order_id'], 'cost_center_id' => $report['cost_center_id'],
-                'hourly_cost_rate_snapshot' => (string) $row['hourly_cost_rate_snapshot'],
+                // Phase 5.9.1 (DATA-008): fehlender Kostensatz bleibt NULL (nie 0,00 €).
+                'hourly_cost_rate_snapshot' => self::rate($row['hourly_cost_rate_snapshot']),
             ], $userId, $now);
         }
     }
@@ -90,7 +91,7 @@ final readonly class ReportTimeBookings
                 'employee_id' => (string) $row['employee_id'], 'work_date' => (string) $row['work_date'],
                 // Rapportstunden gehören ausschließlich zum Auftrag (nie zu einer Kostenstelle).
                 'net_minutes' => self::minutes((string) $row['hours']), 'order_id' => $report['order_id'], 'cost_center_id' => null,
-                'hourly_cost_rate_snapshot' => (string) $row['hourly_cost_rate'],
+                'hourly_cost_rate_snapshot' => self::rate($row['hourly_cost_rate']),
             ], $userId, $now);
         }
     }
@@ -134,7 +135,7 @@ final readonly class ReportTimeBookings
      * Legt die Buchung zu einer Berichtsposition an oder gleicht sie an. Geänderte Dauer, geändertes
      * Datum oder ein anderer Mitarbeiter entfernen die ergänzten Uhrzeiten und die Reisezeit.
      *
-     * @param array{employee_id:string,work_date:string,net_minutes:int,order_id:?string,cost_center_id:?string,hourly_cost_rate_snapshot:string} $values
+     * @param array{employee_id:string,work_date:string,net_minutes:int,order_id:?string,cost_center_id:?string,hourly_cost_rate_snapshot:?string} $values
      */
     private function upsert(string $kind, string $column, string $reference, array $values, string $userId, string $now): void
     {
@@ -163,6 +164,12 @@ final readonly class ReportTimeBookings
             }
         }
         $this->pdo->prepare('UPDATE time_entries SET ' . implode(', ', $sets) . ' WHERE id = :id')->execute($parameters);
+    }
+
+    /** Kostensatz für den Snapshot: leer bzw. nicht hinterlegt → NULL. */
+    public static function rate(mixed $value): ?string
+    {
+        return $value === null || trim((string) $value) === '' ? null : (string) $value;
     }
 
     /** @param array<string,mixed> $parameters @return array<string,mixed>|null */

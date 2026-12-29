@@ -56,7 +56,9 @@
     const row = document.createElement("div");
     row.className = "report-time-row";
     row.dataset.entryId = entry.id || "";
-    const cost = entry.labor_cost !== undefined
+    const cost = entry.labor_cost !== undefined && String(entry.labor_cost ?? "").trim() === ""
+      ? "Kostensatz nicht hinterlegt"
+      : entry.labor_cost !== undefined
       ? `Kostensatz ${format.number(entry.hourly_cost_rate_snapshot, 2)} €/h · ${format.money(entry.labor_cost)}`
       : "";
     row.innerHTML = `

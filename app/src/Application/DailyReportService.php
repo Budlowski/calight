@@ -119,12 +119,20 @@ final readonly class DailyReportService
         foreach (array_filter(explode('|', (string) ($row['duration_values'] ?? ''))) as $duration) {
             $hours = $hours->plus($duration);
         }
-        foreach (array_filter(explode('|', (string) ($row['cost_values'] ?? ''))) as $cost) {
+        $costsComplete = true;
+        foreach (($row['cost_values'] ?? null) === null ? [] : explode('|', (string) $row['cost_values']) as $cost) {
+            if (trim($cost) === '') {
+                // Zeile ohne hinterlegten Kostensatz (DATA-008); bei fehlenden Zeilen ist cost_values leer.
+                // Ohne Zeilen liefert group_concat NULL; eine leere Teilzeichenkette ist eine Zeile ohne Satz.
+                if (($row['cost_values'] ?? null) !== null) $costsComplete = false;
+                continue;
+            }
             $costs = $costs->plus($cost);
         }
         $row['total_hours'] = (string) $hours->toScale(Decimal::TIME_SCALE, RoundingMode::HalfUp);
         if ($this->canReadCosts($actor)) {
             $row['total_labor_cost'] = Decimal::money($costs);
+            $row['labor_costs_complete'] = $costsComplete;
         }
         unset($row['basis_json'], $row['duration_values'], $row['cost_values']);
         $row['canEdit'] = $this->canEdit($row, $actor);
@@ -611,7 +619,7 @@ final readonly class DailyReportService
     /** @return array{hours:string,costs:string} */
     public function orderTotals(string $orderId):array
     {
-        $hours=BigDecimal::zero();$costs=BigDecimal::zero();foreach($this->reports->costRowsForOrder($orderId) as $row){$hours=$hours->plus($row['duration_hours']);$costs=$costs->plus($row['labor_cost']);}return['hours'=>(string)$hours->toScale(Decimal::TIME_SCALE,RoundingMode::HalfUp),'costs'=>Decimal::money($costs)];
+        $hours=BigDecimal::zero();$costs=BigDecimal::zero();$complete=true;foreach($this->reports->costRowsForOrder($orderId) as $row){$hours=$hours->plus($row['duration_hours']);if(trim((string)$row['labor_cost'])===''){$complete=false;continue;}$costs=$costs->plus($row['labor_cost']);}return['hours'=>(string)$hours->toScale(Decimal::TIME_SCALE,RoundingMode::HalfUp),'costs'=>Decimal::money($costs),'costsComplete'=>$complete];
     }
 
     /**
@@ -668,9 +676,10 @@ final readonly class DailyReportService
     {
         if(!is_array($raw))throw new DailyReportValidationException(['Zeiteinträge müssen als Liste übergeben werden.']);$result=[];$usedEntryIds=[];
         foreach(array_values($raw) as $index=>$entry){if(!is_array($entry))throw new DailyReportValidationException(['Zeiteintrag '.($index+1).' ist ungültig.']);$entryId=(string)($entry['id']??'');if($entryId!==''&&isset($usedEntryIds[$entryId]))throw new DailyReportValidationException(['Ein Zeiteintrag wurde mehrfach übermittelt.']);if($entryId!=='')$usedEntryIds[$entryId]=true;$old=$existing[$entryId]??null;$employee=$this->employees->find((string)($entry['employeeId']??''));$sameEmployee=$employee!==null&&$old!==null&&(string)$old['employee_id']===(string)$employee['id'];if($employee===null||((int)$employee['active']!==1&&!$sameEmployee))throw new DailyReportValidationException(['Zeiteintrag '.($index+1).': Mitarbeiter ist nicht aktiv oder unbekannt.']);if(($actor['role']??'')==='technician'&&(string)$employee['user_id']!==(string)$actor['id'])throw new AccessDeniedException('reports.write.own');
-            $date=(string)($entry['workDate']??$defaultDate);if(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date)||!checkdate((int)substr($date,5,2),(int)substr($date,8,2),(int)substr($date,0,4)))throw new DailyReportValidationException(['Zeiteintrag '.($index+1).': Arbeitsdatum ist ungültig.']);try{$duration=Decimal::parse((string)($entry['durationHours']??''),Decimal::TIME_SCALE,'Dauer');}catch(\InvalidArgumentException $e){throw new DailyReportValidationException(['Zeiteintrag '.($index+1).': '.$e->getMessage()]);}if($duration->isLessThanOrEqualTo(0))throw new DailyReportValidationException(['Zeiteintrag '.($index+1).': Dauer muss größer als null sein.']);if(!ReportTimeBookings::wholeMinutes($duration))throw new DailyReportValidationException(['Zeiteintrag '.($index+1).': Die Dauer muss ganzen Minuten entsprechen (z. B. 1,5 oder 0,25 Stunden).']);$description=trim((string)($entry['description']??''));if(mb_strlen($description)>1000)throw new DailyReportValidationException(['Zeiteintrag '.($index+1).': Tätigkeit darf höchstens 1.000 Zeichen lang sein.']);$rate=BigDecimal::of((string)($sameEmployee?$old['hourly_cost_rate_snapshot']:$employee['hourly_cost_rate']));$cost=Decimal::money($duration->multipliedBy($rate));
+            $date=(string)($entry['workDate']??$defaultDate);if(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date)||!checkdate((int)substr($date,5,2),(int)substr($date,8,2),(int)substr($date,0,4)))throw new DailyReportValidationException(['Zeiteintrag '.($index+1).': Arbeitsdatum ist ungültig.']);try{$duration=Decimal::parse((string)($entry['durationHours']??''),Decimal::TIME_SCALE,'Dauer');}catch(\InvalidArgumentException $e){throw new DailyReportValidationException(['Zeiteintrag '.($index+1).': '.$e->getMessage()]);}if($duration->isLessThanOrEqualTo(0))throw new DailyReportValidationException(['Zeiteintrag '.($index+1).': Dauer muss größer als null sein.']);if(!ReportTimeBookings::wholeMinutes($duration))throw new DailyReportValidationException(['Zeiteintrag '.($index+1).': Die Dauer muss ganzen Minuten entsprechen (z. B. 1,5 oder 0,25 Stunden).']);$description=trim((string)($entry['description']??''));if(mb_strlen($description)>1000)throw new DailyReportValidationException(['Zeiteintrag '.($index+1).': Tätigkeit darf höchstens 1.000 Zeichen lang sein.']);// DATA-008: fehlender Kostensatz bleibt leer ("nicht hinterlegt"), Kosten ebenfalls – nie 0,00 €.
+$rateText=trim((string)($sameEmployee?$old['hourly_cost_rate_snapshot']:$employee['hourly_cost_rate']));$rate=$rateText===''?null:BigDecimal::of($rateText);$cost=$rate===null?'':Decimal::money($duration->multipliedBy($rate));
             $result[]=['id'=>$old!==null?$entryId:Uuid::v4(),'report_id'=>$reportId,'employee_id'=>$employee['id'],'work_date'=>$date,'duration_hours'=>(string)$duration->toScale(Decimal::TIME_SCALE,RoundingMode::HalfUp),'description'=>$description,// Alle Stunden folgen dem Kostenziel des Berichts (keine Positionszuordnung je Zeile).
-'target_kind'=>'order','target_basis_type'=>null,'target_basis_id'=>null,'target_node_id'=>null,'hourly_cost_rate_snapshot'=>(string)$rate->toScale(Decimal::COST_SCALE,RoundingMode::HalfUp),'labor_cost'=>$cost,'created_at'=>(string)($old['created_at']??$now),'updated_at'=>$now,'updated_by_user_id'=>(string)$actor['id']];
+'target_kind'=>'order','target_basis_type'=>null,'target_basis_id'=>null,'target_node_id'=>null,'hourly_cost_rate_snapshot'=>$rate===null?'':(string)$rate->toScale(Decimal::COST_SCALE,RoundingMode::HalfUp),'labor_cost'=>$cost,'created_at'=>(string)($old['created_at']??$now),'updated_at'=>$now,'updated_by_user_id'=>(string)$actor['id']];
         }return$result;
     }
 

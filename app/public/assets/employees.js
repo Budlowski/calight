@@ -9,6 +9,8 @@
 
   /** Kostensatz zur Anzeige: immer zwei Nachkommastellen (gespeichert bleiben vier). */
   function rateText(value) {
+    // DATA-008: leer = nicht hinterlegt (nie als 0,00 € darstellen).
+    if (value === null || value === undefined || String(value).trim() === "") return "Kostensatz nicht hinterlegt";
     return `${new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value) || 0)} €/h`;
   }
 
@@ -17,6 +19,7 @@
    * so verändert ein unverändertes Speichern die gespeicherte Genauigkeit nicht.
    */
   function rateInput(value) {
+    if (value !== undefined && value !== null && String(value).trim() === "") return "";
     const [whole, fraction = ""] = String(value ?? "0").split(".");
     const trimmed = fraction.replace(/0+$/, "");
     return `${whole},${trimmed.length >= 2 ? trimmed : trimmed.padEnd(2, "0")}`;
@@ -51,7 +54,7 @@
           <div class="management-card-facts">
             <span>${esc(employee.personnel_number || "Ohne Personalnummer")}</span>
             <span>${employee.username ? `Login: ${esc(employee.username)} (${esc(ROLE_LABELS[employee.role] || employee.role)})${Number(employee.user_active) ? "" : " – Konto deaktiviert"}` : "Ohne Benutzerkonto"}</span>
-            ${canReadCosts ? `<span class="employee-rate">${rateText(employee.hourly_cost_rate)}</span>` : ""}
+            ${canReadCosts ? `<span class="employee-rate${String(employee.hourly_cost_rate ?? "").trim() === "" ? " is-missing" : ""}">${rateText(employee.hourly_cost_rate)}</span>` : ""}
           </div>
         </div>
         <div class="service-list-actions"><button class="button button-light button-small" type="button" data-edit="${esc(employee.id)}" data-icon="square-pen">Bearbeiten</button></div>
@@ -77,7 +80,7 @@
       <div class="admin-form-grid">
         ${field(required("Anzeigename"), `<input name="displayName" maxlength="150" required value="${esc(employee?.display_name || "")}">`, "", "span-all")}
         ${field("Personalnummer", `<input name="personnelNumber" maxlength="50" value="${esc(employee?.personnel_number || "")}">`, "Optional, eindeutig.")}
-        ${canReadCosts ? field(required("Interner Stundenkostensatz (€/h)"), `<input name="hourlyCostRate" inputmode="decimal" required value="${esc(rateInput(employee?.hourly_cost_rate ?? "0"))}">`, "Gilt für künftige Buchungen; bisherige Snapshots bleiben.") : ""}
+        ${canReadCosts ? field("Interner Stundenkostensatz (€/h)", `<input name="hourlyCostRate" inputmode="decimal" placeholder="nicht hinterlegt" value="${esc(rateInput(employee?.hourly_cost_rate ?? ""))}">`, "Gilt für künftige Buchungen; bisherige Snapshots bleiben. Leer lassen, wenn noch unbekannt – Zeiten bleiben erfassbar, Kosten werden dann als unvollständig ausgewiesen.") : ""}
       </div>
       <label class="check-inline"><input name="active" type="checkbox"${employee && Number(employee.active) !== 1 ? "" : " checked"}> Mitarbeiter aktiv</label>
       <fieldset class="admin-form-section">
@@ -129,7 +132,7 @@
           body: {
             displayName: form.elements.displayName.value.trim(),
             personnelNumber: form.elements.personnelNumber.value.trim(),
-            hourlyCostRate: (form.elements.hourlyCostRate?.value ?? employee?.hourly_cost_rate ?? "0").trim().replace(",", "."),
+            hourlyCostRate: (form.elements.hourlyCostRate?.value ?? employee?.hourly_cost_rate ?? "").trim().replace(",", "."),
             active: form.elements.active.checked,
             accountMode: mode,
             userId: mode === "existing" ? form.elements.userId.value : "",

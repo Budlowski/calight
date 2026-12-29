@@ -105,7 +105,7 @@
       <div class="overview-card-meta">
         <span>${[assignmentOf(report), report.customer_name, report.project_name].filter(Boolean).map(esc).join(" · ")}</span>
         <span>${esc(report.employee_names || "Keine Arbeitszeiten")}</span>
-        ${report.total_labor_cost !== undefined ? `<span>${format.money(report.total_labor_cost)} Ist-Lohnkosten</span>` : ""}
+        ${report.total_labor_cost !== undefined ? `<span>${format.money(report.total_labor_cost)} Ist-Lohnkosten${report.labor_costs_complete === false ? " (ohne Zeiten ohne Kostensatz)" : ""}</span>` : ""}
         <span>Geändert ${format.dateTime(report.updated_at)}</span>
       </div>
     </article>`;
