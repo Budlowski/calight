@@ -194,6 +194,26 @@
     }}]});
     if(done)location.reload();
   });
+  // Versehentlich angelegten Auftrag löschen (Phase 5.9.1): Prüfung auf Folgedaten, Bestätigung durch Eingabe der Auftragsnummer.
+  root.querySelector('[data-delete-order]')?.addEventListener('click',async event=>{
+    const number=event.currentTarget.dataset.orderNumber,base=`/api/orders/${encodeURIComponent(root.dataset.id)}`;
+    let check;
+    try{check=await request(`${base}/deletion-check`,{headers:{Accept:'application/json'}});}catch(error){await showError(error.message);return;}
+    if(!check.deletable){
+      const list=document.createElement('div');
+      list.innerHTML=`<p>Auftrag ${Calight.esc(number)} kann nicht gelöscht werden, weil bereits Folgedaten bestehen. Abhängige Daten werden nie automatisch gelöscht.</p><ul>${check.blockers.map(b=>`<li>${Calight.esc(b)}</li>`).join('')}</ul>`;
+      await CalightModal.open({title:'Löschen nicht möglich',content:list,actions:[{label:'Schließen',primary:true}]});return;
+    }
+    const form=document.createElement('form');form.className='form-stack';
+    const offer=check.sourceOffer;
+    form.innerHTML=`<p>Auftrag <strong>${Calight.esc(number)}</strong> wird endgültig gelöscht. Die Nummer bleibt vergeben und wird nicht erneut verwendet; die Löschung wird protokolliert.</p>${offer&&offer.status==='commissioned'?`<p>Das Ursprungsangebot ${Calight.esc(offer.number||'')} (Revision ${offer.revision}) wird wieder auf „Abgegeben“ gesetzt.</p>`:''}<label><span class="field-label">Begründung (optional)</span><textarea name="reason" rows="2" maxlength="500"></textarea></label><label><span class="field-label">Zur Bestätigung Auftragsnummer eingeben <span aria-hidden="true">*</span></span><input name="confirm" required autocomplete="off"></label>`;
+    let done=false,offerId=null;
+    await CalightModal.open({title:'Auftrag löschen',content:form,initialFocus:'[name="confirm"]',actions:[{label:'Abbrechen',value:false},{label:'Endgültig löschen',value:true,primary:true,danger:true,validate:true,onClick:async()=>{
+      try{const result=await request(base,{method:'DELETE',headers:jsonHeaders,body:JSON.stringify({confirmNumber:form.elements.confirm.value.trim(),reason:form.elements.reason.value.trim()})});offerId=result.sourceOfferId;done=true;return undefined;}
+      catch(error){formError(form,error.message);return false;}
+    }}]});
+    if(done)location.href=offerId?`/offers/${encodeURIComponent(offerId)}`:'/orders';
+  });
   // Kaufmännischer Abschluss (Phase 5.5.5): der Dialog zeigt die Abschlussprüfung sofort – Sperren mit Weg zur Lösung,
   // bestätigbare Vorgänge (dann mit Begründung) und Hinweise. Ohne offene Vorgänge genügt eine kurze Bestätigung.
   const billingUrl=`/api/orders/${encodeURIComponent(root.dataset.id)}/billing`;

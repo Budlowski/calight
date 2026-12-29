@@ -60,7 +60,7 @@ final class DashboardService
     ];
     private const WEEKDAYS = ['', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
     private const ORDER_STATUS = ['open' => 'Offen', 'in_progress' => 'In Bearbeitung', 'completed' => 'Abgeschlossen'];
-    private const OFFER_STATUS = ['draft' => 'Entwurf', 'submitted' => 'Abgegeben', 'commissioned' => 'Beauftragt', 'rejected' => 'Abgelehnt'];
+    private const OFFER_STATUS = ['draft' => 'Entwurf', 'submitted' => 'Abgegeben', 'commissioned' => 'Beauftragt', 'rejected' => 'Abgelehnt', 'discarded' => 'Verworfen'];
     private const WORK_REPORT_STATUS = ['draft' => 'Entwurf', 'submitted' => 'Eingereicht', 'processed' => 'Bewertet'];
 
     public function __construct(

@@ -8,7 +8,13 @@
   const results = root.querySelector("#offer-list");
   const message = root.querySelector("#offers-message");
   const canWrite = root.dataset.canWrite === "1";
-  const labels = { draft: "Entwurf", submitted: "Abgegeben", commissioned: "Angenommen", rejected: "Abgelehnt" };
+  const labels = { draft: "Entwurf", submitted: "Abgegeben", commissioned: "Angenommen", rejected: "Abgelehnt", discarded: "Verworfen" };
+  // Gültigkeit (Phase 5.9.1): nur bei abgegebenen, noch nicht entschiedenen Ständen hervorheben; kein automatischer Statuswechsel.
+  const today = new Date().toISOString().slice(0, 10);
+  const expired = (offer) => offer.status === "submitted" && offer.validUntil && offer.validUntil < today;
+  const validity = (offer) => (offer.status === "submitted" && offer.validUntil
+    ? `<span class="offer-validity${expired(offer) ? " is-expired" : ""}">${expired(offer) ? "Abgelaufen seit" : "Gültig bis"} ${format.date(offer.validUntil)}</span>`
+    : "");
 
   const href = (offer) => `/offers/${encodeURIComponent(offer.id)}`;
   const isChangeOrder = (offer) => offer.documentType === "change_order";
@@ -37,6 +43,7 @@
         <span>${esc(offer.projectName || "Ohne Objekt")}</span>
         <span>${format.money(offer.netTotal)} netto</span>
         <span>${format.dateTime(offer.updatedAt)}</span>
+        ${validity(offer)}
       </div>
       ${canWrite ? `<div class="overview-card-actions">${actions(offer)}</div>` : ""}
     </article>`;
@@ -54,7 +61,7 @@
         <td class="cell-text" title="${esc(offer.customerName)}">${esc(offer.customerName)}</td>
         <td class="cell-text" title="${esc(offer.projectName || "")}">${esc(offer.projectName || "Ohne Objekt")}</td>
         <td class="cell-type">${isChangeOrder(offer) ? "Nachtrag" : "Angebot"}</td>
-        <td class="cell-status">${badge(offer)}</td>
+        <td class="cell-status">${badge(offer)}${validity(offer)}</td>
         <td class="cell-money">${format.money(offer.netTotal)}</td>
         <td class="cell-datetime">${format.dateTime(offer.updatedAt)}</td>
         ${canWrite ? `<td class="cell-actions">${actions(offer)}</td>` : ""}

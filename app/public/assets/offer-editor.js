@@ -1532,6 +1532,68 @@
     if(!response.ok){report((result.details||[]).join(" ")||result.error||"Auftrag konnte nicht erstellt werden.","error");return;}
     location.assign(`/orders/${encodeURIComponent((result.data??result).id)}`);
   }
+  // Phase 5.9.1 (FUNC-021): nie abgegebenen Entwurf verwerfen bzw. wieder aufnehmen. Kalkulation und
+  // Positionen bleiben unverändert; es wird keine Nummer vergeben und nichts archiviert.
+  async function discardOffer() {
+    const name = isChangeOrder ? "Nachtragsentwurf" : "Angebotsentwurf";
+    if (dirty) {
+      report(`Bitte speichern Sie den ${name} zuerst; ungespeicherte Änderungen würden sonst verloren gehen.`, "error");
+      return;
+    }
+    const form = document.createElement("form");
+    form.className = "form-stack";
+    form.innerHTML = `<p>Der ${name} wird geschlossen und erscheint nicht mehr unter offenen Vorgängen. Kalkulation und Positionen bleiben vollständig erhalten; Sie können ihn jederzeit als Entwurf reaktivieren oder kopieren.</p>
+      <label>Grund (optional)<textarea name="reason" rows="3" maxlength="500" placeholder="z. B. Kunde hat sich anders entschieden"></textarea></label>`;
+    form.addEventListener("submit", (event) => event.preventDefault());
+    let failure = "";
+    const result = await CalightModal.open({
+      title: "Entwurf verwerfen",
+      size: "sm",
+      content: form,
+      initialFocus: "textarea",
+      actions: [
+        { label: "Abbrechen", value: false },
+        {
+          label: "Entwurf verwerfen", value: true, danger: true,
+          onClick: async () => {
+            const response = await fetch(`/api/offers/${encodeURIComponent(root.dataset.offerId)}/discard`, {
+                method: "POST", credentials: "same-origin",
+                headers: { "Content-Type": "application/json", "X-CSRF-Token": root.dataset.csrf, ...lockHeaders() },
+                body: JSON.stringify({ reason: form.elements.reason.value }),
+              }),
+              payload = await responsePayload(response);
+            if (!response.ok) failure = (payload.details || []).join(" ") || payload.error || "Der Entwurf konnte nicht verworfen werden.";
+          },
+        },
+      ],
+    });
+    if (!result) return;
+    if (failure) {
+      report(failure, "error");
+      return;
+    }
+    location.reload();
+  }
+  async function reactivateOffer() {
+    const confirmed = await CalightModal.confirm({
+      title: "Als Entwurf reaktivieren",
+      content: `Der verworfene ${isChangeOrder ? "Nachtragsentwurf" : "Angebotsentwurf"} wird wieder bearbeitbar und erscheint erneut unter offenen Vorgängen.`,
+      confirmLabel: "Reaktivieren",
+    });
+    if (!confirmed) return;
+    try {
+      const response = await fetch(`/api/offers/${encodeURIComponent(root.dataset.offerId)}/reactivate`, {
+          method: "POST", credentials: "same-origin", headers: { "X-CSRF-Token": root.dataset.csrf },
+        }),
+        payload = await responsePayload(response);
+      if (!response.ok) throw new Error((payload.details || []).join(" ") || payload.error || "Der Entwurf konnte nicht reaktiviert werden.");
+      location.reload();
+    } catch (error) {
+      report(error.message, "error");
+    }
+  }
+  root.querySelector("[data-discard-offer]")?.addEventListener("click", discardOffer);
+  root.querySelector("[data-reactivate-offer]")?.addEventListener("click", reactivateOffer);
   root.querySelector("[data-submit-offer]")?.addEventListener("click", submitOffer);
   root.querySelector("[data-copy-current]")?.addEventListener("click", copyCurrentOffer);
   root.querySelector("[data-create-revision]")?.addEventListener("click", createRevision);

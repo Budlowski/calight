@@ -17,6 +17,21 @@ Ziel ist die erste stabile Version 1.0.0 als **getrennte, leere Produktivinstall
 
 ---
 
+## Umsetzungsstand Phase 5.9.1 (laufend)
+
+„Umgesetzt“ heißt: Code und Migration fertig, lokale Prüfungen (PHP-Syntax, JS-Tests, Migrationstest mit repräsentativen Daten per SQLite) bestanden. „OMV-Test offen“ heißt: Die PHP-Tests sind geschrieben, aber noch nicht ausgeführt.
+
+| Befund | Stand | Umsetzung | Test |
+|---|---|---|---|
+| FUNC-021 | umgesetzt | Migration `0084` (Neuaufbau `offers` mit Status `discarded`, Verwerfungs- und Reaktivierungsdaten, `offer_events`), Aktionen „Entwurf verwerfen“ und „Als Entwurf reaktivieren“, Statusfilter, graues Badge, ausgeblendet in Listen, Dashboard und Quoten | Migrationstest lokal bestanden; `OfferDiscardOrderDeletionTest` OMV-Test offen |
+| FUNC-002 | umgesetzt | Sperre im Dienst und per Trigger `offers_order_status_guard`; Statusmenü bei verknüpftem Auftrag ausgeblendet; Altbestände unverändert | OMV-Test offen |
+| FUNC-003 | umgesetzt | Löschprüfung über alle Auftragsbezüge, Bestätigung per Auftragsnummer, Protokoll `order_deletions`, Trigger gegen Nummernwiederverwendung, Ursprungsangebot zurück auf „Abgegeben“ | OMV-Test offen |
+| SMALL-001 | umgesetzt | Angebot zeigt „Zum Auftrag X“; Auftrag verlinkte bereits auf Angebot und Revision | Sichtprüfung offen |
+| FUNC-011 | teilweise | „Gültig bis“ und „Abgelaufen“ im Angebot und in der Liste; Dashboard-Hinweis „Nachfassen“ noch offen | offen |
+| DATA-008 / SMALL-012 | offen | Analyse in Abschnitt 9; Umsetzung folgt | – |
+
+Der Migrator kennt die Markierung `-- calight:foreign-keys-off`. Damit lassen sich Tabellen nach dem offiziellen SQLite-Verfahren neu aufbauen. Die Fremdschlüsselprüfung ist vor dem Commit Pflicht.
+
 ## 1. Zusammenfassung und Gesamtbewertung
 
 Calight ist fachlich **erstaunlich tief und in seinen Grundlagen sorgfältig gebaut**.

@@ -6,6 +6,7 @@ namespace App\Infrastructure\Persistence;
 
 use App\Support\Clock;
 use App\Support\ListQuery;
+use App\Support\Uuid;
 use PDO;
 
 final readonly class OfferRepository
@@ -34,10 +35,10 @@ final readonly class OfferRepository
         $statement = $this->pdo->prepare('SELECT o.*,
             COALESCE(o.offer_number, root.offer_number) AS effective_offer_number
             FROM offers o LEFT JOIN offers root ON root.id = COALESCE(o.revision_root_id, o.id)
-            WHERE o.project_id = :project_id
+            WHERE o.project_id = :project_id AND o.status <> \'discarded\'
               AND NOT EXISTS (SELECT 1 FROM offers newer
                 WHERE COALESCE(newer.revision_root_id,newer.id)=COALESCE(o.revision_root_id,o.id)
-                  AND newer.revision_number>o.revision_number)
+                  AND newer.revision_number>o.revision_number AND newer.status <> \'discarded\')
             ORDER BY o.created_at DESC');
         $statement->execute(['project_id' => $projectId]);
         return $statement->fetchAll();
@@ -53,9 +54,9 @@ final readonly class OfferRepository
             LEFT JOIN customers c ON c.id=o.customer_id
             LEFT JOIN offers root ON root.id=COALESCE(o.revision_root_id,o.id)
             LEFT JOIN orders ord ON ord.id=o.order_id
-            WHERE NOT EXISTS (SELECT 1 FROM offers newer
+            WHERE o.status <> 'discarded' AND NOT EXISTS (SELECT 1 FROM offers newer
                 WHERE COALESCE(newer.revision_root_id,newer.id)=COALESCE(o.revision_root_id,o.id)
-                  AND newer.revision_number>o.revision_number)
+                  AND newer.revision_number>o.revision_number AND newer.status <> 'discarded')
             ORDER BY o.updated_at DESC")->fetchAll();
     }
 
@@ -69,12 +70,18 @@ final readonly class OfferRepository
     /** Abgegebener Stand, dem kein späterer abgegebener, angenommener oder abgelehnter Stand folgt. */
     private const AWAITING_DECISION = "o.status = 'submitted' AND NOT EXISTS (SELECT 1 FROM offers newer
         WHERE COALESCE(newer.revision_root_id, newer.id) = COALESCE(o.revision_root_id, o.id)
-          AND newer.revision_number > o.revision_number AND newer.status <> 'draft')";
+          AND newer.revision_number > o.revision_number AND newer.status NOT IN ('draft', 'discarded'))";
 
-    /** Nur die jeweils neueste Revision einer Angebotskette erscheint in Listen. */
-    private const LATEST_REVISION = 'NOT EXISTS (SELECT 1 FROM offers newer
+    /**
+     * Nur die jeweils neueste Revision einer Angebotskette erscheint in Listen. Eine verworfene
+     * Entwurfsrevision verdeckt den letzten verbindlichen Stand nicht (Phase 5.9.1, FUNC-021).
+     */
+    private const LATEST_REVISION = "NOT EXISTS (SELECT 1 FROM offers newer
         WHERE COALESCE(newer.revision_root_id, newer.id) = COALESCE(o.revision_root_id, o.id)
-          AND newer.revision_number > o.revision_number)';
+          AND newer.revision_number > o.revision_number AND newer.status <> 'discarded')";
+
+    /** Statuswerte des Listenfilters; „Verworfen“ erscheint nur ausdrücklich gefiltert. */
+    public const LIST_STATUSES = ['draft', 'submitted', 'commissioned', 'rejected', 'discarded'];
 
     /** @return list<string> IDs, deren Listen-Cache fehlt oder nicht zum aktuellen Dokumentstand passt */
     public function staleListingIds(): array
@@ -84,11 +91,11 @@ final readonly class OfferRepository
     }
 
     /** Aktualisiert den Listen-Cache nur, wenn sich der Dokumentstand seit dem Laden nicht geändert hat. */
-    public function updateListing(string $id, string $etag, string $title, ?string $netTotal): void
+    public function updateListing(string $id, string $etag, string $title, ?string $netTotal, ?string $validUntil = null): void
     {
-        $statement = $this->pdo->prepare('UPDATE offers AS o SET list_title = :title, list_net_total = :net_total, list_etag = :etag
+        $statement = $this->pdo->prepare('UPDATE offers AS o SET list_title = :title, list_net_total = :net_total, list_valid_until = :valid_until, list_etag = :etag
             WHERE o.id = :id AND ' . self::CURRENT_ETAG . ' = :current_etag');
-        $statement->execute(['title' => $title, 'net_total' => $netTotal, 'etag' => $etag, 'id' => $id, 'current_etag' => $etag]);
+        $statement->execute(['title' => $title, 'net_total' => $netTotal, 'valid_until' => $validUntil, 'etag' => $etag, 'id' => $id, 'current_etag' => $etag]);
     }
 
     /** @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string} */
@@ -109,8 +116,11 @@ final readonly class OfferRepository
         if ($customerId !== null) {
             $page->where('o.customer_id = :customer_id', ['customer_id' => $customerId]);
         }
-        if (in_array($query->filter('status'), ['draft', 'submitted', 'commissioned', 'rejected'], true)) {
+        if (in_array($query->filter('status'), self::LIST_STATUSES, true)) {
             $page->where('o.status = :offer_status', ['offer_status' => (string) $query->filter('status')]);
+        } elseif (!$awaiting) {
+            // Verworfene Angebote sind standardmäßig ausgeblendet (Filter „Verworfen“).
+            $page->where("o.status <> 'discarded'");
         }
         if (in_array($query->filter('type'), ['offer', 'change_order'], true)) {
             $page->where('o.document_type = :document_type', ['document_type' => (string) $query->filter('type')]);
@@ -118,7 +128,8 @@ final readonly class OfferRepository
 
         return $page->fetch(
             "o.id, o.project_id, o.customer_id, o.status, o.updated_at, o.submitted_at, o.document_date, o.revision_number,
-             o.document_type, o.order_id, o.list_title, o.list_net_total, {$number} AS effective_offer_number,
+             o.document_type, o.order_id, o.list_title, o.list_net_total, o.list_valid_until, o.discarded_at, o.discard_reason,
+             {$number} AS effective_offer_number,
              p.name AS project_name, p.project_number, {$customer} AS customer_name, ord.order_number",
             'offers o LEFT JOIN offers root ON root.id = COALESCE(o.revision_root_id, o.id)
              LEFT JOIN projects p ON p.id = o.project_id
@@ -130,7 +141,7 @@ final readonly class OfferRepository
                 'title' => 'o.list_title COLLATE NOCASE',
                 'customer' => "{$customer} COLLATE NOCASE",
                 'project' => 'p.name COLLATE NOCASE',
-                'status' => "CASE o.status WHEN 'draft' THEN 0 WHEN 'submitted' THEN 1 WHEN 'commissioned' THEN 2 ELSE 3 END",
+                'status' => "CASE o.status WHEN 'draft' THEN 0 WHEN 'submitted' THEN 1 WHEN 'commissioned' THEN 2 WHEN 'rejected' THEN 3 ELSE 4 END",
                 // Nur zum Ordnen; angezeigte Beträge bleiben exakte Dezimalstrings.
                 'net' => 'CAST(o.list_net_total AS REAL)',
             ],
@@ -225,6 +236,54 @@ final readonly class OfferRepository
     {
         $statement=$this->pdo->prepare('UPDATE offers SET status=:new_status,updated_at=:updated_at WHERE id=:id AND status=:expected AND snapshot_etag IS NOT NULL');
         $statement->execute(['new_status'=>$newStatus,'updated_at'=>Clock::now(),'id'=>$id,'expected'=>$expected]);return$statement->rowCount()===1;
+    }
+
+    /** Verwirft einen nie abgegebenen Entwurf (Phase 5.9.1); Dokument und Kalkulation bleiben unverändert. */
+    public function discard(string $id, string $userId, string $reason, string $now): bool
+    {
+        $statement = $this->pdo->prepare("UPDATE offers SET status = 'discarded', discarded_at = :now, discarded_by_user_id = :user,
+            discard_reason = :reason, updated_at = :updated WHERE id = :id AND status = 'draft' AND offer_number IS NULL AND snapshot_etag IS NULL");
+        $statement->execute(['now' => $now, 'user' => $userId, 'reason' => $reason, 'updated' => $now, 'id' => $id]);
+        return $statement->rowCount() === 1;
+    }
+
+    /** Nimmt einen verworfenen Entwurf wieder auf; die Angaben zum letzten Verwerfen bleiben als Verlauf erhalten. */
+    public function reactivate(string $id, string $userId, string $now): bool
+    {
+        $statement = $this->pdo->prepare("UPDATE offers SET status = 'draft', reactivated_at = :now, reactivated_by_user_id = :user, updated_at = :updated
+            WHERE id = :id AND status = 'discarded'");
+        $statement->execute(['now' => $now, 'user' => $userId, 'updated' => $now, 'id' => $id]);
+        return $statement->rowCount() === 1;
+    }
+
+    public function addEvent(string $offerId, string $action, string $previous, string $new, string $reason, string $userId, string $now): void
+    {
+        $this->pdo->prepare('INSERT INTO offer_events (id, offer_id, action, previous_status, new_status, reason, user_id, created_at)
+            VALUES (:id, :offer, :action, :previous, :new, :reason, :user, :now)')
+            ->execute(['id' => Uuid::v4(), 'offer' => $offerId, 'action' => $action, 'previous' => $previous, 'new' => $new, 'reason' => $reason, 'user' => $userId, 'now' => $now]);
+    }
+
+    /** @return list<array<string,mixed>> Statusverlauf einer Revision, neueste zuerst. */
+    public function events(string $offerId): array
+    {
+        $statement = $this->pdo->prepare('SELECT e.*, u.display_name AS user_name FROM offer_events e LEFT JOIN users u ON u.id = e.user_id
+            WHERE e.offer_id = :id ORDER BY e.created_at DESC, e.rowid DESC');
+        $statement->execute(['id' => $offerId]);
+        return $statement->fetchAll();
+    }
+
+    /**
+     * Auftrag, der aus einer Revision dieser Angebotskette entstanden ist (höchstens einer je Kette).
+     *
+     * @return array{id:string,order_number:string,source_offer_id:string}|null
+     */
+    public function chainOrder(string $rootId): ?array
+    {
+        $statement = $this->pdo->prepare('SELECT o.id, o.order_number, o.source_offer_id FROM orders o JOIN offers r ON r.id = o.source_offer_id
+            WHERE COALESCE(r.revision_root_id, r.id) = :root ORDER BY o.created_at LIMIT 1');
+        $statement->execute(['root' => $rootId]);
+        $row = $statement->fetch();
+        return is_array($row) ? $row : null;
     }
 
     public function deleteDraft(string $id):bool

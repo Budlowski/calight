@@ -246,6 +246,16 @@ final readonly class Application
                 $message = 'Der Auftragsstatus „Abgerechnet“ wird nicht mehr verwendet; bitte den kaufmännischen Abschluss nutzen.';
                 return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => [$message]], 422);
             }
+            // Phase 5.9.1: Angebotsstatus, verworfene Angebote, gelöschte Auftragsnummern (Trigger aus 0084).
+            if (str_contains($exception->getMessage(), 'calight_offer_has_order')) {
+                return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => ['Aus diesem Angebot ist bereits ein Auftrag entstanden. Es kann nicht abgelehnt oder zurückgesetzt werden.']], 422);
+            }
+            if (str_contains($exception->getMessage(), 'calight_offer_discarded') || str_contains($exception->getMessage(), 'calight_offer_status_invalid')) {
+                return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => ['Verworfene Angebote sind schreibgeschützt. Bitte zuerst als Entwurf reaktivieren.']], 422);
+            }
+            if (str_contains($exception->getMessage(), 'calight_order_number_retired')) {
+                return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => ['Diese Auftragsnummer gehörte zu einem gelöschten Auftrag und wird nicht erneut vergeben.']], 422);
+            }
             if (str_contains($exception->getMessage(), 'calight_report_locked')) {
                 return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => ['Der Tagesbericht ist eingereicht, festgeschrieben oder storniert und kann so nicht geändert werden.']], 422);
             }
@@ -370,6 +380,7 @@ final readonly class Application
             if(!Session::can('costs.read'))$draft['offer']=ConfidentialDataFilter::offer($draft['offer']);
             $draft['revisionHistory']=$this->offerService->revisionHistory($parameters['id']);
             $draft['partnerSelection']=$this->offerService->partnerSelection($parameters['id']);
+            $draft['lifecycle']=$this->offerService->lifecycle($parameters['id']);
             $draft['breadcrumbProject']=$draft['metadata']['project_id']!==null
                 ? $this->projects->find((string)$draft['metadata']['project_id'])
                 : null;
@@ -423,7 +434,18 @@ final readonly class Application
         }));
         $this->router->add('PATCH','/api/offers/{id}/status',fn(Request $request,array $parameters):Response=>$this->protected(function()use($request,$parameters):Response{
             $this->requireCsrf($request,$request->headers['x-csrf-token']??null);$data=$this->jsonBody($request);
-            return Response::json($this->offerService->changeStatus($parameters['id'],(string)($data['expectedStatus']??''),(string)($data['status']??'')));
+            return Response::json($this->offerService->changeStatus($parameters['id'],(string)($data['expectedStatus']??''),(string)($data['status']??''),Session::user()??[]));
+        }));
+        // Phase 5.9.1 (FUNC-021): nie abgegebene Entwürfe verwerfen und wieder aufnehmen. Wer den Entwurf
+        // gerade bearbeitet, hält die Bearbeitungssperre; ohne sie kein Statuswechsel.
+        $this->router->add('POST','/api/offers/{id}/discard',fn(Request $request,array $parameters):Response=>$this->protected(function()use($request,$parameters):Response{
+            $this->requireCsrf($request,$request->headers['x-csrf-token']??null);$data=$this->jsonBody($request);
+            $this->requireOfferLock($request,$parameters['id']);
+            return Response::json($this->offerService->discard($parameters['id'],(string)($data['reason']??''),Session::user()??[]));
+        }));
+        $this->router->add('POST','/api/offers/{id}/reactivate',fn(Request $request,array $parameters):Response=>$this->protected(function()use($request,$parameters):Response{
+            $this->requireCsrf($request,$request->headers['x-csrf-token']??null);
+            return Response::json($this->offerService->reactivate($parameters['id'],Session::user()??[]));
         }));
         $this->router->add('GET','/api/offers/{id}/submitted-pdf',fn(Request $request,array $parameters):Response=>$this->protected(function()use($parameters):Response{
             $archive=$this->offerService->submittedPdf($parameters['id']);return new Response($archive['pdf'],200,['Content-Type'=>'application/pdf','Content-Disposition'=>'attachment; filename="'.$archive['fileName'].'"','Cache-Control'=>'private, no-store']);

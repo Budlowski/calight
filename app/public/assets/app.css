@@ -1427,7 +1427,11 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
     .billing-editor-grid, .billing-recipient-grid { grid-template-columns: 1fr; }
 }
 .billing-summary small { font-size: var(--font-xs); font-weight: 400; }
-.status-archived, .status-rejected { background-color: var(--status-muted-bg); color: var(--status-muted-fg); }
+.status-archived, .status-rejected, .status-discarded { background-color: var(--status-muted-bg); color: var(--status-muted-fg); }
+.status-expired { background-color: var(--status-warning-bg); color: var(--status-warning-fg); }
+.offer-validity { display: inline-block; margin-left: var(--space-1); color: var(--muted); font-size: var(--font-small); white-space: nowrap; }
+.offer-validity.is-expired { color: var(--status-warning-fg); font-weight: 600; }
+.offer-discard-notice { margin: var(--space-2) 0; }
 .status-po-status-draft, .status-po-delivery-pending, .status-po-payment-open { background-color: var(--status-neutral-bg); color: var(--status-neutral-fg); }
 .status-po-status-ordered, .status-po-origin { background-color: var(--status-info-bg); color: var(--status-info-fg); }
 .status-po-delivery-partial, .status-po-payment-partial { background-color: var(--status-warning-bg); color: var(--status-warning-fg); }

@@ -11,7 +11,7 @@ $billingClosure=$canSeeBilling?($order['billingClosure']??null):null;
 $billingClosed=$billingClosure!==null;
 $billingHistory=$canSeeBilling?($order['billingHistory']??[]):[];
 $acceptsChanges=(bool)($order['acceptsChanges']??true);
-$offerLabels=['draft'=>'Entwurf','submitted'=>'Abgegeben','commissioned'=>'Angenommen','rejected'=>'Abgelehnt'];
+$offerLabels=['draft'=>'Entwurf','submitted'=>'Abgegeben','commissioned'=>'Angenommen','rejected'=>'Abgelehnt','discarded'=>'Verworfen'];
 // Statusregeln zentral (OrderWorkRules): neue Leistungen nur bei offen/in Bearbeitung, Rücknahme nur Administratoren.
 $next=\App\Application\OrderWorkRules::FORWARD;
 $revert=\App\Application\OrderWorkRules::REVERT;
@@ -46,6 +46,7 @@ $money=static function(?string $value):string{
                 <?php if($canCloseBilling): ?><button class="button" type="button" data-billing-close data-icon="clipboard-check">Kaufmännisch abschließen</button><?php endif; ?>
                 <?php if($billingClosed&&$isAdmin&&$billingClosure['kind']!==null): ?><button class="button button-light" type="button" data-billing-reopen="<?= $escape($billingClosure['kind']) ?>" data-icon="undo-2">Abrechnung wieder öffnen</button><?php endif; ?>
                 <?php if($canWriteOrders&&$isAdmin&&!$billingClosed&&$acceptsChanges&&isset($revert[$order['status']])): ?><button class="button button-light" type="button" data-revert-status="<?= $escape($revert[$order['status']]) ?>" data-revert-status-label="<?= $escape($labels[$revert[$order['status']]]) ?>" data-icon="undo-2">Zurück auf „<?= $escape($labels[$revert[$order['status']]]) ?>“</button><?php endif; ?>
+                <?php if($canWriteOrders&&$order['status']==='open'&&!$billingClosed): ?><button class="button button-danger-light" type="button" data-delete-order data-order-number="<?= $escape((string)$order['orderNumber']) ?>" data-icon="trash">Auftrag löschen</button><?php endif; ?>
             </div>
         </div>
         <?php if(!$acceptsNewWork): ?><details class="notice notice-warning order-status-notice notice-compact"><summary>Auftrag <?= $escape(mb_strtolower($labels[$order['status']])) ?>: keine neuen Erfassungen</summary><p>Dieser Auftrag ist <?= $escape(mb_strtolower($labels[$order['status']])) ?>. Neue Zeitbuchungen, Tagesberichte, Rapporte, Aufmaße und Materialanforderungen sind nicht mehr möglich. <?= $acceptsChanges?'Bestehende Entwürfe und Korrekturen bleiben möglich':'Der Auftrag ist kaufmännisch abgeschlossen: Rapportbewertungen, Korrekturen, Aufmaßabschlüsse und Nachträge sind gesperrt' ?>; Lieferantenrechnungen, Gutschriften, Lieferungen und Kostenkorrekturen bleiben zulässig.</p></details><?php endif; ?>

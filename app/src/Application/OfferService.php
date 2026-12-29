@@ -204,6 +204,7 @@ final readonly class OfferService
     {
         $metadata=$this->offers->find($offerId);
         if($metadata===null)throw new RuntimeException('Angebotsentwurf wurde nicht gefunden.');
+        if(($metadata['status']??null)==='discarded')throw new OfferValidationException(['Verworfene Entwürfe bleiben nachvollziehbar erhalten. Zum Löschen bitte zuerst als Entwurf reaktivieren.']);
         if(($metadata['status']??null)!=='draft'||($metadata['offer_number']??null)!==null)throw new OfferValidationException(['Nur Angebotsentwürfe ohne Angebotsnummer können gelöscht werden.']);
         $this->assertChangeOrderWritable($metadata);
         $storageKey=(string)$metadata['storage_key'];$projectId=$metadata['project_id']!==null?(string)$metadata['project_id']:'';$staged=null;
@@ -266,7 +267,8 @@ final readonly class OfferService
             try {
                 $loaded = $this->loadDraft((string) $offerId);
                 $netTotal = $loaded['offer']['calculation']['netTotal'] ?? null;
-                $this->offers->updateListing((string) $offerId, $loaded['etag'], (string) ($loaded['offer']['title'] ?? ''), $netTotal !== null ? (string) $netTotal : null);
+                $validUntil = in_array($loaded['metadata']['status'] ?? 'draft', ['draft', 'discarded'], true) ? null : self::validUntil($loaded['offer']);
+                $this->offers->updateListing((string) $offerId, $loaded['etag'], (string) ($loaded['offer']['title'] ?? ''), $netTotal !== null ? (string) $netTotal : null, $validUntil);
             } catch (Throwable $exception) {
                 // Ein einzelnes unlesbares Dokument darf die Übersicht nicht blockieren.
                 error_log('Listen-Cache für Angebot ' . $offerId . ' konnte nicht aktualisiert werden: ' . $exception->getMessage());
@@ -295,6 +297,10 @@ final readonly class OfferService
             'orderId' => $row['order_id'] ?? null,
             'orderNumber' => $row['order_number'] ?? null,
             'netTotal' => $row['list_net_total'] ?? '0.00',
+            // Gültigkeit nur abgegebener Stände; „abgelaufen“ wertet die Oberfläche bzw. das Dashboard aus.
+            'validUntil' => $row['list_valid_until'] ?? null,
+            'discardedAt' => $row['discarded_at'] ?? null,
+            'discardReason' => (string) ($row['discard_reason'] ?? ''),
         ];
     }
 
@@ -395,7 +401,7 @@ final readonly class OfferService
     {
         $metadata=$this->offers->find($offerId);
         if($metadata===null)throw new RuntimeException('Angebot wurde nicht gefunden.');
-        if(($metadata['status']??'draft')==='draft')throw new OfferValidationException(['Eine Revision kann nur aus einem abgegebenen Angebotsstand erstellt werden.']);
+        if(in_array($metadata['status']??'draft',['draft','discarded'],true))throw new OfferValidationException(['Eine Revision kann nur aus einem abgegebenen Angebotsstand erstellt werden.']);
         $this->assertChangeOrderWritable($metadata);
         $rootId=(string)($metadata['revision_root_id']??$metadata['id']);
         if(($metadata['document_type']??'offer')==='change_order'){
@@ -408,10 +414,12 @@ final readonly class OfferService
         try{
             $open=$this->offers->openRevision($rootId);
             if($open!==null){$this->pdo->commit();return['id'=>(string)$open['id'],'url'=>'/offers/'.rawurlencode((string)$open['id']),'created'=>false,'revision'=>(int)$open['revision_number']];}
-            $latest=$this->offers->latestRevision($rootId);
-            if($latest===null||($latest['status']??'draft')==='draft'||($latest['snapshot_etag']??null)===null)throw new OfferConflictException('Der letzte abgegebene Angebotsstand ist nicht verfügbar.');
+            // Quelle ist der letzte verbindliche (abgegebene) Stand; verworfene Entwurfsrevisionen behalten ihre
+            // Revisionsnummer, die neue Revision erhält deshalb die höchste vergebene Nummer + 1 (FUNC-021).
+            $latest=$this->bindingRevision($rootId);$highest=$this->offers->latestRevision($rootId);
+            if($latest===null)throw new OfferConflictException('Der letzte abgegebene Angebotsstand ist nicht verfügbar.');
             $source=$this->store->loadSnapshot($storageKey,(string)$latest['id'],(string)$latest['snapshot_etag']);
-            $revision=(int)$latest['revision_number']+1;$newId=Uuid::v4();$now=Clock::now();
+            $revision=max((int)$latest['revision_number'],(int)($highest['revision_number']??0))+1;$newId=Uuid::v4();$now=Clock::now();
             $source['id']=$newId;$source['projectId']=$projectId;$source['customerId']=$customerId;$source['documentType']=$documentType;$source['orderId']=$orderId;$source['offerNumber']=(string)$latest['effective_offer_number'];
             $source['revision']=$revision;$source['status']='draft';$source['createdAt']=$now;$source['updatedAt']=$now;
             unset($source['submittedAt'],$source['documentDate']);
@@ -449,6 +457,7 @@ final readonly class OfferService
         if($this->numberRanges===null||$this->pdfService===null)throw new RuntimeException('Angebotsabschluss ist nicht konfiguriert.');
         if($manualNumber!==null&&mb_strlen(trim($manualNumber))>100)throw new OfferValidationException(['Die manuelle Angebotsnummer darf höchstens 100 Zeichen lang sein.']);
         $metadata=$this->offers->find($offerId);if($metadata===null)throw new RuntimeException('Angebot wurde nicht gefunden.');
+        if($metadata['status']==='discarded')throw new OfferValidationException(['Verworfene Entwürfe können nicht abgegeben werden. Bitte zuerst als Entwurf reaktivieren.']);
         if($metadata['status']!=='draft'){
             if(($metadata['snapshot_etag']??null)!==null)return$this->submissionResult($metadata,true);
             throw new OfferConflictException('Der bestehende Abschluss besitzt keinen unveränderlichen Snapshot.');
@@ -506,14 +515,149 @@ final readonly class OfferService
     }
 
     /** @return array<string,mixed> */
-    public function changeStatus(string $offerId,string $expectedStatus,string $newStatus):array
+    /**
+     * Manueller Geschäftsstatus eines abgegebenen Stands. Ein Angebot, aus dem ein Auftrag entstanden ist,
+     * kann weder abgelehnt noch aus „Angenommen“ zurückgenommen werden (FUNC-002; zusätzlich per Trigger).
+     * Bestehende inkonsistente Altdatensätze werden nicht verändert.
+     *
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function changeStatus(string $offerId,string $expectedStatus,string $newStatus,array $actor=[]):array
     {
         $allowed=['submitted'=>['commissioned','rejected'],'commissioned'=>['rejected'],'rejected'=>['commissioned']];
         if(!in_array($newStatus,$allowed[$expectedStatus]??[],true))throw new OfferValidationException(['Dieser Statuswechsel ist nicht zulässig.']);
         $metadata=$this->offers->find($offerId);if($metadata===null)throw new OfferValidationException(['Angebot wurde nicht gefunden.']);
         if(($metadata['document_type']??'offer')==='change_order'&&($newStatus==='commissioned'||$expectedStatus==='commissioned'))throw new OfferValidationException(['Nachträge werden ausschließlich über den zugehörigen Auftrag angenommen und können danach nicht zurückgesetzt werden.']);
         $this->assertChangeOrderWritable($metadata);
-        $this->pdo->exec('BEGIN IMMEDIATE');try{if(!$this->offers->changeStatus($offerId,$expectedStatus,$newStatus))throw new OfferConflictException('Der Angebotsstatus wurde zwischenzeitlich geändert.');$this->pdo->commit();return['status'=>$newStatus];}catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();if($e instanceof PDOException&&str_starts_with((string)$e->getCode(),'23')&&$newStatus==='commissioned')throw new OfferValidationException(['In dieser Revisionshistorie ist bereits eine andere Revision als angenommen markiert.']);throw$e;}
+        $this->pdo->exec('BEGIN IMMEDIATE');
+        try{
+            $order=$this->offers->chainOrder((string)($metadata['revision_root_id']??$metadata['id']));
+            if($order!==null)throw new OfferValidationException(['Aus diesem Angebot ist bereits Auftrag '.$order['order_number'].' entstanden. Das Angebot kann deshalb nicht mehr abgelehnt oder zurückgesetzt werden.']);
+            if(!$this->offers->changeStatus($offerId,$expectedStatus,$newStatus))throw new OfferConflictException('Der Angebotsstatus wurde zwischenzeitlich geändert.');
+            if(isset($actor['id']))$this->offers->addEvent($offerId,'status_changed',$expectedStatus,$newStatus,'',(string)$actor['id'],Clock::now());
+            $this->pdo->commit();return['status'=>$newStatus];
+        }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();if($e instanceof PDOException&&str_starts_with((string)$e->getCode(),'23')&&$newStatus==='commissioned')throw new OfferValidationException(['In dieser Revisionshistorie ist bereits eine andere Revision als angenommen markiert.']);throw$e;}
+    }
+
+    /**
+     * Verwirft einen nie abgegebenen Entwurf (FUNC-021). Dokument, Kalkulation und Positionen bleiben
+     * unverändert; es wird keine Nummer vergeben und nichts archiviert. Bei einer Entwurfsrevision bleibt
+     * der zuletzt abgegebene Stand der Kette maßgeblich.
+     *
+     * @param array<string,mixed> $actor
+     * @return array{status:string,discardedAt:string}
+     */
+    public function discard(string $offerId,string $reason,array $actor):array
+    {
+        $reason=trim($reason);if(mb_strlen($reason)>500)throw new OfferValidationException(['Der Verwerfungsgrund darf höchstens 500 Zeichen lang sein.']);
+        $userId=(string)($actor['id']??'');if($userId==='')throw new OfferValidationException(['Anmeldung erforderlich.']);
+        $metadata=$this->offers->find($offerId);if($metadata===null)throw new OfferValidationException(['Angebot wurde nicht gefunden.']);
+        if(($metadata['status']??'')==='discarded')throw new OfferConflictException('Der Entwurf wurde bereits verworfen.');
+        if(($metadata['status']??'')!=='draft'||($metadata['offer_number']??null)!==null)throw new OfferValidationException(['Nur nie abgegebene Entwürfe können verworfen werden. Abgegebene Stände bleiben unverändert erhalten.']);
+        $this->assertChangeOrderWritable($metadata);
+        $now=Clock::now();$this->pdo->exec('BEGIN IMMEDIATE');
+        try{
+            if(!$this->offers->discard($offerId,$userId,$reason,$now))throw new OfferConflictException('Der Entwurf wurde zwischenzeitlich geändert. Bitte neu laden.');
+            $this->offers->addEvent($offerId,'discarded','draft','discarded',$reason,$userId,$now);
+            $this->pdo->commit();return['status'=>'discarded','discardedAt'=>$now];
+        }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw$e;}
+    }
+
+    /**
+     * Nimmt einen verworfenen Entwurf wieder auf. Nicht zulässig, wenn die Kette inzwischen einen anderen
+     * Entwurf, einen neueren verbindlichen Stand oder einen Auftrag hat; dann bleibt das Kopieren.
+     *
+     * @param array<string,mixed> $actor
+     * @return array{status:string}
+     */
+    public function reactivate(string $offerId,array $actor):array
+    {
+        $userId=(string)($actor['id']??'');if($userId==='')throw new OfferValidationException(['Anmeldung erforderlich.']);
+        $metadata=$this->offers->find($offerId);if($metadata===null)throw new OfferValidationException(['Angebot wurde nicht gefunden.']);
+        if(($metadata['status']??'')==='draft')return['status'=>'draft'];
+        if(($metadata['status']??'')!=='discarded')throw new OfferValidationException(['Nur verworfene Entwürfe können reaktiviert werden.']);
+        $this->assertChangeOrderWritable($metadata);
+        $now=Clock::now();$this->pdo->exec('BEGIN IMMEDIATE');
+        try{
+            $blocker=$this->reactivationBlocker($metadata);
+            if($blocker!==null)throw new OfferValidationException([$blocker.' Sie können den Entwurf stattdessen als neues '.(($metadata['document_type']??'offer')==='change_order'?'Nachtragsdokument':'Angebot').' kopieren.']);
+            if(!$this->offers->reactivate($offerId,$userId,$now))throw new OfferConflictException('Der Status wurde zwischenzeitlich geändert. Bitte neu laden.');
+            $this->offers->addEvent($offerId,'reactivated','discarded','draft','',$userId,$now);
+            $this->pdo->commit();return['status'=>'draft'];
+        }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();if($e instanceof PDOException&&str_starts_with((string)$e->getCode(),'23'))throw new OfferValidationException(['In dieser Revisionskette gibt es bereits einen anderen Entwurf. Sie können den verworfenen Entwurf als neues Angebot kopieren.']);throw$e;}
+    }
+
+    /**
+     * Grund, aus dem ein verworfener Entwurf nicht reaktiviert werden kann (null = zulässig).
+     *
+     * @param array<string,mixed> $metadata
+     */
+    public function reactivationBlocker(array $metadata):?string
+    {
+        if(($metadata['status']??'')!=='discarded')return null;
+        $rootId=(string)($metadata['revision_root_id']??$metadata['id']);$number=(int)($metadata['revision_number']??0);
+        foreach($this->offers->revisions($rootId) as $revision){
+            if((string)$revision['id']===(string)$metadata['id'])continue;
+            if($revision['status']==='draft')return 'In dieser Revisionskette gibt es bereits einen anderen Entwurf (Revision '.(int)$revision['revision_number'].').';
+            if((int)$revision['revision_number']>$number&&$revision['status']!=='discarded')return 'Inzwischen gibt es eine neuere verbindliche Revision '.(int)$revision['revision_number'].'.';
+            if($revision['status']==='commissioned')return 'Eine Revision dieses Angebots ist bereits angenommen.';
+        }
+        $order=$this->offers->chainOrder($rootId);
+        if($order!==null)return 'Aus diesem Angebot ist bereits Auftrag '.$order['order_number'].' entstanden.';
+        if(($metadata['document_type']??'offer')==='change_order'){
+            $accepted=$this->pdo->prepare('SELECT 1 FROM order_addenda WHERE revision_root_id=:root LIMIT 1');$accepted->execute(['root'=>$rootId]);
+            if($accepted->fetchColumn()!==false)return 'Der Nachtrag ist bereits in den Auftrag übernommen.';
+        }
+        return null;
+    }
+
+    /**
+     * Statusangaben für die Angebotsseite: Auftrag der Kette, Verwerfen und Reaktivierung, Gültigkeit.
+     *
+     * @return array<string,mixed>
+     */
+    public function lifecycle(string $offerId):array
+    {
+        $metadata=$this->offers->find($offerId);if($metadata===null)throw new RuntimeException('Angebot wurde nicht gefunden.');
+        $order=$this->offers->chainOrder((string)($metadata['revision_root_id']??$metadata['id']));
+        $events=$this->offers->events($offerId);$discard=null;
+        foreach($events as $event){if($event['action']==='discarded'){$discard=$event;break;}}
+        $validUntil=null;
+        if(!in_array($metadata['status'],['draft','discarded'],true)&&($metadata['snapshot_etag']??null)!==null){
+            try{$validUntil=self::validUntil($this->loadDraft($offerId)['offer']);}catch(Throwable){$validUntil=null;}
+        }
+        return['order'=>$order!==null?['id'=>(string)$order['id'],'number'=>(string)$order['order_number'],'fromThisRevision'=>(string)$order['source_offer_id']===$offerId]:null,
+            'discardedAt'=>$metadata['discarded_at']??null,'discardReason'=>(string)($metadata['discard_reason']??''),'discardedBy'=>$discard['user_name']??null,
+            'reactivationBlocker'=>$this->reactivationBlocker($metadata),'validUntil'=>$validUntil,
+            'events'=>array_map(static fn(array $e):array=>['action'=>$e['action'],'previous'=>$e['previous_status'],'new'=>$e['new_status'],'reason'=>$e['reason'],'user'=>$e['user_name'],'at'=>$e['created_at']],$events)];
+    }
+
+    /**
+     * Gültigkeitsende eines abgegebenen Stands aus den im Snapshot festgeschriebenen Angebotsbedingungen
+     * (Dauer ab Dokumentdatum oder festes Datum). Null, wenn keine Gültigkeit festgeschrieben ist
+     * (z. B. Altbestand ohne aufgelöste Bedingungen) – dann gibt es auch keinen Ablaufhinweis.
+     *
+     * @param array<string,mixed> $offer
+     */
+    public static function validUntil(array $offer):?string
+    {
+        $terms=is_array($offer['documentTerms']??null)?$offer['documentTerms']:[];$mode=(string)($terms['validityMode']??'');
+        if($mode==='date'){$date=(string)($terms['validityDate']??'');return preg_match('/^\d{4}-\d{2}-\d{2}$/',$date)===1?$date:null;}
+        if($mode==='duration'){
+            $days=(int)($terms['validityDays']??0);$base=DateTimeImmutable::createFromFormat('!Y-m-d',(string)($offer['documentDate']??''));
+            return $days>0&&$base!==false?$base->modify('+'.$days.' days')->format('Y-m-d'):null;
+        }
+        return null;
+    }
+
+    /** @return array<string,mixed>|null Letzter abgegebener Stand der Kette (ohne Entwürfe und verworfene). */
+    private function bindingRevision(string $rootId):?array
+    {
+        foreach($this->offers->revisions($rootId) as $revision){
+            if(!in_array($revision['status'],['draft','discarded'],true)&&($revision['snapshot_etag']??null)!==null)return$revision;
+        }
+        return null;
     }
 
     /** @return array{pdf:string,fileName:string} */

@@ -286,6 +286,80 @@ final readonly class OrderService
   }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw$e;}
  }
  /**
+  * Folgedaten, die das Löschen eines versehentlich angelegten Auftrags verhindern (Phase 5.9.1, FUNC-003).
+  * Abhängige Geschäftsdaten werden nie automatisch gelöscht; nur reine Verwaltungsdaten
+  * (Statusverlauf der Anlage, Ansprechpartner, Mitarbeiterzuordnung, Objektverlauf) entfallen mit dem Auftrag.
+  */
+ private const DELETION_BLOCKERS=[
+  ["SELECT COUNT(*) FROM offers WHERE order_id=:id",'Nachträge'],
+  ["SELECT COUNT(*) FROM order_addenda WHERE order_id=:id",'angenommene Nachträge'],
+  ["SELECT COUNT(*) FROM order_quantity_decisions WHERE order_id=:id",'Mengenentscheidungen'],
+  ["SELECT COUNT(*) FROM measurements WHERE order_id=:id",'Aufmaße'],
+  ["SELECT COUNT(*) FROM work_reports WHERE order_id=:id",'Rapporte'],
+  ["SELECT COUNT(*) FROM daily_reports WHERE order_id=:id",'Tagesberichte'],
+  ["SELECT COUNT(*) FROM daily_report_order_events WHERE order_id=:id OR previous_order_id=:id",'Tagesbericht-Auftragswechsel'],
+  ["SELECT COUNT(*) FROM time_entries WHERE order_id=:id",'Zeitbuchungen'],
+  ["SELECT COUNT(*) FROM time_private_trips WHERE order_id=:id",'Fahrten'],
+  ["SELECT COUNT(*) FROM time_expenses WHERE order_id=:id",'Auslagen'],
+  ["SELECT COUNT(*) FROM material_requests WHERE order_id=:id",'Materialanforderungen'],
+  ["SELECT COUNT(*) FROM purchase_orders WHERE order_id=:id",'Bestellungen'],
+  ["SELECT COUNT(*) FROM purchase_order_allocations WHERE order_id=:id",'Kostenverteilungen von Lieferantenbelegen'],
+  ["SELECT COUNT(*) FROM billings WHERE order_id=:id",'Abrechnungen'],
+  ["SELECT COUNT(*) FROM billing_lines WHERE order_id=:id",'Abrechnungspositionen'],
+  ["SELECT COUNT(*) FROM billing_allocations WHERE order_id=:id",'Abrechnungszuordnungen'],
+  ["SELECT COUNT(*) FROM billing_releases WHERE order_id=:id",'Abrechnungsfreigaben'],
+  ["SELECT COUNT(*) FROM billing_measurement_shares WHERE order_id=:id",'Aufmaßanteile in Abrechnungen'],
+  ["SELECT COUNT(*) FROM billing_position_allocations WHERE order_id=:id",'Positionszuordnungen in Abrechnungen'],
+  ["SELECT COUNT(*) FROM order_billing_history WHERE order_id=:id",'Verlauf des kaufmännischen Abschlusses'],
+  ["SELECT COUNT(*) FROM attachment_links WHERE target_type='order' AND target_id=:id",'Dokumente/Anhänge'],
+ ];
+ /**
+  * Prüft, ob ein Auftrag gelöscht werden darf. Nur offene Aufträge ohne Folgedaten und ohne kaufmännischen Abschluss.
+  * @return array{deletable:bool,orderNumber:string,blockers:list<string>,sourceOffer:?array<string,mixed>}
+  */
+ public function deletionCheck(string $id):array{
+  $order=$this->orders->find($id);if($order===null)throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
+  $blockers=[];
+  if((string)$order['status']!=='open')$blockers[]='Der Auftrag ist nicht mehr offen (Status „'.(string)$order['status'].'“). Bereits bearbeitete Aufträge können nicht gelöscht werden.';
+  if(OrderWorkRules::isBillingClosed($order))$blockers[]='Der Auftrag ist kaufmännisch abgeschlossen.';
+  foreach(self::DELETION_BLOCKERS as [$sql,$label]){$s=$this->pdo->prepare($sql);$s->execute(['id'=>$id]);$count=(int)$s->fetchColumn();if($count>0)$blockers[]=$label.' vorhanden ('.$count.').';}
+  $s=$this->pdo->prepare("SELECT COUNT(*) FROM order_status_history WHERE order_id=:id");$s->execute(['id'=>$id]);if((int)$s->fetchColumn()>1)$blockers[]='Der Auftrag hat bereits Statuswechsel.';
+  $source=null;
+  if($order['source_offer_id']!==null){$offer=$this->offers->find((string)$order['source_offer_id']);if($offer!==null)$source=['id'=>$offer['id'],'number'=>$offer['offer_number'],'revision'=>(int)$offer['revision_number'],'status'=>$offer['status'],'restoredStatus'=>$offer['status']==='commissioned'?'submitted':$offer['status']];}
+  return['deletable'=>$blockers===[],'orderNumber'=>(string)$order['order_number'],'blockers'=>$blockers,'sourceOffer'=>$source];
+ }
+ /**
+  * Löscht einen versehentlich angelegten Auftrag ohne Folgedaten (FUNC-003). Die Auftragsnummer bleibt vergeben
+  * (assigned_numbers) und wird in order_deletions protokolliert; eine Wiederverwendung verhindert ein Trigger.
+  * Ein Ursprungsangebot wird von „Angenommen“ auf „Abgegeben“ zurückgesetzt (protokolliert).
+  * @param array<string,mixed> $actor
+  * @return array{deleted:bool,orderNumber:string,sourceOfferId:?string}
+  */
+ public function deleteOrder(string $id,string $confirmNumber,string $reason,array $actor):array{
+  $userId=(string)($actor['id']??'');if($userId==='')throw new AccessDeniedException('orders.write');
+  $reason=trim($reason);if(mb_strlen($reason)>500)throw new OrderValidationException(['Die Begründung darf höchstens 500 Zeichen lang sein.']);
+  $this->pdo->exec('BEGIN IMMEDIATE');
+  try{
+   $order=$this->orders->find($id);if($order===null)throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
+   if(trim($confirmNumber)!==(string)$order['order_number'])throw new OrderValidationException(['Bitte zur Bestätigung die Auftragsnummer '.(string)$order['order_number'].' eingeben.']);
+   $check=$this->deletionCheck($id);
+   if(!$check['deletable'])throw new OrderValidationException(array_merge(['Der Auftrag kann nicht gelöscht werden:'],$check['blockers']));
+   $now=Clock::now();$source=$check['sourceOffer'];
+   $snapshot=json_encode(['order'=>array_diff_key($order,['basis_json'=>true]),'contacts'=>$this->rows('SELECT * FROM order_contacts WHERE order_id=:id',$id),'employees'=>$this->rows('SELECT * FROM order_employees WHERE order_id=:id',$id),'statusHistory'=>$this->rows('SELECT * FROM order_status_history WHERE order_id=:id',$id),'projectHistory'=>$this->rows('SELECT * FROM order_project_history WHERE order_id=:id',$id)],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+   $this->pdo->prepare('INSERT INTO order_deletions (id,order_id,order_number,order_type,title,customer_id,source_offer_id,source_offer_status,reason,snapshot_json,deleted_by_user_id,deleted_at) VALUES (:id,:order,:number,:type,:title,:customer,:offer,:offer_status,:reason,:snapshot,:user,:now)')
+    ->execute(['id'=>Uuid::v4(),'order'=>$id,'number'=>$order['order_number'],'type'=>$order['order_type'],'title'=>$order['title'],'customer'=>$order['customer_id'],'offer'=>$order['source_offer_id'],'offer_status'=>$source['status']??null,'reason'=>$reason,'snapshot'=>$snapshot,'user'=>$userId,'now'=>$now]);
+   foreach(['order_contacts','order_employees','order_project_history','order_status_history'] as $table)$this->pdo->prepare("DELETE FROM {$table} WHERE order_id=:id")->execute(['id'=>$id]);
+   $delete=$this->pdo->prepare('DELETE FROM orders WHERE id=:id');$delete->execute(['id'=>$id]);if($delete->rowCount()!==1)throw new OrderValidationException(['Der Auftrag wurde zwischenzeitlich geändert.']);
+   if($source!==null&&$source['status']==='commissioned'){
+    if(!$this->offers->changeStatus((string)$source['id'],'commissioned','submitted'))throw new OrderValidationException(['Das Ursprungsangebot wurde zwischenzeitlich geändert.']);
+    $this->offers->addEvent((string)$source['id'],'status_changed','commissioned','submitted','Auftrag '.(string)$order['order_number'].' gelöscht'.($reason!==''?': '.$reason:''),$userId,$now);
+   }
+   $this->pdo->commit();
+   return['deleted'=>true,'orderNumber'=>(string)$order['order_number'],'sourceOfferId'=>$source['id']??null];
+  }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw$e;}
+ }
+ /** @return list<array<string,mixed>> */ private function rows(string $sql,string $id):array{$s=$this->pdo->prepare($sql);$s->execute(['id'=>$id]);return$s->fetchAll();}
+ /**
   * Abschlussprüfung für Dialog und Handlungsbedarf (Phase 5.5.5): bei operativ abgeschlossenen, kaufmännisch offenen
   * Aufträgen die kaufmännische Prüfung, sonst die Vorgänge vor dem operativen Abschluss (nur bestätigbar).
   *

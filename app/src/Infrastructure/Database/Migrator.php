@@ -39,9 +39,23 @@ final readonly class Migrator
                 throw new RuntimeException('Migration konnte nicht gelesen werden: ' . $version);
             }
 
+            // Tabellenumbau nach dem offiziellen SQLite-Verfahren: Eine Migration mit der Kennzeichnung
+            // „-- calight:foreign-keys-off“ läuft ohne Fremdschlüsselprüfung (das Pragma wirkt nur
+            // außerhalb einer Transaktion). Vor dem Abschluss wird foreign_key_check verbindlich geprüft;
+            // jede Verletzung verwirft die gesamte Migration. Danach gilt die Prüfung wieder.
+            $foreignKeysOff = preg_match('/^--\s*calight:foreign-keys-off\s*$/m', $sql) === 1;
+            if ($foreignKeysOff) {
+                $this->pdo->exec('PRAGMA foreign_keys = OFF');
+            }
             $this->pdo->beginTransaction();
             try {
                 $this->pdo->exec($sql);
+                if ($foreignKeysOff) {
+                    $violations = $this->pdo->query('PRAGMA foreign_key_check')->fetchAll();
+                    if ($violations !== []) {
+                        throw new RuntimeException('Migration ' . $version . ' verletzt ' . count($violations) . ' Fremdschlüssel und wurde nicht angewendet.');
+                    }
+                }
                 $statement = $this->pdo->prepare(
                     "INSERT INTO schema_migrations (version, applied_at) VALUES (:version, :applied_at)"
                 );
@@ -53,6 +67,10 @@ final readonly class Migrator
                     $this->pdo->rollBack();
                 }
                 throw $exception;
+            } finally {
+                if ($foreignKeysOff) {
+                    $this->pdo->exec('PRAGMA foreign_keys = ON');
+                }
             }
         }
 

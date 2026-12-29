@@ -40,6 +40,9 @@ final readonly class OrderController
   $r->add('POST','/api/orders/{id}/billing/close',function(Request $q,array $p):Response{try{return$this->mutation($q,fn($d)=>$this->service->closeBilling($p['id'],(string)($d['kind']??''),(string)($d['reason']??''),($d['confirmOpen']??false)===true,Session::user()??[]));}catch(OrderOpenItemsException $e){return Response::json(['error'=>$e->getMessage(),'openItems'=>$e->items,'requiresConfirmation'=>true],409);}});
   // Wiedereröffnung der Abrechnung: nur Administratoren (Prüfung im Service), Begründung Pflicht.
   $r->add('POST','/api/orders/{id}/billing/reopen',fn(Request $q,array $p):Response=>$this->mutation($q,fn($d)=>$this->service->reopenBilling($p['id'],(string)($d['expectedKind']??''),(string)($d['reason']??''),Session::user()??[])));
+  // Löschen versehentlich angelegter Aufträge ohne Folgedaten (Phase 5.9.1, FUNC-003): Prüfung und Löschung mit Nummernbestätigung.
+  $r->add('GET','/api/orders/{id}/deletion-check',fn(Request $q,array $p):Response=>$this->api(fn()=>Response::json(['data'=>$this->service->deletionCheck($p['id'])])));
+  $r->add('DELETE','/api/orders/{id}',fn(Request $q,array $p):Response=>$this->mutation($q,fn($d)=>$this->service->deleteOrder($p['id'],(string)($d['confirmNumber']??''),(string)($d['reason']??''),Session::user()??[])));
   // Rücknahme um einen Schritt: nur Administratoren (Prüfung im Service), Begründung Pflicht.
   $r->add('POST','/api/orders/{id}/status/revert',fn(Request $q,array $p):Response=>$this->mutation($q,fn($d)=>$this->service->revertStatus($p['id'],(string)($d['expectedStatus']??''),(string)($d['reason']??''),Session::user()??[])));
  }

@@ -10,7 +10,7 @@ $canReadOrders = \App\Http\Session::can('orders.read');
 $canWriteOrders = $canReadOrders && \App\Http\Session::can('orders.write');
 $statusLabels = \App\Application\CustomerProjectService::STATUS_LABELS;
 $typeLabels = \App\Application\CustomerProjectService::OBJECT_TYPE_LABELS;
-$offerStatusLabels = ['draft' => 'Entwurf', 'submitted' => 'Abgegeben', 'commissioned' => 'Angenommen', 'rejected' => 'Abgelehnt'];
+$offerStatusLabels = ['draft' => 'Entwurf', 'submitted' => 'Abgegeben', 'commissioned' => 'Angenommen', 'rejected' => 'Abgelehnt', 'discarded' => 'Verworfen'];
 $orderStatusLabels = \App\Application\OrderWorkRules::STATUS_LABELS;
 $siteParts = array_filter([
     trim($project['siteStreet'] . ' ' . $project['siteHouseNumber']),
