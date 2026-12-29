@@ -1,6 +1,6 @@
 # Release-Audit Calight 1.0.0
 
-Stand: 29.12.2026 · Grundlage: Commit `c3db438` (Branch `main`) · Art: reine Analyse, keine Codeänderung
+Stand: 29.12.2026 (ergänzt um FUNC-021) · Grundlage: Commit `c3db438` (Branch `main`) · Art: reine Analyse, keine Codeänderung
 
 Ziel ist die erste stabile Version 1.0.0 als **getrennte, leere Produktivinstallation** (zweiter Docker-Container auf OMV). Die Entwicklungsinstallation bleibt bestehen; Test- und Geschäftsdaten werden nicht übernommen.
 
@@ -38,7 +38,7 @@ Calight ist fachlich **erstaunlich tief und in seinen Grundlagen sorgfältig geb
   2. Es gibt **keine Gesamtsicherung und keine getestete Wiederherstellung**.
   3. Die **Installation einer zweiten, leeren Instanz** ist nicht dokumentiert. Die vorhandene Anleitung kann root-eigene Datenbankdateien erzeugen.
   4. Die **Laufzeit** der Abrechnungsübersicht und des Dashboards wächst linear mit der Auftragszahl (gemessen 3,6 s bei 1000 Aufträgen).
-  5. Einige **Zustandslücken**: Ein Angebot mit Auftrag lässt sich auf „Abgelehnt“ setzen, ein falsch angelegter Auftrag lässt sich nicht stornieren, und Dokumente werden erst beim ersten Abruf archiviert.
+  5. Einige **Zustandslücken**: Ein Angebot mit Auftrag lässt sich auf „Abgelehnt“ setzen, Angebotsentwürfe lassen sich nicht verwerfen, ein falsch angelegter Auftrag lässt sich nicht stornieren, und Dokumente werden erst beim ersten Abruf archiviert.
 
 **Gesamturteil:** Calight ist **nach Abschluss der P0- und P1-Maßnahmen (Phase 5.9.x) und einer bestandenen Praxisabnahme auf OMV** für den produktiven Einsatz in einem kleinen Betrieb geeignet. In dieser Form ist es **heute noch nicht** releasefähig. Es gibt keinen Hinweis auf einen grundlegenden Architekturfehler, und der Weg dorthin ist überschaubar (siehe Abschnitt 16).
 
@@ -47,7 +47,7 @@ Calight ist fachlich **erstaunlich tief und in seinen Grundlagen sorgfältig geb
 | Priorität | Anzahl |
 |---|---|
 | P0 – Release-Blocker | 4 |
-| P1 – vor 1.0.0 beheben | 27 |
+| P1 – vor 1.0.0 beheben | 28 |
 | P2 – sinnvoll vor Veröffentlichung | 45 |
 | P3 – nach 1.0.0 | 28 |
 
@@ -64,7 +64,7 @@ Skala: 1 = Skizze, 2 = funktionsfähig mit Lücken, 3 = vollständig, aber ungep
 | CardDAV | 3 | Optional, ETag-Konfliktschutz, verschlüsselte Zugangsdaten; Verschieben zwischen Büchern fehlt |
 | Objekte | 4 | Archivieren statt Löschen, Versionsprüfung |
 | Dokumente / Archiv | 4 | Zentrale Übersicht, SHA-256-Prüfung, `documents:verify`; Archivierung beim Abruf (PDF-001) |
-| Angebote / Editor / Kalkulation | 4 | Revisionen, ETag, Sperre, serverseitige Berechnung; Statuslücke FUNC-002; Gültigkeit nicht ausgewertet (FUNC-011) |
+| Angebote / Editor / Kalkulation | 4 | Revisionen, ETag, Sperre, serverseitige Berechnung; Statuslücken FUNC-002 und FUNC-021 (Entwürfe nicht verwerfbar); Gültigkeit nicht ausgewertet (FUNC-011) |
 | Aufträge | 3 | Klare Statusregeln; kein Storno oder Löschen (FUNC-003); `overview()` ungebremst |
 | Regieaufträge | 4 | Gut integriert; Risiko doppelter automatisch angelegter Regieaufträge (FUNC-016) |
 | Nachträge | 4 | Annahme nur über den Auftrag, Sperre nach Abschluss |
@@ -131,6 +131,7 @@ Skala: 1 = Skizze, 2 = funktionsfähig mit Lücken, 3 = vollständig, aber ungep
 | PDF-001 | Rapport, Aufmaß, Leistungsaufstellung | Das archivierte PDF entsteht erst beim ersten Abruf mit den dann gültigen Firmendaten, Logo, Anschrift und Positionstexten; der Prüfwert umfasst nur Layout-Stand, ID, Nummer, Abschlusszeit und Netto | `app/src/Application/MeasurementPdfService.php:62–63`, `app/src/Application/DocumentArchive.php:33`, `docs/ROADMAP.md` 5.9 | „Original“ enthält ggf. Daten von später; widerspricht der Unveränderlichkeit; vorgemerkter offener Punkt aus 5.7.5 | Beim Festschreiben in derselben Transaktion archivieren (bevorzugt, da die Produktivinstanz keinen Altbestand hat); Nacherfassung für Altbestand in der Entwicklung nicht nötig | P1 | M | Mechanismus bestätigt |
 | FUNC-007 | Abrechnung/Archiv | Lesende Konsistenzprüfung (5.8.4) nur geplant | `docs/ROADMAP.md` 5.8.4 | Ohne sie ist ein Update oder eine Wiederherstellung fachlich nicht prüfbar | → zusammengeführt mit DATA-004 | P1 | M | bestätigt |
 | FUNC-015 | Rechte | Datensatzrechte (Monteur sieht nur freigegebene/zugewiesene Aufträge) werden in den Fachdiensten geprüft; ein vollständiger Test „fremde ID je Detail-API je Rolle“ fehlt | `app/src/Security/AuthorizationPolicy.php`, `OrderVisibility` | Mögliche Einsicht in nicht zugewiesene Aufträge | Tabellengetriebener Test über alle Routen und Rollen inkl. fremder IDs (TEST-003) | P1 | S | Risiko |
+| FUNC-021 | Angebote | **Angebotsentwürfe lassen sich nicht verwerfen.** Nie abzugebende Entwürfe bleiben dauerhaft `draft` und stehen als offene Vorgänge im Dashboard (`DashboardService.php:170`). Technische Randbedingungen: `offers.status` hat ein festes `CHECK (status IN ('draft','submitted','commissioned','rejected'))` (`app/migrations/0001_foundation.sql:27`); je Revisionskette ist nur **ein** Entwurf zulässig (`idx_offers_single_open_revision`, `app/migrations/0017_offer_revisions.sql:10–12`) | `app/src/Application/OfferService.php:511`, Migrationen `0001`, `0017` | Dashboard und Angebotsliste füllen sich mit Altlasten; Handlungsbedarf verliert Aussagekraft; Statistiken ungenau | Siehe Abschnitt 5a; gemeinsam mit FUNC-002 als eine überarbeitete Statuslogik umsetzen | P1 | M | bestätigt im Code (Lücke und Randbedingungen) |
 | FUNC-004 | Stammdaten | `updateService`/`updateCostItem` ohne Versionsprüfung, letzter Schreiber gewinnt | `app/src/Application/MasterDataService.php:342`, `:415–436` | Preisänderungen gehen still verloren | `updated_at` als Vergleichswert, 409 bei Abweichung (Muster der Nummernkreise) | P2 | S | bestätigt |
 | FUNC-005 | Aufträge | `OrderService::overview()` lädt alle Aufträge ohne LIMIT | `app/src/Application/OrderService.php:28` | Wird nach Jahren langsam | Aufrufer prüfen, auf `page()`/Suche umstellen | P3 | S | Risiko |
 | FUNC-006 | Abrechnung | 5.5.2.1 verweist auf offene Punkte in Konzept 19.9 (Listenfilter, globale Auftragsauswahl, D11) | `docs/ROADMAP.md`, `docs/BILLING_MEASUREMENT_CONCEPT.md` 19.9 | Unklar, was davon noch fehlt | Liste sichten; je Punkt umsetzen, verschieben oder streichen | P2 | XS | bestätigt (Doku) |
@@ -143,6 +144,38 @@ Skala: 1 = Skizze, 2 = funktionsfähig mit Lücken, 3 = vollständig, aber ungep
 | FUNC-018 | Dashboard | Docblock „höchstens vier Kennzahlen“, Code und Leitlinie: sechs | `app/src/Application/DashboardService.php:514–516` | Irreführend für die Wartung | Docblock korrigieren | P3 | XS | bestätigt |
 | FUNC-019 | Mobil | Keine Offline-Erfassung (bewusst offen) | `docs/ROADMAP.md` (3.4.4) | Funkloch auf der Baustelle → Eingaben verloren? | In der Praxisabnahme prüfen, ob Fehlermeldung und Erhalt der Eingabe ausreichen; Offline nach 1.0 | P2 | XS (Prüfung) | Annahme |
 | FUNC-020 | Dokumente | Fehlschlag der Integritätsprüfung wird korrekt gemeldet, ein geführter Wiederherstellungsweg (aus Sicherung) fehlt | 5.7.5 | Ratlosigkeit im Ernstfall | Ablauf im Betriebshandbuch (BAK-001) | P2 | XS | Vorschlag |
+
+### 5a. FUNC-021 – Angebotsentwürfe verwerfen (Lösungsvorgabe, P1, Phase 5.9.1)
+
+**Fachliche Vorgabe**
+- Neuer Angebotsstatus **„Verworfen“**, nur für **nie abgegebene** Stände (Übergang ausschließlich `draft → discarded`).
+- Aktion „Entwurf verwerfen“ unter den weiteren Aktionen, mit kurzer Sicherheitsabfrage (`CalightModal.confirm`) und optionalem Verwerfungsgrund (Freitext).
+- Kalkulation und alle Positionen bleiben vollständig erhalten. Im verworfenen Zustand ist alles schreibgeschützt (dieselbe Sperre wie bei ausgegebenen Ständen).
+- Wiederaufnahme über **„Als Entwurf reaktivieren“** (`discarded → draft`). Kopieren (`copyAsDraft`) bleibt möglich.
+- Das Verwerfen vergibt **keine Angebotsnummer**, erzeugt keine Abgabe und keine PDF-Archivierung.
+- Der Statuswechsel wird mit Benutzer, Zeitpunkt und Grund protokolliert.
+- Verworfene Angebote erscheinen nicht unter „Offene Vorgänge“ und erzeugen keinen Handlungsbedarf. Sie zählen nicht zu Angebotsvolumen, Erfolgsquote oder Entscheidungsstatistik.
+- Sie bleiben in der Angebotsübersicht auffindbar: standardmäßig ausgeblendet, über den Statusfilter „Verworfen“ erreichbar, mit dezentem grauem Badge.
+
+**Revisionshistorie und Sonderfall**
+- Abgegebene, beauftragte und abgelehnte Revisionen bleiben unberührt. „Verworfen“ gilt immer nur für die einzelne Entwurfsrevision, nie für die ganze Kette.
+- **Sonderfall: neue, noch nicht abgegebene Revision eines bereits abgegebenen Angebots.** Verwerfen betrifft nur diese Entwurfsrevision. Die zuletzt abgegebene Revision bleibt der maßgebliche Stand der Kette, mit ihrem Status, ihrer Nummer und ihrem Archiv-PDF. Die Kette erscheint daher weiter unter „In Entscheidung“, die verworfene Revision in der Revisionsliste grau. Die Revisionsnummer der verworfenen Revision bleibt belegt (keine Wiederverwendung, eindeutiger Index `idx_offers_revision_number`). Danach ist eine neue Revision wieder möglich.
+- **Reaktivieren** ist nur zulässig, wenn die Kette keinen anderen Entwurf hat (Index `idx_offers_single_open_revision`). Das gilt auch, solange die Kette keine beauftragte Revision hat; andernfalls freundlich ablehnen.
+- Nachträge (`document_type = change_order`) behandeln: Verwerfen ist nur für Entwürfe zulässig, die noch nicht angenommen sind. `assertChangeOrderWritable` bleibt maßgeblich.
+
+**Technische Randbedingungen und Optionen** (Entscheidung bei Umsetzung)
+- Option A, **neuer Statuswert `discarded`**: Er erfordert eine Erweiterung des CHECK in `0001`. Unter SQLite geht das nur durch einen Neuaufbau der Tabelle `offers` (additiv, mit Übernahme aller Spalten, Indizes und Trigger, z. B. aus `0016`, `0017`, `0019`, `0065`, `0066`, `0083`). Das ist fachlich sauber, kostet aber Aufwand M und hat Risiko wegen der Trigger.
+- Option B, **zusätzliche Spalten `discarded_at`, `discarded_by`, `discard_reason`** bei unverändertem Status `draft` (rein additive Migration). Das ist weniger riskant, aber jede Abfrage auf `status = 'draft'` (Dashboard, Liste, Statistik, Listen-Cache `0022`) muss `discarded_at IS NULL` berücksichtigen. Zudem blockiert ein verworfener Entwurf den eindeutigen Entwurfsindex, sodass in der Kette keine neue Revision möglich wäre. Der Index müsste ersetzt werden (`WHERE status = 'draft' AND discarded_at IS NULL`).
+- Empfehlung: **Option A**, weil der Status dann an einer Stelle definiert ist und der Index für einzelne Entwürfe automatisch passt. Der Tabellenneuaufbau ist ohnehin für die Statusbereinigung mit FUNC-002 (Sperre der Rücknahme bei bestehendem Auftrag) zu bewerten. Beides wird **zusammen** als eine überarbeitete Statusmatrix in `OfferService::changeStatus` umgesetzt.
+
+**Tests (in 5.9.4 als Regression aufnehmen)**
+- Verwerfen und Reaktivieren eines Erstentwurfs ohne Nummer.
+- Verwerfen einer neuen Revision eines abgegebenen Angebots: der Kettenstatus bleibt „Abgegeben“, eine neue Revision ist danach möglich.
+- Reaktivieren ist abgelehnt, wenn ein anderer Entwurf existiert.
+- Keine Nummernvergabe und kein Archiv-PDF.
+- Dashboard, Statistik und Liste ohne verworfene Angebote; Statusfilter „Verworfen“.
+- Schreibschutz über die API.
+- Monteur hat keinen Zugriff (bestehende Rechte).
 
 ### Durchgängige Arbeitsabläufe (Bewertung)
 
@@ -410,7 +443,7 @@ Es wurde **keine ausnutzbare Lücke** gefunden. Die Punkte betreffen die Produkt
 | TEST-001 | Suite seit 5.5.5 nicht auf OMV gelaufen (P0, Abschnitt 4) | P0 | M | bestätigt |
 | TEST-002 | Kein Test „leere DB → alle Migrationen → `user:create` → Anmeldung“; kein Test „Sicherung → Wiederherstellung → Prüfung“; kein Upgrade-Test zwischen Releases | P1 | S | bestätigt (fehlt) |
 | TEST-003 | Kein tabellengetriebener Test über **alle** Routen × Rollen inkl. fremder Datensatz-IDs | P1 | M | bestätigt (fehlt) |
-| TEST-004 | Kein Regressionstest für FUNC-002 (Angebotsstatus mit Auftrag) und PDF-001 (Archivstand nach Stammdatenänderung) | P1 | S | bestätigt |
+| TEST-004 | Kein Regressionstest für FUNC-002 (Angebotsstatus mit Auftrag), FUNC-021 (Verwerfen/Reaktivieren, Revisionssonderfall) und PDF-001 (Archivstand nach Stammdatenänderung) | P1 | S | bestätigt |
 | TEST-005 | `MeasurementPractice.php` ist kein `*Test`, läuft vermutlich nicht automatisch | P3 | XS | Annahme |
 | TEST-006 | Ob Tests teilweise nur die Implementierung spiegeln (z. B. Fingerabdruck-Vergleiche), ist ungeprüft; die Praxisfälle mit festen Erwartungsbeträgen sind dagegen gut | P3 | S | Annahme |
 | TEST-007 | Laufzeitmessung mit Dashboard (`billing-performance-check.php --synthetic`) auf OMV ausstehend | P1 | XS | bestätigt |
@@ -492,6 +525,7 @@ Reihenfolge, die auch die Einrichtungscheckliste (OPS-009/SMALL-013) abbilden so
 | ID | Maßnahme | Aufw. | Phase |
 |---|---|---|---|
 | FUNC-002 | Angebotsrücknahme bei bestehendem Auftrag sperren | S | 5.9.1 |
+| FUNC-021 | Angebotsentwürfe verwerfen und reaktivieren (gemeinsame Statuslogik mit FUNC-002) | M | 5.9.1 |
 | FUNC-003 | Löschen von Aufträgen ohne Folgedaten | S–M | 5.9.1 |
 | UI-002 / CODE-003 | Begriffe der Abrechnungs-KPIs und eine einzige Datenquelle | S | 5.9.1 |
 | SMALL-012 | Hinweis bei fehlendem Kostensatz bzw. fehlenden Stammdaten | S | 5.9.1 |
@@ -553,7 +587,7 @@ FUNC-005, FUNC-010 (Kontakt zwischen CardDAV-Büchern verschieben), FUNC-018 (XS
 ## 16. Empfohlene Reihenfolge der Umsetzung
 
 1. **5.9: Bestandsprüfung auf OMV.** Zuerst laufen lassen, was schon existiert: vollständige Testsuite, Praxisfälle, PDF-Muster, Laufzeitmessung. Ergebnisse als Befunde nachtragen. Ohne diesen Schritt ist jede weitere Priorisierung unsicher.
-2. **5.9.1: Funktionale Fehler und kleine Ergänzungen.** FUNC-002, FUNC-003, UI-002/CODE-003, SMALL-012, Einrichtungscheckliste, danach die Komfort-Quick-Wins.
+2. **5.9.1: Funktionale Fehler und kleine Ergänzungen.** FUNC-002 zusammen mit FUNC-021 (Angebotsstatuslogik), FUNC-003, UI-002/CODE-003, SMALL-012, Einrichtungscheckliste, danach die Komfort-Quick-Wins.
 3. **5.9.4: Datenintegrität und Berechtigungen** (vorgezogen vor UI und Performance, weil sie die Daten ab dem ersten Auftrag betreffen): PDF-001, `db:verify`, DATA-008, Rechte- und Regressionstests.
 4. **5.9.3: Performance und technische Bereinigung.** PERF-001/002. Lohnt sich, weil das Dashboard die Startseite ist.
 5. **5.9.2: UI/UX und Vereinheitlichung.** Dashboard-Feinschliff, Glossar, Listenkomponente, Touch, Pflichtfelder. Bewusst **nach** den funktionalen Änderungen, damit nicht doppelt gestaltet wird.
