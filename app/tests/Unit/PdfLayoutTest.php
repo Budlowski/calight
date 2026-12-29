@@ -575,6 +575,24 @@ final class PdfLayoutTest extends TestCase
         }
     }
 
+    /** Phase 5.7.4 (Tagesbericht): Informationsblock nur mit Nummern, Auftragstitel als Projektüberschrift, Bezeichnungen im Angabenblock. */
+    public function testDailyReportHeaderShowsNumbersOnly(): void
+    {
+        $report = [
+            'id' => 'tb-1', 'report_date' => '2026-12-22', 'title' => '', 'customer_id' => 'k1', 'customer_name' => 'Musterkunde GmbH', 'customer_number' => 'K-100',
+            'order_id' => 'a1', 'order_number' => 'AU-7', 'order_title' => 'Elektroinstallation Neubau Halle 3', 'cost_center_id' => null,
+            'project_id' => 'p1', 'project_number' => 'PR-9', 'project_name' => 'Gewerbepark Nord', 'creator_name' => 'Max Muster',
+            'activities' => 'Leitungen verlegt.', 'entries' => [], 'notes' => '', 'attachments' => [],
+        ];
+        foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+            $texts = $this->texts(\App\Application\DailyReportPdfService::render($report, self::COMPANY, static fn (): ?string => null, null, null, $template)['pdf']);
+            $this->assertSame(1, substr_count($texts, 'Elektroinstallation Neubau Halle 3'), $template . ': Auftragstitel genau einmal (Projektüberschrift).');
+            $this->assertTrue(str_contains($texts, 'AU-7') && !str_contains($texts, 'AU-7 ·'), $template . ': Auftragsnummer ohne Titel im Informationsblock.');
+            $this->assertTrue(str_contains($texts, 'Gewerbepark Nord') && str_contains($texts, 'PR-9') && !str_contains($texts, 'PR-9 ·'), $template . ': Objekt getrennt nach Nummer und Bezeichnung.');
+            $this->assertTrue(str_contains($texts, 'Max Muster'), $template . ': Ersteller im Angabenblock.');
+        }
+    }
+
     /** Nur die gesetzten Texte (Tj), nicht eingebettete Schrift- oder Bilddaten. */
     private function texts(string $pdf): string
     {

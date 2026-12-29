@@ -62,6 +62,25 @@ final class DocumentSettingsTest extends TestCase
             $this->assertTrue(str_contains($pdf,'25,00'));
         }finally{$this->remove($tmp);}
     }
+    /** Phase 5.7.4 (Angebot): Objekt im Angabenblock, einheitliche Spaltenköpfe, lange Titelsummen umbrochen statt gekürzt. */
+    public function testOfferPdfFollowsSharedLayoutRules():void
+    {
+        $root=dirname(__DIR__,2);$tmp=sys_get_temp_dir().'/documents-layout-'.bin2hex(random_bytes(6));mkdir($tmp,0770,true);
+        try{
+            $pdo=ConnectionFactory::create($tmp.'/db.sqlite');(new Migrator($pdo,$root.'/migrations'))->migrate();$repository=new DocumentSettingsRepository($pdo);[$project,$customer]=self::objectAndCustomer($pdo,'Wohnanlage Testpark','Kunde','Ort');
+            $long='Elektroinstallation Erdgeschoss, Obergeschoss und Dachgeschoss einschließlich Unterverteilungen und Leitungswege';
+            $position=['id'=>Uuid::v4(),'type'=>'position','positionType'=>'normal','shortText'=>'Arbeit','longText'=>'','quantity'=>'2.000','unit'=>'Stk.','manualUnitPrice'=>'10.00','components'=>[]];
+            $offer=['schemaVersion'=>1,'id'=>Uuid::v4(),'projectId'=>$project,'customerId'=>$customer,'offerNumber'=>null,'revision'=>0,'status'=>'draft','title'=>'Layouttest','createdAt'=>'2026-11-08T12:00:00Z','updatedAt'=>'2026-11-08T12:00:00Z','nodes'=>[
+                ['id'=>Uuid::v4(),'type'=>'title','name'=>$long,'description'=>'','children'=>[$position]],
+            ]];
+            $pdf=(new OfferPdfService($pdo,$repository,new OfferValidator(),new OfferCalculator(new PriceCalculator())))->render($offer);
+            $texts=implode("\n",array_map(static fn(string $part):string=>stripcslashes($part),preg_match_all('/\(((?:[^()\\\\]|\\\\.)*)\) Tj/',$pdf,$matches)?$matches[1]:[]));
+            $this->assertTrue(str_contains($texts,'EP netto')&&str_contains($texts,'Gesamt netto'),'Einheitliche Spaltenköpfe.');
+            $this->assertTrue(str_contains($texts,'Wohnanlage Testpark'),'Objektbezeichnung im Angabenblock.');
+            $this->assertTrue(!str_contains($texts,\App\Infrastructure\Pdf\SimplePdf::encode('…')),'Keine gekürzten Titelsummen.');
+            $this->assertTrue(str_contains($texts,'Leitungswege'),'Titelsumme vollständig.');
+        }finally{$this->remove($tmp);}
+    }
     public function testPdfRendersExcludedTitleTextAndDiscount():void
     {
         $root=dirname(__DIR__,2);$tmp=sys_get_temp_dir().'/documents-extended-'.bin2hex(random_bytes(6));mkdir($tmp,0770,true);
