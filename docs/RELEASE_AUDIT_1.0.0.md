@@ -878,3 +878,47 @@ FUNC-005, FUNC-010 (Kontakt zwischen CardDAV-Büchern verschieben), FUNC-018 (XS
 - **OPS-012** (Neuinstallation einer leeren Datenbank) ist durch `BaselineMigrationTest::testFreshInstallationUsesOnlyTheBaselineWithAllStartData` abgedeckt.
 - **Nebenbefund behoben:** `documents:verify --type=…` scheiterte an der Optionsprüfung der Konsole.
 - **Vorschlag (nicht umgesetzt):** Die eingefrorenen Alttabellen (`customer_contacts`, `customer_addresses`) und die Altspalten in `customers`/`suppliers` sind Teil des Schemas und werden teils zur Laufzeit gelesen (`contact_migration_map`, `object_legacy_customers`). Eine Entfernung wäre eine eigene, destruktive Folgemigration und wird deshalb gesondert entschieden.
+
+## 20. Technische Gesamtbereinigung vor 1.0.0
+
+**Status:** umgesetzt, Stand 29.12.2026, nach der Migrationskonsolidierung.
+- Lokal geprüft: PHP-Syntax aller geänderten Dateien, alle JS-Tests (`bun`), JS-Syntax aller Assets, `git diff --check`.
+- Für die CSS-Bereinigung wurde maschinell nachgewiesen, dass keine verwendete Klasse entfallen ist. Eine Sichtprüfung im Browser gab es nicht.
+- PHP-Tests stehen auf OMV aus.
+
+**Methode:**
+- maschinelle Referenzsuche über Anwendung, Templates, Konsole, Assets und Tests, einschließlich dynamisch zusammengesetzter CSS-Klassen, Router-Registrierungen und Aufrufe per String;
+- jeder Kandidat einzeln nachgeprüft;
+- entfernt wurde nur, was nachweislich nirgends verwendet wird.
+
+| Kat. | Befund | Maßnahme |
+|---|---|---|
+| A | 16 PHP-Methoden ohne jeden Aufruf: `BillingService::hasPositionConsumption`, `CardDavContactWriter::blocker`, `LetterheadPdf::moveTo/ruleColor/wrap`, `PositionBillingState::hasAdjustment`, `SimplePdf::textCenter/fillRect/pageNumber/rect/jpegContained`, `BillingRepository::preparedCount`, `EmployeeRepository::findByUser`, `GeneratedDocumentRepository::forEntity`, `PositionBillingRepository::updateDraftLineTotal/shareQuantities` | entfernt |
+| A | 45 ungenutzte `use`-Importe (Anwendung, Konsole, Tests) | entfernt |
+| A | `app.css`: 66 Klassen ohne Verwendung, auch nicht dynamisch; 126 Regeln entfernt, 8 Selektorlisten gekürzt | entfernt |
+| A | JS: `kindLine` (billings.js), `fragment` (system-purge.js) | entfernt |
+| A | Kontaktübernahme 4.1, `contacts:*`-Übernahmebefehle, `DatabaseBackup`, historische Migrationstests | mit der Konsolidierung entfernt (Abschnitt 19) |
+| B | SEC-002: Altrolle `employee` mit Vollzugriff | entfernt; Regressionstest: Alt- und unbekannte Rollen ohne Rechte |
+| B | `LegacyContactMapping` wurde nur noch von Testhilfen genutzt | als `tests/Support/ContactFixtureMapping` verschoben, nicht mehr im Anwendungscode |
+| B | `.gitignore` ohne `/backups/` (Entwicklungsinstanz bindet `backups/` im Projektordner ein) | ergänzt |
+| B | README-Roadmap veraltet (5.1/5.2) | aktualisiert |
+| C | API-Endpunkte ohne Aufrufer im Frontend: `GET /api/daily-reports/order/{id}/totals`, `POST /api/billings/from-services`, `GET /api/contacts/{id}/events` | **Rücksprache nötig** (öffentliche Schnittstelle); nicht entfernt |
+| C | Alte Pfade mit Weiterleitung bzw. 410: frühere Kundenseiten, `/api/customers…`, Lieferanten-Schnellanlage, frühere Pfade von Betrieb und Mitarbeitern. Für eine leere Produktion ohne Lesezeichen entbehrlich | Rücksprache, ggf. vor 1.0.0 entfernen |
+| C | Redundante Indizes, jeweils durch einen UNIQUE-Index mit gleicher führender Spalte abgedeckt: `idx_service_components_template`, `idx_purchase_order_documents_order`, `idx_contact_remote_book` | Vorschlag für eine Folgemigration `0002` |
+| C | Ungenutzte Spalten: `daily_reports.labor_assigned_at/_by_user_id`, `offers.latest_revision`, `order_billing_history.source_status_history_id`, Laufprotokollspalten in `contact_migration_runs`, `contact_migration_map.source_table`; eingefrorene Alttabellen `customer_contacts`/`customer_addresses` und Altspalten in `customers`/`suppliers` | Vorschlag; destruktiv, daher gesondert entscheiden |
+| C | Startdaten: `document_settings` enthält die wirkungslosen Schlüssel aus `DocumentSettingsService::OBSOLETE` (werden beim Speichern entfernt); Nummernkreis `object` mit Präfix `PR` (aus „Projekt“) | Vorschlag (Präfix ist fachlich zu entscheiden) |
+| C | 13 `!important` in responsiven Überschreibungen (`app.css`, `mobile.css`) | nur mit Sichtprüfung aller Breiten ändern |
+| C | CI (`.github/workflows/quality.yml`): ohne `gd`/`sodium`, ohne JS-Tests, `bin/console` nicht in der Syntaxprüfung | Vorschlag |
+| C | `BillingService` (rund 3.800 Zeilen) und `LetterheadPdf` sind sehr groß | nach 1.0.0 schrittweise teilen, keine Umstrukturierung vor dem Release |
+| D | Eigene `esc`-Hilfen in `contacts.js`, `time-calendar.js`, `offer-editor.js` | bewusst DOM-frei und einzeln testbar |
+| D | Lesekompatibilität: `projectId`/`projectNumber` in Angebotsdateien und Snapshots (`OfferNormalizer`, `BillingService`), Leselogik für `DocumentSettingsService::OBSOLETE`, Altbestand `legacy` des kaufmännischen Abschlusses, `invoiced`-Links | erhalten |
+| D | Schutz auf mehreren Ebenen (Anwendung und Trigger), Startsperre `MaintenanceGate`, `error_log` bei nicht kritischen Folgefehlern | erhalten |
+| D | Verweise auf Migrationsnummern 0001–0085 in Kommentaren und Konzepten | erhalten, beziehen sich auf Tag `legacy-migrations-0085` (AGENTS.md) |
+| D | Wartungsskripte `bin/pdf-samples.php`, `bin/*-performance-*.php` | erhalten (Sichtprüfung, Messungen 5.9.3) |
+| D | Getestete, aber nur von Tests aufgerufene Methoden (`TimeTrackingService::actualHoursForOrder`, `OrderWorkRules::closureItems`, `RolePermissions::forRole`, `BusinessRoleService::forPdo`) | erhalten; fachliche Prüfpunkte bzw. Testzugänge |
+
+Es gab keine TODO-, FIXME-, HACK- oder XXX-Kommentare und keine Debug-Ausgaben. Ungenutzte Composer-Abhängigkeiten gibt es nicht (`brick/math`, `sabre/vobject` werden genutzt). Ungenutzte Icons oder Assets gibt es ebenfalls nicht.
+
+**Umfang** gegenüber dem Stand nach der Konsolidierung (`02d08d5`):
+- Anwendungscode (`src`, `public`, `templates`, `bin`): netto −367 Zeilen.
+- Zusammen mit der Konsolidierung seit `dfa2b1d~1`: rund −4.200 Zeilen. Davon entfallen −2.540 auf die Migrationen; die 85 Dateien wurden durch eine Grundmigration mit 3.248 Zeilen ersetzt.

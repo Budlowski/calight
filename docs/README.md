@@ -139,7 +139,7 @@ Aufmaße und Rapporte sind eigenständige Leistungsnachweise. Tagesberichte sind
 | 4.5 | Konsolidierung der bisherigen Kunden- und Lieferantenverwaltung | Implementiert |
 | 4.6 | Objektbezogene Ansprechpartner (Eigentümer, Betreiber, Hausmeister …) | Implementiert |
 | – | Persönliche Übersicht (Dashboard) und projektweites Designsystem „Werkbank“ | Implementiert |
-| 5.0–5.9 | Abrechnungsmanagement: Abrechnungsvorbereitung, externe Rechnungen aus beliebiger Buchhaltungssoftware, Korrekturen, Teil-/Abschlags-/Schlussrechnungen, kaufmännischer Abschluss (keine Rechnungsstellung) | 5.1 und 5.2 implementiert ([BILLING_CONCEPT.md](BILLING_CONCEPT.md)), weitere Teilphasen geplant |
+| 5.0–5.9 | Abrechnungsmanagement: Abrechnungsvorbereitung, externe Rechnungen aus beliebiger Buchhaltungssoftware, Korrekturen, Teil-/Abschlags-/Schlussrechnungen, kaufmännischer Abschluss (keine Rechnungsstellung) | 5.1–5.8.2 implementiert ([BILLING_CONCEPT.md](BILLING_CONCEPT.md)); 5.9 Release-Audit und Qualitätssicherung für 1.0.0 läuft ([ROADMAP.md](ROADMAP.md)) |
 | 6 | Nachkalkulation und Wirtschaftlichkeit | Geplant |
 | 7.1–7.2 | Einsatzplanung und optionale CalDAV-Anbindung | Geplant |
 | 8.1–8.2 | Erweiterte Dokumentablage und optionales Kundenportal | Geplant |
