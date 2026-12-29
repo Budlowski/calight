@@ -17,6 +17,35 @@ Ziel ist die erste stabile Version 1.0.0 als **getrennte, leere Produktivinstall
 
 ---
 
+## Umsetzungsstand Phase 5.9.4 (implementiert, Testlauf auf OMV ausstehend, Stand 29.12.2026)
+
+Lokal nur Syntaxprüfung; die PHP-Tests wurden nicht ausgeführt und sind auf OMV zu bestätigen.
+
+- **PDF-001 erledigt (implementiert):** `FinalizationArchive` erzeugt die Originale beim Festschreiben in derselben Transaktion. Das gilt für das Abschließen des Aufmaßes (Nachweis, mit `commercial.read` zusätzlich bewertet), für das Einreichen und Bestätigen eines Rapports (auch mit Nachweis) und für das Vorbereiten einer Abrechnung (Leistungsaufstellung, beide Varianten). Schlägt die PDF-Erzeugung oder das Schreiben fehl (Plattenplatz, Rechte), wird der Vorgang zurückgerollt, bereits geschriebene Dateien werden entfernt und eine verständliche Meldung wird ausgegeben. Bereits archivierte Originale werden nie ersetzt.
+- **Altbestand:** Vor 5.9.4 festgeschriebene Vorgänge haben kein Original. Es wird beim ersten Abruf erzeugt und sichtbar mit „NACHERZEUGT“ gekennzeichnet, also nicht stillschweigend als Original ausgegeben. `db:verify` führt diese Vorgänge als Hinweis auf. Es gibt keine neue Migration.
+- **DATA-004 / FUNC-007 erledigt (implementiert):** `php bin/console db:verify` läuft streng lesend (`PRAGMA query_only`). Geprüft werden:
+  - Integrität, Fremdschlüssel und Migrationen;
+  - Nummern, Revisionen, Angebots-/Auftragsbezug und Abschlüsse;
+  - Summen, Korrekturen, Schlussrechnungen, Rechnungen, Rapport- und Positionsverbrauch;
+  - Zeitquellen, Kostensätze und Freigaben;
+  - Originale und Archivdateien.
+
+  Die Ausgabe trennt Fehler, Warnungen und Hinweise und nennt Anzahlen und Belegnummern. Exitcodes: 0 = ohne Befund, 1 = Warnungen, 2 = Fehler, 3 = Abbruch. Es gibt keine automatische Reparatur.
+- **TEST-003 / FUNC-015 / SEC-001 (implementiert):** `PermissionMatrixTest` prüft:
+  - alle Monteur-GET-Routen mit fremden IDs: keine Daten nicht zugewiesener Aufträge;
+  - nach der Zuweisung keine kaufmännischen Beträge;
+  - deaktivierte Benutzer erhalten 401;
+  - die Routenregeln: kein kaufmännisches Recht für Monteure, Admin-Rechte nur für Admins.
+
+  Deaktivierte Module sind weiterhin durch `ModuleTest` abgedeckt.
+- **TEST-004 teilweise:** Es gibt Regressionstests zu PDF-001 (Festschreiben vor dem ersten Abruf, Archivfehler, Altbestand), zu `db:verify` (leere Installation, präparierte Fehldaten, Daten danach unverändert) und zur Bereinigung.
+- **Bereinigung und Migration 0084:** `offer_events`, `order_deletions` und verworfene Angebote waren bereits erfasst. Ein Regressionstest wurde ergänzt; ein Fehler wurde nicht festgestellt.
+- **Unveränderlichkeit historischer Daten:** Snapshots und Trigger wurden geprüft. Darüber hinaus wurde kein konkreter Fehler festgestellt.
+- **Offen:**
+  - DATA-008 (Datengrundlagen der Nachkalkulation);
+  - SEC-002 (Altrolle `employee`, unverändert);
+  - `db:verify` prüft Fortschrittsabzüge nur indirekt über die Ketten- und Summenprüfung.
+
 ## Umsetzungsstand Phase 5.9.3 (abgeschlossen und auf OMV gemessen, Stand 29.12.2026)
 
 Die Laufzeiten sind auf OMV gemessen (Tabellen unten). Die vollständige PHP-Testsuite nach Stufe 2 steht separat noch aus.
