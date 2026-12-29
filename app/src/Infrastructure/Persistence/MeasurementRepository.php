@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence;
 
-use App\Application\BusinessPartnerInfo;
 
 use App\Support\ListQuery;
 use PDO;

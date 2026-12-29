@@ -3839,11 +3839,6 @@ final readonly class BillingService
         return $result;
     }
 
-    private function hasPositionConsumption(string $billingId): bool
-    {
-        return $this->positionGroups($billingId) !== [];
-    }
-
     /**
      * Positionsfreigaben mit Aufmaßanteilen (jüngste Aufmaße zuerst) und anteiligem Nachlass der Quelle.
      * Ohne eindeutige Aufmaßanteile wird keine Menge erfunden: Anteile werden nur aus den mit dem Beleg

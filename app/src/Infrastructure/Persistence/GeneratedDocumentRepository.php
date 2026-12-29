@@ -30,15 +30,6 @@ final readonly class GeneratedDocumentRepository
         return is_array($row) ? $row : null;
     }
 
-    /** @return list<array<string,mixed>> */
-    public function forEntity(string $type, string $entityId): array
-    {
-        $statement = $this->pdo->prepare('SELECT id, file_name, sha256, size_bytes, created_at FROM generated_documents
-            WHERE document_type = :type AND entity_id = :entity ORDER BY created_at DESC, id');
-        $statement->execute(['type' => $type, 'entity' => $entityId]);
-        return $statement->fetchAll();
-    }
-
     /** @param array<string,mixed> $data */
     public function insert(array $data): void
     {

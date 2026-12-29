@@ -21,7 +21,6 @@ use App\Security\AuthorizationPolicy;
 use App\Security\RolePermissions;
 use App\Support\Uuid;
 use App\Tests\TestCase;
-use PDO;
 
 /** Verwaltung: Benutzerkonten über die Oberfläche, Mitarbeiterverknüpfung, Schutzregeln, Navigation. */
 final class UserManagementTest extends TestCase

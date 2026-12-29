@@ -486,12 +486,6 @@ final readonly class BillingRepository
         return $statement->rowCount() === 1;
     }
 
-    /** Anzahl vorbereiteter Abrechnungen ohne erfassten Beleg (Übersicht). */
-    public function preparedCount(): int
-    {
-        return (int) $this->pdo->query("SELECT COUNT(*) FROM billings WHERE status = 'prepared'")->fetchColumn();
-    }
-
     /** Gebuchte Folgebelege (Korrekturen, Stornos, Ersatz, Aufhebungen) eines Belegs. @return list<array<string,mixed>> */
     public function children(string $billingId): array
     {

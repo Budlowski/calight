@@ -25,7 +25,6 @@ use App\Domain\Order\OrderValidationException;
 use App\Http\AccessDeniedException;
 use App\Http\Request;
 use App\Infrastructure\Database\ConnectionFactory;
-use App\Infrastructure\Database\Migrator;
 use App\Infrastructure\Persistence\AttachmentStore;
 use App\Infrastructure\Persistence\CostCenterRepository;
 use App\Infrastructure\Persistence\DailyReportRepository;

@@ -239,12 +239,6 @@ final class PositionBillingRepository
         }
     }
 
-    /** Zeilenbetrag eines Entwurfs anpassen (kumulative Rundung beim Vorbereiten). */
-    public function updateDraftLineTotal(string $lineId, string $total): void
-    {
-        $this->pdo->prepare('UPDATE billing_lines SET line_total = :total WHERE id = :id')->execute(['total' => $total, 'id' => $lineId]);
-    }
-
     /**
      * Erfasste Rechnungen des Auftrags ohne vollständige Leistungszuordnung (D15): Basisbelege, die weder
      * Positions- noch Rapportzeilen noch Zuordnungen tragen.
@@ -266,38 +260,6 @@ final class PositionBillingRepository
         return $statement->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    /**
-     * Abrechnungsstand je abgeschlossenem Aufmaß für Listen (Anteile in vorbereiteten und erfassten Belegen).
-     *
-     * @param list<string> $measurementIds
-     * @return array<string,array{reserved:string,billed:string}>
-     */
-    public function shareQuantities(array $measurementIds): array
-    {
-        if ($measurementIds === []) {
-            return [];
-        }
-        $marks = implode(',', array_fill(0, count($measurementIds), '?'));
-        // Freigegebene Anteile (Phase 5.5.3) mindern die abgerechnete Menge; Wiederbelastungen erhöhen sie wieder.
-        $statement = $this->pdo->prepare("SELECT measurement_id, status, SUM(quantity) AS quantity FROM (
-                SELECT s.measurement_id, b.status, CAST(s.quantity AS REAL) AS quantity
-                FROM billing_measurement_shares s JOIN billing_lines l ON l.id = s.billing_line_id JOIN billings b ON b.id = l.billing_id
-                WHERE s.measurement_id IN ({$marks}) AND b.status IN ('prepared', 'booked')
-                UNION ALL
-                SELECT s.measurement_id, 'booked', CASE r.direction WHEN 'release' THEN -CAST(s.quantity AS REAL) ELSE CAST(s.quantity AS REAL) END
-                FROM billing_measurement_shares s JOIN billing_releases r ON r.id = s.release_id
-                WHERE s.measurement_id IN ({$marks})
-                UNION ALL
-                SELECT a.measurement_id, 'booked', CASE a.direction WHEN 'reverse' THEN -CAST(a.quantity AS REAL) ELSE CAST(a.quantity AS REAL) END
-                FROM billing_position_allocations a WHERE a.measurement_id IN ({$marks})
-            ) GROUP BY measurement_id, status");
-        $statement->execute([...$measurementIds, ...$measurementIds, ...$measurementIds]);
-        $result = [];
-        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $result[(string) $row['measurement_id']][$row['status'] === 'prepared' ? 'reserved' : 'billed'] = (string) $row['quantity'];
-        }
-        return $result;
-    }
     /** @param array<string,mixed> $row */
     public function insertAllocation(array $row): void
     {

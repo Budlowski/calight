@@ -55,12 +55,6 @@ final class CardDavContactWriter
     ) {
     }
 
-    /** @param array<string,mixed> $book Grund, warum nicht geschrieben werden kann; null = beschreibbar. */
-    public function blocker(array $book): ?string
-    {
-        return $this->sync->writeBlocker($book);
-    }
-
     /**
      * Neuer Kontakt in einem externen Buch. Legt nach bestätigter Anlage Cache und Zuordnung an.
      *

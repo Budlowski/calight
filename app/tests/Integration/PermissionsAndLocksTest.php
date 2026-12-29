@@ -5,12 +5,10 @@ declare(strict_types=1);
 namespace App\Tests\Integration;
 
 use App\Application\DocumentLockService;
-use App\Application\UserAccessService;
 use App\Domain\DocumentLockException;
 use App\Infrastructure\Database\ConnectionFactory;
 use App\Infrastructure\Database\Migrator;
 use App\Infrastructure\Persistence\DocumentLockRepository;
-use App\Infrastructure\Persistence\UserRepository;
 use App\Support\Clock;
 use App\Support\Uuid;
 use App\Tests\TestCase;

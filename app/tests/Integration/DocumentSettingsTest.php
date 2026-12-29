@@ -12,7 +12,6 @@ use App\Application\OfferPdfService;
 use App\Infrastructure\Database\ConnectionFactory;
 use App\Infrastructure\Database\Migrator;
 use App\Infrastructure\Persistence\DocumentSettingsRepository;
-use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Tests\TestCase;
 use App\Support\Uuid;
 use InvalidArgumentException;

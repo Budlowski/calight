@@ -47,7 +47,6 @@ use App\View\View;
 use App\Security\AuthorizationPolicy;
 use App\Security\ConfidentialDataFilter;
 use JsonException;
-use RuntimeException;
 use Throwable;
 
 final readonly class Application

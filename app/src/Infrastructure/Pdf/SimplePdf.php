@@ -69,33 +69,16 @@ final class SimplePdf
         return HelveticaMetrics::width(self::encode($text), $size, $bold);
     }
 
-    public function textCenter(float $center, float $y, float $size, string $text, bool $bold = false, string $color = '0 0 0'): void
-    {
-        $this->text($center - $this->measure($text, $size, $bold) / 2, $y, $size, $text, $bold, $color);
-    }
-
     /** Linie mit eigener Stärke (Punkt), ohne den Grafikzustand der Seite zu verändern. */
     public function rule(float $x1, float $y1, float $x2, float $y2, float $width, string $color = '.75 .78 .8'): void
     {
         $this->pages[$this->page] .= 'q ' . self::n($width) . " w {$color} RG " . self::n($x1) . ' ' . self::n($y1) . ' m ' . self::n($x2) . ' ' . self::n($y2) . " l S Q\n";
     }
 
-    /** Gefülltes Rechteck (x/y = linke untere Ecke). */
-    public function fillRect(float $x, float $y, float $width, float $height, string $color): void
-    {
-        $this->pages[$this->page] .= "q {$color} rg " . self::n($x) . ' ' . self::n($y) . ' ' . self::n($width) . ' ' . self::n($height) . " re f Q\n";
-    }
-
     /** Anzahl der bisher angelegten Seiten. */
     public function pageCount(): int
     {
         return count($this->pages);
-    }
-
-    /** Aktuelle Seite (1-basiert). */
-    public function pageNumber(): int
-    {
-        return $this->page + 1;
     }
 
     /**
@@ -124,12 +107,6 @@ final class SimplePdf
     public function line(float $x1, float $y1, float $x2, float $y2, string $color = '.75 .78 .8'): void
     {
         $this->pages[$this->page] .= "{$color} RG {$x1} {$y1} m {$x2} {$y2} l S\n";
-    }
-
-    /** Rechteck mit Umriss (x/y = linke untere Ecke). */
-    public function rect(float $x, float $y, float $width, float $height, string $color = '.75 .78 .8'): void
-    {
-        $this->pages[$this->page] .= "{$color} RG {$x} {$y} {$width} {$height} re S\n";
     }
 
     public function textRight(float $right, float $y, float $size, string $text, bool $bold = false, string $color = '0 0 0'): void
@@ -227,20 +204,6 @@ final class SimplePdf
         $compress = static fn (string $raw): string => function_exists('gzcompress') ? (gzcompress($raw, 6) ?: $raw) : $raw;
         $filter = function_exists('gzcompress') ? 'FlateDecode' : '';
         return ['data' => $compress($rgb), 'width' => $width, 'height' => $height, 'filter' => $filter, 'smask' => $transparent ? $compress($alpha) : null];
-    }
-
-    /** @return array{x:float,y:float,width:float,height:float}|null */
-    public function jpegContained(string $data, float $x, float $y, float $maxWidth, float $maxHeight): ?array
-    {
-        $size = @getimagesizefromstring($data);
-        if (!is_array($size) || ($size[2] ?? null) !== IMAGETYPE_JPEG || $size[0] <= 0 || $size[1] <= 0) {
-            return null;
-        }
-        $dimensions = self::containDimensions((float) $size[0], (float) $size[1], $maxWidth, $maxHeight);
-        $width = $dimensions['width'];
-        $height = $dimensions['height'];
-        $placement = ['x' => $x + ($maxWidth - $width) / 2, 'y' => $y + ($maxHeight - $height) / 2, 'width' => $width, 'height' => $height];
-        return $this->jpeg($data, $placement['x'], $placement['y'], $width, $height) ? $placement : null;
     }
 
     /** @return array{width:float,height:float} */

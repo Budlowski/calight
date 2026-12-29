@@ -45,7 +45,6 @@ use App\Infrastructure\Persistence\GeneratedDocumentRepository;
 use App\Infrastructure\Persistence\MeasurementRepository;
 use App\Support\Uuid;
 use App\Tests\TestCase;
-use PDO;
 use Throwable;
 
 $root = dirname(__DIR__);

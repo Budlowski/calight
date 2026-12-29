@@ -13,12 +13,9 @@ use App\Application\OrderService;
 use App\Application\PositionBillingService;
 use App\Application\QuantityDecisionService;
 use App\Application\WorkReportService;
-use App\Domain\Billing\BillingConflictException;
 use App\Domain\Calculation\PriceCalculator;
 use App\Domain\Offer\OfferCalculator;
 use App\Domain\Offer\OfferValidator;
-use App\Domain\Order\OrderValidationException;
-use App\Http\AccessDeniedException;
 use App\Infrastructure\Database\ConnectionFactory;
 use App\Infrastructure\Database\Migrator;
 use App\Infrastructure\Persistence\AttachmentStore;
@@ -34,9 +31,7 @@ use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Infrastructure\Persistence\QuantityDecisionRepository;
 use App\Infrastructure\Persistence\WorkReportRepository;
 use App\Support\Uuid;
-use App\Tests\TestCase;
 use PDO;
-use PDOException;
 
 /**
  * Gemeinsamer Praxisfall „Elektro-Rohinstallation“ (ausschließlich Testdaten) für die Abrechnung aus

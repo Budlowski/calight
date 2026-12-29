@@ -449,11 +449,6 @@ final class PositionBillingState
         return $this->sources[$sourceKey]['label'] ?? '';
     }
 
-    public function hasAdjustment(string $sourceKey): bool
-    {
-        return isset($this->sources[$sourceKey]) && !$this->sources[$sourceKey]['factor']->isZero();
-    }
-
     /**
      * Kennzahlen je Position (Anzeige im Leistungsverzeichnis, Prüfung bei Korrekturen).
      *

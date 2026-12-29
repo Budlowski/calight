@@ -640,11 +640,6 @@ final class LetterheadPdf
         return $this->y;
     }
 
-    public function moveTo(float $y): void
-    {
-        $this->y = $y;
-    }
-
     public function down(float $points): void
     {
         $this->y -= $points;
@@ -683,11 +678,6 @@ final class LetterheadPdf
     public function mutedColor(): string
     {
         return self::MUTED;
-    }
-
-    public function ruleColor(): string
-    {
-        return self::RULE;
     }
 
     /** Nutzbare Höhe einer Folgeseite. */

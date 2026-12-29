@@ -24,12 +24,6 @@ final readonly class EmployeeRepository
         $s=$this->pdo->prepare('SELECT e.*,u.username,u.role,u.active user_active FROM employees e LEFT JOIN users u ON u.id=e.user_id WHERE e.id=:id');$s->execute(['id'=>$id]);$row=$s->fetch();return is_array($row)?$row:null;
     }
 
-    /** @return array<string,mixed>|null */
-    public function findByUser(string $userId):?array
-    {
-        $s=$this->pdo->prepare('SELECT * FROM employees WHERE user_id=:id AND active=1');$s->execute(['id'=>$userId]);$row=$s->fetch();return is_array($row)?$row:null;
-    }
-
     /** Mitarbeiter eines Benutzerkontos unabhängig vom Aktivstatus. @return array<string,mixed>|null */
     public function findAnyByUser(string $userId): ?array
     {
