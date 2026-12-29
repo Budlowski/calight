@@ -26,10 +26,11 @@ assert(checkButton({ type: "attachment", id: "attachment:1" }) === "", "attachme
 assert(checkButton({ type: "measurement", id: 'measurement:"x' }).includes('data-integrity="measurement:&quot;x"'), "integrity button is escaped");
 const hash = "a".repeat(64);
 const verified = integrity({ checkedAt: "2026-12-27T10:00:00Z", entries: [{ status: "verified", statusLabel: "Integrität bestätigt", archivedAt: "2026-12-01T09:00:00Z", createdBy: "Büro <b>", sha256: hash, fileName: "Rapport.pdf" }] });
-assert(verified.includes("✓ Dokumentintegrität bestätigt") && verified.includes(`data-copy="${hash}"`) && verified.includes("aaaaaaaaaaaa…"), "verified result shows the short hash and copies the full value");
+assert(verified.includes("Dokumentintegrität bestätigt") && verified.includes(`data-copy="${hash}"`) && verified.includes(`<code>${hash}</code>`), "verified result shows and copies the full hash");
+assert(checkButton({ type: "offer", id: "o1", title: "A" }).includes('data-icon="shield-check"') && !checkButton({ type: "offer", id: "o1", title: "A" }).includes("Integrität prüfen<"), "integrity check is an icon button");
 assert(verified.includes("Büro &lt;b&gt;") && verified.includes("Geprüft"), "creator is escaped and the check time is shown");
 const mismatch = integrity({ checkedAt: "2026-12-27T10:00:00Z", entries: [{ status: "mismatch", statusLabel: "Abweichende Prüfsumme", archivedAt: "2026-12-01T09:00:00Z", createdBy: null, sha256: hash, fileName: "" }] });
-assert(mismatch.includes("Dokumentintegrität verletzt") && !mismatch.includes("✓"), "a mismatch never shows the positive state");
+assert(mismatch.includes("Dokumentintegrität verletzt") && mismatch.includes("is-violated") && !mismatch.includes("bestätigt"), "a mismatch never shows the positive state");
 assert(integrity({ checkedAt: "x", entries: [] }).includes("Noch kein archiviertes Original"), "documents without an archived original are reported as such");
 
 // Der Objektbereich lädt sich nur bei vorhandenen Abschnitten.

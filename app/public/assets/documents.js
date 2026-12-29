@@ -19,26 +19,28 @@
   // Phase 5.7.5: Integritätsprüfung archivierter Originale (ein Dokument je Klick, keine Prüfung beim Laden der Liste).
   const ARCHIVED = new Set(["offer", "change_order", "purchase_order", "supplier_document", "billing_invoice", "work_report", "work_report_evidence", "measurement", "daily_report_statement", "time_statement"]);
   const checkable = (document) => ARCHIVED.has(document.type);
+  // Dezentes Schild-Icon; die Prüfung startet erst beim Klick, das Ergebnis erscheint im Dialog.
   const checkButton = (document) => (checkable(document)
-    ? `<button class="button button-light button-small document-integrity-check" type="button" data-integrity="${esc(document.id)}" data-icon="clipboard-check" title="Prüft die archivierte Datei gegen ihre bei der Archivierung gespeicherte SHA-256-Prüfsumme">Integrität prüfen</button>`
+    ? `<button class="icon-button document-integrity-check" type="button" data-integrity="${esc(document.id)}" data-title="${esc(document.title)}" data-icon="shield-check" title="Dokumentintegrität prüfen" aria-label="Dokumentintegrität von ${esc(document.title)} prüfen"></button>`
     : "");
-  const shortHash = (hash) => `${hash.slice(0, 12)}…`;
+  // Dialoginhalt: Ergebnis mit Statussymbol, Archivierung, Prüfzeitpunkt und vollständige Prüfsumme.
   const integrity = (result) => {
-    if (!result.entries.length) return '<div class="document-integrity muted">Noch kein archiviertes Original vorhanden – es wird beim ersten Abruf festgehalten.</div>';
-    const checked = `Geprüft ${format.dateTime(result.checkedAt)}`;
+    if (!result.entries.length) return '<p class="document-integrity muted">Noch kein archiviertes Original vorhanden – es wird beim ersten Abruf festgehalten.</p>';
     return result.entries.map((entry) => {
       const ok = entry.status === "verified";
-      const head = ok ? "✓ Dokumentintegrität bestätigt"
+      const head = ok ? "Dokumentintegrität bestätigt"
         : entry.status === "mismatch" ? "Dokumentintegrität verletzt. Die archivierte Datei stimmt nicht mit der ursprünglich gespeicherten Prüfsumme überein."
         : entry.status === "no_reference" ? "Ohne Referenzprüfsumme archiviert (Altbestand) – nicht geprüft"
         : entry.statusLabel;
-      const details = [
-        result.entries.length > 1 && entry.fileName ? esc(entry.fileName) : "",
-        `archiviert ${esc(format.dateTime(entry.archivedAt))}${entry.createdBy ? ` von ${esc(entry.createdBy)}` : ""}`,
-        entry.sha256 ? `SHA-256 <code title="${esc(entry.sha256)}">${esc(shortHash(entry.sha256))}</code> <button class="button button-light button-small" type="button" data-copy="${esc(entry.sha256)}" data-icon="copy" aria-label="Vollständige Prüfsumme kopieren" title="Vollständige Prüfsumme kopieren">Kopieren</button>` : "",
-        esc(checked),
-      ].filter(Boolean).join(" · ");
-      return `<div class="document-integrity ${ok ? "is-verified" : "is-violated"}" role="status"><strong>${esc(head)}</strong><div class="muted">${details}</div></div>`;
+      const facts = [
+        result.entries.length > 1 && entry.fileName ? ["Datei", esc(entry.fileName)] : null,
+        ["Archiviert", `${esc(format.dateTime(entry.archivedAt))}${entry.createdBy ? ` von ${esc(entry.createdBy)}` : ""}`],
+        ["Geprüft", esc(format.dateTime(result.checkedAt))],
+        entry.sha256 ? ["SHA-256", `<span class="document-integrity-hash"><code>${esc(entry.sha256)}</code><button class="icon-button" type="button" data-copy="${esc(entry.sha256)}" data-icon="copy" aria-label="Prüfsumme kopieren" title="Prüfsumme kopieren"></button></span>`] : null,
+      ].filter(Boolean);
+      return `<div class="document-integrity ${ok ? "is-verified" : "is-violated"}" role="status">
+        <p class="document-integrity-head"><span class="ui-icon icon-${ok ? "shield-check" : "triangle-alert"}" aria-hidden="true"></span><strong>${esc(head)}</strong></p>
+        <dl class="document-integrity-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl></div>`;
     }).join("");
   };
   globalThis.CalightDocuments = Object.freeze({ title, objects, date, checkable, checkButton, integrity });
@@ -50,40 +52,45 @@
 
   const renderTable = (items, header) => `
     <thead><tr>
-      ${header("title", "Dokument", "cell-title document-cell-title")}${header("type", "Dokumentart", "cell-type")}
-      <th class="cell-text document-cell-objects">Zugeordnet zu</th>${header("date", "Datum", "cell-date")}
+      ${header("title", "Dokument", "cell-title document-cell-title")}${header("type", "Dokumentart", "cell-type document-cell-type")}
+      <th class="cell-text document-cell-objects">Zugeordnet zu</th>${header("date", "Datum", "cell-date document-cell-date")}
+      <th class="cell-actions document-cell-actions"><span class="visually-hidden">Aktionen</span></th>
     </tr></thead>
     <tbody>${items.map((document) => `
       <tr>
-        <td class="cell-title document-cell-title" title="${esc(document.fileName)}">${title(document)}${checkButton(document)}</td>
-        <td class="cell-type"><span class="status-badge">${esc(document.typeLabel)}</span></td>
+        <td class="cell-title document-cell-title" title="${esc(document.fileName)}">${title(document)}</td>
+        <td class="cell-type document-cell-type"><span class="status-badge">${esc(document.typeLabel)}</span></td>
         <td class="cell-text document-cell-objects">${objects(document)}</td>
-        <td class="cell-date">${date(document)}</td>
+        <td class="cell-date document-cell-date">${date(document)}</td>
+        <td class="cell-actions document-cell-actions">${checkButton(document)}</td>
       </tr>`).join("")}</tbody>`;
 
   const renderCard = (document) => `
     <article class="overview-card document-card">
-      <div class="management-card-head"><span class="status-badge">${esc(document.typeLabel)}</span><span class="muted">${date(document)}</span></div>
+      <div class="management-card-head"><span class="status-badge">${esc(document.typeLabel)}</span><span class="document-card-date"><span class="muted">${date(document)}</span>${checkButton(document)}</span></div>
       <div class="overview-card-title">${title(document)}</div>
-      <div class="overview-card-meta">${objects(document)}</div>
-      ${checkButton(document)}
+      ${document.objects.length ? `<div class="document-card-refs">${objects(document)}</div>` : ""}
     </article>`;
 
-  // Prüfung auf Anforderung: Ergebnis direkt unter dem Dokument, erneuter Klick prüft erneut.
+  // Prüfung auf Anforderung (je Klick erneut), Ergebnis im kleinen Dialog.
   root.addEventListener("click", async (event) => {
     const button = event.target.closest?.("[data-integrity]");
     if (!button) return;
-    const host = button.parentElement;
-    host.querySelectorAll(".document-integrity").forEach((element) => element.remove());
+    event.stopPropagation();
     button.disabled = true;
+    const body = document.createElement("div");
+    body.className = "document-integrity-dialog";
     try {
       const result = await api(`/api/documents/integrity?id=${encodeURIComponent(button.dataset.integrity)}`);
-      button.insertAdjacentHTML("afterend", integrity(result));
+      body.innerHTML = integrity(result);
     } catch (exception) {
-      button.insertAdjacentHTML("afterend", `<div class="document-integrity is-violated" role="status">${esc(exception.message)}</div>`);
+      body.innerHTML = `<div class="document-integrity is-violated" role="status"><p class="document-integrity-head"><span class="ui-icon icon-triangle-alert" aria-hidden="true"></span><strong>${esc(exception.message)}</strong></p></div>`;
     } finally {
       button.disabled = false;
     }
+    // Dokumentbezeichnung im Inhalt (lange Namen brechen um, statt den Dialogkopf zu sprengen).
+    body.insertAdjacentHTML("afterbegin", `<p class="document-integrity-title">${esc(button.dataset.title || "")}</p>`);
+    CalightModal.open({ title: "Dokumentintegrität prüfen", content: body, size: "sm" });
   });
 
   const list = CalightListView.createListPage({

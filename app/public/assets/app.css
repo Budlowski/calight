@@ -155,6 +155,7 @@ textarea { min-height: 58px; resize: vertical; }
 .icon-save { --icon-url: url('/assets/icons/lucide/save.svg'); }
 .icon-plus { --icon-url: url('/assets/icons/lucide/plus.svg'); }
 .icon-copy { --icon-url: url('/assets/icons/lucide/copy.svg'); }
+.icon-shield-check { --icon-url: url('/assets/icons/lucide/shield-check.svg'); }
 .icon-trash { --icon-url: url('/assets/icons/lucide/trash.svg'); }
 .icon-arrow-up { --icon-url: url('/assets/icons/lucide/arrow-up.svg'); }
 .icon-arrow-left { --icon-url: url('/assets/icons/lucide/arrow-left.svg'); }
@@ -1483,13 +1484,36 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 
 /* Dokumente (Phase 3.4.2): zentrale Übersicht und Bereich bei Geschäftsobjekten. */
 .document-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
-.overview-table .document-cell-title { width: 280px; }
-.overview-table .document-cell-objects { width: 300px; font-weight: 400; }
-/* Integritätsprüfung archivierter Originale (Phase 5.7.5): unaufdringlich unter dem Dokumenttitel. */
-.document-integrity-check { margin-left: 6px; vertical-align: middle; }
-.document-integrity { margin-top: 6px; font-size: 0.85em; font-weight: 400; overflow-wrap: anywhere; }
-.document-integrity.is-verified strong { color: var(--success, #1f7a3d); }
-.document-integrity.is-violated strong, .document-integrity.is-violated { color: var(--danger, #b42318); }
+/* Tabelle: Titel und Zuordnung teilen sich den Platz, Dokumentart vollständig, schmale Aktionsspalte rechts. */
+#documents-app .overview-table .document-cell-title { width: 36%; }
+#documents-app .overview-table .document-cell-title .document-title { display: flex; max-width: 100%; }
+#documents-app .overview-table .document-cell-title .document-title > :not(.ui-icon) { overflow: hidden; text-overflow: ellipsis; }
+#documents-app .overview-table .document-cell-type { width: 190px; }
+#documents-app .overview-table .document-cell-type .status-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+#documents-app .overview-table .document-cell-objects { width: auto; font-weight: 400; }
+#documents-app .overview-table .document-cell-date { width: 108px; }
+#documents-app .overview-table .document-cell-actions { width: 52px; text-align: right; }
+#documents-app .overview-table td { height: 46px; padding-top: 6px; padding-bottom: 6px; }
+#documents-app .overview-table .document-title { color: var(--ink); text-decoration: none; }
+#documents-app .overview-table .document-title:hover { color: var(--primary); }
+#documents-app .overview-table td.document-cell-objects { white-space: normal; line-height: 1.35; }
+#documents-app .document-ref { margin-right: var(--space-2); }
+/* Integritätsprüfung archivierter Originale (Phase 5.7.5): Schild-Icon, Ergebnis im Dialog. */
+.document-integrity-check { width: 30px; height: 30px; color: var(--muted); }
+.document-integrity-check:hover { color: var(--primary); }
+.document-integrity + .document-integrity { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--hairline); }
+.document-integrity-head { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 var(--space-2); }
+.document-integrity-head .ui-icon { width: 20px; height: 20px; flex-basis: 20px; margin-top: 1px; }
+.document-integrity.is-verified .document-integrity-head { color: var(--success, #1f7a3d); }
+.document-integrity.is-violated .document-integrity-head { color: var(--danger, #b42318); }
+.document-integrity-facts { display: grid; gap: 6px; margin: 0; font-size: var(--font-small); }
+.document-integrity-facts > div { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: var(--space-2); }
+.document-integrity-facts dt { color: var(--muted); }
+.document-integrity-facts dd { margin: 0; }
+.document-integrity-hash { display: flex; align-items: flex-start; gap: 4px; }
+.document-integrity-hash code { min-width: 0; font-size: 12px; white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
+.document-integrity-title { margin: 0 0 var(--space-3); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+.document-integrity-hash .icon-button { width: 26px; height: 26px; flex: 0 0 26px; }
 .document-section { margin-top: var(--space-3); }
 .document-list { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius); }
 .document-list-item { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); padding: 8px 10px; border-bottom: 1px solid var(--border); }
@@ -2405,6 +2429,18 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 
 /* Dokumente: Titel zweizeilig, Verweise als eindeutige Links. */
 .document-card .overview-card-title .document-title { display: inline; }
+/* Karten (an Abrechnungskarten angelehnt): Kopf mit Art und Datum, Titel als Hauptinformation, Bezüge dezent. */
+#documents-app .overview-card-grid { align-items: start; }
+#documents-app .document-card { grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-2); padding: var(--space-3) var(--space-4); }
+.document-card .management-card-head { min-height: 30px; align-items: center; }
+#documents-app .document-card .overview-card-title { display: block; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset; }
+.document-card .overview-card-title .document-title .ui-icon { margin-right: 6px; vertical-align: -2px; }
+.document-card .management-card-head .status-badge { max-width: 70%; overflow: hidden; text-overflow: ellipsis; }
+.document-card-date { display: inline-flex; align-items: center; gap: 2px; font-size: var(--font-small); white-space: nowrap; }
+.document-card .overview-card-title { font-size: 15px; overflow-wrap: anywhere; }
+.document-card .overview-card-title .document-title { color: var(--ink); text-decoration: none; }
+.document-card .overview-card-title .document-title:hover { color: var(--primary); }
+.document-card-refs { display: flex; flex-wrap: wrap; gap: 2px 0; padding-top: var(--space-2); border-top: 1px solid var(--hairline); font-size: var(--font-small); }
 :is(.project-person-communication a, .project-address > span, .order-contact-links a)[data-icon] { display: inline-flex; align-items: center; gap: 6px; }
 .document-ref { display: inline-flex; max-width: 100%; overflow: hidden; margin-right: var(--space-3); color: var(--primary); font-weight: var(--weight-medium); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .document-ref::after { margin-left: 3px; color: #8aa3b4; content: "›"; }
