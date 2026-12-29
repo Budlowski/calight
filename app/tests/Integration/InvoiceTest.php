@@ -413,20 +413,6 @@ final class InvoiceTest extends TestCase
         });
     }
 
-    /** Phase 5.7.3.1: Migration 0082 bricht bei bereits vorhandenen Nummernkreisen nicht ab. */
-    public function testNumberRangeMigrationToleratesExistingRanges(): void
-    {
-        $this->withEnvironment(function (array $env): void {
-            $sql = (string) file_get_contents(dirname(__DIR__, 2) . '/migrations/0082_billing_invoices.sql');
-            $start = strpos($sql, 'INSERT OR IGNORE INTO number_ranges');
-            $this->assertTrue($start !== false, 'Nummernkreise werden nur ergänzt.');
-            $statement = substr($sql, (int) $start, strpos($sql, ';', (int) $start) - (int) $start);
-            $before = $env['pdo']->query("SELECT code, prefix, next_counter FROM number_ranges WHERE code IN ('invoice', 'invoice_correction') ORDER BY code")->fetchAll(PDO::FETCH_ASSOC);
-            $env['pdo']->exec($statement);
-            $after = $env['pdo']->query("SELECT code, prefix, next_counter FROM number_ranges WHERE code IN ('invoice', 'invoice_correction') ORDER BY code")->fetchAll(PDO::FETCH_ASSOC);
-            $this->assertSame($before, $after, 'Vorhandene Nummernkreise bleiben unverändert.');
-        });
-    }
 
     // --- Hilfen ------------------------------------------------------------------------------
 

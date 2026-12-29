@@ -4,33 +4,42 @@ declare(strict_types=1);
 
 namespace App\Http;
 
-use App\Application\ContactMigrationService;
 use PDO;
+use Throwable;
 
 /**
- * Startsperre der Kontaktumstellung (docs/CONTACTS_CONCEPT.md, Abschnitt 10.3, Stufe 5).
+ * Startsperre, solange die Datenbank nicht eingerichtet ist.
  *
- * Solange die Umschaltung (Migration 0057) nicht erfolgt ist, beantwortet die Anwendung alle
- * Seiten und APIs – auch lesende – mit HTTP 503, damit nie Daten aus einem halb übernommenen Stand
- * angezeigt oder geschrieben werden. Konsolenbefehle (migrate, contacts:*, storage:check,
- * user:create) laufen nicht über diese Sperre und bleiben verfügbar.
+ * Maßgeblich ist der Vermerk der Kontaktumstellung in contact_migration_runs, den die Grundmigration
+ * 0001_initial anlegt (früher Migration 0057). Fehlt er – leere oder nicht migrierte Datenbank –,
+ * beantwortet die Anwendung alle Seiten und APIs mit HTTP 503, statt aus einem unvollständigen Stand zu
+ * lesen oder zu schreiben. Konsolenbefehle (migrate, storage:check, user:create) bleiben verfügbar.
  */
 final class MaintenanceGate
 {
     public static function response(PDO $pdo, string $path): ?Response
     {
-        if (ContactMigrationService::isSwitched($pdo)) {
+        if (self::ready($pdo)) {
             return null;
         }
         $headers = ['Retry-After' => '300', 'Cache-Control' => 'no-store'];
         if (str_starts_with($path, '/api/')) {
-            return Response::json(['error' => 'Calight wird aktualisiert (Kontaktmigration). Bitte später erneut versuchen.'], 503, $headers);
+            return Response::json(['error' => 'Calight ist noch nicht eingerichtet oder wird aktualisiert. Bitte später erneut versuchen.'], 503, $headers);
         }
         $body = '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<title>Wartung – Calight</title></head><body><main><h1>Calight wird aktualisiert</h1>'
-            . '<p>Die Kontaktverwaltung wird auf ein neues Datenmodell umgestellt. Bis zum Abschluss sind Seiten und Schnittstellen nicht verfügbar. '
-            . 'Es gehen keine Daten verloren.</p><p>Administratoren: <code>php bin/console contacts:status</code> zeigt den Stand und die nächsten Schritte.</p>'
+            . '<p>Die Datenbank ist noch nicht eingerichtet oder wird aktualisiert. Bis zum Abschluss sind Seiten und Schnittstellen nicht verfügbar. '
+            . 'Es gehen keine Daten verloren.</p><p>Administratoren: <code>php bin/console migrate</code> ausführen (siehe docs/migrations.md).</p>'
             . '</main></body></html>';
         return new Response($body, 503, ['Content-Type' => 'text/html; charset=utf-8'] + $headers);
+    }
+
+    private static function ready(PDO $pdo): bool
+    {
+        try {
+            return (bool) $pdo->query("SELECT EXISTS(SELECT 1 FROM contact_migration_runs WHERE stage = 'switch' AND status = 'succeeded')")->fetchColumn();
+        } catch (Throwable) {
+            return false;
+        }
     }
 }

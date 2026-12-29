@@ -155,8 +155,15 @@ final readonly class BackupVerifier
             $known = array_map(static fn (string $path): string => basename($path, '.sql'), glob(rtrim($this->migrationsPath, '/') . '/*.sql') ?: []);
             $unknown = array_values(array_diff($migrations, $known));
             $pending = array_values(array_diff($known, $migrations));
+            $legacy = \App\Infrastructure\Database\LegacyMigrations::class;
             if ($migrations === []) {
                 $errors[] = 'Die gesicherte Datenbank enthält keinen Migrationsstand.';
+            } elseif ($legacy::isComplete($migrations) && in_array($legacy::BASELINE, $known, true)) {
+                // Entwicklungsstand vor 1.0.0 (0001–0085): wiederherstellbar, danach geprüfte Übernahme.
+                $infos[] = 'Sicherung aus der Entwicklungszeit vor Calight 1.0.0 (Migrationen 0001–0085). Nach der Wiederherstellung „php bin/console db:adopt-baseline --confirm“ ausführen (docs/migrations.md).';
+            } elseif ($legacy::isLegacy($migrations) && in_array($legacy::BASELINE, $known, true)) {
+                $errors[] = sprintf('Unvollständiger Entwicklungsstand vor Calight 1.0.0 (%d von %d Migrationen); diese Programmversion kann ihn nicht übernehmen (Formatversion des Migrationsstands). Wiederherstellung mit Git-Stand %s, siehe docs/migrations.md.',
+                    count(array_intersect($migrations, $legacy::VERSIONS)), count($legacy::VERSIONS), $legacy::SOURCE_COMMIT);
             } elseif ($unknown !== []) {
                 $errors[] = 'Die Sicherung stammt aus einer neueren Programmversion (unbekannte Migrationen: ' . implode(', ', array_slice($unknown, 0, 5)) . '). Bitte mindestens diese Version installieren.';
             } elseif ($pending !== []) {

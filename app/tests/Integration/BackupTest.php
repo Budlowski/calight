@@ -8,9 +8,11 @@ use App\Application\BackupException;
 use App\Application\BackupFiles;
 use App\Application\BackupRestore;
 use App\Application\BackupVerifier;
+use App\Application\BaselineAdoption;
 use App\Application\Config;
 use App\Application\FullBackup;
 use App\Infrastructure\Database\ConnectionFactory;
+use App\Infrastructure\Database\LegacyMigrations;
 use App\Infrastructure\Database\Migrator;
 use App\Infrastructure\Security\SecretBox;
 use App\Support\Uuid;
@@ -336,29 +338,32 @@ final class BackupTest extends TestCase
     public function testBackupsOfOlderVersionsAreRestoredAndNewerOnesRefused(): void
     {
         $this->withTemp(function (string $tmp): void {
-            $all = glob(self::MIGRATIONS . '/*.sql') ?: [];
-            sort($all);
-            $older = $tmp . '/migrations-older';
-            mkdir($older);
-            foreach (array_slice($all, 0, -1) as $file) {
-                copy($file, $older . '/' . basename($file));
+            // Älterer Programmstand: nur die Grundmigration. Neuerer Stand: Grundmigration plus Folgemigration.
+            $older = self::MIGRATIONS;
+            $newerMigrations = $tmp . '/migrations-newer';
+            mkdir($newerMigrations);
+            foreach (glob(self::MIGRATIONS . '/*.sql') ?: [] as $file) {
+                copy($file, $newerMigrations . '/' . basename($file));
             }
-            // Sicherung einer Installation mit älterem Programmstand (letzte Migration fehlt).
-            $source = $this->installation($tmp . '/source', false, null, $older);
+            file_put_contents($newerMigrations . '/0002_future_test.sql', "CREATE TABLE calight_future_test (id TEXT PRIMARY KEY);\n");
+
+            $source = $this->installation($tmp . '/source', true, null, $older);
             $backup = (new FullBackup($source['pdo'], $source['config'], $older))->create()['path'];
-            $report = (new BackupVerifier(self::MIGRATIONS))->verify($backup);
+            $report = (new BackupVerifier($newerMigrations))->verify($backup);
             $this->assertSame([], $report['errors']);
             $this->assertTrue(str_contains(implode(' ', $report['infos']), 'migrate'));
             $target = $this->config($tmp . '/target');
-            $result = (new BackupRestore($target, dirname(__DIR__, 2), self::MIGRATIONS))->restore($backup);
+            $result = (new BackupRestore($target, dirname(__DIR__, 2), $newerMigrations))->restore($backup);
             $this->assertSame(true, $result['pendingMigrations']);
+            $this->assertSame(false, $result['legacyBaseline']);
             $restored = ConnectionFactory::create($target->databasePath);
-            $this->assertSame([basename(end($all), '.sql')], (new Migrator($restored, self::MIGRATIONS))->migrate(), 'Ältere Sicherung lässt sich nachmigrieren.');
+            $this->assertSame(['0002_future_test'], (new Migrator($restored, $newerMigrations))->migrate(), 'Ältere Sicherung lässt sich nachmigrieren.');
+            $this->assertSame(BackupFiles::contentHash($source['pdo'], ['schema_migrations']), BackupFiles::contentHash($restored, ['calight_future_test', 'schema_migrations']), 'Geschäftsdaten unverändert.');
             $restored = null;
 
             // Sicherung einer neueren Programmversion: mit diesem (älteren) Stand abgelehnt.
-            $current = $this->installation($tmp . '/current', false);
-            $newer = $this->backup($current)->create()['path'];
+            $current = $this->installation($tmp . '/current', false, null, $newerMigrations);
+            $newer = (new FullBackup($current['pdo'], $current['config'], $newerMigrations))->create()['path'];
             $this->assertTrue((new BackupVerifier($older))->verify($newer)['errors'] !== []);
             try {
                 (new BackupRestore($this->config($tmp . '/target-old'), dirname(__DIR__, 2), $older))->restore($newer);
@@ -389,6 +394,58 @@ final class BackupTest extends TestCase
             file_put_contents($backup . '/manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
             $this->assertTrue(str_contains(implode(' ', (new BackupVerifier(self::MIGRATIONS))->verify($backup)['errors']), 'templates'));
         });
+    }
+
+    public function testDevelopmentBackupsBeforeTheBaselineRemainRestorable(): void
+    {
+        $this->withTemp(function (string $tmp): void {
+            // Entwicklungsinstallation mit Migrationsstand 0001–0085 (Schema identisch mit 0001_initial).
+            $source = $this->installation($tmp . '/source', true);
+            self::markAsLegacy($source['pdo'], LegacyMigrations::VERSIONS);
+            $backup = $this->backup($source)->create()['path'];
+            $report = (new BackupVerifier(self::MIGRATIONS))->verify($backup);
+            $this->assertSame([], $report['errors']);
+            $this->assertTrue(str_contains(implode(' ', $report['infos']), 'db:adopt-baseline'));
+
+            $target = $this->config($tmp . '/target');
+            $result = (new BackupRestore($target, dirname(__DIR__, 2), self::MIGRATIONS))->restore($backup);
+            $this->assertSame(true, $result['legacyBaseline']);
+            $restored = ConnectionFactory::create($target->databasePath);
+            $this->assertThrows(\RuntimeException::class, fn () => (new Migrator($restored, self::MIGRATIONS))->migrate());
+            (new BaselineAdoption($restored, self::MIGRATIONS))->adopt();
+            $this->assertSame([], (new Migrator($restored, self::MIGRATIONS))->migrate());
+            $this->assertSame([LegacyMigrations::BASELINE], FullBackup::migrations($restored));
+            $this->assertSame(BackupFiles::contentHash($source['pdo'], ['schema_migrations']), BackupFiles::contentHash($restored, ['schema_migrations']), 'Geschäftsdaten unverändert.');
+            $restored = null;
+
+            // Unvollständiger Entwicklungsstand: wird nicht wiederhergestellt (nur mit dem alten Git-Stand).
+            $partial = array_slice(LegacyMigrations::VERSIONS, 0, -1);
+            $oldProgram = $tmp . '/migrations-partial';
+            mkdir($oldProgram);
+            foreach ($partial as $version) {
+                file_put_contents($oldProgram . '/' . $version . '.sql', "-- Platzhalter\n");
+            }
+            $incomplete = $this->installation($tmp . '/incomplete', false);
+            self::markAsLegacy($incomplete['pdo'], $partial);
+            $partialBackup = (new FullBackup($incomplete['pdo'], $incomplete['config'], $oldProgram))->create()['path'];
+            $this->assertTrue(str_contains(implode(' ', (new BackupVerifier(self::MIGRATIONS))->verify($partialBackup)['errors']), LegacyMigrations::SOURCE_COMMIT));
+            try {
+                (new BackupRestore($this->config($tmp . '/target-partial'), dirname(__DIR__, 2), self::MIGRATIONS))->restore($partialBackup);
+                $this->assertTrue(false, 'Unvollständiger Entwicklungsstand wiederhergestellt.');
+            } catch (BackupException $exception) {
+                $this->assertSame(BackupException::REFUSED, $exception->getCode());
+            }
+        });
+    }
+
+    /** @param list<string> $versions */
+    private static function markAsLegacy(PDO $pdo, array $versions): void
+    {
+        $pdo->exec('DELETE FROM schema_migrations');
+        $insert = $pdo->prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (:version, '2026-12-01T00:00:00+00:00')");
+        foreach ($versions as $version) {
+            $insert->execute(['version' => $version]);
+        }
     }
 
     // ---------------------------------------------------------------- Hilfen

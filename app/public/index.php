@@ -27,7 +27,7 @@ if (!class_exists(\Sabre\VObject\Reader::class)) {
 
 try {
     $bootstrap = Bootstrap::create($root);
-    // Startsperre bis zur Umschaltung auf das Kontaktmodell (Migration 0057); Konsole bleibt verfügbar.
+    // Startsperre, solange die Datenbank nicht eingerichtet ist; Konsole bleibt verfügbar.
     $maintenance = MaintenanceGate::response($bootstrap->pdo, (string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
     if ($maintenance !== null) {
         $maintenance->send();

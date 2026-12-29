@@ -362,57 +362,6 @@ final class CostCenterTest extends TestCase
         });
     }
 
-    public function testMigrationKeepsExistingAssignments(): void
-    {
-        $tmp = sys_get_temp_dir() . '/calight-cost-centers-migration-' . bin2hex(random_bytes(6));
-        mkdir($tmp . '/migrations', 0770, true);
-        try {
-            foreach (glob(dirname(__DIR__, 2) . '/migrations/*.sql') ?: [] as $file) {
-                if (strcmp(basename($file), '0039') < 0) {
-                    copy($file, $tmp . '/migrations/' . basename($file));
-                }
-            }
-            $pdo = ConnectionFactory::create($tmp . '/db.sqlite');
-            (new Migrator($pdo, $tmp . '/migrations'))->migrate();
-            $now = '2026-11-12T08:00:00Z';
-            $user = $this->user($pdo, 'office', $now);
-            $customer = Uuid::v4();
-            self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Kunde']);
-            $order = Uuid::v4();
-            $pdo->prepare("INSERT INTO orders(id,order_number,customer_id,order_type,title,order_date,status,created_at,updated_at) VALUES(:id,'A1',:customer,'regie','A','2026-01-01','in_progress',:now,:now)")->execute(['id' => $order, 'customer' => $customer, 'now' => $now]);
-            $supplier = Uuid::v4();
-            self::insertSupplier($pdo, ['id' => $supplier, 'supplier_number' => '7', 'name' => 'Lieferant', 'active' => 1]);
-            $purchase = Uuid::v4();
-            $pdo->prepare("INSERT INTO purchase_orders(id,order_number,origin,status,supplier_id,order_id,actual_net_total,created_by_user_id,created_at,updated_at) VALUES(:id,'BE1','external','ordered',:supplier,:order,'100.00',:user,:now,:now)")
-                ->execute(['id' => $purchase, 'supplier' => $supplier, 'order' => $order, 'user' => $user['id'], 'now' => $now]);
-            $pdo->prepare("INSERT INTO purchase_order_allocations(id,purchase_order_id,order_id,amount,created_at) VALUES('a1',:purchase,:order,'60.00',:now)")->execute(['purchase' => $purchase, 'order' => $order, 'now' => $now]);
-            $employee = Uuid::v4();
-            $pdo->prepare("INSERT INTO employees(id,display_name,hourly_cost_rate,active,created_at,updated_at) VALUES(:id,'Max','40.0000',1,:now,:now)")->execute(['id' => $employee, 'now' => $now]);
-            $pdo->prepare("INSERT INTO time_entries(id,employee_id,work_date,start_time,end_time,net_minutes,activity,order_id,created_by_user_id,created_at,updated_by_user_id,updated_at)
-                VALUES('t1',:employee,'2026-01-05','08:00','12:00',240,'work',:order,:user,:now,:user,:now)")->execute(['employee' => $employee, 'order' => $order, 'user' => $user['id'], 'now' => $now]);
-
-            self::migrateAll($pdo); self::useReleasedOrderVisibility($pdo);
-            $this->assertSame([['a1', $order, null, '60.00']], $pdo->query('SELECT id, order_id, cost_center_id, amount FROM purchase_order_allocations')->fetchAll(PDO::FETCH_NUM), 'Kostenverteilung erhalten.');
-            $this->assertSame([$order, null], $pdo->query("SELECT order_id, cost_center_id FROM purchase_orders WHERE id = " . $pdo->quote($purchase))->fetch(PDO::FETCH_NUM));
-            $this->assertSame([$order, null], $pdo->query("SELECT order_id, cost_center_id FROM time_entries WHERE id = 't1'")->fetch(PDO::FETCH_NUM));
-            $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM cost_centers')->fetchColumn(), 'Keine automatische Anlage.');
-            $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
-            $this->assertThrows(\PDOException::class, fn () => $pdo->exec("INSERT INTO purchase_order_allocations(id,purchase_order_id,amount,created_at) VALUES('a2'," . $pdo->quote($purchase) . ",'1','t')"), 'Je Verteilzeile genau ein Ziel.');
-            // 0040: Bautagesberichte und Zeitbuchungen unverändert, neue Spalten leer, Protokoll erweitert.
-            $this->assertSame([], array_values(array_diff(['cost_center_id'], array_column($pdo->query('PRAGMA table_info(daily_reports)')->fetchAll(), 'name'))));
-            $this->assertSame([], array_values(array_diff(['previous_cost_center_id', 'cost_center_id'], array_column($pdo->query('PRAGMA table_info(daily_report_order_events)')->fetchAll(), 'name'))));
-            $this->assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM time_entries')->fetchColumn());
-            // 0041: Kunde bei Tagesberichten und Materialanforderungen optional, Kostenstelle an Materialanforderungen.
-            $notNull = static fn (string $table, string $column): int => (int) array_column($pdo->query("PRAGMA table_info({$table})")->fetchAll(), 'notnull', 'name')[$column];
-            $this->assertSame([0, 0], [$notNull('daily_reports', 'customer_id'), $notNull('material_requests', 'customer_id')]);
-            $this->assertTrue(in_array('cost_center_id', array_column($pdo->query('PRAGMA table_info(material_requests)')->fetchAll(), 'name'), true));
-            $this->assertSame([], $pdo->query("SELECT name FROM sqlite_master WHERE sql LIKE '%before_0041%'")->fetchAll(), 'Keine Verweise auf Alttabellen.');
-            $this->assertSame([$order, null], $pdo->query("SELECT order_id, cost_center_id FROM time_entries WHERE id = 't1'")->fetch(PDO::FETCH_NUM), 'Zeitbuchung nach Neuaufbau erhalten.');
-            $this->assertSame(['idx_time_entries_cost_center', 'idx_time_entries_employee_date', 'idx_time_entries_order'], $pdo->query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'time_entries' AND name LIKE 'idx_%' ORDER BY name")->fetchAll(PDO::FETCH_COLUMN));
-        } finally {
-            $this->remove($tmp);
-        }
-    }
 
     /** @param callable(array<string,mixed>):void $test */
     private function withEnvironment(callable $test): void

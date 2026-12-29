@@ -684,36 +684,6 @@ final class TimeApprovalTest extends TestCase
         return '';
     }
 
-    public function testTravelMigrationConvertsDetailsAndKilometers(): void
-    {
-        $tmp = sys_get_temp_dir() . '/calight-travel-migration-' . bin2hex(random_bytes(6));
-        mkdir($tmp . '/migrations', 0770, true);
-        try {
-            foreach (glob(dirname(__DIR__, 2) . '/migrations/*.sql') ?: [] as $file) {
-                if (strcmp(basename($file), '0043') < 0) {
-                    copy($file, $tmp . '/migrations/' . basename($file));
-                }
-            }
-            $pdo = ConnectionFactory::create($tmp . '/db.sqlite');
-            (new Migrator($pdo, $tmp . '/migrations'))->migrate();
-            $now = '2026-09-01T08:00:00Z';
-            $user = $this->user($pdo, 'office', $now);
-            $employee = $this->employee($pdo, $user['id'], 'Max', $now);
-            $pdo->prepare("INSERT INTO time_day_details (employee_id, work_date, overnight, travel_day, location, absence_start, absence_end, private_km, private_km_purpose, updated_by_user_id, updated_at)
-                VALUES (:employee, '2026-10-05', 1, 'arrival', 'Leipzig', '22:00', '06:30', '182.5', 'Anreise', :user, :now)")->execute(['employee' => $employee, 'user' => $user['id'], 'now' => $now]);
-            $pdo->prepare("INSERT INTO time_day_details (employee_id, work_date, travel_day, updated_by_user_id, updated_at) VALUES (:employee, '2026-10-06', 'none', :user, :now)")
-                ->execute(['employee' => $employee, 'user' => $user['id'], 'now' => $now]);
-            (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate(); self::useReleasedOrderVisibility($pdo);
-            $this->assertSame([['2026-10-05', 'arrival', 510, 1, 'Leipzig'], ['2026-10-06', 'none', null, 0, '']],
-                $pdo->query('SELECT work_date, travel_category, absence_minutes, overnight, location FROM time_day_details ORDER BY work_date')->fetchAll(PDO::FETCH_NUM));
-            $this->assertSame([['2026-10-05', '182.5', 'Leipzig', 'Anreise']], $pdo->query('SELECT work_date, kilometers, route, purpose FROM time_private_trips')->fetchAll(PDO::FETCH_NUM));
-            $this->assertSame([], array_intersect(['private_km', 'absence_start', 'travel_day', 'assignment_kind'], array_column($pdo->query('PRAGMA table_info(time_day_details)')->fetchAll(), 'name')));
-            $this->assertSame(19, (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%lock%'")->fetchColumn(), 'Sperre auch für Fahrten, Abwesenheiten und Tagesberichte (0045).');
-            $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
-        } finally {
-            $this->remove($tmp);
-        }
-    }
 
     public function testMigrationSchemaAndIntegrity(): void
     {

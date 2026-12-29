@@ -17,22 +17,6 @@ use App\Tests\TestCase;
 
 final class PermissionsAndLocksTest extends TestCase
 {
-    public function testExistingUsersBecomeAdministratorsDuringMigration():void
-    {
-        $root=dirname(__DIR__,2);$tmp=sys_get_temp_dir().'/calight-permissions-'.bin2hex(random_bytes(6));$before=$tmp.'/before';mkdir($before,0770,true);
-        try{
-            foreach(glob($root.'/migrations/*.sql')?:[] as $file)if(basename($file)<'0020_permissions_and_document_locks.sql')copy($file,$before.'/'.basename($file));
-            $pdo=ConnectionFactory::create($tmp.'/db.sqlite');(new Migrator($pdo,$before))->migrate();$now=Clock::now();
-            $legacyId=Uuid::v4();$pdo->prepare("INSERT INTO users(id,username,password_hash,display_name,role,active,created_at,updated_at) VALUES(:id,'alt','hash','Alt','employee',1,:now,:now)")->execute(['id'=>$legacyId,'now'=>$now]);
-            copy($root.'/migrations/0020_permissions_and_document_locks.sql',$before.'/0020_permissions_and_document_locks.sql');
-            $this->assertSame(['0020_permissions_and_document_locks'],(new Migrator($pdo,$before))->migrate());
-            $this->assertSame('admin',(string)$pdo->query("SELECT role FROM users WHERE username='alt'")->fetchColumn());
-            $this->assertSame(1,(int)$pdo->query("SELECT active FROM users WHERE username='alt'")->fetchColumn());
-            $repository=new UserRepository($pdo);$repository->create(Uuid::v4(),'zweiter-admin','hash','Zweiter Admin',Clock::now());$access=new UserAccessService($repository);$access->update($legacyId,['role'=>'technician','active'=>false],'different-user');
-            $this->assertSame(null,$repository->findActiveById($legacyId));
-        }finally{$this->remove($tmp);}
-    }
-
     public function testLockContentionRenewalExpiryTakeoverAndWriteProtection():void
     {
         $root=dirname(__DIR__,2);$tmp=sys_get_temp_dir().'/calight-locks-'.bin2hex(random_bytes(6));mkdir($tmp,0770,true);

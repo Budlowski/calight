@@ -38,7 +38,7 @@ final readonly class BackupRestore
 
     /**
      * @param callable(string):void|null $output Fortschrittsmeldungen
-     * @return array{warnings:list<string>,infos:list<string>,files:int,pendingMigrations:bool,chown:?string}
+     * @return array{warnings:list<string>,infos:list<string>,files:int,pendingMigrations:bool,legacyBaseline:bool,chown:?string}
      */
     public function restore(string $backupDirectory, bool $allowMissingKey = false, ?callable $output = null): array
     {
@@ -154,7 +154,8 @@ final readonly class BackupRestore
             $this->verifyRestored($manifest, $warnings, $infos);
             $known = array_map(static fn (string $path): string => basename($path, '.sql'), glob(rtrim($this->migrationsPath, '/') . '/*.sql') ?: []);
             $pending = array_diff($known, array_map('strval', $manifest['database']['migrations'])) !== [];
-            return ['warnings' => $warnings, 'infos' => $infos, 'files' => count($manifest['files']), 'pendingMigrations' => $pending, 'chown' => $chown];
+            $legacy = \App\Infrastructure\Database\LegacyMigrations::isComplete(array_map('strval', $manifest['database']['migrations']));
+            return ['warnings' => $warnings, 'infos' => $infos, 'files' => count($manifest['files']), 'pendingMigrations' => $pending, 'legacyBaseline' => $legacy, 'chown' => $chown];
         } catch (BackupException $exception) {
             throw $exception;
         } catch (\Throwable $exception) {

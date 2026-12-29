@@ -471,52 +471,6 @@ final class PurchaseOrderTest extends TestCase
         });
     }
 
-    public function testLegacyOrdersFromMigration0029KeepWorking(): void
-    {
-        $tmp = sys_get_temp_dir() . '/calight-purchase-legacy-' . bin2hex(random_bytes(6));
-        mkdir($tmp . '/migrations', 0770, true);
-        try {
-            // Datenbank auf dem Stand von Migration 0029 mit Bestandsdaten.
-            foreach (glob(dirname(__DIR__, 2) . '/migrations/*.sql') ?: [] as $file) {
-                if (strcmp(basename($file), '0030') < 0) {
-                    copy($file, $tmp . '/migrations/' . basename($file));
-                }
-            }
-            $pdo = ConnectionFactory::create($tmp . '/db.sqlite');
-            (new Migrator($pdo, $tmp . '/migrations'))->migrate();
-            $now = '2026-11-12T08:00:00Z';
-            $user = $this->user($pdo, 'office', $now);
-            $supplier = Uuid::v4();
-            self::insertSupplier($pdo, ['id' => $supplier, 'name' => 'Altlieferant', 'contact' => 'Weg 1', 'active' => 1]);
-            $order = Uuid::v4();
-            $pdo->prepare("INSERT INTO purchase_orders(id,order_number,origin,status,delivery_status,payment_status,supplier_id,supplier_snapshot,expected_net_total,created_by_user_id,created_at,updated_at)
-                VALUES(:id,'BE2026110001','external','ordered','partial','paid',:supplier,:snapshot,'500.00',:user,:now,:now)")
-                ->execute(['id' => $order, 'supplier' => $supplier, 'snapshot' => '{"name":"Altlieferant","number":"","contact":"Weg 1"}', 'user' => $user['id'], 'now' => $now]);
-            foreach (['200.00', '150.55'] as $index => $amount) {
-                $pdo->prepare("INSERT INTO purchase_order_invoices(id,purchase_order_id,invoice_number,invoice_date,net_amount,created_by_user_id,created_at) VALUES(:id,:order,:number,'2026-11-12',:amount,:user,:now)")
-                    ->execute(['id' => Uuid::v4(), 'order' => $order, 'number' => 'R-' . $index, 'amount' => $amount, 'user' => $user['id'], 'now' => $now]);
-            }
-            $pdo->prepare("INSERT INTO purchase_order_history(id,purchase_order_id,field,old_value,new_value,note,user_id,created_at) VALUES(:id,:order,'status',NULL,'ordered','',:user,:now)")
-                ->execute(['id' => Uuid::v4(), 'order' => $order, 'user' => $user['id'], 'now' => $now]);
-
-            // Upgrade auf den aktuellen Stand.
-            self::migrateAll($pdo); self::useReleasedOrderVisibility($pdo);
-            $service = new PurchaseOrderService($pdo, new PurchaseOrderRepository($pdo), new NumberRangeRepository($pdo), new AttachmentStore($tmp),
-                new PurchaseOrderPdfService(new DocumentSettingsRepository($pdo)));
-            $detail = $service->detail($order, $user);
-            $this->assertSame('350.55', $detail['actualNetTotal'], 'Bestandsrechnungen gelten als normale Rechnungen (exakte Summe).');
-            $this->assertSame('invoice', $detail['invoices'][0]['kind']);
-            $this->assertSame('partial', $detail['deliveryStatus']);
-            $this->assertSame('correction', $detail['deliveries'][0]['kind'], 'Bisheriger Lieferstatus als Korrekturereignis übernommen.');
-            $this->assertSame('paid', $detail['payments'][0]['resultingStatus']);
-            $this->assertSame('500.00', $detail['expectedNetTotal']);
-            $this->assertSame('ordered', $detail['history'][0]['newValue'], 'Statusverlauf bleibt erhalten.');
-            $next = $service->addDelivery($order, ['version' => $detail['version'], 'kind' => 'complete', 'deliveryDate' => '2026-11-20'], null, $user);
-            $this->assertSame('delivered', $next['deliveryStatus']);
-        } finally {
-            $this->remove($tmp);
-        }
-    }
 
     public function testAmountsAndInvoiceDocumentsAreProtected(): void
     {

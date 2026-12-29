@@ -22,6 +22,14 @@ final readonly class Migrator
             applied_at TEXT NOT NULL
         )');
 
+        // Entwicklungsdatenbanken vor 1.0.0 (Migrationen 0001_foundation … 0085) werden nie stillschweigend
+        // weitermigriert: Sie müssen zuerst geprüft auf die Grundmigration übernommen werden.
+        $applied = $this->pdo->query('SELECT version FROM schema_migrations')->fetchAll(PDO::FETCH_COLUMN);
+        if (LegacyMigrations::isLegacy($applied) && !in_array(LegacyMigrations::BASELINE, $applied, true)) {
+            throw new RuntimeException('calight_legacy_baseline: Die Datenbank hat den Migrationsstand vor Calight 1.0.0. '
+                . 'Bitte zuerst „php bin/console db:adopt-baseline“ ausführen (docs/migrations.md).');
+        }
+
         $files = glob($this->migrationDirectory . '/*.sql') ?: [];
         sort($files, SORT_STRING);
         $applied = [];
