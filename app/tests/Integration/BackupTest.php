@@ -37,7 +37,7 @@ final class BackupTest extends TestCase
             $this->assertTrue(preg_match(FullBackup::NAME_PATTERN, $backup['name']) === 1, 'Eindeutiger Name mit Datum und Uhrzeit.');
             $this->assertSame(dirname($backup['path']), realpath($tmp . '/source/backups/full'), 'Sicherung im konfigurierten Sicherungsverzeichnis.');
             $this->assertSame([], $backup['warnings']);
-            $this->assertSame(6, $backup['fileCount'], 'Archiv-PDFs, Anhänge, Angebotsdatei und Vorlage gesichert.');
+            $this->assertSame(5, $backup['fileCount'], 'Archiv-PDFs, Anhänge und Angebotsdatei gesichert (kein Vorlagenbereich mehr).');
 
             $manifest = json_decode((string) file_get_contents($backup['path'] . '/manifest.json'), true);
             $this->assertSame(FullBackup::FORMAT, $manifest['format']);
