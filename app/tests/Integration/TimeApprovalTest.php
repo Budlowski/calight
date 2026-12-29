@@ -8,6 +8,7 @@ use App\Application\CostTargets;
 use App\Application\DailyReportPdfService;
 use App\Application\DailyReportService;
 use App\Application\DocumentService;
+use App\Application\DocumentSettingsService;
 use App\Application\OfferPdfService;
 use App\Application\OfferService;
 use App\Application\OperationalSettingsService;
@@ -639,18 +640,48 @@ final class TimeApprovalTest extends TestCase
         });
     }
 
-    public function testHolidaysAreEnteredManuallyAndSuppressMissingTimeOnlyWhenDocumented(): void
+    public function testHolidaysAreRecognizedAutomaticallyPerFederalStateWithoutBookings(): void
     {
         $this->withEnvironment(function (array $env): void {
-            ['service' => $service, 'approvals' => $approvals, 'tech' => $tech, 'order' => $order] = $env;
-            $warnings = fn (): array => array_values(array_filter($approvals->period(null, 'week', '2025-12-22', $tech)['warnings'], static fn (array $item): bool => $item['date'] === '2025-12-25'));
-            $this->assertSame(['empty_day'], array_column($warnings(), 'code'), 'Kein automatischer Feiertagskalender.');
-            $this->assertTrue(str_contains($warnings()[0]['message'], 'Feiertag'), 'Hinweis auf das Eintragen des Feiertags.');
-            $service->saveAbsence(['date' => '2025-12-25', 'absenceType' => 'holiday', 'fullDay' => true], $tech);
-            $this->assertSame([], $warnings());
+            ['service' => $service, 'approvals' => $approvals, 'tech' => $tech, 'order' => $order, 'pdo' => $pdo, 'employee' => $employee] = $env;
+            $codes = fn (string $date): array => array_column(array_values(array_filter($approvals->period(null, 'week', $date, $tech)['warnings'], static fn (array $item): bool => $item['date'] === $date)), 'code');
+            $documentSettings = new DocumentSettingsService(new DocumentSettingsRepository($pdo));
+
+            // Bundesweiter Feiertag: automatisch erkannt, kein Hinweis auf fehlende Arbeitszeit, keine Buchung.
+            $this->assertSame([], $codes('2025-12-25'));
+            $day = array_values(array_filter($service->range($employee, '2025-12-22', '2025-12-28', $tech)['days'], static fn (array $d): bool => $d['date'] === '2025-12-25'))[0];
+            $this->assertSame(['1. Weihnachtstag', 0, []], [$day['holiday'], $day['netMinutes'], $day['entries']], 'Keine künstliche Buchung oder Gutschrift.');
+
+            // Landesspezifisch (Fronleichnam, Do. 2026-06-04): ohne Bundesland ein normaler Werktag.
+            $this->assertSame(['empty_day'], $codes('2026-06-04'));
+            $this->assertSame('Das Bundesland ist ungültig.', $this->message(fn () => $documentSettings->save(['federalState' => 'XX'])));
+            $documentSettings->save(['federalState' => 'NW']);
+            $this->assertSame('NW', $documentSettings->get()['federalState']);
+            $this->assertSame([], $codes('2026-06-04'), 'Fronleichnam in NRW.');
+            $this->assertSame('Fronleichnam', TimeApprovalService::holiday('2026-06-04', 'NW'));
+            $this->assertSame(['Reformationstag', null, 'Buß- und Bettag', 'Heilige Drei Könige', null, 'Weltkindertag', 'Internationaler Frauentag'], [
+                TimeApprovalService::holiday('2026-10-31', 'NI'), TimeApprovalService::holiday('2016-10-31', 'NI'), TimeApprovalService::holiday('2026-11-18', 'SN'),
+                TimeApprovalService::holiday('2026-01-06', 'BY'), TimeApprovalService::holiday('2026-01-06', 'NW'), TimeApprovalService::holiday('2026-09-20', 'TH'),
+                TimeApprovalService::holiday('2026-03-08', 'BE')]);
+
+            // Manuelle Abwesenheit bleibt erhalten und zählt nicht doppelt; Arbeit am Feiertag bleibt erfassbar (nur Hinweis).
+            $service->saveAbsence(['date' => '2026-06-04', 'absenceType' => 'holiday', 'fullDay' => true], $tech);
+            $this->assertSame([], $codes('2026-06-04'));
             $service->createEntry(['date' => '2025-12-25', 'start' => '08:00', 'end' => '10:00', 'orderId' => $order], $tech);
-            $this->assertSame(['sunday'], array_column($warnings(), 'code'), 'Feiertagsarbeit zulässig, nur Hinweis; kein Abwesenheitskonflikt.');
+            $this->assertSame(['sunday'], $codes('2025-12-25'), 'Feiertagsarbeit zulässig, nur Hinweis.');
+            $range = $service->range($employee, '2026-06-01', '2026-06-07', $tech);
+            $this->assertSame([0, 1], [$range['totals']['netMinutes'], count(array_values(array_filter($range['days'], static fn (array $d): bool => $d['date'] === '2026-06-04'))[0]['absences'])]);
         });
+    }
+
+    private function message(callable $action): string
+    {
+        try {
+            $action();
+        } catch (\Throwable $exception) {
+            return $exception->getMessage();
+        }
+        return '';
     }
 
     public function testTravelMigrationConvertsDetailsAndKilometers(): void
@@ -723,7 +754,7 @@ final class TimeApprovalTest extends TestCase
             $employee = $this->employee($pdo, $tech['id'], 'Max Monteur', $now);
             $colleague = $this->employee($pdo, $otherTech['id'], 'Eva Elektrikerin', $now);
             $store = new AttachmentStore($tmp . '/documents');
-            $service = new TimeTrackingService(new TimeTrackingRepository($pdo), $store);
+            $service = new TimeTrackingService(new TimeTrackingRepository($pdo), $store, null, new DocumentSettingsRepository($pdo));
             $settings = new OperationalSettingsService($pdo);
             $reports = new DailyReportService($pdo, new DailyReportRepository($pdo), new EmployeeRepository($pdo), new OrderRepository($pdo), $store, new DocumentSettingsRepository($pdo));
             $test([

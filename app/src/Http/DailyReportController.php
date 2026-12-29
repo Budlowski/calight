@@ -106,5 +106,5 @@ final readonly class DailyReportController
         if(!Session::verifyCsrf($request->headers['x-csrf-token']??null))throw new CsrfException('Sicherheitsprüfung fehlgeschlagen.');try{$data=$request->body===''?[]:json_decode($request->body,true,flags:JSON_THROW_ON_ERROR);}catch(JsonException){return Response::json(['error'=>'Ungültiger JSON-Anfrageinhalt.'],400);}if(!is_array($data))return Response::json(['error'=>'JSON-Objekt erwartet.'],400);return$this->respond(fn()=>$operation($data),$status);
     }
     private function respond(callable $operation,int $status=200):Response{try{return Response::json(['data'=>$operation()],$status);}catch(DailyReportValidationException $e){return Response::json(['error'=>$e->getMessage(),'details'=>$e->errors],422);}}
-    private function totals(string $orderId):Response{$this->service->assertOrderReadable($orderId,$this->actor());$totals=$this->service->orderTotals($orderId);if(!Session::can('costs.read'))unset($totals['costs']);return Response::json(['data'=>$totals]);}
+    private function totals(string $orderId):Response{$this->service->assertOrderReadable($orderId,$this->actor());$totals=$this->service->orderTotals($orderId);if(!Session::can('costs.read'))unset($totals['costs'],$totals['costsComplete']);return Response::json(['data'=>$totals]);}
 }

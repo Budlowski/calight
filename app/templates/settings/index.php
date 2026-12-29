@@ -21,6 +21,7 @@
                     <label>E-Mail<input name="email" type="email"></label>
                     <label>Website<input name="website"></label>
                     <label>Land<input name="country"></label>
+                    <label>Bundesland (Feiertage)<select name="federalState"><option value="">Nur bundesweite Feiertage</option><?php foreach (\App\Application\PublicHolidays::STATES as $code => $stateName): ?><option value="<?= $escape($code) ?>"><?= $escape($stateName) ?></option><?php endforeach; ?></select></label>
                     <label class="settings-span-2">Handelsregister / weitere Angabe<input name="commercialRegister"></label>
                 </div>
             </div>

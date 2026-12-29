@@ -8,6 +8,7 @@ use App\Domain\Calculation\Decimal;
 use App\Domain\Document\DocumentValidationException;
 use App\Http\AccessDeniedException;
 use App\Infrastructure\Persistence\AttachmentStore;
+use App\Infrastructure\Persistence\DocumentSettingsRepository;
 use App\Infrastructure\Persistence\TimeTrackingRepository;
 use App\Security\RolePermissions;
 use App\Support\Clock;
@@ -50,7 +51,7 @@ final readonly class TimeTrackingService
     public const RECEIPT_TYPES = DocumentService::ALLOWED_TYPES;
     private const MAX_RANGE_DAYS = 92;
 
-    public function __construct(private TimeTrackingRepository $times, private AttachmentStore $store, private ?CostTargets $targets = null)
+    public function __construct(private TimeTrackingRepository $times, private AttachmentStore $store, private ?CostTargets $targets = null, private ?DocumentSettingsRepository $documentSettings = null)
     {
     }
 
@@ -170,6 +171,7 @@ final readonly class TimeTrackingService
             $trips[$trip['work_date']][] = $trip;
         }
         $settings = $this->settings();
+        $state = PublicHolidays::state($this->documentSettings?->get()['federalState'] ?? null);
         $absences = [];
         foreach ($this->times->absences((string) $employee['id'], $from, $to) as $absence) {
             $absences[$absence['work_date']][] = self::mapAbsence($absence);
@@ -212,7 +214,7 @@ final readonly class TimeTrackingService
                 'lockStatus' => $locks[$key] ?? 'open',
                 'absences' => $absences[$key] ?? [],
                 'entries' => $entriesByDay[$key] ?? [],
-                'holiday' => TimeApprovalService::holiday($key),
+                'holiday' => TimeApprovalService::holiday($key, $state),
             ];
         }
         return [

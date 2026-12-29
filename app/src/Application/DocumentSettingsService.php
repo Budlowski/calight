@@ -20,9 +20,12 @@ final readonly class DocumentSettingsService
     /** Rechnungsbedingungen der eigenen Rechnungserstellung (Phase 5.7.3); ohne Migration in den Dokumenteinstellungen. */
     public const INVOICE_DEFAULTS = ['invoiceIntroText'=>'','invoiceClosingText'=>'','invoicePaymentDays'=>14,'invoicePaymentTerms'=>'','invoiceNotes'=>'','invoiceShowLongTexts'=>true];
 
+    /** Bundesland für gesetzliche Feiertage (leer = nur bundesweite Feiertage). */
+    public const COMPANY_DEFAULTS = ['federalState'=>''];
+
     public function __construct(private DocumentSettingsRepository $repository) {}
     /** @return array<string,mixed> */
-    public function get(): array { return $this->repository->get()+self::INVOICE_DEFAULTS; }
+    public function get(): array { return $this->repository->get()+self::INVOICE_DEFAULTS+self::COMPANY_DEFAULTS; }
 
     /** @param array<string,mixed> $input @return array<string,mixed> */
     public function save(array $input): array
@@ -36,6 +39,7 @@ final readonly class DocumentSettingsService
         }
         if(!preg_match('/^#[0-9a-fA-F]{6}$/',(string)$current['accentColor']))throw new InvalidArgumentException('Die Akzentfarbe muss als Hex-Farbe angegeben werden.');
         if(!preg_match('/^(0|[1-9][0-9]?)([.,][0-9]{1,2})?$/',(string)($current['vatRate']??'')))throw new InvalidArgumentException('Der Umsatzsteuersatz ist ungültig.');
+        if($current['federalState']!==''&&PublicHolidays::state($current['federalState'])===null)throw new InvalidArgumentException('Das Bundesland ist ungültig.');
         $current['vatRate']=str_replace(',','.',(string)$current['vatRate']);
         if(!in_array($current['taxMode']??'standard',['standard','exempt'],true))throw new InvalidArgumentException('Die steuerliche Behandlung ist ungültig.');
         if(!in_array($current['validityMode']??'duration',['duration','date'],true))throw new InvalidArgumentException('Die Art der Angebotsgültigkeit ist ungültig.');

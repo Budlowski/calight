@@ -112,6 +112,38 @@ final class DashboardTest extends TestCase
         });
     }
 
+    public function testOffersToFollowUpUseValidityExpiredOrWithinSevenDays(): void
+    {
+        $this->withApplication(function (Application $application, PDO $pdo): void {
+            $this->scenario($pdo);
+            $service = (new \ReflectionProperty(Application::class, 'dashboard'))->getValue($application);
+            $now = new \DateTimeImmutable('2026-11-10 09:00:00');
+            $overview = fn (): array => $service->overview(['id' => 'u-office', 'role' => 'office', 'displayName' => 'office'], $now);
+            $titles = fn (): array => array_column($overview()['attention'], 'title');
+            $valid = $pdo->prepare('UPDATE offers SET list_valid_until = :date WHERE id = :id');
+
+            // Ohne Gültigkeitsdatum bzw. mit ferner Gültigkeit: nur der bisherige Hinweis „warten auf Entscheidung“.
+            $valid->execute(['date' => '2026-12-31', 'id' => 'offer-a1']);
+            $this->assertTrue(in_array('2 Angebote warten auf Entscheidung', $titles(), true));
+            $this->assertTrue(!in_array('Angebot nachfassen', $titles(), true), 'Gültigkeit in mehr als 7 Tagen: kein Nachfassen.');
+
+            // Abgelaufen: ein Angebot nachfassen, direkt verlinkt; ersetzt den allgemeinen Hinweis (keine Doppelung).
+            $valid->execute(['date' => '2026-11-05', 'id' => 'offer-a1']);
+            $item = $this->attentionItem($overview(), 'Angebot nachfassen');
+            $this->assertSame(['/offers/offer-a1', 'Gültigkeit abgelaufen am 05.11.2026', 'Nachfassen'], [$item['url'], $item['meta'], $item['action']]);
+            $this->assertTrue(!in_array('2 Angebote warten auf Entscheidung', $titles(), true), 'Keine doppelte Hinweisgruppe.');
+
+            // Zusätzlich eines innerhalb von 7 Tagen (Grenze eingeschlossen): gefilterte Liste, beide Gründe benannt.
+            $valid->execute(['date' => '2026-11-17', 'id' => 'offer-b0']);
+            $item = $this->attentionItem($overview(), '2 Angebote nachfassen');
+            $this->assertSame(['/offers?status=awaiting&type=offer', '1 abgelaufen · 1 läuft in den nächsten 7 Tagen ab'], [$item['url'], $item['meta']]);
+
+            // Angenommene oder abgelehnte Angebote werden nie nachgefasst.
+            $valid->execute(['date' => '2026-11-01', 'id' => 'offer-d0']);
+            $this->assertSame('2 Angebote nachfassen', $this->attentionItem($overview(), '2 Angebote nachfassen')['title']);
+        });
+    }
+
     public function testTimeHintsAreGroupedAndWeeksCanBeNavigated(): void
     {
         $this->withApplication(function (Application $application, PDO $pdo): void {

@@ -40,13 +40,38 @@ final class DailyReportTest extends TestCase
             $this->assertSame('42.3333',$report['entries'][0]['hourly_cost_rate_snapshot']);$this->assertSame('63.50',$report['entries'][0]['labor_cost']);
             $employeeService->save($employee['id'],['displayName'=>'Monteur Max','personnelNumber'=>'M-7','userId'=>$ids['technician'],'hourlyCostRate'=>'50.0000','active'=>true]);
             $entry=$report['entries'][0];$updated=$service->update($report['id'],['version'=>$report['version'],'reportDate'=>'2026-11-10','title'=>'Montage','activities'=>'Verteiler fertig','entries'=>[['id'=>$entry['id'],'employeeId'=>$employee['id'],'workDate'=>'2026-11-10','durationHours'=>'2.000','targetKey'=>'order']]],$office);
-            $this->assertSame('42.3333',$updated['entries'][0]['hourly_cost_rate_snapshot']);$this->assertSame('84.67',$updated['entries'][0]['labor_cost']);$this->assertSame(['hours'=>'2.000','costs'=>'84.67'],$service->orderTotals($ids['order']));
+            $this->assertSame('42.3333',$updated['entries'][0]['hourly_cost_rate_snapshot']);$this->assertSame('84.67',$updated['entries'][0]['labor_cost']);$this->assertSame(['hours'=>'2.000','costs'=>'84.67','costsComplete'=>true],$service->orderTotals($ids['order']));
             $officeOverview=$service->overview($office);$this->assertSame('84.67',$officeOverview[0]['total_labor_cost']);
             $technicianOverview=$service->overview(['id'=>$ids['technician'],'role'=>'technician']);$this->assertTrue(!isset($technicianOverview[0]['total_labor_cost']));
             $duplicateEntry=$updated['entries'][0];$this->assertThrows(DailyReportValidationException::class,fn()=>$service->update($report['id'],['version'=>$updated['version'],'reportDate'=>'2026-11-10','title'=>'Montage','activities'=>'Doppelte Zeile','entries'=>[['id'=>$duplicateEntry['id'],'employeeId'=>$employee['id'],'durationHours'=>'1.000','targetKey'=>'order'],['id'=>$duplicateEntry['id'],'employeeId'=>$employee['id'],'durationHours'=>'1.000','targetKey'=>'order']]],$office));
             $this->assertThrows(DailyReportValidationException::class,fn()=>$service->update($report['id'],['version'=>$report['version'],'reportDate'=>'2026-11-10','title'=>'Veraltet','activities'=>'Veralteter Stand','entries'=>[]],$office));
             $shell=$service->create(['orderId'=>$ids['order'],'reportDate'=>'2026-11-10','title'=>'Grunddaten','activities'=>'','entries'=>[]],$office);$this->assertSame('',$shell['activities']);
             $this->assertThrows(DailyReportValidationException::class,fn()=>$service->update($shell['id'],['version'=>$shell['version'],'reportDate'=>'2026-11-10','title'=>'Grunddaten','activities'=>'','entries'=>[]],$office));
+        }finally{$this->remove($tmp);}
+    }
+
+    public function testMissingCostRateIsShownAsUnknownNeverAsZero():void
+    {
+        [$pdo,$tmp,$ids]=$this->fixture();
+        try{
+            $employees=new EmployeeRepository($pdo);$employeeService=new EmployeeService($employees,new UserRepository($pdo));
+            // DATA-008: Kostensatz darf leer bleiben (= nicht hinterlegt) – kein Pflichtfeld, kein stilles 0,00.
+            $without=$employeeService->save(null,['displayName'=>'Neu ohne Satz','personnelNumber'=>'M-8','hourlyCostRate'=>'','active'=>true]);
+            $with=$employeeService->save(null,['displayName'=>'Mit Satz','personnelNumber'=>'M-9','hourlyCostRate'=>'40.0000','active'=>true]);
+            $service=new DailyReportService($pdo,new DailyReportRepository($pdo),$employees,new OrderRepository($pdo));$office=['id'=>$ids['office'],'role'=>'office'];
+            $report=$service->create(['orderId'=>$ids['order'],'reportDate'=>'2026-11-10','title'=>'Montage','activities'=>'Kabel gezogen','entries'=>[
+                ['employeeId'=>$without['id'],'durationHours'=>'2.000'],['employeeId'=>$with['id'],'durationHours'=>'1.000']]],$office);
+            $rows=array_column($report['entries'],null,'employee_id');
+            $this->assertSame(['',''],[$rows[$without['id']]['hourly_cost_rate_snapshot'],$rows[$without['id']]['labor_cost']],'Unbekannt statt 0,00.');
+            $this->assertSame('40.00',$rows[$with['id']]['labor_cost']);
+            $this->assertSame(['hours'=>'3.000','costs'=>'40.00','costsComplete'=>false],$service->orderTotals($ids['order']),'Summe nur aus bekannten Sätzen, als unvollständig markiert.');
+            $overview=$service->overview($office)[0];
+            $this->assertSame(['40.00',false],[$overview['total_labor_cost'],$overview['labor_costs_complete']]);
+            $tech=$service->overview(['id'=>$ids['technician'],'role'=>'technician']);
+            $this->assertTrue($tech===[]||!array_key_exists('labor_costs_complete',$tech[0]),'Monteure sehen keine Kosteninformationen.');
+            // Nachträglich hinterlegter Satz ändert den Snapshot bestehender Zeilen nicht.
+            $employeeService->save($without['id'],['displayName'=>'Neu ohne Satz','personnelNumber'=>'M-8','hourlyCostRate'=>'45.0000','active'=>true]);
+            $this->assertSame(false,$service->orderTotals($ids['order'])['costsComplete']);
         }finally{$this->remove($tmp);}
     }
 

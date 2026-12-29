@@ -404,6 +404,7 @@ final readonly class TimeApprovalService
         }
         $locks = $this->approvals->locks($employeeId, $from, $to);
         $timesOptional = (bool) $settings['time_tracking.times_optional'];
+        $state = PublicHolidays::state($this->documentSettings->get()['federalState'] ?? null);
         $legal = (bool) $settings['time_tracking.warnings_enabled'];
         $errors = [];
         $warnings = [];
@@ -418,7 +419,7 @@ final readonly class TimeApprovalService
         $days = [];
         foreach (self::dates($from, $to) as $date) {
             $days[$date] = ['date' => $date, 'status' => $locks[$date]['status'] ?? 'open', 'netMinutes' => 0, 'travelMinutes' => 0, 'untimedMinutes' => 0, 'entries' => [],
-                'details' => null, 'expenses' => [], 'expenseTotal' => '0.00', 'holiday' => self::holiday($date),
+                'details' => null, 'expenses' => [], 'expenseTotal' => '0.00', 'holiday' => self::holiday($date, $state),
                 'absences' => array_map(static fn (array $absence): array => array_diff_key($absence, ['id' => true, 'version' => true, 'employeeName' => true]), $absences[$date] ?? [])];
         }
         foreach ($entries as $entry) {
@@ -516,15 +517,15 @@ final readonly class TimeApprovalService
             } elseif ($legal && $day['netMinutes'] > $regular) {
                 $warn($date, 'regular_daily', sprintf('%s Arbeitszeit – mehr als die reguläre tägliche Arbeitszeit von %s.', self::hours($day['netMinutes']), self::hours($regular)));
             }
-            // Feiertag: vom Mitarbeiter eingetragen (maßgeblich) oder bundesweiter Feiertag als Hinweisquelle.
+            // Feiertag: vom Mitarbeiter eingetragen oder automatisch erkannt (bundesweit bzw. Bundesland der Unternehmenseinstellungen).
             $holiday = in_array('holiday', array_column($day['absences'], 'type'), true) ? 'eingetragen' : $day['holiday'];
             if ($legal && $day['netMinutes'] > 0 && ($weekday === 7 || $holiday !== null)) {
                 $warn($date, 'sunday', $weekday === 7 ? 'Sonntagsarbeit.' : 'Arbeit am Feiertag (' . $holiday . ').');
             }
             // Fehlende Arbeitszeit nur für vergangene/heutige Werktage ohne dokumentierte Abwesenheit.
-            // Keine automatische Feiertagsverwaltung: auch an bundesweiten Feiertagen ist der Feiertag einzutragen.
-            if ($day['netMinutes'] === 0 && $weekday <= 5 && $own === [] && $day['absences'] === [] && $date <= $this->today()) {
-                $warn($date, 'empty_day', $day['holiday'] !== null ? 'Keine Arbeitszeit erfasst (' . $day['holiday'] . ' – bitte als Abwesenheit „Feiertag“ eintragen).' : 'Keine Arbeitszeit erfasst (Werktag).');
+            // Automatisch erkannte Feiertage gelten als arbeitsfrei – ohne künstliche Buchung oder Gutschrift.
+            if ($day['netMinutes'] === 0 && $weekday <= 5 && $own === [] && $day['absences'] === [] && $day['holiday'] === null && $date <= $this->today()) {
+                $warn($date, 'empty_day', 'Keine Arbeitszeit erfasst (Werktag).');
             }
             foreach ($day['absences'] as $absence) {
                 if ($absence['fullDay'] && in_array($absence['type'], ['vacation', 'sick'], true) && $day['netMinutes'] > 0) {
@@ -654,34 +655,10 @@ final readonly class TimeApprovalService
         };
     }
 
-    /**
-     * Bundesweite gesetzliche Feiertage (Neujahr, Karfreitag, Ostermontag, 1. Mai, Christi
-     * Himmelfahrt, Pfingstmontag, Tag der Deutschen Einheit, 1. und 2. Weihnachtstag).
-     * Landesspezifische Feiertage sind nicht hinterlegt.
-     */
-    public static function holiday(string $date): ?string
+    /** Gesetzlicher Feiertag (bundesweit, mit Bundesland zusätzlich landesweit); siehe PublicHolidays. */
+    public static function holiday(string $date, ?string $state = null): ?string
     {
-        $year = (int) substr($date, 0, 4);
-        $fixed = ['01-01' => 'Neujahr', '05-01' => 'Tag der Arbeit', '10-03' => 'Tag der Deutschen Einheit', '12-25' => '1. Weihnachtstag', '12-26' => '2. Weihnachtstag'];
-        if (isset($fixed[substr($date, 5)])) {
-            return $fixed[substr($date, 5)];
-        }
-        // Ostersonntag (gregorianisch, anonymer Algorithmus).
-        $a = $year % 19;
-        $b = intdiv($year, 100);
-        $c = $year % 100;
-        $h = (19 * $a + $b - intdiv($b, 4) - intdiv(8 * $b + 13, 25) + 15) % 30;
-        $l = (32 + 2 * ($b % 4) + 2 * intdiv($c, 4) - $h - $c % 4) % 7;
-        $m = intdiv($a + 11 * $h + 22 * $l, 451);
-        $month = intdiv($h + $l - 7 * $m + 114, 31);
-        $dayOfMonth = (($h + $l - 7 * $m + 114) % 31) + 1;
-        $easter = new DateTimeImmutable(sprintf('%04d-%02d-%02d', $year, $month, $dayOfMonth));
-        foreach ([-2 => 'Karfreitag', 1 => 'Ostermontag', 39 => 'Christi Himmelfahrt', 50 => 'Pfingstmontag'] as $offset => $name) {
-            if ($easter->modify(($offset >= 0 ? '+' : '') . $offset . ' days')->format('Y-m-d') === $date) {
-                return $name;
-            }
-        }
-        return null;
+        return PublicHolidays::name($date, $state);
     }
 
     /** @param array<string,int> $counts */
