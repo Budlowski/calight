@@ -359,6 +359,32 @@ final class SystemPurgeTest extends TestCase
         });
     }
 
+    public function testDiscardedOffersOfferEventsAndOrderDeletionsArePurged(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['service' => $service, 'pdo' => $pdo, 'tmp' => $tmp] = $env;
+            // Datenbestand aus Migration 0084: verworfener Entwurf mit Verlauf und Löschprotokoll eines Auftrags.
+            $pdo->exec("INSERT INTO offers (id, customer_id, storage_key, status, draft_relative_path, draft_etag, created_at, updated_at,
+                    discarded_at, discarded_by_user_id, discard_reason)
+                VALUES ('of-verworfen', 'c1', 'ang', 'discarded', 'ang/of-verworfen/draft.json', 'e1', '2026-01-01T00:00:00Z',
+                    '2026-01-02T00:00:00Z', '2026-01-02T00:00:00Z', 'u-office', 'Testgrund')");
+            $pdo->exec("INSERT INTO offer_events (id, offer_id, action, previous_status, new_status, reason, user_id, created_at)
+                VALUES ('oe-1', 'of-verworfen', 'discarded', 'draft', 'discarded', 'Testgrund', 'u-office', '2026-01-02T00:00:00Z')");
+            $pdo->exec("INSERT INTO order_deletions (id, order_id, order_number, order_type, title, customer_id, reason, snapshot_json,
+                    deleted_by_user_id, deleted_at)
+                VALUES ('od-1', 'geloeschter-auftrag', 'A-GELOESCHT', 'regie', 'Gelöscht', 'c1', 'Testgrund', '{}', 'u-office', '2026-01-03T00:00:00Z')");
+            @mkdir($tmp . '/offers/ang/of-verworfen', 0770, true);
+            file_put_contents($tmp . '/offers/ang/of-verworfen/draft.json', '{}');
+
+            $this->purge($service, ['areas' => self::BUSINESS]);
+            foreach (['offers', 'offer_events', 'order_deletions', 'orders'] as $table) {
+                $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM ' . $table)->fetchColumn(), $table . ' wird vollständig bereinigt.');
+            }
+            $this->assertSame(false, is_file($tmp . '/offers/ang/of-verworfen/draft.json'), 'Entwurfsdatei des verworfenen Angebots wird entfernt.');
+            $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
+        });
+    }
+
     private function purge(SystemPurgeService $service, array $selection): void
     {
         $preview = $service->preview($selection, self::ADMIN);
