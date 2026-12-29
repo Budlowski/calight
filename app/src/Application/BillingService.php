@@ -495,7 +495,7 @@ final readonly class BillingService
      *
      * @param array<string,mixed> $actor
      * @return array{moduleEnabled:bool,reviewPending:bool,overbilledCount:int,measurementCount:int,measurementAvailable:string,
-     *     reportCount:int,reportAvailable:string,unassignedCount:int,unclassifiedCount:int,missingFileCount:int,openProgress:?string}
+     *     reportCount:int,reportAvailable:string,unassignedCount:int,unclassifiedCount:int,missingFileCount:int,openProgress:?string,quantities:?array{undecided:int,open:int}}
      */
     public function closureFacts(string $orderId, array $actor): array
     {
@@ -594,7 +594,7 @@ final readonly class BillingService
     /**
      * @param array<string,mixed> $order @param array<string,mixed> $base
      * @return array{moduleEnabled:bool,reviewPending:bool,overbilledCount:int,measurementCount:int,measurementAvailable:string,
-     *     reportCount:int,reportAvailable:string,unassignedCount:int,unclassifiedCount:int,missingFileCount:int,openProgress:?string}
+     *     reportCount:int,reportAvailable:string,unassignedCount:int,unclassifiedCount:int,missingFileCount:int,openProgress:?string,quantities:?array{undecided:int,open:int}}
      */
     private static function factsFrom(array $order, array $base, bool $moduleEnabled): array
     {
@@ -611,6 +611,8 @@ final readonly class BillingService
             'measurementCount' => count($measurements),
             'measurementAvailable' => Decimal::money(array_reduce($measurements, static fn (BigDecimal $sum, array $entry): BigDecimal => $sum->plus((string) $entry['availableValue']), BigDecimal::zero())),
             'reportCount' => count($openReports),
+            // Mengenkennzeichen aus demselben Mengenstand (Phase 5.8.2); null = von der Abschlussprüfung zu ermitteln.
+            'quantities' => $positions['quantities'] ?? null,
             'reportAvailable' => ($reports['reports'] ?? []) !== [] ? Decimal::money(BigDecimal::of((string) ($reports['totals']['availableAmount'] ?? '0'))) : '0.00',
             'unassignedCount' => (int) ($summary['counts']['unassigned'] ?? 0),
             'unclassifiedCount' => (int) ($summary['counts']['unclassified'] ?? 0),

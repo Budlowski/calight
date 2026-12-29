@@ -42,6 +42,7 @@ $billingTabs = ['orders' => ['/billings', 'Auftragsübersicht'], 'documents' => 
             <option value="attention">Handlungsbedarf</option>
             <option value="drafts">Mit Entwürfen</option>
             <option value="completed_open">Operativ abgeschlossen, kaufmännisch offen</option>
+            <option value="closable">Kaufmännisch abschließbar</option>
             <option value="unassigned">Offene Leistungszuordnung</option>
             <option value="undecided">Ungeklärte Mengen</option>
             <option value="open_progress">Nicht verrechnete Abschläge</option>

@@ -76,6 +76,8 @@ final class DashboardService
         private ?DailyReportService $dailyReports = null,
         private ?TimeTrackingService $timeTracking = null,
         private ?TimeApprovalService $timeApprovals = null,
+        private ?BillingService $billing = null,
+        private ?BillingOverviewService $billingOverview = null,
     ) {
     }
 
@@ -98,6 +100,7 @@ final class DashboardService
         $workReports = $features['workReports'] ? $this->workReportData($actor) : null;
         $daily = $features['dailyReports'] ? $this->dailyReportData($actor) : null;
         $measurements = $features['measurements'] ? $this->measurementData($actor) : null;
+        $billing = $features['billing'] ? $this->billingData($actor) : null;
 
         // Handlungsbedarf bezieht sich immer auf die aktuelle Woche; angezeigt wird die gewählte.
         $currentWeek = $features['time'] ? $this->week($actor, $now, $now) : null;
@@ -107,9 +110,9 @@ final class DashboardService
             $shownWeek = $this->week($actor, $selected, $now);
         }
 
-        $attention = $this->attention($actor, $commercial, $offers, $orders, $purchases, $materials, $workReports, $daily, $measurements, $currentWeek, $now);
+        $attention = $this->attention($actor, $commercial, $offers, $orders, $purchases, $materials, $workReports, $daily, $measurements, $currentWeek, $now, $billing);
         $groups = array_values(array_filter([
-            $orders['group'] ?? null, $offers['group'] ?? null, $workReports['group'] ?? null, $daily['group'] ?? null,
+            $orders['group'] ?? null, $billing['group'] ?? null, $offers['group'] ?? null, $workReports['group'] ?? null, $daily['group'] ?? null,
             $measurements['group'] ?? null, $purchases['group'] ?? null, $materials['group'] ?? null,
         ]));
 
@@ -118,14 +121,15 @@ final class DashboardService
             'commercial' => $commercial,
             'today' => $today,
             'isoWeek' => (int) $now->format('W'),
-            'summary' => $this->summary($actor, $offers, $orders, $purchases, $workReports, $daily, $materials),
-            'quickActions' => $this->quickActions($actor, $features),
-            'kpis' => $this->kpis($actor, $offers, $orders, $purchases, $materials, $daily, $workReports, $measurements),
+            'summary' => $this->summary($actor, $offers, $orders, $purchases, $workReports, $daily, $materials, $billing),
+            'quickActions' => $this->quickActions($actor, $features, $billing),
+            'kpis' => $this->kpis($actor, $offers, $orders, $purchases, $materials, $daily, $workReports, $measurements, $billing),
             'attention' => $attention,
             'attentionLevel' => $attention[0]['level'] ?? null,
             'open' => $this->openGroups($groups),
             'week' => $shownWeek === null ? null : array_diff_key($shownWeek, ['issues' => true]),
             'recent' => $this->recent($actor, $features),
+            'isEmpty' => $this->isEmpty($features),
         ];
     }
 
@@ -150,6 +154,9 @@ final class DashboardService
             'dailyReports' => $work && $this->dailyReports !== null && $this->can($actor, 'reports.read'),
             'time' => $work && $this->timeTracking !== null && $this->can($actor, 'timesheet.own'),
             'timeApprovals' => $work && $this->can($actor, 'timesheet.manage'),
+            // Abrechnungen (Phase 5.8.2): Modul aktiv, Lese- und Preisrecht; Monteure sehen nichts davon.
+            'billing' => $this->billing !== null && $this->billingOverview !== null && $this->modules->isEnabled('billing')
+                && $this->can($actor, 'billing.read') && $this->can($actor, 'commercial.read'),
         ];
     }
 
@@ -326,6 +333,31 @@ final class DashboardService
     }
 
     /**
+     * Abrechnungen (Phase 5.8.2): Kennzahlen und Handlungsbedarf ausschließlich aus BillingOverviewService::dashboard()
+     * (dieselben Zeilen, Filter und Summen wie /billings), offene Belege aus BillingService::page() wie /billings/documents.
+     * Verworfene Belege zählen nie als offen.
+     *
+     * @param array<string,mixed> $actor @return array<string,mixed>
+     */
+    private function billingData(array $actor): array
+    {
+        $figures = $this->billingOverview->dashboard($actor);
+        $drafts = $this->billing->page(['status' => 'draft', 'sort' => 'updated', 'per_page' => '10'], $actor);
+        $prepared = $this->billing->page(['status' => 'prepared', 'sort' => 'updated', 'per_page' => '10'], $actor);
+        $rows = array_map(fn (array $billing): array => $this->row(
+            (string) $billing['kindLabel'], (string) ($billing['number'] ?? ''), (string) $billing['title'], (string) $billing['customerName'],
+            (string) ($billing['orderNumber'] ?? ''), (string) $billing['statusLabel'], 'status-billing-' . $billing['status'],
+            $billing['status'] === 'prepared' ? ($billing['preparedAt'] ?? null) : $billing['updatedAt'], $billing['status'] === 'prepared' ? 'vorbereitet' : 'geändert',
+            $billing['status'] === 'prepared' ? $billing['preparedNetTotal'] : $billing['draftNetTotal'], '/billings/' . rawurlencode((string) $billing['id']), (string) $billing['updatedAt'],
+        ), [...$prepared['items'], ...$drafts['items']]);
+        return $figures + [
+            'draftDocuments' => $drafts['total'], 'draftItems' => $drafts['items'],
+            'preparedDocuments' => $prepared['total'], 'preparedItems' => $prepared['items'],
+            'group' => $this->group('billing', 'Abrechnungen', 'badge-euro', $drafts['total'] + $prepared['total'], $rows, '/billings/documents?status=open'),
+        ];
+    }
+
+    /**
      * Reiter „Offene Vorgänge“: zuerst „Alle“ (modulübergreifend nach letzter Änderung, begrenzt),
      * dann je Modul. Gesamtzahl = Summe der Modulzahlen; jede Modulliste bleibt über ihren Reiter
      * bzw. die Links unter „Alle“ vollständig erreichbar.
@@ -432,7 +464,7 @@ final class DashboardService
      *
      * @param array<string,mixed> $actor
      */
-    private function summary(array $actor, ?array $offers, ?array $orders, ?array $purchases, ?array $workReports, ?array $daily, ?array $materials): string
+    private function summary(array $actor, ?array $offers, ?array $orders, ?array $purchases, ?array $workReports, ?array $daily, ?array $materials, ?array $billing = null): string
     {
         $parts = [];
         $part = static function (int $count, string $one, string $many, string $verbOne, string $verbMany, string $rest, bool $waits = false) use (&$parts): void {
@@ -442,7 +474,13 @@ final class DashboardService
         if ($offers !== null) $part($offers['submitted'], 'Angebot', 'Angebote', 'wartet', 'warten', 'auf Entscheidung', true);
         if ($workReports !== null && $this->can($actor, 'workreports.process')) $part($workReports['submitted'], 'Rapport', 'Rapporte', 'wartet', 'warten', 'auf Bearbeitung', true);
         if ($daily !== null && $this->can($actor, 'orders.write')) $part($daily['submitted'], 'Tagesbericht', 'Tagesberichte', 'wartet', 'warten', 'auf Festschreibung', true);
-        if ($orders !== null && $this->can($actor, 'orders.write')) $part($orders['completed'], 'Auftrag', 'Aufträge', 'ist', 'sind', 'abzurechnen');
+        if ($billing !== null) {
+            $part($billing['preparedDocuments'], 'vorbereitete Abrechnung', 'vorbereitete Abrechnungen', 'wartet', 'warten', 'auf die Rechnung', true);
+            $part($billing['billable']['orders'], 'Auftrag', 'Aufträge', 'hat', 'haben', 'abrechenbare Leistungen');
+            $part($billing['closable']['orders'], 'Auftrag', 'Aufträge', 'ist', 'sind', 'kaufmännisch abzuschließen');
+        } elseif ($orders !== null && $this->can($actor, 'orders.write')) {
+            $part($orders['completed'], 'Auftrag', 'Aufträge', 'ist', 'sind', 'abzurechnen');
+        }
         if ($daily !== null) $part($daily['ownOpen'], 'eigener Tagesbericht', 'eigene Tagesberichte', 'ist', 'sind', 'noch offen');
         if ($workReports !== null) $part($workReports['ownDrafts'], 'Rapportentwurf', 'Rapportentwürfe', 'ist', 'sind', 'noch einzureichen');
         if ($materials !== null && $this->can($actor, 'materials.manage')) $part($materials['open'], 'Materialanforderung', 'Materialanforderungen', 'ist', 'sind', 'offen');
@@ -461,11 +499,14 @@ final class DashboardService
     }
 
     /** @param array<string,mixed> $actor @param array<string,bool> $features @return list<array{label:string,icon:string,url:string}> */
-    private function quickActions(array $actor, array $features): array
+    private function quickActions(array $actor, array $features, ?array $billing = null): array
     {
         $actions = [];
         if ($features['offers'] && $this->can($actor, 'offers.write')) $actions[] = ['label' => 'Angebot anlegen', 'icon' => 'file-plus', 'url' => '/offers?new=1'];
         if ($features['orders'] && $this->can($actor, 'orders.write')) $actions[] = ['label' => 'Regieauftrag anlegen', 'icon' => 'clipboard-list', 'url' => '/orders?new=1'];
+        if ($features['billing'] && $this->can($actor, 'billing.write') && ($billing['billable']['orders'] ?? 0) > 0) {
+            $actions[] = ['label' => 'Abrechnen', 'icon' => 'badge-euro', 'url' => '/billings?state=billable'];
+        }
         if ($features['time']) $actions[] = ['label' => 'Zeit erfassen', 'icon' => 'clock-3', 'url' => '/time-tracking'];
         if ($features['dailyReports'] && $this->can($actor, 'reports.write')) $actions[] = ['label' => 'Tagesbericht', 'icon' => 'calendar-days', 'url' => '/daily-reports'];
         return array_slice($actions, 0, 4);
@@ -479,7 +520,7 @@ final class DashboardService
      * @param array<string,mixed> $actor
      * @return list<array<string,mixed>>
      */
-    private function kpis(array $actor, ?array $offers, ?array $orders, ?array $purchases, ?array $materials, ?array $daily, ?array $workReports, ?array $measurements): array
+    private function kpis(array $actor, ?array $offers, ?array $orders, ?array $purchases, ?array $materials, ?array $daily, ?array $workReports, ?array $measurements, ?array $billing = null): array
     {
         $kpis = [];
         if ($offers !== null) {
@@ -490,7 +531,18 @@ final class DashboardService
         if ($orders !== null) {
             $kpis[] = ['label' => 'Laufende Aufträge', 'value' => $orders['open'] + $orders['inProgress'], 'money' => null, 'moneyLabel' => '',
                 'hint' => $orders['inProgress'] . ' in Bearbeitung · ' . $orders['open'] . ' offen', 'url' => '/orders?status=active', 'icon' => 'clipboard-list'];
-            if ($this->can($actor, 'orders.write')) {
+            if ($billing !== null) {
+                // Phase 5.8.2: kaufmännische Kennzahlen aus der Abrechnungsübersicht (gleiche Treffer wie die verlinkte Ansicht).
+                $kpis[] = ['label' => 'Abrechnung offen', 'value' => $billing['completedOpen']['orders'], 'money' => null, 'moneyLabel' => '',
+                    'hint' => $billing['closable']['orders'] > 0 ? 'davon ' . $billing['closable']['orders'] . ' abschließbar' : 'operativ abgeschlossen, kaufmännisch offen',
+                    'url' => '/billings?state=completed_open', 'icon' => 'clipboard-check'];
+                $kpis[] = ['label' => 'Jetzt abrechenbar', 'value' => self::money($billing['billable']['net']), 'isMoney' => true, 'money' => null, 'moneyLabel' => '',
+                    'hint' => $billing['billable']['orders'] > 0 ? self::count($billing['billable']['orders'], 'Auftrag', 'Aufträge') . ' · netto' : 'keine offenen Leistungen',
+                    'url' => '/billings?state=billable', 'icon' => 'badge-euro', 'accent' => $billing['billable']['orders'] > 0];
+                $kpis[] = ['label' => 'Vorbereitet', 'value' => self::money($billing['prepared']['net']), 'isMoney' => true, 'money' => null, 'moneyLabel' => '',
+                    'hint' => $billing['preparedDocuments'] > 0 ? self::count($billing['preparedDocuments'], 'Abrechnung', 'Abrechnungen') . ' · Rechnung erfassen' : 'keine Abrechnung vorbereitet',
+                    'url' => '/billings?state=prepared', 'icon' => 'file-text'];
+            } elseif ($this->can($actor, 'orders.write')) {
                 $kpis[] = ['label' => 'Abrechnung offen', 'value' => $orders['completed'], 'money' => $orders['completedSum'], 'moneyLabel' => 'netto vereinbart',
                     'hint' => $orders['completedWithoutSum'] > 0 ? self::count($orders['completedWithoutSum'], 'Regieauftrag', 'Regieaufträge') . ' ohne vereinbarte Summe' : 'abgeschlossen, kaufmännisch offen',
                     'url' => '/orders?status=completed&billing=open', 'icon' => 'badge-euro'];
@@ -509,7 +561,7 @@ final class DashboardService
             if ($workReports !== null) $kpis[] = ['label' => 'Rapportentwürfe', 'value' => $workReports['ownDrafts'], 'money' => null, 'moneyLabel' => '', 'hint' => 'noch einzureichen', 'url' => '/work-reports?status=draft', 'icon' => 'clipboard-check'];
             if ($measurements !== null) $kpis[] = ['label' => 'Aufmaßentwürfe', 'value' => $measurements['ownDrafts'], 'money' => null, 'moneyLabel' => '', 'hint' => 'noch abzuschließen', 'url' => '/measurements?status=draft', 'icon' => 'ruler'];
         }
-        return array_slice($kpis, 0, 4);
+        return array_slice($kpis, 0, 6);
     }
 
     /**
@@ -520,7 +572,7 @@ final class DashboardService
      * @param array<string,mixed> $actor
      * @return list<array{level:string,icon:string,title:string,detail:string,meta:string,url:string,action:string,rank:int}>
      */
-    private function attention(array $actor, bool $commercial, ?array $offers, ?array $orders, ?array $purchases, ?array $materials, ?array $workReports, ?array $daily, ?array $measurements, ?array $week, DateTimeImmutable $now): array
+    private function attention(array $actor, bool $commercial, ?array $offers, ?array $orders, ?array $purchases, ?array $materials, ?array $workReports, ?array $daily, ?array $measurements, ?array $week, DateTimeImmutable $now, ?array $billing = null): array
     {
         $items = [];
         $add = static function (int $rank, string $level, string $icon, string $title, string $detail, string $meta, string $url, string $action) use (&$items): void {
@@ -560,7 +612,11 @@ final class DashboardService
             $add(40, 'warning', 'user-check', self::count($pendingApprovals, 'Zeitraum wartet', 'Zeiträume warten') . ' auf Festschreibung',
                 'Von Mitarbeitern eingereichte Arbeitszeiten', '', '/time-tracking?view=approvals', 'Freigeben');
         }
-        if ($orders !== null && $orders['completed'] > 0 && $this->can($actor, 'orders.write')) {
+        if ($billing !== null) {
+            foreach ($this->billingAttention($billing) as $item) {
+                $add(...$item);
+            }
+        } elseif ($orders !== null && $orders['completed'] > 0 && $this->can($actor, 'orders.write')) {
             $first = $orders['completedItems'][0];
             if ($orders['completed'] === 1) {
                 $add(50, 'warning', 'badge-euro', 'Abrechnung offen', self::join([$first['orderNumber'], $first['title'], $first['customerName']]),
@@ -663,6 +719,68 @@ final class DashboardService
     }
 
     /**
+     * Kaufmännischer Handlungsbedarf (Phase 5.8.2): je Art eine Gruppe aus BillingOverviewService::dashboard().
+     * Ein einzelner Auftrag bzw. Beleg verlinkt direkt auf die Bearbeitungsstelle, mehrere auf die gefilterte
+     * Ansicht mit genau dieser Trefferzahl. Reihenfolge: klären vor abrechnen vor abschließen; Beträge nur einmal.
+     * Ohne aktives Abrechnungsmodul ist das Feature aus (keine Hinweise).
+     *
+     * @param array<string,mixed> $billing
+     * @return list<array{0:int,1:string,2:string,3:string,4:string,5:string,6:string,7:string}>
+     */
+    private function billingAttention(array $billing): array
+    {
+        $items = [];
+        $order = static fn (array $row, string $tab = 'billing'): string => '/orders/' . rawurlencode((string) $row['id']) . '#' . $tab;
+        $label = static fn (array $row): string => self::join([$row['number'], $row['title'], $row['customerName']]);
+        $names = static fn (array $group): string => $group['first'] !== null ? 'u. a. ' . $group['first']['customerName'] : '';
+        $group = function (int $rank, string $level, string $icon, array $group, string $one, string $many, string $meta, string $tab, string $action) use (&$items, $order, $label, $names): void {
+            if ($group['orders'] === 0) {
+                return;
+            }
+            $single = $group['orders'] === 1;
+            $items[] = [$rank, $level, $icon, $single ? $one : sprintf($many, $group['orders']), $single ? $label($group['first']) : $names($group), $meta,
+                $single ? $order($group['first'], $tab) : '/billings?' . $group['query'], $action];
+        };
+        $group(44, 'warning', 'ruler', $billing['undecided'], 'Mengen klären', 'Mengen klären in %d Aufträgen', 'Mehrmengen, Klärungen oder Konflikte ohne Entscheidung', 'services:lv:overrun_unclarified', 'Klären');
+        $group(45, 'warning', 'circle-alert', $billing['clarify'], 'Abrechnungsstand klären', 'Abrechnungsstand klären in %d Aufträgen', 'Rechnungsdifferenz, Überabrechnung oder ungeprüfter Altbestand', 'billing', 'Prüfen');
+        $group(46, 'warning', 'link', $billing['unassigned'], 'Leistungszuordnung offen', 'Leistungszuordnung offen in %d Aufträgen', 'Erfasste Rechnungsbeträge noch keiner Leistung zugeordnet', 'billing', 'Zuordnen');
+        // Vorbereitete Abrechnungen und Entwürfe: Belege (wie /billings/documents), ein einzelner Beleg direkt.
+        foreach ([[47, 'warning', 'preparedDocuments', 'preparedItems', 'prepared', 'Abrechnung vorbereitet – Rechnung erfassen', '%d Abrechnungen vorbereitet – Rechnung erfassen', 'Rechnung erfassen'],
+            [92, 'info', 'draftDocuments', 'draftItems', 'draft', 'Abrechnungsentwurf offen', '%d Abrechnungsentwürfe offen', 'Fortsetzen']] as [$rank, $level, $countKey, $itemsKey, $status, $one, $many, $action]) {
+            $count = (int) $billing[$countKey];
+            if ($count === 0) {
+                continue;
+            }
+            $first = $billing[$itemsKey][0];
+            $meta = $status === 'prepared' ? self::money((string) $billing['prepared']['net']) . ' netto vorbereitet' : 'Entwürfe reservieren keine Leistungen';
+            $items[] = [$rank, $level, 'file-text', $count === 1 ? $one : sprintf($many, $count),
+                $count === 1 ? self::join([$first['number'] ?? null, $first['title'], $first['customerName']]) : self::names(array_map(static fn (array $row): string => (string) $row['customerName'], $billing[$itemsKey]), 3),
+                $meta, $count === 1 ? '/billings/' . rawurlencode((string) $first['id']) : '/billings/documents?status=' . $status, $action];
+        }
+        if ($billing['moduleEnabled'] && $billing['billable']['orders'] > 0) {
+            $group(50, 'warning', 'badge-euro', $billing['billable'], 'Leistungen abrechenbar', 'Leistungen in %d Aufträgen abrechenbar', self::money((string) $billing['billable']['net']) . ' netto aus Aufmaßen und Rapporten', 'billing', 'Abrechnen');
+        }
+        $group(94, 'info', 'clipboard-check', $billing['closable'], 'Auftrag kaufmännisch abschließbar', '%d Aufträge kaufmännisch abschließbar', 'Operativ abgeschlossen, keine offenen Abrechnungspunkte', 'billing', 'Abschließen');
+        $group(96, 'info', 'badge-euro', $billing['openProgress'], 'Abschläge noch nicht verrechnet', 'Abschläge in %d Aufträgen nicht verrechnet', 'Auftrag abgeschlossen – mit der Schlussrechnung verrechnen', 'billing', 'Ansehen');
+        return $items;
+    }
+
+    /**
+     * Neue Installation ohne Geschäftsdaten: keine Angebote, Aufträge und Objekte (für einen einladenden Einstieg).
+     *
+     * @param array<string,bool> $features
+     */
+    private function isEmpty(array $features): bool
+    {
+        foreach (['offers' => 'offers', 'orders' => 'orders', 'projects' => 'projects'] as $feature => $table) {
+            if ($features[$feature] && (int) $this->pdo->query("SELECT EXISTS (SELECT 1 FROM {$table})")->fetchColumn() === 1) {
+                return false;
+            }
+        }
+        return $features['offers'] || $features['orders'];
+    }
+
+    /**
      * Prüfhinweise der aktuellen Woche je Art zusammengefasst: „3 Tage ohne Arbeitszeiterfassung ·
      * KW 51“ mit den Wochentagen; ein einzelner Hinweis behält seinen Text und führt zum Tag.
      *
@@ -714,6 +832,14 @@ final class DashboardService
             foreach ($this->orders->page(['sort' => 'updated', 'per_page' => '10'], $actor)['items'] as $order) {
                 $items[] = ['type' => 'Auftrag', 'icon' => 'clipboard-list', 'label' => (string) $order['title'],
                     'detail' => self::join([$order['orderNumber'], $order['customerName']]), 'updatedAt' => (string) $order['updatedAt'], 'url' => '/orders/' . rawurlencode((string) $order['id'])];
+            }
+        }
+        if ($features['billing']) {
+            // Abrechnungen und Rechnungen (ohne verworfene), wie /billings/documents nach letzter Änderung.
+            foreach ($this->billing->page(['sort' => 'updated', 'per_page' => '10'], $actor)['items'] as $billing) {
+                $items[] = ['type' => (string) $billing['kindLabel'], 'icon' => 'badge-euro', 'label' => (string) $billing['title'],
+                    'detail' => self::join([$billing['number'] ?? null, $billing['statusLabel'], $billing['customerName'] ?? null]), 'updatedAt' => (string) $billing['updatedAt'],
+                    'url' => '/billings/' . rawurlencode((string) $billing['id'])];
             }
         }
         if ($features['projects']) {

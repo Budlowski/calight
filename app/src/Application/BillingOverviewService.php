@@ -42,6 +42,7 @@ final readonly class BillingOverviewService
         'drafts' => 'Mit Entwürfen',
         'attention' => 'Handlungsbedarf',
         'completed_open' => 'Operativ abgeschlossen, kaufmännisch offen',
+        'closable' => 'Kaufmännisch abschließbar',
         'unassigned' => 'Offene Leistungszuordnung',
         'undecided' => 'Ungeklärte Mengen',
         'open_progress' => 'Nicht verrechnete Abschläge',
@@ -59,6 +60,19 @@ final readonly class BillingOverviewService
         'billing_drafts' => 'info', 'missing_file' => 'info', 'open_progress' => 'info',
     ];
     private const RANK = ['attention' => 3, 'action' => 2, 'info' => 1];
+
+    /**
+     * Ansichten, die nur Aufträge mit abrechnungsrelevanten Daten treffen können (Phase 5.8.2). Für sie wählt SQL
+     * vorab nur Aufträge mit nicht verworfener Abrechnung, abgeschlossenem Aufmaß, eingereichtem bzw. bewertetem
+     * Rapport oder ausstehender Prüfung des übernommenen Abrechnungsstands (RELEVANT): ohne diese Daten ist jede
+     * dieser Kennzahlen 0 bzw. jeder dieser Hinweise leer (Abrechenbares setzt abgeschlossene Aufmaße oder Rapporte
+     * voraus, „nach Vertrag“ zählt nie als abrechenbar). Ergebnis identisch, Rechenaufwand nur für relevante Aufträge.
+     */
+    private const RELEVANT_STATES = ['billable', 'prepared', 'drafts', 'attention', 'unassigned', 'undecided', 'open_progress'];
+    private const RELEVANT = "(o.billing_review_required = 1
+        OR EXISTS (SELECT 1 FROM billings rb WHERE rb.order_id = o.id AND rb.status <> 'discarded')
+        OR EXISTS (SELECT 1 FROM measurements rm WHERE rm.order_id = o.id AND rm.status = 'completed')
+        OR EXISTS (SELECT 1 FROM work_reports rw WHERE rw.order_id = o.id AND rw.status IN ('submitted', 'processed')))";
 
     public function __construct(private PDO $pdo, private BillingService $billing, private BillingRepository $billings, private OrderClosureCheck $closure, private ModuleService $modules)
     {
@@ -90,6 +104,47 @@ final readonly class BillingOverviewService
             'sort' => $query->sort, 'dir' => $query->direction, 'state' => $state,
             'totals' => $totals,
             'moduleEnabled' => $this->moduleEnabled(),
+        ];
+    }
+
+    /**
+     * Kaufmännische Kennzahlen und Handlungsbedarf für das Dashboard (Phase 5.8.2): dieselben Zeilen wie die
+     * Übersicht (row/matches/totals), ein Durchlauf über die kaufmännisch offenen, abrechnungsrelevanten bzw.
+     * operativ abgeschlossenen Aufträge. Jede Zahl entspricht der Trefferzahl der verlinkten Ansicht
+     * (/billings?state=…), Beträge deren Kennzahlenleiste.
+     *
+     * @param array<string,mixed> $actor
+     * @return array<string,mixed>
+     */
+    public function dashboard(array $actor): array
+    {
+        $this->requireRead($actor);
+        $rows = array_map(fn (array $order): array => $this->row($order, $actor), $this->candidates(ListQuery::fromArray([], self::SORTS, 'action', self::FILTERS), 'dashboard', $actor));
+        usort($rows, self::comparator('action', 'desc'));
+        $select = static fn (string $state, ?callable $also = null): array => array_values(array_filter($rows,
+            static fn (array $row): bool => self::matches($row, $state) && ($also === null || $also($row))));
+        $billable = $select('billable');
+        $prepared = $select('prepared');
+        $totals = self::totals($rows);
+        // Gruppen des Handlungsbedarfs: Aufträge je Ansicht (dringlichste zuerst); der Link führt auf genau diese Ansicht.
+        $group = static fn (array $list, string $query): array => ['orders' => count($list), 'first' => $list[0] ?? null, 'query' => $query];
+        $completed = static fn (array $row): bool => $row['status'] === 'completed';
+        $other = static fn (array $row): bool => !$row['flags']['undecided'] && !$row['flags']['unassigned'];
+        return [
+            'moduleEnabled' => $this->moduleEnabled(),
+            'billable' => $group($billable, 'state=billable') + ['net' => self::totals($billable)['billable']],
+            'prepared' => $group($prepared, 'state=prepared') + ['net' => self::totals($prepared)['prepared'],
+                'documents' => array_sum(array_map(static fn (array $row): int => $row['counts']['prepared'], $prepared))],
+            'drafts' => $group($select('drafts'), 'state=drafts') + ['documents' => array_sum(array_map(static fn (array $row): int => $row['counts']['drafts'], $select('drafts')))],
+            'undecided' => $group($select('undecided'), 'state=undecided'),
+            'unassigned' => $group($select('unassigned'), 'state=unassigned'),
+            // Weitere Klärungen (Differenzen, Überabrechnung, ungeprüfter Altbestand); bei mehreren die Ansicht „Handlungsbedarf“.
+            'clarify' => $group($select('attention', $other), 'state=attention') + ['all' => count($select('attention'))],
+            // Nicht verrechnete Abschläge nur als Handlungsbedarf, wenn der Auftrag operativ abgeschlossen ist (Schlussrechnung fällig).
+            'openProgress' => $group($select('open_progress', $completed), 'state=open_progress&status=completed'),
+            'completedOpen' => $group($select('completed_open'), 'state=completed_open'),
+            'closable' => $group($select('closable'), 'state=closable'),
+            'provisional' => $totals['counts']['provisional'],
         ];
     }
 
@@ -154,8 +209,14 @@ final readonly class BillingOverviewService
             // Alle kennzahlbezogenen Ansichten betreffen kaufmännisch offene Aufträge.
             $conditions[] = 'o.billing_closed_at IS NULL';
         }
-        if ($state === 'completed_open') {
+        if ($state === 'completed_open' || $state === 'closable') {
             $conditions[] = "o.status = 'completed'";
+        }
+        if (in_array($state, self::RELEVANT_STATES, true)) {
+            $conditions[] = self::RELEVANT;
+        } elseif ($state === 'dashboard') {
+            // Dashboard: relevante Aufträge und alle operativ abgeschlossenen (Zähler „kaufmännisch offen“).
+            $conditions[] = '(' . self::RELEVANT . " OR o.status = 'completed')";
         }
         $where = $conditions === [] ? '' : ' WHERE ' . implode(' AND ', $conditions);
         $statement = $this->pdo->prepare('SELECT o.id FROM orders o LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN projects p ON p.id = o.project_id' . $where);
@@ -231,6 +292,8 @@ final readonly class BillingOverviewService
                 'attention' => array_intersect($keys, array_keys(array_filter(self::LEVELS, static fn (string $level): bool => $level === 'attention'))) !== [],
                 'unassigned' => in_array('unassigned', $keys, true) || BigDecimal::of($figures['unassigned'])->isPositive(),
                 'undecided' => in_array('quantities_undecided', $keys, true),
+                // Operativ abgeschlossen und ohne Sperre der kaufmännischen Abschlussprüfung.
+                'closable' => !$closed && $status === 'completed' && $check['blockers'] === [],
             ],
         ];
         if ($detail) {
@@ -256,6 +319,8 @@ final readonly class BillingOverviewService
             'unassigned' => $row['flags']['unassigned'],
             'undecided' => $row['flags']['undecided'],
             'open_progress' => BigDecimal::of($row['openProgress'])->isPositive(),
+            'completed_open' => $row['status'] === 'completed',
+            'closable' => $row['flags']['closable'],
             default => true,
         };
     }

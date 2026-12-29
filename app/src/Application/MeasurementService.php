@@ -198,6 +198,8 @@ final readonly class MeasurementService
             'period' => ['from' => $from, 'to' => $to],
             'sources' => $calculation['sources'],
             'totals' => $calculation['totals'],
+            // Kaufmännische Mengenkennzeichen (nur mit kaufmännischer Sicht und vollständigem Stand), Zählregel der Abschlussprüfung.
+            'quantityFlags' => $ledger !== null && $until === '' && $date === '' ? OrderClosureCheck::quantityFlags($calculation['positions'] ?? []) : null,
         ];
     }
 

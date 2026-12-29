@@ -60,13 +60,17 @@ final class PositionBillingService
             $positions[$key] = ['billed' => self::quantity($entry['billed']), 'reserved' => self::quantity($entry['reserved']),
                 'available' => $entry['byContract'] ? '0.000' : self::quantity($entry['available']), 'overbilled' => self::quantity($entry['overbilled'])];
         }
+        $quantities = null;
         try {
             // Gleiche Kennzahlen wie Auftragsübersicht und Leistungsverzeichnis (kaufmännische Sicht).
-            $progress = $this->measurements->orderProgress($orderId, $actor, ['commercial' => true])['totals'] ?? [];
+            $result = $this->measurements->orderProgress($orderId, $actor, ['commercial' => true]);
+            $progress = $result['totals'] ?? [];
+            $quantities = $result['quantityFlags'] ?? null;
         } catch (\Throwable) {
             $progress = [];
         }
-        return $context['state']->totals() + ['measurements' => $this->measurementStates($context), 'positions' => $positions, 'progress' => $progress];
+        return $context['state']->totals() + ['measurements' => $this->measurementStates($context), 'positions' => $positions, 'progress' => $progress,
+            'quantities' => $quantities];
     }
 
     /**

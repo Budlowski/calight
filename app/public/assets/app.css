@@ -2445,6 +2445,16 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 .dash-kpi.is-alert .dash-kpi-value, .dash-kpi.is-alert .dash-kpi-label .ui-icon { color: var(--danger); }
 .dash-kpi-money { font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
 .dash-kpi-money small, .dash-kpi-hint { color: var(--muted); font-size: var(--font-small); font-weight: 400; }
+.dash-kpi.is-money .dash-kpi-value { font-size: 22px; line-height: 1.5; white-space: nowrap; }
+.dash-kpi.is-accent .dash-kpi-value { color: var(--primary); }
+@media (max-width: 1500px) {
+  .dash-ledger.is-wide { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dash-ledger.is-wide .dash-kpi:nth-child(3n+1) { border-left: 0; }
+  .dash-ledger.is-wide .dash-kpi:nth-child(n+4) { border-top: 1px solid var(--hairline); }
+  .dash-ledger.is-wide .dash-kpi:first-child, .dash-ledger.is-wide .dash-kpi:last-child { border-radius: 0; }
+}
+.dash-welcome { align-items: flex-start; }
+.dash-welcome-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2) !important; }
 .dash-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr); align-items: start; gap: var(--space-5); }
 .dash-main, .dash-side { display: grid; gap: var(--space-5); min-width: 0; }
 .dash-panel { display: grid; gap: var(--space-3); min-width: 0; }
@@ -2563,6 +2573,10 @@ nav.dash-pane-foot b { color: var(--ink); font-variant-numeric: tabular-nums; }
   .dash-kpi:nth-child(odd) { border-left: 0; }
   .dash-kpi:nth-child(n+3) { border-top: 1px solid var(--hairline); }
   .dash-kpi:first-child, .dash-kpi:last-child { border-radius: 0; }
+  .dash-ledger.is-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash-ledger.is-wide .dash-kpi:nth-child(3n+1) { border-left: 1px solid var(--hairline); }
+  .dash-ledger.is-wide .dash-kpi:nth-child(odd) { border-left: 0; }
+  .dash-ledger.is-wide .dash-kpi:nth-child(n+3) { border-top: 1px solid var(--hairline); }
   .dash-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
   .dash-row-id { grid-column: 1; display: flex; gap: 6px; }
   .dash-row-main { grid-column: 1; }

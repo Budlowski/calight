@@ -145,3 +145,6 @@ foreach (['open' => 'kaufmännisch offen', 'all' => 'alle Aufträge'] as $state 
     [$time, $queries, $error] = $measure(static fn () => $overview->orders(['state' => $state], $actor));
     printf("Abrechnungsübersicht (%s): %.0f ms, %d SQL-Anweisungen%s\n", $label, $time, $queries, $error !== null ? ', Fehler: ' . $error : '');
 }
+// Phase 5.8.2: Dashboard – nur abrechnungsrelevante bzw. operativ abgeschlossene, kaufmännisch offene Aufträge.
+[$time, $queries, $error] = $measure(static fn () => $overview->dashboard($actor));
+printf("Dashboard (Abrechnung): %.0f ms, %d SQL-Anweisungen%s\n", $time, $queries, $error !== null ? ', Fehler: ' . $error : '');

@@ -60,10 +60,11 @@ $attentionVisible = 5;
   <section class="card dash-panel"><p class="muted">Die Übersicht konnte nicht geladen werden.</p></section>
   <?php else: ?>
 
-  <?php if ($data['kpis'] !== []): ?>
-  <section class="dash-ledger" aria-label="Kennzahlen" style="--dash-kpis: <?= count($data['kpis']) ?>">
+  <?php // Neue Installation: keine Leiste voller Nullen, sondern der Einstieg unter „Handlungsbedarf“.
+  if ($data['kpis'] !== [] && empty($data['isEmpty'])): ?>
+  <section class="dash-ledger<?= count($data['kpis']) > 4 ? ' is-wide' : '' ?>" aria-label="Kennzahlen" style="--dash-kpis: <?= count($data['kpis']) ?>">
     <?php foreach ($data['kpis'] as $kpi): ?>
-    <a class="dash-kpi<?= !empty($kpi['alert']) ? ' is-alert' : '' ?>" href="<?= $escape($kpi['url']) ?>">
+    <a class="dash-kpi<?= !empty($kpi['alert']) ? ' is-alert' : '' ?><?= !empty($kpi['isMoney']) ? ' is-money' : '' ?><?= !empty($kpi['accent']) ? ' is-accent' : '' ?>" href="<?= $escape($kpi['url']) ?>">
       <span class="dash-kpi-label"><?= $icon($kpi['icon']) ?><?= $escape($kpi['label']) ?></span>
       <strong class="dash-kpi-value"><?= $escape((string) $kpi['value']) ?></strong>
       <?php if (($kpi['money'] ?? null) !== null): ?><span class="dash-kpi-money"><?= $escape($money($kpi['money'])) ?><?php if (($kpi['moneyLabel'] ?? '') !== ''): ?> <small><?= $escape($kpi['moneyLabel']) ?></small><?php endif; ?></span><?php endif; ?>
@@ -78,7 +79,12 @@ $attentionVisible = 5;
       <section class="card dash-panel dash-attention" aria-labelledby="dash-attention-title">
         <div class="section-heading"><div><h2 id="dash-attention-title"><span class="section-icon" data-icon="circle-alert" aria-hidden="true"></span>Handlungsbedarf</h2></div>
           <?php if ($data['attention'] !== []): ?><span class="dash-count is-<?= $escape((string) $data['attentionLevel']) ?>" title="<?= count($data['attention']) === 1 ? '1 Hinweis' : count($data['attention']) . ' Hinweise' ?>"><?= count($data['attention']) ?></span><?php endif; ?></div>
-        <?php if ($data['attention'] === []): ?>
+        <?php if ($data['attention'] === [] && !empty($data['isEmpty'])): ?>
+        <div class="dash-empty dash-welcome"><?= $icon('layout-grid', 'dash-empty-mark') ?><div><strong>Willkommen bei Calight.</strong>
+          <p>Noch sind keine Angebote, Aufträge oder Objekte angelegt. Hinterlegen Sie zuerst Firmendaten und Stammdaten, legen Sie Kunden an und beginnen Sie mit einem Angebot oder einem Regieauftrag. Kennzahlen, Handlungsbedarf und offene Vorgänge erscheinen hier automatisch.</p>
+          <?php if (($data['quickActions'] ?? []) !== []): ?><p class="dash-welcome-actions"><?php foreach (array_slice($data['quickActions'], 0, 2) as $action): ?><a class="button button-light button-small" href="<?= $escape($action['url']) ?>" data-icon="<?= $escape($action['icon']) ?>"><?= $escape($action['label']) ?></a><?php endforeach; ?></p><?php endif; ?>
+        </div></div>
+        <?php elseif ($data['attention'] === []): ?>
         <div class="dash-empty"><?= $icon('check', 'dash-empty-mark') ?><div><strong>Alles im Griff.</strong><p>Kein Handlungsbedarf – alle Vorgänge sind auf dem aktuellen Stand.</p></div></div>
         <?php else: ?>
         <?php $renderItem = static function (array $item) use ($escape, $icon): string {

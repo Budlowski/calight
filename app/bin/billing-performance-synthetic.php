@@ -39,6 +39,10 @@ $runner = new class extends App\Tests\TestCase {
                     $result = $overview->orders(['state' => $state, 'sort' => $state === 'all' ? 'invoiced' : 'action'], $env['office']);
                     printf("  %-40s %7.0f ms  (%d Treffer, %d auf Seite 1)\n", $label, (hrtime(true) - $start) / 1e6, $result['total'], count($result['items']));
                 }
+                // Phase 5.8.2: Dashboard (ein Durchlauf über die abrechnungsrelevanten, kaufmännisch offenen Aufträge).
+                $start = hrtime(true);
+                $dashboard = $overview->dashboard($env['office']);
+                printf("  %-40s %7.0f ms  (%d abrechenbar, %d vorbereitet)\n", 'Dashboard (Abrechnung)', (hrtime(true) - $start) / 1e6, $dashboard['billable']['orders'], $dashboard['prepared']['orders']);
                 $start = hrtime(true);
                 $env['billing']->page(['period' => 'year'], $env['office']);
                 printf("  %-40s %7.0f ms\n", 'Belege mit Periodensummen', (hrtime(true) - $start) / 1e6);

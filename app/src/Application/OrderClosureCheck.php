@@ -88,7 +88,8 @@ final class OrderClosureCheck
         if ($drafts > 0) {
             $blockers[] = self::entry('billing_drafts', self::count($drafts, 'Abrechnungsentwurf', 'Abrechnungsentwürfe') . ' – fertigstellen oder löschen', $drafts, 'billing', 'Öffnen');
         }
-        $quantities = $this->quantityCounts($orderId, $actor);
+        // Vorberechnet (Übersicht/Dashboard) oder hier ermittelt – dieselbe Zählregel.
+        $quantities = $facts['quantities'] ?? null ?: $this->quantityCounts($orderId, $actor);
         if ($quantities['undecided'] > 0) {
             $blockers[] = self::entry('quantities_undecided', self::count($quantities['undecided'], 'Position', 'Positionen') . ' mit Mengen ohne Entscheidung', $quantities['undecided'], 'services:lv:overrun_unclarified', 'Entscheiden');
         }
@@ -153,7 +154,21 @@ final class OrderClosureCheck
         if ($type->fetchColumn() !== 'offer') {
             return $result;
         }
-        foreach ($this->measurements->quantityState($orderId, $actor)['progress']['positions'] as $position) {
+        return self::quantityFlags($this->measurements->quantityState($orderId, $actor)['progress']['positions']);
+    }
+
+    /**
+     * Zählregel der Mengenkennzeichen (ohne Entscheidung bzw. offene Restmenge) aus dem kaufmännischen Mengenstand.
+     * Öffentlich, damit PositionBillingService::summary() sie auf denselben, bereits berechneten Stand anwendet
+     * (Phase 5.8.2: keine zweite Mengenberechnung je Auftrag in Übersicht und Dashboard).
+     *
+     * @param array<array-key,array<string,mixed>> $positions OrderProgress-Positionen mit commercial.flags
+     * @return array{undecided:int,open:int}
+     */
+    public static function quantityFlags(array $positions): array
+    {
+        $result = ['undecided' => 0, 'open' => 0];
+        foreach ($positions as $position) {
             $flags = $position['commercial']['flags'] ?? [];
             if (array_intersect(self::UNDECIDED, $flags) !== []) {
                 $result['undecided']++;

@@ -182,7 +182,9 @@ final readonly class Bootstrap
         $closureCheck->useBilling($billingService);
 
         // Startseite „Übersicht“: bündelt die Listen der Fachdienste (keine eigene Statuslogik).
-        $dashboard=new DashboardService($this->pdo,$modules,$offerService,$orderService,$measurementService,$customerProjectService,$purchaseOrderService,$materialRequestService,$workReportService,$dailyReportService,$timeTracking,$timeApprovals);
+        // Phase 5.8.2: kaufmännische Kennzahlen aus derselben Abrechnungsübersicht wie /billings.
+        $billingOverview=new BillingOverviewService($this->pdo, $billingService, new \App\Infrastructure\Persistence\BillingRepository($this->pdo), $closureCheck, $modules);
+        $dashboard=new DashboardService($this->pdo,$modules,$offerService,$orderService,$measurementService,$customerProjectService,$purchaseOrderService,$materialRequestService,$workReportService,$dailyReportService,$timeTracking,$timeApprovals,$billingService,$billingOverview);
 
         return new Application(
             new Router(),
@@ -228,7 +230,7 @@ final readonly class Bootstrap
                 // Phase 5.7.3: optionale eigene Rechnungserstellung (Modul „invoicing“).
                 new InvoiceService($this->pdo, $billingService, new \App\Infrastructure\Persistence\BillingRepository($this->pdo), $numberRanges, $documentSettingsRepository, $documentArchive, $modules),
                 // Phase 5.8.1: globale Abrechnungsübersicht je Auftrag (zentrale Kennzahlen und Abschlussprüfung).
-                new BillingOverviewService($this->pdo, $billingService, new \App\Infrastructure\Persistence\BillingRepository($this->pdo), $closureCheck, $modules)),
+                $billingOverview),
         );
     }
 }
