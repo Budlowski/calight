@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application;
 
 use App\Domain\Offer\OfferValidationException;
+use App\Domain\MasterData\MasterDataConflictException;
 use App\Domain\MasterData\MasterDataValidationException;
 use App\Domain\Customer\CustomerProjectValidationException;
 use App\Domain\Contact\ContactConflictException;
@@ -137,6 +138,8 @@ final readonly class Application
             return Response::json(['error' => $exception->getMessage()], 409);
         } catch (NumberRangeConflictException $exception) {
             return Response::json(['error' => $exception->getMessage()], 409);
+        } catch (MasterDataConflictException $exception) {
+            return Response::json(['error' => $exception->getMessage(), 'conflict' => true], 409);
         } catch (OfferValidationException $exception) {
             return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => $exception->errors], 422);
         } catch (MasterDataValidationException $exception) {

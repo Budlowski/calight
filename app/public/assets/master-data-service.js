@@ -20,6 +20,8 @@
   let components = [];
   let pendingUpdates = [];
   let previewTimer = 0;
+  // Bearbeitungsstand beim Laden (FUNC-004): verhindert stilles Überschreiben fremder Änderungen.
+  let loadedUpdatedAt = null;
   let dirty = false;
   let saving = false;
 
@@ -275,6 +277,7 @@
         body: {
           shortText: f.shortText.value.trim(), articleNumber: f.articleNumber.value.trim() || null, autoArticleNumber: f.autoArticleNumber.checked,
           longText: f.longText.value, unit: f.unit.value.trim(), trailingTextId: f.trailingTextId.value || null, components: normalized(),
+          ...(id ? { expectedUpdatedAt: loadedUpdatedAt } : {}),
         },
       });
       const created = !id;
@@ -303,6 +306,7 @@
       .map((item) => `<option value="${esc(`${item.articleNumber || "Ohne Nr."} · ${item.name}`)}"></option>`).join("");
     const service = id ? data.services.find((entry) => entry.id === id) : null;
     if (id && !service) throw new Error("Die Stammposition wurde nicht gefunden.");
+    loadedUpdatedAt = service?.updatedAt ?? null;
     fill(service, data.trailingTexts);
   }
   load().then(() => form.elements.shortText.focus()).catch((exception) => notify(message, exception.message));

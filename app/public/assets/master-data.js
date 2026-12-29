@@ -247,6 +247,9 @@
     return form;
   };
   const value = (form, name) => form.elements[name].value.trim();
+  // Bearbeitungsstand beim Öffnen (FUNC-004): der Server lehnt das Speichern ab, wenn inzwischen jemand anderes
+  // gespeichert hat. Der Dialog bleibt mit den Eingaben offen und zeigt die Konfliktmeldung.
+  const expected = (item) => (item?.updatedAt ? { expectedUpdatedAt: item.updatedAt } : {});
   const editDialog = ({ title, form, isNew, save, initialFocus }) => Calight.createDialog({
     title, form, initialFocus, submitLabel: isNew ? "Anlegen" : "Speichern", discardMessage: "Ungespeicherte Änderungen verwerfen?", submit: save,
   });
@@ -265,6 +268,7 @@
         save: async () => {
           await mutate(item ? `/api/master-data/categories/${encodeURIComponent(item.id)}` : "/api/master-data/categories", {
             name: value(form, "name"), description: value(form, "description"), parentId: form.elements.parentId.value || null, sortOrder: Number(form.elements.sortOrder.value),
+            ...expected(item),
           }, item ? "Kategorie gespeichert." : "Kategorie angelegt.", item ? "PUT" : "POST");
         },
       });
@@ -278,7 +282,7 @@
         title: item ? "Schlepptext bearbeiten" : "Schlepptext anlegen", form, isNew: !item, initialFocus: '[name="code"]',
         save: async () => {
           await mutate(item ? `/api/master-data/trailing-texts/${encodeURIComponent(item.id)}` : "/api/master-data/trailing-texts",
-            { code: value(form, "code"), name: value(form, "name") }, item ? "Schlepptext gespeichert." : "Schlepptext angelegt.", item ? "PUT" : "POST");
+            { code: value(form, "code"), name: value(form, "name"), ...expected(item) }, item ? "Schlepptext gespeichert." : "Schlepptext angelegt.", item ? "PUT" : "POST");
         },
       });
     },
@@ -327,6 +331,7 @@
             categoryId: form.elements.categoryId.value || null, calculationType: form.elements.calculationType.value, unit: value(form, "unit"),
             costPrice: decimalValue(form.elements.costPrice.value), markupPercent: decimalValue(form.elements.markupPercent.value),
             supplierId: form.elements.supplierId.value || null, supplierArticleNumber: value(form, "supplierArticleNumber"),
+            ...expected(item),
           }, item ? "Stammartikel gespeichert." : "Stammartikel angelegt.", item ? "PUT" : "POST");
         },
       });

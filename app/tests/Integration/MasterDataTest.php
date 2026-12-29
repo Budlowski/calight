@@ -6,6 +6,7 @@ namespace App\Tests\Integration;
 
 use App\Application\MasterDataService;
 use App\Domain\Calculation\PriceCalculator;
+use App\Domain\MasterData\MasterDataConflictException;
 use App\Domain\MasterData\MasterDataValidationException;
 use App\Infrastructure\Database\ConnectionFactory;
 use App\Infrastructure\Database\Migrator;
@@ -219,6 +220,34 @@ final class MasterDataTest extends TestCase
     }
 
     /** @return array{MasterDataService,string,\PDO} */
+    public function testConcurrentEditsAreDetectedInsteadOfSilentlyOverwritten(): void
+    {
+        [$service, $temporary, $pdo] = $this->service();
+        try {
+            $input = ['name' => 'Kabel', 'calculationType' => 'material', 'unit' => 'm', 'costPrice' => '1.0000', 'markupPercent' => '10.00'];
+            $item = $service->createCostItem($input);
+            $this->assertTrue(is_string($item['updatedAt']) && $item['updatedAt'] !== '', 'Bearbeitungsstand wird ausgeliefert.');
+            // Jemand anderes speichert zwischenzeitlich (Stand ändert sich).
+            $pdo->prepare("UPDATE cost_items SET cost_price = '2.0000', updated_at = '2001-01-01T00:00:00Z' WHERE id = :id")->execute(['id' => $item['id']]);
+            $this->assertThrows(MasterDataConflictException::class, fn () => $service->updateCostItem($item['id'], ['costPrice' => '3.0000', 'expectedUpdatedAt' => $item['updatedAt']] + $input));
+            $this->assertSame('2.0000', (string) $pdo->query("SELECT cost_price FROM cost_items WHERE id = " . $pdo->quote($item['id']))->fetchColumn(), 'Kein stilles Überschreiben.');
+            $saved = $service->updateCostItem($item['id'], ['costPrice' => '3.0000', 'expectedUpdatedAt' => '2001-01-01T00:00:00Z'] + $input);
+            $this->assertSame('3.0000', $saved['costPrice'], 'Mit aktuellem Stand wird gespeichert.');
+            $this->assertSame('3.0000', $service->updateCostItem($item['id'], $input + ['costPrice' => '3.0000'])['costPrice'], 'Ohne Standangabe (Import) wie bisher.');
+
+            $category = $service->createCategory(['name' => 'Elektro', 'parentId' => null]);
+            $pdo->exec("UPDATE master_categories SET updated_at = '2001-01-01T00:00:00Z'");
+            $this->assertThrows(MasterDataConflictException::class, fn () => $service->updateCategory($category['id'], ['name' => 'Neu', 'parentId' => null, 'expectedUpdatedAt' => $category['updatedAt']]));
+            $text = $service->createTrailingText(['code' => 'K', 'name' => 'Kontrolle']);
+            $this->assertTrue(!array_key_exists('updatedAt', $service->createService(['shortText' => 'P', 'unit' => 'Stk.', 'trailingTextId' => $text['id'], 'components' => []])['trailingText']), 'Snapshot in Positionen ohne Bearbeitungsstand.');
+            $pdo->exec("UPDATE trailing_texts SET updated_at = '2001-01-01T00:00:00Z'");
+            $this->assertThrows(MasterDataConflictException::class, fn () => $service->updateTrailingText($text['id'], ['code' => 'K', 'name' => 'Neu', 'expectedUpdatedAt' => $text['updatedAt']]));
+        } finally {
+            $pdo = null;
+            $this->removeTree($temporary);
+        }
+    }
+
     private function service(): array
     {
         $root = dirname(__DIR__, 2);

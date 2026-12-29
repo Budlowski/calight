@@ -6,6 +6,7 @@ namespace App\Application;
 
 use App\Domain\Calculation\Decimal;
 use App\Domain\Calculation\PriceCalculator;
+use App\Domain\MasterData\MasterDataConflictException;
 use App\Domain\MasterData\MasterDataValidationException;
 use App\Infrastructure\Persistence\MasterDataRepository;
 use App\Infrastructure\Persistence\NumberRangeRepository;
@@ -38,7 +39,7 @@ final class MasterDataService
         $categories = array_map($this->mapCategory(...), $this->repository->categories($includeArchived));
         $suppliers = array_map($this->mapSupplier(...), $this->repository->suppliers($includeArchived));
         $costItems = array_map($this->mapCostItem(...), $this->repository->costItems($includeArchived));
-        $trailingTexts = array_map($this->mapTrailingText(...), $this->repository->trailingTexts());
+        $trailingTexts = array_map($this->mapEditableTrailingText(...), $this->repository->trailingTexts());
         $services = [];
         foreach ($this->repository->serviceTemplates($includeArchived) as $service) {
             $services[] = $this->mapService($service, $this->repository->serviceComponents((string) $service['id']));
@@ -173,18 +174,20 @@ final class MasterDataService
         $data['id'] = Uuid::v4();
         $data['created_at'] = $data['updated_at'] = Clock::now();
         $this->write(fn () => $this->repository->createTrailingText($data));
-        return $this->mapTrailingText($this->repository->trailingText($data['id']));
+        return $this->mapEditableTrailingText($this->repository->trailingText($data['id']));
     }
 
     /** @param array<string,mixed> $input @return array<string,mixed> */
     public function updateTrailingText(string $id, array $input): array
     {
-        if ($this->repository->trailingText($id) === null) {
+        $current = $this->repository->trailingText($id);
+        if ($current === null) {
             throw new MasterDataValidationException(['Schlepptext wurde nicht gefunden.']);
         }
+        self::assertUnchanged($current, $input, 'Der Schlepptext');
         $data = $this->trailingTextData($input) + ['id' => $id, 'updated_at' => Clock::now()];
         $this->write(fn () => $this->repository->updateTrailingText($data));
-        return $this->mapTrailingText($this->repository->trailingText($id));
+        return $this->mapEditableTrailingText($this->repository->trailingText($id));
     }
 
     /** @return array{deleted: true, id: string} */
@@ -300,7 +303,7 @@ final class MasterDataService
     /** @param array<string,mixed> $input */
     public function updateCategory(string $id, array $input): array
     {
-        $this->requireCategory($id);
+        self::assertUnchanged($this->requireCategory($id), $input, 'Die Kategorie');
         $data = $this->categoryData($input);
         if ($this->repository->categoryWouldCycle($id, $data['parent_id'])) {
             throw new MasterDataValidationException(['Eine Kategorie kann nicht in sich selbst oder eine Unterkategorie verschoben werden.']);
@@ -341,7 +344,7 @@ final class MasterDataService
     /** @param array<string,mixed> $input */
     public function updateCostItem(string $id, array $input): array
     {
-        $this->requireCostItem($id);
+        self::assertUnchanged($this->requireCostItem($id), $input, 'Der Stammartikel');
         $data = $this->costItemData($input);
         $data['id'] = $id;
         $data['updated_at'] = Clock::now();
@@ -414,7 +417,7 @@ final class MasterDataService
     /** @param array<string,mixed> $input */
     public function updateService(string $id, array $input): array
     {
-        $this->requireService($id);
+        self::assertUnchanged($this->requireService($id), $input, 'Die Stammposition');
         [$service, $components] = $this->serviceData($input);
         $service['id'] = $id;
         $service['updated_at'] = Clock::now();
@@ -623,6 +626,7 @@ final class MasterDataService
         return [
             'id' => $row['id'], 'parentId' => $row['parent_id'], 'name' => $row['name'],
             'description' => $row['description'], 'sortOrder' => (int) $row['sort_order'], 'active' => (bool) $row['active'],
+            'updatedAt' => $row['updated_at'] ?? null,
         ];
     }
 
@@ -652,7 +656,7 @@ final class MasterDataService
             'unit' => $row['unit'], 'costPrice' => $row['cost_price'], 'markupPercent' => $row['markup_percent'],
             'salesPrice' => $calculation['calculatedUnitPrice'], 'supplierId' => $row['supplier_id'],
             'supplierName' => $row['supplier_name'] ?? null, 'supplierArticleNumber' => $row['supplier_article_number'],
-            'active' => (bool) $row['active'], 'copiedFromId' => $row['copied_from_id'],
+            'active' => (bool) $row['active'], 'copiedFromId' => $row['copied_from_id'], 'updatedAt' => $row['updated_at'] ?? null,
         ];
     }
 
@@ -687,7 +691,7 @@ final class MasterDataService
         return [
             'id' => $row['id'], 'articleNumber' => $row['article_number'], 'shortText' => $row['short_text'], 'longText' => $row['long_text'],
             'unit' => $row['unit'], 'active' => (bool) $row['active'], 'copiedFromId' => $row['copied_from_id'],
-            'trailingTextId' => $row['trailing_text_id'],
+            'trailingTextId' => $row['trailing_text_id'], 'updatedAt' => $row['updated_at'] ?? null,
             'trailingText' => $trailing !== null ? $this->mapTrailingText($trailing) : null,
             'components' => $mappedComponents, 'calculation' => $calculation,
         ];
@@ -706,6 +710,17 @@ final class MasterDataService
     private function mapTrailingText(array $row): array
     {
         return ['id' => $row['id'], 'code' => $row['code'], 'name' => $row['name']];
+    }
+
+    /**
+     * Schlepptext für die Stammdatenpflege mit Bearbeitungsstand (FUNC-004). Der Snapshot in Angebotspositionen
+     * bleibt bei id, code und name (OfferValidator lässt keine weiteren Felder zu).
+     *
+     * @param array<string,mixed> $row @return array<string,mixed>
+     */
+    private function mapEditableTrailingText(array $row): array
+    {
+        return $this->mapTrailingText($row) + ['updatedAt' => $row['updated_at'] ?? null];
     }
 
     private function validatedTrailingTextId(mixed $value): ?string
@@ -809,6 +824,22 @@ final class MasterDataService
         } catch (Throwable $exception) {
             $this->repository->rollBack();
             $this->translateWriteException($exception);
+        }
+    }
+
+    /**
+     * Optimistisches Sperren (FUNC-004): Der Client sendet den beim Öffnen gelesenen Stand
+     * (`expectedUpdatedAt`). Weicht er ab, hat jemand anderes inzwischen gespeichert – kein stilles
+     * Überschreiben. Ohne Angabe (Import, ältere Clients) bleibt das bisherige Verhalten.
+     *
+     * @param array<string,mixed> $row @param array<string,mixed> $input
+     */
+    private static function assertUnchanged(array $row, array $input, string $subject): void
+    {
+        $expected = $input['expectedUpdatedAt'] ?? null;
+        if ($expected === null || $expected === '') return;
+        if ((string) $expected !== (string) ($row['updated_at'] ?? '')) {
+            throw new MasterDataConflictException($subject . ' wurde zwischenzeitlich von jemand anderem geändert. Ihre Eingaben sind noch im Formular – bitte notieren oder kopieren Sie sie, laden Sie die Seite neu und übernehmen Sie die Änderungen erneut.');
         }
     }
 
