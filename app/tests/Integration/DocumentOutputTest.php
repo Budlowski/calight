@@ -250,6 +250,44 @@ final class DocumentOutputTest extends TestCase
         return $service->detail($draft['id'], $actor);
     }
 
+    /**
+     * PDF-001 (Phase 5.9.4): Einreichen und Bestätigen archivieren den jeweiligen Stand sofort, mit dem dann gültigen
+     * Briefkopf. Spätere Änderungen der Unternehmensdaten ändern die Originale nicht.
+     */
+    public function testSubmissionAndConfirmationArchiveOriginalsImmediately(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['technician' => $technician, 'office' => $office, 'customer' => $customer, 'pdo' => $pdo] = $env;
+            $settings = new DocumentSettingsRepository($pdo);
+            $settings->save(['companyName' => 'Alte Firma'] + $settings->get());
+            $store = new AttachmentStore($env['documents']);
+            $archive = new DocumentArchive(new GeneratedDocumentRepository($pdo), $store);
+            $finalization = new \App\Application\FinalizationArchive($archive);
+            $numbers = new NumberRangeRepository($pdo);
+            $service = new WorkReportService($pdo, new WorkReportRepository($pdo), new OrderRepository($pdo), $numbers, new PriceCalculator(), $store, $env['orders'], $finalization);
+            $pdfService = new WorkReportPdfService($service, $settings, $archive, true);
+            $finalization->register('work_report', $pdfService->originals(...));
+            $count = static fn (): int => (int) $pdo->query("SELECT COUNT(*) FROM generated_documents WHERE document_type = 'work_report'")->fetchColumn();
+
+            $draft = $service->create(['customerId' => $customer, 'workDate' => '2026-11-19'], $technician);
+            $draft = $this->saveProof($service, $draft, ['description' => 'Fertigmontage Schalter', 'labor' => [['employeeId' => $env['anna'], 'hours' => '2']]], $technician);
+            $this->assertSame(0, $count(), 'Entwürfe haben kein Original.');
+            $submitted = $service->submit($draft['id'], ['version' => $draft['version'], 'createOrder' => true], $technician);
+            $this->assertSame(1, $count(), 'Original entsteht beim Einreichen, vor dem ersten Abruf.');
+
+            $confirmed = $service->confirm($submitted['id'], ['version' => $submitted['version'], 'confirmedByName' => 'Frau Mack', 'method' => 'later'], $office);
+            $this->assertSame(2, $count(), 'Bestätigter Stand wird beim Bestätigen archiviert.');
+            $this->assertSame('confirmed', $confirmed['confirmationStatus']);
+
+            $settings->save(['companyName' => 'Neue Firma'] + $settings->get());
+            $document = $pdfService->pdf($submitted['id'], $office);
+            $this->assertSame('Rapport_' . preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) $submitted['reportNumber']) . '_bestaetigt.pdf', $document['fileName']);
+            $this->assertTrue(str_contains($document['pdf'], 'Alte Firma') && !str_contains($document['pdf'], 'Neue Firma'), 'Original mit dem Briefkopf beim Bestätigen.');
+            $this->assertTrue(!str_contains($document['pdf'], \App\Application\FinalizationArchive::LATE_MARK), 'Kein nacherzeugtes Dokument.');
+            $this->assertSame(2, $count(), 'Der Abruf legt kein weiteres Original an.');
+        });
+    }
+
     public function testWorkReportPdfShowsSubmissionDateAndDatedLaborRows(): void
     {
         $this->withEnvironment(function (array $env): void {

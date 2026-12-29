@@ -207,6 +207,56 @@ final class ServiceStatementTest extends TestCase
     }
 
     /** Nachträgliche Leistungszuordnung zu einer nacherfassten Rechnung: Betrag sichtbar, Summen stimmig. */
+    /**
+     * PDF-001 (Phase 5.9.4): Das Vorbereiten archiviert die Leistungsaufstellung sofort mit dem dann gültigen
+     * Briefkopf; der erste Abruf liefert dieses Original, spätere Änderungen der Unternehmensdaten wirken nicht.
+     */
+    public function testPreparingArchivesStatementOriginalBeforeFirstFetch(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $this->fullPractice($env);
+            $documents = sys_get_temp_dir() . '/calight-statement-' . bin2hex(random_bytes(6));
+            mkdir($documents, 0770, true);
+            try {
+                $pdo = $env['pdo'];
+                $store = new AttachmentStore($documents);
+                $archive = new DocumentArchive(new GeneratedDocumentRepository($pdo), $store);
+                $finalization = new \App\Application\FinalizationArchive($archive);
+                $billing = new \App\Application\BillingService($pdo, new \App\Infrastructure\Persistence\BillingRepository($pdo),
+                    new \App\Infrastructure\Persistence\NumberRangeRepository($pdo), $store, $env['modules'], $env['positions'], $finalization);
+                $settings = new DocumentSettingsRepository($pdo);
+                $settings->save(['companyName' => 'Alte Firma'] + $settings->get());
+                $pdfService = new ServiceStatementPdfService($billing, $settings, $archive, true);
+                $finalization->register('billing', $pdfService->originals(...));
+
+                $view = $billing->positionSelection($env['orderId'], null, $env['office']);
+                $draft = $billing->fromPositions(['orderId' => $env['orderId'], 'kind' => 'partial', 'items' => $this->items($view, $this->rootOf($view, '2026-12-17'))], $env['office']);
+                $count = static fn (): int => (int) $pdo->query("SELECT COUNT(*) FROM generated_documents WHERE document_type = 'billing' AND entity_id = " . $pdo->quote($draft['id']))->fetchColumn();
+                $this->assertSame(0, $count(), 'Entwürfe haben kein Original.');
+                $billing->prepare($draft['id'], ['version' => $draft['version'], 'confirm' => true], $env['office']);
+                $this->assertSame(1, $count(), 'Leistungsaufstellung entsteht beim Vorbereiten, vor dem ersten Abruf.');
+
+                $settings->save(['companyName' => 'Neue Firma'] + $settings->get());
+                $pdf = $pdfService->pdf($draft['id'], $env['office'])['pdf'];
+                $this->assertTrue(str_contains($pdf, 'Alte Firma') && !str_contains($pdf, 'Neue Firma'), 'Original mit dem Briefkopf beim Vorbereiten.');
+                $this->assertTrue(!str_contains($pdf, \App\Application\FinalizationArchive::LATE_MARK), 'Kein nacherzeugtes Dokument.');
+                $this->assertSame(1, $count(), 'Der Abruf legt kein weiteres Original an.');
+            } finally {
+                $remove = static function (string $path) use (&$remove): void {
+                    if (is_dir($path)) {
+                        foreach (array_diff(scandir($path) ?: [], ['.', '..']) as $item) {
+                            $remove($path . '/' . $item);
+                        }
+                        rmdir($path);
+                    } elseif (is_file($path)) {
+                        unlink($path);
+                    }
+                };
+                $remove($documents);
+            }
+        });
+    }
+
     public function testLaterAllocationIsVisibleInTotalStatement(): void
     {
         $this->withPractice(function (array $env): void {

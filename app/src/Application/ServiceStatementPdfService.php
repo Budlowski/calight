@@ -26,7 +26,8 @@ final readonly class ServiceStatementPdfService
     /** Gestaltungsstand der archivierten Ausgabe (neuer Stand = neue Datei, ältere bleiben erhalten). */
     private const LAYOUT = 'v1';
 
-    public function __construct(private BillingService $billing, private DocumentSettingsRepository $settings, private DocumentArchive $archive)
+    public function __construct(private BillingService $billing, private DocumentSettingsRepository $settings, private DocumentArchive $archive,
+        private bool $markLateOriginals = false)
     {
     }
 
@@ -55,14 +56,49 @@ final readonly class ServiceStatementPdfService
         }
         // Ein Stand je Abrechnung und Variante: vorbereitete Zeilen sind unveränderlich, der Prüfwert enthält
         // bewusst keine Vorlage und keinen Status (Erfassen der Rechnung erzeugt keine neue Datei).
-        $state = hash('sha256', 'statement|' . self::LAYOUT . '|' . $id . '|' . $billing['number'] . '|' . $billing['preparedAt'] . '|' . ($variant ?? ''));
+        $state = self::state($id, $billing, $variant);
         if ($marker !== null) {
             $existing = $this->archive->find('billing', $id, $state);
             return $existing !== null ? ['pdf' => $existing['pdf'], 'fileName' => $existing['fileName']]
                 : ['pdf' => $this->render(ServiceStatement::build($source, $variant), $marker), 'fileName' => $fileName];
         }
-        $document = $this->archive->fetchOrCreate('billing', $id, $state, $fileName, fn (): string => $this->render(ServiceStatement::build($source, $variant)), (string) $actor['id']);
+        $document = $this->archive->fetchOrCreate('billing', $id, $state, $fileName, fn (): string => $this->render(ServiceStatement::build($source, $variant), $this->markLateOriginals ? FinalizationArchive::LATE_MARK : null), (string) $actor['id']);
         return ['pdf' => $document['pdf'], 'fileName' => $document['fileName']];
+    }
+
+    /**
+     * Originale einer vorbereiteten Abrechnung für die Archivierung beim Vorbereiten (PDF-001): die
+     * Leistungsaufstellung, bei Schlussrechnungen beide Varianten – gleicher Stand und Dateiname wie beim Abruf.
+     * Belegarten ohne Leistungsaufstellung (nacherfasst, ohne Auftrag) haben kein Original.
+     *
+     * @param array<string,mixed> $actor
+     * @return list<array{state:string,fileName:string,render:callable():string}>
+     */
+    public function originals(string $id, array $actor): array
+    {
+        try {
+            $source = $this->billing->statementSource($id, $actor);
+        } catch (\App\Domain\Order\OrderValidationException) {
+            // Keine Leistungsaufstellung für diese Belegart (statementBlocker).
+            return [];
+        }
+        $billing = $source['billing'];
+        if ($billing['status'] !== 'prepared') {
+            return [];
+        }
+        $variants = ServiceStatement::variant((string) $billing['kind'], null) === null ? [null] : array_keys(ServiceStatement::VARIANT_LABELS);
+        return array_map(fn (?string $variant): array => ['state' => self::state($id, $billing, $variant), 'fileName' => $this->fileName($source, $variant),
+            'render' => fn (): string => $this->render(ServiceStatement::build($source, $variant))], $variants);
+    }
+
+    /**
+     * Ein Stand je Abrechnung und Variante (ohne Vorlage und Status).
+     *
+     * @param array<string,mixed> $billing
+     */
+    private static function state(string $id, array $billing, ?string $variant): string
+    {
+        return hash('sha256', 'statement|' . self::LAYOUT . '|' . $id . '|' . $billing['number'] . '|' . $billing['preparedAt'] . '|' . ($variant ?? ''));
     }
 
     /**

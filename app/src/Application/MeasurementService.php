@@ -46,6 +46,7 @@ final readonly class MeasurementService
         private NumberRangeRepository $numbers,
         private OrderBasisPositions $basis = new OrderBasisPositions(),
         private ?QuantityDecisionRepository $decisions = null,
+        private ?FinalizationArchive $finalization = null,
     ) {
     }
 
@@ -635,11 +636,15 @@ final readonly class MeasurementService
             foreach ($resumptions as $resumption) {
                 $this->recordResumption($resumption, $id, $number, $actor, $now);
             }
+            // PDF-001: Aufmaßnachweis und bewertetes Aufmaß mit dem jetzt gültigen Stand archivieren (gleiche Transaktion).
+            $this->finalization?->archive('measurement', $id, $actor);
             $this->pdo->commit();
+            $this->finalization?->settle(true);
         } catch (Throwable $exception) {
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
             }
+            $this->finalization?->settle(false);
             throw $exception;
         }
         return ['completed' => true, 'measurement' => $this->detail($id, $actor)];

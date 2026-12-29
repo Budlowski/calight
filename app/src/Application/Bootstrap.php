@@ -135,9 +135,13 @@ final readonly class Bootstrap
         $settingsService=new DocumentSettingsService($documentSettingsRepository);
         $offerPdfService=new OfferPdfService($this->pdo,$documentSettingsRepository,new OfferValidator(),$offerCalculator);
         $offerService=new OfferService($this->pdo,$projects,$offers,$store,$offerCalculator,$numberRanges,$offerPdfService);
+        $documentStore=new AttachmentStore($this->config->documentsPath);
+        $documentArchive=new DocumentArchive(new GeneratedDocumentRepository($this->pdo),$documentStore);
+        // PDF-001 (Phase 5.9.4): Originale beim Festschreiben archivieren; die Dokumentdienste melden sich unten an.
+        $finalization=new FinalizationArchive($documentArchive);
         $measurementRepository=new MeasurementRepository($this->pdo);
         $quantityDecisions=new \App\Infrastructure\Persistence\QuantityDecisionRepository($this->pdo);
-        $measurementService=new MeasurementService($this->pdo,$measurementRepository,new OrderRepository($this->pdo),$numberRanges,new \App\Domain\Order\OrderBasisPositions(),$quantityDecisions);
+        $measurementService=new MeasurementService($this->pdo,$measurementRepository,new OrderRepository($this->pdo),$numberRanges,new \App\Domain\Order\OrderBasisPositions(),$quantityDecisions,$finalization);
         $closureCheck=new OrderClosureCheck($this->pdo,$measurementService);
         $orderService=new OrderService($this->pdo,new OrderRepository($this->pdo),$offers,$offerService,$numberRanges,$measurementService,$closureCheck);
         // Kontaktverwaltung (Phase 4.2): Buchrechte, Rollen, Beziehungen, Fotos und Kontaktbücher.
@@ -164,10 +168,8 @@ final readonly class Bootstrap
         $userRepository=new UserRepository($this->pdo);
         $employeeRepository=new EmployeeRepository($this->pdo);
         $dailyReportRepository=new DailyReportRepository($this->pdo);
-        $documentStore=new AttachmentStore($this->config->documentsPath);
-        $documentArchive=new DocumentArchive(new GeneratedDocumentRepository($this->pdo),$documentStore);
         $dailyReportService=new DailyReportService($this->pdo,$dailyReportRepository,$employeeRepository,new OrderRepository($this->pdo),$documentStore,new DocumentSettingsRepository($this->pdo));
-        $workReportService=new WorkReportService($this->pdo,new WorkReportRepository($this->pdo),new OrderRepository($this->pdo),$numberRanges,$priceCalculator,$documentStore,$orderService);
+        $workReportService=new WorkReportService($this->pdo,new WorkReportRepository($this->pdo),new OrderRepository($this->pdo),$numberRanges,$priceCalculator,$documentStore,$orderService,$finalization);
         $purchaseOrderService=new PurchaseOrderService($this->pdo,new PurchaseOrderRepository($this->pdo),$numberRanges,$documentStore,new PurchaseOrderPdfService($documentSettingsRepository));
         $materialRequestService=new MaterialRequestService(new MaterialRequestRepository($this->pdo),new OrderRepository($this->pdo),$dailyReportRepository,$modules);
         $documentService=new DocumentService($this->pdo,new AttachmentRepository($this->pdo),new DocumentRepository($this->pdo),$documentStore,new ArchiveIntegrityService($this->pdo,$this->config->documentsPath,$this->config->offersPath));
@@ -177,7 +179,13 @@ final readonly class Bootstrap
         $mobileWorkspace=new MobileWorkspace($modules,$orderService,$measurementService,$dailyReportService,$workReportService,$materialRequestService,$documentService,$timeTracking,$timeApprovals);
 
         $positionBilling=new PositionBillingService($measurementService,new \App\Infrastructure\Persistence\PositionBillingRepository($this->pdo));
-        $billingService=new BillingService($this->pdo,new \App\Infrastructure\Persistence\BillingRepository($this->pdo),$numberRanges,$documentStore,$modules,$positionBilling);
+        $billingService=new BillingService($this->pdo,new \App\Infrastructure\Persistence\BillingRepository($this->pdo),$numberRanges,$documentStore,$modules,$positionBilling,$finalization);
+        $measurementPdf=new MeasurementPdfService($measurementService,$measurementRepository,$documentSettingsRepository,$documentArchive,true);
+        $workReportPdf=new WorkReportPdfService($workReportService,$documentSettingsRepository,$documentArchive,true);
+        $serviceStatementPdf=new ServiceStatementPdfService($billingService,$documentSettingsRepository,$documentArchive,true);
+        $finalization->register('measurement',$measurementPdf->originals(...));
+        $finalization->register('work_report',$workReportPdf->originals(...));
+        $finalization->register('billing',$serviceStatementPdf->originals(...));
         // Abschlussprüfung des Auftrags kennt die Abrechnung (Phase 5.5.5); die Abrechnung hängt nicht vom Auftragsdienst ab.
         $closureCheck->useBilling($billingService);
 
@@ -206,8 +214,8 @@ final readonly class Bootstrap
             new EmployeeController($view,new EmployeeService($employeeRepository,$userRepository,$this->pdo,$userAccess)),
             new DailyReportController($view,$dailyReportService,$materialRequestService,new DailyReportPdfService($dailyReportService,$documentSettingsRepository)),
             new MaterialRequestController($view,$materialRequestService),
-            new MeasurementController($view,$measurementService,new MeasurementPdfService($measurementService,$measurementRepository,$documentSettingsRepository,$documentArchive),$positionBilling),
-            new WorkReportController($view,$workReportService,new WorkReportPdfService($workReportService,$documentSettingsRepository,$documentArchive),$documentSettingsRepository),
+            new MeasurementController($view,$measurementService,$measurementPdf,$positionBilling),
+            new WorkReportController($view,$workReportService,$workReportPdf,$documentSettingsRepository),
             new PurchaseOrderController($view,$purchaseOrderService),
             new DocumentController($view,$documentService),
             new TimeTrackingController($view,$timeTracking,$timeApprovals),
@@ -226,7 +234,7 @@ final readonly class Bootstrap
                 $this->cardDavConnections($root, $modules), $cardDavSync, $cardDavBooks),
             $dashboard,
             new \App\Http\BillingController($view, $billingService, new QuantityDecisionService($this->pdo, $quantityDecisions, $measurementService, $billingService, $modules, $positionBilling),
-                new ServiceStatementPdfService($billingService, $documentSettingsRepository, $documentArchive),
+                $serviceStatementPdf,
                 // Phase 5.7.3: optionale eigene Rechnungserstellung (Modul „invoicing“).
                 new InvoiceService($this->pdo, $billingService, new \App\Infrastructure\Persistence\BillingRepository($this->pdo), $numberRanges, $documentSettingsRepository, $documentArchive, $modules),
                 // Phase 5.8.1: globale Abrechnungsübersicht je Auftrag (zentrale Kennzahlen und Abschlussprüfung).

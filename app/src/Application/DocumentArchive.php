@@ -20,7 +20,7 @@ use Throwable;
  */
 final readonly class DocumentArchive
 {
-    private const FOLDERS = ['work_report' => 'work-reports', 'measurement' => 'measurements', 'billing' => 'billing-statements'];
+    public const FOLDERS = ['work_report' => 'work-reports', 'measurement' => 'measurements', 'billing' => 'billing-statements'];
 
     public function __construct(private GeneratedDocumentRepository $documents, private AttachmentStore $store)
     {
@@ -59,6 +59,12 @@ final readonly class DocumentArchive
             throw $exception;
         }
         return ['pdf' => $pdf, 'fileName' => $fileName, 'archivedAt' => $now];
+    }
+
+    /** Ist dieser Stand bereits archiviert (ohne die Datei zu lesen)? */
+    public function exists(string $type, string $entityId, string $sourceHash): bool
+    {
+        return $this->documents->find($type, $entityId, $sourceHash) !== null;
     }
 
     /**

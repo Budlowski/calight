@@ -66,6 +66,7 @@ final readonly class WorkReportService
         private PriceCalculator $prices = new PriceCalculator(),
         private ?AttachmentStore $store = null,
         private ?OrderService $orderService = null,
+        private ?FinalizationArchive $finalization = null,
     ) {
         $this->billingUsage = new WorkReportBillingRepository($pdo);
     }
@@ -407,11 +408,15 @@ final readonly class WorkReportService
             if ($createdOrder === null) {
                 OrderWorkRules::startExecution($this->pdo, (string) $report['order_id'], (string) $actor['id'], 'Automatisch: Rapport ' . $number . ' eingereicht');
             }
+            // PDF-001: eingereichten Leistungsnachweis mit dem jetzt gültigen Stand archivieren (gleiche Transaktion).
+            $this->finalization?->archive('work_report', $id, $actor);
             $this->pdo->commit();
+            $this->finalization?->settle(true);
         } catch (Throwable $exception) {
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
             }
+            $this->finalization?->settle(false);
             throw $exception;
         }
         $result = $this->detail($id, $actor);
@@ -624,9 +629,12 @@ final readonly class WorkReportService
             throw new OrderValidationException($errors);
         }
         // Ohne Nachweisdatei ausdrücklich als „manuell dokumentiert“ gekennzeichnet.
-        if (!$this->reports->confirm($id, $this->version($input), 'manual', $method, $name, (string) $actor['id'], Clock::now())) {
-            throw new OrderValidationException(['Der Rapport wurde zwischenzeitlich geändert. Bitte neu laden.']);
-        }
+        $version = $this->version($input);
+        $this->confirmed($id, $actor, function () use ($id, $version, $method, $name, $actor): void {
+            if (!$this->reports->confirm($id, $version, 'manual', $method, $name, (string) $actor['id'], Clock::now())) {
+                throw new OrderValidationException(['Der Rapport wurde zwischenzeitlich geändert. Bitte neu laden.']);
+            }
+        });
         return $this->detail($id, $actor);
     }
 
@@ -807,9 +815,11 @@ final readonly class WorkReportService
     private function confirmWithEvidence(string $id, int $version, string $kind, string $method, string $name, array $actor, array $evidence, ?string $expectedHash): array
     {
         try {
-            if (!$this->reports->confirm($id, $version, $kind, $method, $name, (string) $actor['id'], Clock::now(), $evidence, $expectedHash)) {
-                throw new OrderValidationException(['Der Rapport wurde zwischenzeitlich geändert oder bereits bestätigt. Bitte neu laden.']);
-            }
+            $this->confirmed($id, $actor, function () use ($id, $version, $kind, $method, $name, $actor, $evidence, $expectedHash): void {
+                if (!$this->reports->confirm($id, $version, $kind, $method, $name, (string) $actor['id'], Clock::now(), $evidence, $expectedHash)) {
+                    throw new OrderValidationException(['Der Rapport wurde zwischenzeitlich geändert oder bereits bestätigt. Bitte neu laden.']);
+                }
+            });
         } catch (Throwable $exception) {
             // Ohne gültige Bestätigung keine verwaiste Nachweisdatei.
             try {
@@ -819,6 +829,34 @@ final readonly class WorkReportService
             throw $exception;
         }
         return $this->detail($id, $actor);
+    }
+
+    /**
+     * Bestätigung festschreiben und – mit angemeldeter Archivierung – das bestätigte Original in derselben
+     * Transaktion ablegen (PDF-001). Ohne Archivierung wie bisher eine einzelne Anweisung.
+     *
+     * @param array<string,mixed> $actor
+     * @param callable():void $confirm
+     */
+    private function confirmed(string $id, array $actor, callable $confirm): void
+    {
+        if ($this->finalization === null) {
+            $confirm();
+            return;
+        }
+        $this->pdo->exec('BEGIN IMMEDIATE');
+        try {
+            $confirm();
+            $this->finalization->archive('work_report', $id, $actor);
+            $this->pdo->commit();
+            $this->finalization->settle(true);
+        } catch (Throwable $exception) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            $this->finalization->settle(false);
+            throw $exception;
+        }
     }
 
     /** @param array<string,mixed> $actor */

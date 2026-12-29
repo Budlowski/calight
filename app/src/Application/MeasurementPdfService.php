@@ -36,6 +36,7 @@ final readonly class MeasurementPdfService
         private MeasurementRepository $repository,
         private DocumentSettingsRepository $settings,
         private DocumentArchive $archive,
+        private bool $markLateOriginals = false,
     ) {
     }
 
@@ -59,8 +60,8 @@ final readonly class MeasurementPdfService
         }
         // Abgeschlossene Aufmaße sind unveränderlich: ein Stand je Aufmaß. Der Prüfwert enthält bewusst
         // keine Vorlage – ein späterer Wechsel der Standardvorlage liefert weiterhin das Original.
-        $state = hash('sha256', self::LAYOUT . '|' . $measurement['id'] . '|' . $measurement['measurementNumber'] . '|' . $measurement['completedAt'] . '|' . $measurement['netTotal']);
-        $document = $this->archive->fetchOrCreate('measurement', $id, $state, $fileName, fn (): string => $this->render($measurement, null), (string) $actor['id']);
+        $state = self::pricedState($measurement);
+        $document = $this->archive->fetchOrCreate('measurement', $id, $state, $fileName, fn (): string => $this->render($measurement, $this->lateMark()), (string) $actor['id']);
         return ['pdf' => $document['pdf'], 'fileName' => $document['fileName']];
     }
 
@@ -81,9 +82,49 @@ final readonly class MeasurementPdfService
         if ($layout !== null) {
             return ['pdf' => $this->render($measurement, null, false, $layout), 'fileName' => PdfTemplates::variantFileName($fileName, $layout)];
         }
-        $state = hash('sha256', 'proof|' . self::LAYOUT . '|' . $measurement['id'] . '|' . $measurement['measurementNumber'] . '|' . $measurement['completedAt']);
-        $document = $this->archive->fetchOrCreate('measurement', $id, $state, $fileName, fn (): string => $this->render($measurement, null, false), (string) $actor['id']);
+        $state = self::proofState($measurement);
+        $document = $this->archive->fetchOrCreate('measurement', $id, $state, $fileName, fn (): string => $this->render($measurement, $this->lateMark(), false), (string) $actor['id']);
         return ['pdf' => $document['pdf'], 'fileName' => $document['fileName']];
+    }
+
+    /**
+     * Originale eines abgeschlossenen Aufmaßes für die Archivierung beim Abschluss (PDF-001): Aufmaßnachweis und,
+     * mit kaufmännischer Sicht, das bewertete Aufmaß – gleicher Stand und Dateiname wie beim Abruf.
+     *
+     * @param array<string,mixed> $actor
+     * @return list<array{state:string,fileName:string,render:callable():string}>
+     */
+    public function originals(string $id, array $actor): array
+    {
+        $measurement = $this->measurements->detail($id, $actor);
+        if ($measurement['status'] !== 'completed') {
+            return [];
+        }
+        $number = $this->safe((string) $measurement['measurementNumber']);
+        $documents = [['state' => self::proofState($measurement), 'fileName' => 'Aufmassnachweis_' . $number . '.pdf',
+            'render' => fn (): string => $this->render($measurement, null, false)]];
+        if (RolePermissions::allows((string) ($actor['role'] ?? ''), 'commercial.read')) {
+            $documents[] = ['state' => self::pricedState($measurement), 'fileName' => 'Aufmass_' . $number . '.pdf',
+                'render' => fn (): string => $this->render($measurement, null)];
+        }
+        return $documents;
+    }
+
+    private function lateMark(): ?string
+    {
+        return $this->markLateOriginals ? FinalizationArchive::LATE_MARK : null;
+    }
+
+    /** @param array<string,mixed> $measurement */
+    private static function pricedState(array $measurement): string
+    {
+        return hash('sha256', self::LAYOUT . '|' . $measurement['id'] . '|' . $measurement['measurementNumber'] . '|' . $measurement['completedAt'] . '|' . $measurement['netTotal']);
+    }
+
+    /** @param array<string,mixed> $measurement */
+    private static function proofState(array $measurement): string
+    {
+        return hash('sha256', 'proof|' . self::LAYOUT . '|' . $measurement['id'] . '|' . $measurement['measurementNumber'] . '|' . $measurement['completedAt']);
     }
 
     /**

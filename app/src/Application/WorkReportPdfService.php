@@ -30,6 +30,7 @@ final readonly class WorkReportPdfService
         private WorkReportService $reports,
         private DocumentSettingsRepository $settings,
         private DocumentArchive $archive,
+        private bool $markLateOriginals = false,
     ) {
     }
 
@@ -44,18 +45,46 @@ final readonly class WorkReportPdfService
             return ['pdf' => $this->render($report, null, 'ENTWURF', $layout), 'fileName' => 'Rapport_Entwurf.pdf'];
         }
         $signature = $report['confirmationKind'] === 'signature' ? $this->reports->confirmationEvidence($id, $actor)['contents'] : null;
-        // Ausgegebener Stand = eingereichter Nachweis + Bestätigungsstand.
-        $state = hash('sha256', json_encode([
-            $report['submittedSha256'], $report['confirmationStatus'], $report['confirmationKind'],
-            $report['confirmedByName'], $report['confirmedAt'], $signature !== null ? hash('sha256', $signature) : null,
-        ], JSON_THROW_ON_ERROR));
-        $fileName = 'Rapport_' . preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) $report['reportNumber']) . ($report['confirmationStatus'] === 'confirmed' ? '_bestaetigt' : '') . '.pdf';
+        $state = self::state($report, $signature);
+        $fileName = self::fileName($report);
         if ($layout !== null) {
             // Einmalige Ausgabe in abweichender Vorlage: nicht archiviert, das Original bleibt unverändert.
             return ['pdf' => $this->render($report, $signature, null, $layout), 'fileName' => PdfTemplates::variantFileName($fileName, $layout)];
         }
-        $document = $this->archive->fetchOrCreate('work_report', $id, $state, $fileName, fn (): string => $this->render($report, $signature, null), (string) $actor['id']);
+        $document = $this->archive->fetchOrCreate('work_report', $id, $state, $fileName, fn (): string => $this->render($report, $signature, $this->markLateOriginals ? FinalizationArchive::LATE_MARK : null), (string) $actor['id']);
         return ['pdf' => $document['pdf'], 'fileName' => $document['fileName']];
+    }
+
+    /**
+     * Original des eingereichten bzw. bestätigten Stands für die Archivierung beim Festschreiben (PDF-001):
+     * gleicher Stand und Dateiname wie beim Abruf. Entwürfe haben kein Original.
+     *
+     * @param array<string,mixed> $actor
+     * @return list<array{state:string,fileName:string,render:callable():string}>
+     */
+    public function originals(string $id, array $actor): array
+    {
+        $report = $this->reports->detail($id, $actor);
+        if ($report['status'] === 'draft') {
+            return [];
+        }
+        $signature = $report['confirmationKind'] === 'signature' ? $this->reports->confirmationEvidence($id, $actor)['contents'] : null;
+        return [['state' => self::state($report, $signature), 'fileName' => self::fileName($report), 'render' => fn (): string => $this->render($report, $signature, null)]];
+    }
+
+    /** Ausgegebener Stand = eingereichter Nachweis + Bestätigungsstand. @param array<string,mixed> $report */
+    private static function state(array $report, ?string $signature): string
+    {
+        return hash('sha256', json_encode([
+            $report['submittedSha256'], $report['confirmationStatus'], $report['confirmationKind'],
+            $report['confirmedByName'], $report['confirmedAt'], $signature !== null ? hash('sha256', $signature) : null,
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    /** @param array<string,mixed> $report */
+    private static function fileName(array $report): string
+    {
+        return 'Rapport_' . preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) $report['reportNumber']) . ($report['confirmationStatus'] === 'confirmed' ? '_bestaetigt' : '') . '.pdf';
     }
 
     /** @param array<string,mixed> $report */

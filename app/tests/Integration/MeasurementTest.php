@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration;
 
 use App\Application\DocumentArchive;
+use App\Application\FinalizationArchive;
 use App\Application\MeasurementPdfService;
 use App\Application\MeasurementService;
 use App\Application\OfferPdfService;
@@ -222,6 +223,60 @@ final class MeasurementTest extends TestCase
     }
 
     /**
+     * PDF-001 (Phase 5.9.4): Beim Abschluss entstehen Aufmaßnachweis und bewertetes Aufmaß mit dem dann gültigen
+     * Briefkopf – vor dem ersten Abruf. Spätere Änderungen der Unternehmensdaten wirken nicht auf das Original.
+     * Schlägt die Ablage fehl, bleibt das Aufmaß Entwurf. Altbestand ohne Original wird sichtbar als nacherzeugt gekennzeichnet.
+     */
+    public function testCompletionArchivesOriginalsBeforeFirstFetch(): void
+    {
+        $this->withOrder(function (array $env): void {
+            ['office' => $office, 'order' => $order, 'keys' => $keys, 'pdo' => $pdo, 'tmp' => $tmp] = $env;
+            $settings = new DocumentSettingsRepository($pdo);
+            $settings->save(['companyName' => 'Alte Firma'] + $settings->get());
+            $archive = new DocumentArchive(new GeneratedDocumentRepository($pdo), new AttachmentStore($tmp . '/documents'));
+            $finalization = new \App\Application\FinalizationArchive($archive);
+            $service = new MeasurementService($pdo, new MeasurementRepository($pdo), new OrderRepository($pdo), new NumberRangeRepository($pdo), finalization: $finalization);
+            $pdfService = new MeasurementPdfService($service, new MeasurementRepository($pdo), $settings, $archive, true);
+            $finalization->register('measurement', $pdfService->originals(...));
+
+            $draft = $this->measure($service, $service->create(['orderId' => $order['id']], $office), [$keys['meter'] => '30'], $office);
+            $done = $service->complete($draft['id'], ['version' => $draft['version']], $office)['measurement'];
+            $rows = $pdo->query("SELECT file_name, storage_path, sha256 FROM generated_documents WHERE document_type = 'measurement' AND entity_id = " . $pdo->quote($done['id']) . ' ORDER BY file_name')->fetchAll();
+            $this->assertSame(['Aufmass_' . $done['measurementNumber'] . '.pdf', 'Aufmassnachweis_' . $done['measurementNumber'] . '.pdf'], array_column($rows, 'file_name'),
+                'Beide Originale entstehen beim Abschluss, vor dem ersten Abruf.');
+
+            $settings->save(['companyName' => 'Neue Firma'] + $settings->get());
+            $priced = $pdfService->pdf($done['id'], $office)['pdf'];
+            $proof = $pdfService->proof($done['id'], $office)['pdf'];
+            $this->assertTrue(str_contains($priced, 'Alte Firma') && !str_contains($priced, 'Neue Firma'), 'Original mit dem Briefkopf zum Zeitpunkt des Abschlusses.');
+            $this->assertTrue(str_contains($proof, 'Alte Firma') && !str_contains($proof, FinalizationArchive::LATE_MARK), 'Nachweis ebenfalls festgeschrieben, nicht nacherzeugt.');
+            $this->assertSame(hash('sha256', $priced), (string) $rows[0]['sha256'], 'Abruf liefert die archivierte Datei.');
+            $this->assertSame(2, (int) $pdo->query("SELECT COUNT(*) FROM generated_documents WHERE document_type = 'measurement'")->fetchColumn(), 'Kein weiteres Original beim Abruf.');
+
+            // Ablage schlägt fehl (Dokumentverzeichnis ist eine Datei): kein Abschluss, keine Nummer, keine Archivzeile.
+            file_put_contents($tmp . '/blocked', 'x');
+            $brokenArchive = new DocumentArchive(new GeneratedDocumentRepository($pdo), new AttachmentStore($tmp . '/blocked'));
+            $brokenFinalization = new \App\Application\FinalizationArchive($brokenArchive);
+            $broken = new MeasurementService($pdo, new MeasurementRepository($pdo), new OrderRepository($pdo), new NumberRangeRepository($pdo), finalization: $brokenFinalization);
+            $brokenFinalization->register('measurement', (new MeasurementPdfService($broken, new MeasurementRepository($pdo), $settings, $brokenArchive, true))->originals(...));
+            $second = $this->measure($broken, $broken->create(['orderId' => $order['id']], $office), [$keys['meter'] => '10'], $office);
+            $numbers = (int) $pdo->query('SELECT COUNT(*) FROM assigned_numbers')->fetchColumn();
+            $this->assertThrows(\App\Domain\Order\OrderValidationException::class, fn () => $broken->complete($second['id'], ['version' => $second['version']], $office));
+            $this->assertSame('draft', $service->detail($second['id'], $office)['status'], 'Ohne Original kein Abschluss.');
+            $this->assertSame($numbers, (int) $pdo->query('SELECT COUNT(*) FROM assigned_numbers')->fetchColumn(), 'Keine Nummer verbraucht.');
+            $this->assertSame(2, (int) $pdo->query("SELECT COUNT(*) FROM generated_documents WHERE document_type = 'measurement'")->fetchColumn());
+
+            // Altbestand: abgeschlossen ohne Archivierung beim Festschreiben → beim Abruf sichtbar nacherzeugt.
+            $legacy = new MeasurementService($pdo, new MeasurementRepository($pdo), new OrderRepository($pdo), new NumberRangeRepository($pdo));
+            $old = $this->measure($legacy, $legacy->create(['orderId' => $order['id']], $office), [$keys['meter'] => '5'], $office);
+            $oldDone = $legacy->complete($old['id'], ['version' => $old['version']], $office)['measurement'];
+            $late = $pdfService->pdf($oldDone['id'], $office)['pdf'];
+            $this->assertTrue(str_contains($late, '(' . FinalizationArchive::LATE_MARK . ') Tj'), 'Nachträglich erzeugtes Dokument ist gekennzeichnet.');
+            $this->assertSame($late, $pdfService->pdf($oldDone['id'], $office)['pdf'], 'Und wird danach unverändert ausgeliefert.');
+        });
+    }
+
+    /**
      * Auftrag aus Angebot (10 % Nachlass): Titel mit 100 m Leitung zu 2,50 € und Bedarfsposition
      * (10 Stk. zu 15,00 €), Alternativtitel; dazu ein angenommener und ein nur abgegebener Nachtrag.
      *
@@ -277,6 +332,7 @@ final class MeasurementTest extends TestCase
             $measurementService = new MeasurementService($pdo, new MeasurementRepository($pdo), new OrderRepository($pdo), $numbers);
             $test([
                 'pdo' => $pdo,
+                'tmp' => $tmp,
                 'pdf' => new MeasurementPdfService($measurementService, new MeasurementRepository($pdo), new DocumentSettingsRepository($pdo),
                     new DocumentArchive(new GeneratedDocumentRepository($pdo), new AttachmentStore($tmp . '/documents'))),
                 'service' => $measurementService,

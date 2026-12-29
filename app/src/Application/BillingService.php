@@ -100,6 +100,7 @@ final readonly class BillingService
         private AttachmentStore $store,
         private ModuleService $modules,
         private ?PositionBillingService $positions = null,
+        private ?FinalizationArchive $finalization = null,
     ) {
         $this->reportBilling = new WorkReportBillingRepository($pdo);
         $this->quantityDecisions = new QuantityDecisionRepository($pdo);
@@ -874,6 +875,8 @@ final readonly class BillingService
             if (self::statementBlocker(['status' => 'prepared'] + ($this->billings->find($id) ?? [])) === null) {
                 $this->billings->setStatementSnapshot($id, json_encode($this->buildStatementSource($id, $actor), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
             }
+            // PDF-001: Leistungsaufstellung (bei Schlussrechnungen beide Varianten) mit dem jetzt gültigen Stand archivieren.
+            $this->finalization?->archive('billing', $id, $actor);
         });
         return $this->detail($id, $actor);
     }
@@ -5543,13 +5546,17 @@ final readonly class BillingService
             $operation();
             if ($rollback) {
                 $this->pdo->rollBack();
+                $this->finalization?->settle(false);
                 return;
             }
             $this->pdo->commit();
+            $this->finalization?->settle(true);
         } catch (Throwable $exception) {
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
             }
+            // Im Rollback abgelegte Originale (PDF-001) entfernen.
+            $this->finalization?->settle(false);
             throw $exception;
         }
     }
