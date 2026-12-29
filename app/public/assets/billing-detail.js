@@ -138,7 +138,7 @@
     const order = billing.order
       ? `<a href="/orders/${encodeURIComponent(billing.order.id)}#billing"${sameTitle ? ` title="${esc(billing.order.title)}"` : ""}>${esc(billing.order.number)}${sameTitle ? "" : ` · ${esc(billing.order.title)}`}</a>` : "–";
     const facts = [["Kunde · Auftrag", `${esc(billing.customerName)} · ${order}`]];
-    if (billing.projectName) facts.push(["Objekt", esc(billing.projectName)]);
+    if (billing.objectName) facts.push(["Objekt", esc(billing.objectName)]);
     // Im bearbeitbaren Entwurf stehen Empfänger, Zeitraum und Summe im Editor (keine Doppelanzeige).
     if (!p.edit) {
       facts.push(["Rechnungsempfänger", `${B.recipientHtml(billing.recipient)}${billing.recipient?.historical ? "<small class=\"muted\">Stand bei Vorbereitung bzw. Erfassung</small>" : ""}`]);

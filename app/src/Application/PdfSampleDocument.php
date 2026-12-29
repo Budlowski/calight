@@ -42,7 +42,7 @@ final class PdfSampleDocument
         'Abteilung Technischer Einkauf, Gebäude C, 3. Obergeschoss', 'z. Hd. Frau Dr. Maximiliane Musterfrau-Beispielmann',
         'Musterstraße 123a, Hinterhaus', '12345 Musterstadt-Beispieldorf', 'Deutschland',
     ];
-    private const PROJECT = 'Neubau Kindertagesstätte Sonnenwiese, Elektroinstallation';
+    private const ORDER_TITLE = 'Neubau Kindertagesstätte Sonnenwiese, Elektroinstallation';
     private const OBJECT = 'Kindertagesstätte Sonnenwiese';
     private const OBJECT_NUMBER = 'OBJ-0042';
     private const SITE = 'Am Beispielpark 3, 12345 Musterstadt';
@@ -149,7 +149,7 @@ final class PdfSampleDocument
             'recipient' => ['type' => 'business', 'lines' => $recipient],
             'meta' => [['Rechnungsnummer', $number], ['Rechnungsdatum', ServiceStatement::date($date)],
                 ['Leistungszeitraum', $final ? '11.12.2026 – 21.12.2026' : '01.12.2026 – 10.12.2026'], ['Kundennummer', 'K-1042'], ['Auftrag', 'AU202612001'], ['Objekt', self::OBJECT_NUMBER]],
-            'facts' => [['Bezeichnung', 'Elektro-Rohinstallation Kindertagesstätte'], ['Auftrag', self::PROJECT], ['Objekt', self::OBJECT], ['Ausführungsort', self::SITE]],
+            'facts' => [['Bezeichnung', 'Elektro-Rohinstallation Kindertagesstätte'], ['Auftrag', self::ORDER_TITLE], ['Objekt', self::OBJECT], ['Ausführungsort', self::SITE]],
             'intro' => (string) ($settings['invoiceIntroText'] ?? ''),
             'statement' => $model, 'leadSummary' => $lead, 'taxMode' => $mode, 'vatRate' => $rate, 'totals' => $totals,
             'taxNotes' => array_values(array_filter([InvoiceDocument::taxNote($mode)])),
@@ -239,7 +239,7 @@ final class PdfSampleDocument
                 'preparedAt' => ($final ? '2026-12-22' : '2026-12-11') . 'T08:00:00Z', 'createdAt' => null, 'externalNumber' => null, 'externalDate' => null, 'externalNetTotal' => null,
                 'preparedNetTotal' => null, 'hasDifference' => false, 'difference' => '0.00', 'differenceKindLabel' => null],
             'recipient' => ['name' => $recipient[0], 'number' => 'K-1042', 'addressLines' => array_slice($recipient, 1)],
-            'order' => ['number' => $order, 'title' => self::PROJECT, 'customerNumber' => 'K-1042', 'projectNumber' => 'OBJ-0042', 'projectName' => 'Kindertagesstätte Sonnenwiese', 'site' => self::SITE],
+            'order' => ['number' => $order, 'title' => self::ORDER_TITLE, 'customerNumber' => 'K-1042', 'objectNumber' => 'OBJ-0042', 'objectName' => 'Kindertagesstätte Sonnenwiese', 'site' => self::SITE],
             'lines' => $lines,
             'previous' => $final ? [['id' => 'tr', 'label' => 'Teilrechnung RE-2026-0398', 'number' => 'ABR202612002', 'date' => '2026-12-11',
                 'document' => ['kindLabel' => 'Teilrechnung', 'number' => 'RE-2026-0398', 'date' => '2026-12-11'], 'amount' => (string) $previous->toScale(2), 'lines' => $first]] : [],
@@ -289,10 +289,10 @@ final class PdfSampleDocument
         }
         $now = gmdate('Y-m-d\TH:i:s\Z');
         $offer = [
-            'schemaVersion' => 1, 'id' => Uuid::v4(), 'projectId' => null, 'customerId' => null, 'offerNumber' => 'AG-2026-0815', 'revision' => 0,
-            'status' => 'submitted', 'title' => self::PROJECT, 'createdAt' => $now, 'updatedAt' => $now, 'documentDate' => date('Y-m-d'), 'nodes' => $nodes,
+            'schemaVersion' => 1, 'id' => Uuid::v4(), 'objectId' => null, 'customerId' => null, 'offerNumber' => 'AG-2026-0815', 'revision' => 0,
+            'status' => 'submitted', 'title' => self::ORDER_TITLE, 'createdAt' => $now, 'updatedAt' => $now, 'documentDate' => date('Y-m-d'), 'nodes' => $nodes,
         ];
-        $party = ['customer_display' => $recipient[0], 'recipient_lines' => array_slice($recipient, 1), 'project_number' => 'OBJ-0042', 'name' => 'Kindertagesstätte Sonnenwiese'];
+        $party = ['customer_display' => $recipient[0], 'recipient_lines' => array_slice($recipient, 1), 'object_number' => 'OBJ-0042', 'name' => 'Kindertagesstätte Sonnenwiese'];
         return $offers->preview($offer, $party, $template);
     }
 
@@ -307,7 +307,7 @@ final class PdfSampleDocument
             ['Aufmaßnummer', 'AM-2026-0107'], ['Aufmaßdatum', date('d.m.Y')], ['Leistungszeitraum', '02.11.2026 – 27.11.2026'],
             ['Kundennummer', 'K-10042'], ['Auftrag', 'AU-2026-0031'], ['Objekt', self::OBJECT_NUMBER], ['Angebot', 'AG-2026-0815'],
         ]);
-        $pdf->facts([['Auftrag', self::PROJECT], ['Objekt', self::OBJECT], ['Einsatzort', self::SITE]]);
+        $pdf->facts([['Auftrag', self::ORDER_TITLE], ['Objekt', self::OBJECT], ['Einsatzort', self::SITE]]);
         $pdf->paragraph('Nur Positionen mit Menge in diesem Aufmaß. „Bisher“: frühere abgeschlossene Aufmaße, „Gesamt“: einschließlich dieses Aufmaßes.', $pdf->fontSize() - .5, false, self::MUTED_TEXT);
         $columns = $priced
             ? [
@@ -366,7 +366,7 @@ final class PdfSampleDocument
     private static function summary(array $settings, string $template, array $recipient): string
     {
         $pdf = new LetterheadPdf($settings, 'MUSTER', 'measurement_summary', $template);
-        $pdf->begin('Gesamtaufmaß (bewertet)', self::PROJECT, $recipient, [
+        $pdf->begin('Gesamtaufmaß (bewertet)', self::ORDER_TITLE, $recipient, [
             ['Auftrag', 'AU-2026-0031'], ['Objekt', self::OBJECT_NUMBER], ['Angebot', 'AG-2026-0815'], ['Kundennummer', 'K-10042'], ['Stand', date('d.m.Y')], ['Leistungszeitraum', '05.10.2026 – 27.11.2026'],
         ]);
         $pdf->facts([['Objekt', self::OBJECT], ['Einsatzort', self::SITE]]);
@@ -431,7 +431,7 @@ final class PdfSampleDocument
         $pdf->sectionTopSpacing(8);
         // Wie der echte Rapport (Phase 5.7.4): Nummern im Informationsblock, Auftragsbezeichnung als Projektüberschrift,
         // Objekt, Einsatzort und Ansprechpartner kompakt im Inhalt.
-        $pdf->begin('Rapport – Leistungsnachweis', self::PROJECT, $recipient, [
+        $pdf->begin('Rapport – Leistungsnachweis', self::ORDER_TITLE, $recipient, [
             ['Rapportnummer', 'RP-2026-0233'], ['Eingereicht am', date('d.m.Y')], ['Kundennummer', 'K-10042'], ['Auftrag', 'AU-2026-0031'], ['Objekt', self::OBJECT_NUMBER],
         ]);
         $pdf->facts([['Objekt', self::OBJECT], ['Einsatzort', 'Gruppenraum 1.04'], ['Ansprechpartner', 'Herr Max Beispiel']]);

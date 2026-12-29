@@ -111,11 +111,11 @@ final readonly class WorkReportPdfService
                 ['Leistungsdatum', $period],
                 ['Kundennummer', (string) ($report['customerNumber'] ?? '')],
                 ['Auftrag', $report['orderId'] ? (string) $report['orderNumber'] : ''],
-                ['Objekt', (string) ($report['projectNumber'] ?? '')],
+                ['Objekt', (string) ($report['objectNumber'] ?? '')],
             ],
         );
         $pdf->facts([
-            ['Objekt', trim((string) ($report['projectName'] ?? ''))],
+            ['Objekt', trim((string) ($report['objectName'] ?? ''))],
             ['Einsatzort', $location],
             ['Ansprechpartner', (string) ($report['contactPerson'] ?? '')],
         ]);

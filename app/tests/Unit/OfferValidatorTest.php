@@ -163,7 +163,7 @@ final class OfferValidatorTest extends TestCase
         return [
             'schemaVersion' => 1,
             'id' => Uuid::v4(),
-            'projectId' => Uuid::v4(),
+            'objectId' => Uuid::v4(),
             'offerNumber' => null,
             'revision' => 0,
             'status' => 'draft',

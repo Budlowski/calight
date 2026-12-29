@@ -36,7 +36,7 @@ final readonly class InternalCalculationPdfService
     {
         $this->validator->validate($offer);
         $offer=$this->calculator->calculate($offer);
-        $project=$this->project($offer['projectId']!==null?(string)$offer['projectId']:null);
+        $object=$this->object($offer['objectId']!==null?(string)$offer['objectId']:null);
         $settings=$this->settings->get();
         $pdf=new SimplePdf();
         $numbers=new PdfNumberFormatter();
@@ -67,7 +67,7 @@ final readonly class InternalCalculationPdfService
         $y-=24;
         $pdf->text($left,$y,12,(string)$offer['title'],true,$accent);
         $y-=17;
-        $pdf->text($left,$y,$font,'Objekt: '.trim((string)($project['project_number']??'').' · '.(string)($project['name']??'')));
+        $pdf->text($left,$y,$font,'Objekt: '.trim((string)($object['object_number']??'').' · '.(string)($object['name']??'')));
         $this->rightText($pdf,$right,$y,$font,'Stand: '.date('d.m.Y H:i'));
         $y-=22;
 
@@ -338,6 +338,6 @@ final readonly class InternalCalculationPdfService
     /** @param array<string,mixed> $settings */
     private function logoData(array $settings): ?string{$logo=$settings['logoData']??null;if(!is_string($logo)||preg_match('#^data:image/(?:jpeg|png);base64,#',$logo,$prefix)!==1)return null;$data=base64_decode(substr($logo,strlen($prefix[0])),true);return $data===false||$data===''?null:$data;}
     /** @return array<string,mixed> */
-    private function project(?string $id):array{if($id===null)return['project_number'=>'','name'=>'Ohne Objekt'];$statement=$this->pdo->prepare('SELECT * FROM projects WHERE id=:id');$statement->execute(['id'=>$id]);$row=$statement->fetch();if(!is_array($row))throw new RuntimeException('Objekt wurde nicht gefunden.');return$row;}
+    private function object(?string $id):array{if($id===null)return['object_number'=>'','name'=>'Ohne Objekt'];$statement=$this->pdo->prepare('SELECT * FROM objects WHERE id=:id');$statement->execute(['id'=>$id]);$row=$statement->fetch();if(!is_array($row))throw new RuntimeException('Objekt wurde nicht gefunden.');return$row;}
     private function color(string $hex): string{$hex=ltrim($hex,'#');if(!preg_match('/^[0-9a-fA-F]{6}$/',$hex))return'0.08 0.35 0.54';return implode(' ',array_map(static fn(string $part):string=>(string)round(hexdec($part)/255,3),str_split($hex,2)));}
 }

@@ -288,7 +288,7 @@ button.mobile-list-item:active { background: #f5f9fc; }
 .mobile-excluded-orders ul { margin: var(--space-2) 0 0; padding-left: 18px; }
 .mobile-app .work-report-header-actions .context-menu > summary { width: 100%; justify-content: center; }
 .mobile-app .context-menu-panel > a, .mobile-app .context-menu-panel > button { min-height: var(--mobile-touch); }
-.mobile-app .project-facts { display: grid; grid-template-columns: 1fr; gap: var(--space-3); }
+.mobile-app .object-facts { display: grid; grid-template-columns: 1fr; gap: var(--space-3); }
 .mobile-app .detail-page input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 .mobile-app .detail-page select, .mobile-app .detail-page textarea,
 .mobile-app .record-detail-page input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),

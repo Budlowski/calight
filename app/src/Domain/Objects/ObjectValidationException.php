@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace App\Domain\Customer;
+namespace App\Domain\Objects;
 
 use RuntimeException;
 
-final class CustomerProjectValidationException extends RuntimeException
+final class ObjectValidationException extends RuntimeException
 {
     /** @param list<string> $errors */
     public function __construct(public readonly array $errors)

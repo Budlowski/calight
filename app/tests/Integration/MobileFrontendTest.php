@@ -26,7 +26,7 @@ use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Infrastructure\Persistence\OfferJsonStore;
 use App\Infrastructure\Persistence\OfferRepository;
 use App\Infrastructure\Persistence\OrderRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Infrastructure\Persistence\TimeTrackingRepository;
 use App\Infrastructure\Persistence\UserRepository;
 use App\Security\AuthorizationPolicy;
@@ -117,7 +117,7 @@ final class MobileFrontendTest extends TestCase
             $list = $workspace->orders(['q' => 'Elektro'], $env['office']);
             $this->assertSame(1, $list['total']);
             $item = $list['items'][0];
-            $this->assertSame(['id', 'number', 'title', 'customerName', 'projectName', 'projectNumber', 'site', 'status', 'statusLabel'], array_keys($item));
+            $this->assertSame(['id', 'number', 'title', 'customerName', 'objectName', 'objectNumber', 'site', 'status', 'statusLabel'], array_keys($item));
             $this->assertSame('Hauptstraße 5 · 12345 Musterstadt', $item['site']);
         });
     }
@@ -179,13 +179,13 @@ final class MobileFrontendTest extends TestCase
             (new Migrator($pdo, dirname(__DIR__, 2) . '/migrations'))->migrate(); self::useReleasedOrderVisibility($pdo);
             $now = '2026-11-20T08:00:00Z';
             $customer = Uuid::v4();
-            $project = Uuid::v4();
+            $object = Uuid::v4();
             self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'customer_type' => 'company', 'company_name' => 'Kunde GmbH', 'phone' => '089 123'],
                 [['first_name' => 'Erika', 'last_name' => 'Muster', 'mobile' => '0170 1234567']]);
             // Objekt ohne Kundenbezug; Ansprechpartner kommen aus dem Auftragskunden.
-            $pdo->prepare("INSERT INTO projects(id,project_number,name,site_street,site_house_number,site_postal_code,site_city,status,created_at,updated_at)
+            $pdo->prepare("INSERT INTO objects(id,object_number,name,site_street,site_house_number,site_postal_code,site_city,status,created_at,updated_at)
                 VALUES(:id,'P1','Neubau','Hauptstraße','5','12345','Musterstadt','active',:now,:now)")
-                ->execute(['id' => $project, 'now' => $now]);
+                ->execute(['id' => $object, 'now' => $now]);
             $admin = $this->user($pdo, 'admin', $now);
             $office = $this->user($pdo, 'office', $now);
             $technician = $this->user($pdo, 'technician', $now);
@@ -196,11 +196,11 @@ final class MobileFrontendTest extends TestCase
             $validator = new OfferValidator();
             $calculator = new OfferCalculator(new PriceCalculator());
             $numbers = new NumberRangeRepository($pdo);
-            $offerService = new OfferService($pdo, new ProjectRepository($pdo), $offers, new OfferJsonStore($tmp . '/offers', $validator), $calculator, $numbers,
+            $offerService = new OfferService($pdo, new ObjectLookupRepository($pdo), $offers, new OfferJsonStore($tmp . '/offers', $validator), $calculator, $numbers,
                 new OfferPdfService($pdo, new DocumentSettingsRepository($pdo), $validator, $calculator));
             $orders = new OrderService($pdo, new OrderRepository($pdo), $offers, $offerService, $numbers);
 
-            $offerId = $offerService->createDraft($project, 'Elektroinstallation', $customer);
+            $offerId = $offerService->createDraft($object, 'Elektroinstallation', $customer);
             $etag = $this->saveNodes($offerService, $offerId, [
                 ['id' => Uuid::v4(), 'type' => 'title', 'name' => 'Leitungen', 'description' => '', 'children' => [
                     $this->positionNode(Uuid::v4(), 'NYM-J 3x1,5', '100.000', 'm', '2.50'),

@@ -26,7 +26,7 @@ use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Infrastructure\Persistence\OfferJsonStore;
 use App\Infrastructure\Persistence\OfferRepository;
 use App\Infrastructure\Persistence\OrderRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Infrastructure\Persistence\PurchaseOrderRepository;
 use App\Security\AuthorizationPolicy;
 use App\Security\RolePermissions;
@@ -104,7 +104,7 @@ final class DocumentTest extends TestCase
     public function testMultipleLinksShowOnceAndUnlinkKeepsFileUntilLastLink(): void
     {
         $this->withEnvironment(function (array $env): void {
-            ['documents' => $documents, 'office' => $office, 'customer' => $customer, 'contact' => $contact, 'project' => $project, 'regie' => $regie, 'second' => $second, 'tmp' => $tmp, 'pdo' => $pdo, 'files' => $files] = $env;
+            ['documents' => $documents, 'office' => $office, 'customer' => $customer, 'contact' => $contact, 'object' => $object, 'regie' => $regie, 'second' => $second, 'tmp' => $tmp, 'pdo' => $pdo, 'files' => $files] = $env;
             $upload = $documents->upload($this->pdf($tmp), 'Vertrag.pdf', 'Wartungsvertrag', '', [
                 ['type' => 'customer', 'id' => $customer], ['type' => 'contact', 'id' => $contact], ['type' => 'order', 'id' => $regie['id']], ['type' => 'order', 'id' => $regie['id']],
             ], $office);
@@ -117,7 +117,7 @@ final class DocumentTest extends TestCase
             $this->assertSame(1, $this->count($documents->page(['order' => $regie['id']], $office), 'attachment'), 'Direkt dem Auftrag zugeordnet.');
             $this->assertSame(1, $this->count($documents->page(['contact' => $contact], $office), 'attachment'));
             $this->assertSame(0, $this->count($documents->page(['order' => $second['id']], $office), 'attachment'), 'Nicht beim fremden Auftrag.');
-            $this->assertSame(0, $this->count($documents->page(['project' => $project], $office), 'attachment'));
+            $this->assertSame(0, $this->count($documents->page(['object' => $object], $office), 'attachment'));
             $this->assertSame(1, $this->count($documents->page(['q' => 'wartungsvertrag'], $office), 'attachment'), 'Suche über Titel.');
             $this->assertSame(1, $this->count($documents->page(['format' => 'pdf', 'period' => '30'], $office), 'attachment'), 'Dateityp und Zeitraum.');
             $this->assertSame(0, $this->count($documents->page(['format' => 'image'], $office), 'attachment'));
@@ -126,9 +126,9 @@ final class DocumentTest extends TestCase
             $this->assertThrows(AccessDeniedException::class, fn () => $documents->referenceData($env['technician']));
 
             // Objekte sind kundenunabhängig: Ein Anhang am Objekt erscheint beim Objekt, nicht bei einem Kunden.
-            $documents->upload($this->pdf($tmp), 'Plan.pdf', 'Objektplan', '', [['type' => 'project', 'id' => $project]], $office);
+            $documents->upload($this->pdf($tmp), 'Plan.pdf', 'Objektplan', '', [['type' => 'object', 'id' => $object]], $office);
             $this->assertSame(1, $this->count($documents->page(['customer' => $customer], $office), 'attachment'));
-            $this->assertSame(1, $this->count($documents->page(['project' => $project], $office), 'attachment'));
+            $this->assertSame(1, $this->count($documents->page(['object' => $object], $office), 'attachment'));
 
             $path = (string) $pdo->query('SELECT storage_path FROM attachments WHERE id = ' . $pdo->quote($upload['id']))->fetchColumn();
             $this->assertThrows(DocumentValidationException::class, fn () => $documents->unlink($upload['id'], 'order', $second['id'], $office), 'Nicht bestehende Zuordnung.');
@@ -190,7 +190,7 @@ final class DocumentTest extends TestCase
             $pdo->prepare("INSERT INTO attachment_links (attachment_id, target_type, target_id, created_by_user_id, created_at) VALUES (:a, 'offer', :o, :u, '2026-11-20T08:00:00Z')")
                 ->execute(['a' => $upload['id'], 'o' => Uuid::v4(), 'u' => $office['id']]);
             $row = array_values(array_filter($documents->page([], $office)['items'], static fn (array $item): bool => $item['type'] === 'attachment'))[0];
-            $this->assertSame(1, count($row['objects']), 'Nur vorhandene Objekte werden angezeigt.');
+            $this->assertSame(1, count($row['links']), 'Nur vorhandene Objekte werden angezeigt.');
         });
     }
 
@@ -221,15 +221,15 @@ final class DocumentTest extends TestCase
                 [['first_name' => 'Eva', 'last_name' => 'Klein']]);
             // Ansprechpartner sind eigene Personenkontakte; Dokumentziel „contact“ ist die Kontakt-ID.
             $contact = self::firstContactPerson($pdo, $customer);
-            $project = Uuid::v4();
-            $pdo->prepare("INSERT INTO projects(id,project_number,name,status,created_at,updated_at) VALUES(:id,'P1','Neubau','active',:now,:now)")->execute(['id' => $project, 'now' => $now]);
+            $object = Uuid::v4();
+            $pdo->prepare("INSERT INTO objects(id,object_number,name,status,created_at,updated_at) VALUES(:id,'P1','Neubau','active',:now,:now)")->execute(['id' => $object, 'now' => $now]);
             $supplier = Uuid::v4();
             self::insertSupplier($pdo, ['id' => $supplier, 'name' => 'Großhandel', 'contact' => '', 'active' => 1]);
             $offers = new OfferRepository($pdo);
             $validator = new OfferValidator();
             $calculator = new OfferCalculator(new PriceCalculator());
             $numbers = new NumberRangeRepository($pdo);
-            $offerService = new OfferService($pdo, new ProjectRepository($pdo), $offers, new OfferJsonStore($tmp . '/offers', $validator), $calculator, $numbers,
+            $offerService = new OfferService($pdo, new ObjectLookupRepository($pdo), $offers, new OfferJsonStore($tmp . '/offers', $validator), $calculator, $numbers,
                 new OfferPdfService($pdo, new DocumentSettingsRepository($pdo), $validator, $calculator));
             $orders = new OrderService($pdo, new OrderRepository($pdo), $offers, $offerService, $numbers);
             $store = new AttachmentStore($tmp . '/documents');
@@ -241,7 +241,7 @@ final class DocumentTest extends TestCase
                 'purchases' => new PurchaseOrderService($pdo, new PurchaseOrderRepository($pdo), $numbers, $store, new PurchaseOrderPdfService(new DocumentSettingsRepository($pdo))),
                 'customer' => $customer,
                 'contact' => $contact,
-                'project' => $project,
+                'object' => $object,
                 'supplier' => $supplier,
                 'regie' => $orders->createRegie(['customerId' => $customer, 'title' => 'Elektroinstallation', 'orderDate' => '2026-11-12']),
                 'second' => $orders->createRegie(['customerId' => $customer, 'title' => 'Wartung', 'orderDate' => '2026-11-12']),

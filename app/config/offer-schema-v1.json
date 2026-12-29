@@ -3,11 +3,11 @@
     "$id": "urn:kalkulationssoftware:offer:v1",
     "title": "Angebotsentwurf Schema 1",
     "type": "object",
-    "required": ["schemaVersion", "id", "projectId", "offerNumber", "revision", "status", "title", "createdAt", "updatedAt", "nodes"],
+    "required": ["schemaVersion", "id", "objectId", "offerNumber", "revision", "status", "title", "createdAt", "updatedAt", "nodes"],
     "properties": {
         "schemaVersion": { "const": 1 },
         "id": { "type": "string", "format": "uuid" },
-        "projectId": { "type": "string", "format": "uuid" },
+        "objectId": { "type": "string", "format": "uuid" },
         "offerNumber": { "type": ["string", "null"] },
         "revision": { "type": "integer", "minimum": 0 },
         "status": { "const": "draft" },

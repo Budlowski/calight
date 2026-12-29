@@ -31,7 +31,7 @@ use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Infrastructure\Persistence\OfferJsonStore;
 use App\Infrastructure\Persistence\OfferRepository;
 use App\Infrastructure\Persistence\OrderRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Security\AuthorizationPolicy;
 use App\Support\Uuid;
 use App\Tests\TestCase;
@@ -304,12 +304,12 @@ final class InvoiceTest extends TestCase
             $env['invoices']->issue($prepared['id'], self::INPUT + ['confirmIssue' => true], $env['office']);
             // Datenbereinigung: eigene Rechnungen gehören zum Bereich „Abrechnungen“ (samt archiviertem PDF).
             $planner = new SystemPurgePlanner($env['pdo'], $env['tmp'] . '/documents', $env['tmp'] . '/offers');
-            $complete = $planner->analyze(['areas' => ['customers', 'projects', 'orders', 'offers', 'billings'], 'mode' => 'all', 'from' => null, 'to' => null, 'resetNumbers' => false]);
+            $complete = $planner->analyze(['areas' => ['customers', 'objects', 'orders', 'offers', 'billings'], 'mode' => 'all', 'from' => null, 'to' => null, 'resetNumbers' => false]);
             $this->assertSame([1, 1], [$complete['counts']['billing_invoices'] ?? 0, $complete['counts']['generated_documents'] ?? 0], json_encode($complete['blockers'], JSON_UNESCAPED_UNICODE) ?: '');
             // Phase 5.7.3.1: Ausgestellte Rechnungen sperren die Bereinigung, bis sie ausdrücklich eingeschlossen werden.
             $this->assertTrue(str_contains(implode(' ', $complete['blockers']), 'ausgestellte Rechnung'), 'Sperre ohne ausdrückliche Auswahl.');
             $this->assertSame(false, SystemPurgePlanner::selection(['areas' => ['billings']])['issuedInvoices']);
-            $included = $planner->analyze(['areas' => ['customers', 'projects', 'orders', 'offers', 'billings'], 'mode' => 'all', 'from' => null, 'to' => null, 'resetNumbers' => false, 'issuedInvoices' => true]);
+            $included = $planner->analyze(['areas' => ['customers', 'objects', 'orders', 'offers', 'billings'], 'mode' => 'all', 'from' => null, 'to' => null, 'resetNumbers' => false, 'issuedInvoices' => true]);
             $this->assertTrue(!str_contains(implode(' ', $included['blockers']), 'ausgestellte Rechnung'), 'Ausdrücklich eingeschlossene Testrechnungen sperren nicht.');
             $env['pdo']->exec('BEGIN');
             $env['pdo']->exec("INSERT INTO system_purge_guard (run_id) VALUES ('test')");
@@ -488,7 +488,7 @@ final class InvoiceTest extends TestCase
             $validator = new OfferValidator();
             $calculator = new OfferCalculator(new PriceCalculator());
             $numbers = new NumberRangeRepository($pdo);
-            $offerService = new OfferService($pdo, new ProjectRepository($pdo), $offers, new OfferJsonStore($tmp . '/offers', $validator), $calculator, $numbers,
+            $offerService = new OfferService($pdo, new ObjectLookupRepository($pdo), $offers, new OfferJsonStore($tmp . '/offers', $validator), $calculator, $numbers,
                 new OfferPdfService($pdo, new DocumentSettingsRepository($pdo), $validator, $calculator));
             $orders = new OrderService($pdo, new OrderRepository($pdo), $offers, $offerService, $numbers);
             $order = (string) $orders->createRegie(['customerId' => $customer, 'title' => 'Montage', 'orderDate' => '2026-11-01'])['id'];

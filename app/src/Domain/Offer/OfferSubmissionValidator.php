@@ -13,11 +13,11 @@ final readonly class OfferSubmissionValidator
     /**
      * @param array<string,mixed> $offer
      * @param array<string,mixed>|null $calculated
-     * @param array<string,mixed>|null $project
+     * @param array<string,mixed>|null $object
      * @param list<string> $calculationErrors
      * @return array{errors:list<array<string,mixed>>,warnings:list<array<string,mixed>>}
      */
-    public function inspect(array $offer,?array $calculated,?array $project,array $calculationErrors=[],?array $customer=null):array
+    public function inspect(array $offer,?array $calculated,?array $object,array $calculationErrors=[],?array $customer=null):array
     {
         $errors=[];$warnings=[];
         try{(new OfferValidator())->validate($offer);}catch(OfferValidationException $exception){

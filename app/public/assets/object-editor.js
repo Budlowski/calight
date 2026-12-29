@@ -1,10 +1,10 @@
-// Bearbeitungsseite der Objekte (/projects/{id}/edit): Objektstammdaten und objektbezogene
+// Bearbeitungsseite der Objekte (/objects/{id}/edit): Objektstammdaten und objektbezogene
 // Ansprechpartner (Migration 0063). Beides wird gemeinsam gespeichert; Abbrechen verwirft.
 // Die frühere Kundenbearbeitung ist seit Phase 4.5 entfernt (Kontaktverwaltung).
 (() => {
   "use strict";
 
-  const root = document.querySelector("#customer-project-detail");
+  const root = document.querySelector("#object-editor");
   if (!root) return;
 
   const { api, esc, notify } = Calight;
@@ -13,23 +13,23 @@
   const error = root.querySelector("[data-error]");
   const message = root.querySelector("[data-message]");
   const returnUrl = root.dataset.returnUrl || "";
-  const endpoint = `/api/projects/${encodeURIComponent(id)}`;
-  const initial = JSON.parse(root.querySelector("[data-project-editor]")?.textContent || "{}");
+  const endpoint = `/api/objects/${encodeURIComponent(id)}`;
+  const initial = JSON.parse(root.querySelector("[data-object-editor]")?.textContent || "{}");
   const roles = initial.roles || {};
-  const section = root.querySelector("[data-project-contacts]");
-  const rowsBox = section?.querySelector("[data-project-contact-rows]");
-  const searchBox = section?.querySelector("[data-project-contact-search]");
+  const section = root.querySelector("[data-object-contacts]");
+  const rowsBox = section?.querySelector("[data-object-contact-rows]");
+  const searchBox = section?.querySelector("[data-object-contact-search]");
 
-  let item = initial.project || null;
+  let item = initial.object || null;
   let contacts = (initial.contacts || []).map((contact) => ({ ...contact }));
   let dirty = false;
   let saving = false;
 
   // Objekte sind kundenunabhängig: keine Kundenfelder.
-  const PROJECT_FIELDS = ["projectNumber", "name", "status", "objectType", "description", "siteStreet", "siteHouseNumber", "sitePostalCode", "siteCity", "siteCountry"];
+  const OBJECT_FIELDS = ["objectNumber", "name", "status", "objectType", "description", "siteStreet", "siteHouseNumber", "sitePostalCode", "siteCity", "siteCountry"];
 
-  function fillProject() {
-    for (const name of PROJECT_FIELDS) form.elements[name].value = item[name] ?? "";
+  function fillObject() {
+    for (const name of OBJECT_FIELDS) form.elements[name].value = item[name] ?? "";
   }
 
   const STATUS_NOTES = { archived: "Kontakt archiviert", source_missing: "Externe Quelle fehlt" };
@@ -43,19 +43,19 @@
       rowsBox.innerHTML = '<p class="empty-state">Noch keine Ansprechpartner zugeordnet.</p>';
       return;
     }
-    rowsBox.innerHTML = `<div class="table-wrap"><table class="project-contact-table">
-      <colgroup><col class="project-contact-col-star"><col class="project-contact-col-name"><col class="project-contact-col-role"><col class="project-contact-col-note"><col class="project-contact-col-actions"></colgroup>
-      <thead><tr><th class="project-contact-star"><span class="visually-hidden">Hauptansprechpartner</span></th><th>Kontakt</th><th>Rolle</th><th>Bemerkung</th><th><span class="visually-hidden">Aktionen</span></th></tr></thead>
+    rowsBox.innerHTML = `<div class="table-wrap"><table class="object-contact-table">
+      <colgroup><col class="object-contact-col-star"><col class="object-contact-col-name"><col class="object-contact-col-role"><col class="object-contact-col-note"><col class="object-contact-col-actions"></colgroup>
+      <thead><tr><th class="object-contact-star"><span class="visually-hidden">Hauptansprechpartner</span></th><th>Kontakt</th><th>Rolle</th><th>Bemerkung</th><th><span class="visually-hidden">Aktionen</span></th></tr></thead>
       <tbody>${contacts.map((contact, index) => `
         <tr data-index="${index}">
-          <td class="project-contact-star"><label class="contact-pref contact-pref-star" title="Als Hauptansprechpartner festlegen"><input type="radio" name="project-contact-primary" data-primary${contact.primary ? " checked" : ""}><span aria-hidden="true">★</span><span class="visually-hidden">${esc(contact.name)} als Hauptansprechpartner festlegen</span></label></td>
+          <td class="object-contact-star"><label class="contact-pref contact-pref-star" title="Als Hauptansprechpartner festlegen"><input type="radio" name="object-contact-primary" data-primary${contact.primary ? " checked" : ""}><span aria-hidden="true">★</span><span class="visually-hidden">${esc(contact.name)} als Hauptansprechpartner festlegen</span></label></td>
           <td data-label="Kontakt"><strong>${esc(contact.name)}</strong>${contact.organization ? ` <span class="muted">· ${esc(contact.organization)}</span>` : ""}
             ${STATUS_NOTES[contact.contactStatus] ? ` <span class="status-badge status-archived">${esc(STATUS_NOTES[contact.contactStatus])}</span>` : ""}
-            ${communication(contact) ? `<small class="muted project-contact-communication">${communication(contact)}</small>` : ""}</td>
+            ${communication(contact) ? `<small class="muted object-contact-communication">${communication(contact)}</small>` : ""}</td>
           <td data-label="Rolle"><select data-role aria-label="Rolle von ${esc(contact.name)}">${roleOptions(contact.role)}</select>
             <input data-role-label maxlength="100" placeholder="Rollenbezeichnung" aria-label="Eigene Rollenbezeichnung" value="${esc(contact.roleLabel || "")}"${contact.role === "custom" ? "" : " hidden"}></td>
           <td data-label="Bemerkung"><input data-note maxlength="1000" aria-label="Bemerkung zu ${esc(contact.name)}" value="${esc(contact.note || "")}"></td>
-          <td class="project-contact-actions"><button class="icon-button icon-button-danger" type="button" data-remove-contact data-icon="trash" title="Zuordnung entfernen" aria-label="Zuordnung von ${esc(contact.name)} entfernen"></button></td>
+          <td class="object-contact-actions"><button class="icon-button icon-button-danger" type="button" data-remove-contact data-icon="trash" title="Zuordnung entfernen" aria-label="Zuordnung von ${esc(contact.name)} entfernen"></button></td>
         </tr>`).join("")}</tbody></table></div>`;
   }
 
@@ -89,7 +89,7 @@
 
   if (searchBox && globalThis.CalightPartnerPicker) {
     const input = searchBox.querySelector("input");
-    section.querySelector("[data-add-project-contact]")?.addEventListener("click", () => {
+    section.querySelector("[data-add-object-contact]")?.addEventListener("click", () => {
       searchBox.hidden = false;
       input.focus();
     });
@@ -135,7 +135,7 @@
       }
       item = saved;
       contacts = saved.contacts || [];
-      fillProject();
+      fillObject();
       renderContacts();
       notify(message, "Objekt wurde gespeichert.", "success");
     } catch (exception) {
@@ -161,6 +161,6 @@
     notify(message, "Objekt wurde nicht gefunden.");
     return;
   }
-  fillProject();
+  fillObject();
   renderContacts();
 })();

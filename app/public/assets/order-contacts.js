@@ -22,7 +22,7 @@
     // Gleiche Kontaktkarte wie am Objekt (Calight.contactCard), Aktionen am Kartenende.
     list.innerHTML = contacts.map((contact) => Calight.contactCard({
       contactId: contact.id, name: contact.name, primary: contact.primary, phones: [contact.mobile, contact.phone], email: contact.email,
-      badges: [...(contact.primary ? [["Hauptansprechpartner", "status-active"]] : []), ...(contact.function ? [[contact.function, "project-role-badge"]] : []),
+      badges: [...(contact.primary ? [["Hauptansprechpartner", "status-active"]] : []), ...(contact.function ? [[contact.function, "object-role-badge"]] : []),
         ...(contact.inactive ? [["nicht mehr zugeordnet", "status-archived"]] : [])],
     }, { actions: `${contact.primary ? "" : `<button class="button button-light button-small" type="button" data-primary="${esc(contact.id)}">Als Hauptansprechpartner</button>`}
       <button class="icon-button icon-button-danger" type="button" data-remove="${esc(contact.id)}" data-icon="trash" title="Entfernen" aria-label="${esc(contact.name)} entfernen"></button>` })).join("");

@@ -40,7 +40,7 @@
       <div class="overview-card-title" title="${esc(offer.title)}">${esc(offer.title)}</div>
       <div class="overview-card-meta">
         <span>${esc(offer.customerName)}</span>
-        <span>${esc(offer.projectName || "Ohne Objekt")}</span>
+        <span>${esc(offer.objectName || "Ohne Objekt")}</span>
         <span>${format.money(offer.netTotal)} netto</span>
         <span>${format.dateTime(offer.updatedAt)}</span>
         ${validity(offer)}
@@ -50,7 +50,7 @@
 
   const renderTable = (offers, header) => `
     <thead><tr>
-      ${header("number", "Nummer", "cell-number")}${header("title", "Bezeichnung", "cell-title")}${header("customer", "Kunde", "cell-text")}${header("project", "Objekt", "cell-text")}
+      ${header("number", "Nummer", "cell-number")}${header("title", "Bezeichnung", "cell-title")}${header("customer", "Kunde", "cell-text")}${header("object", "Objekt", "cell-text")}
       <th class="cell-type">Dokumentart</th>${header("status", "Status", "cell-status")}${header("net", "Nettosumme", "cell-money")}
       ${header("updated", "Geändert", "cell-datetime")}${canWrite ? '<th class="cell-actions">Aktionen</th>' : ""}
     </tr></thead>
@@ -59,7 +59,7 @@
         <td class="cell-number" title="${esc(number(offer))}${revision(offer)}">${esc(number(offer))}${revision(offer)}</td>
         <td class="cell-title" title="${esc(offer.title)}">${esc(offer.title)}</td>
         <td class="cell-text" title="${esc(offer.customerName)}">${esc(offer.customerName)}</td>
-        <td class="cell-text" title="${esc(offer.projectName || "")}">${esc(offer.projectName || "Ohne Objekt")}</td>
+        <td class="cell-text" title="${esc(offer.objectName || "")}">${esc(offer.objectName || "Ohne Objekt")}</td>
         <td class="cell-type">${isChangeOrder(offer) ? "Nachtrag" : "Angebot"}</td>
         <td class="cell-status">${badge(offer)}${validity(offer)}</td>
         <td class="cell-money">${format.money(offer.netTotal)}</td>
@@ -85,7 +85,7 @@
       number: { label: "Nummer", dir: "asc" },
       title: { label: "Bezeichnung", dir: "asc" },
       customer: { label: "Kunde", dir: "asc" },
-      project: { label: "Objekt", dir: "asc" },
+      object: { label: "Objekt", dir: "asc" },
       status: { label: "Status", dir: "asc" },
       net: { label: "Nettosumme", type: "number", dir: "desc" },
     },
@@ -100,12 +100,12 @@
     const form = root.querySelector("#new-offer-template").content.firstElementChild.cloneNode(true);
     CalightPartnerPicker.preselect(form.elements.customerId, intent, form.elements.contactPersonId);
     const file = form.querySelector("[data-import-file]");
-    const basics = () => ({ projectId: form.elements.projectId.value, customerId: form.elements.customerId.value });
+    const basics = () => ({ objectId: form.elements.objectId.value, customerId: form.elements.customerId.value });
     // Phase 4.3: einheitliche Kundenauswahl mit Ansprechpartner und Anschrift (serverseitig geprüft).
     CalightPartnerPicker.attach(form.elements.customerId, { purpose: "offers" });
     CalightPartnerPicker.details(form.elements.customerId, { purpose: "offers", person: form.elements.contactPersonId, address: form.elements.addressKey });
     // Objekte sind kundenunabhängig: jedes aktive Objekt ist wählbar.
-    Calight.searchableSelect(form.elements.projectId, { placeholder: "Objektnummer oder Bezeichnung eingeben …" });
+    Calight.searchableSelect(form.elements.objectId, { placeholder: "Objektnummer oder Bezeichnung eingeben …" });
 
     const dialog = Calight.createDialog({
       title: "Angebot anlegen",

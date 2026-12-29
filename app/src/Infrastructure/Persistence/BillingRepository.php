@@ -44,8 +44,8 @@ final readonly class BillingRepository
 
     private const CUSTOMER_NAME = '(SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id)';
     private const SELECT = "b.*, c.customer_number, (SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id) AS customer_name,
-        o.order_number, o.title AS order_title, o.status AS order_status, o.billing_closed_at AS order_billing_closed_at, o.project_id,
-        p.name AS project_name, p.project_number,
+        o.order_number, o.title AS order_title, o.status AS order_status, o.billing_closed_at AS order_billing_closed_at, o.object_id,
+        p.name AS object_name, p.object_number,
         (SELECT k.display_name FROM contacts k JOIN customers rc ON rc.contact_id = k.id WHERE rc.id = b.recipient_customer_id) AS recipient_name,
         (SELECT COUNT(*) FROM billing_files f WHERE f.billing_id = b.id AND f.kind = 'external_invoice' AND f.status = 'current') AS file_count,
         (SELECT COALESCE(group_concat(l.line_kind, ','), '') FROM billing_lines l WHERE l.billing_id = b.id) AS line_kinds,
@@ -59,15 +59,15 @@ final readonly class BillingRepository
                 FROM billing_position_allocations a WHERE a.billing_id = b.id), '') AS allocation_amounts,
         CASE WHEN " . self::CANCELLED . " THEN 1 ELSE 0 END AS is_cancelled,
         CASE WHEN " . self::OWN_INVOICE . " THEN 1 ELSE 0 END AS own_invoice";
-    private const FROM = 'billings b JOIN customers c ON c.id = b.customer_id LEFT JOIN orders o ON o.id = b.order_id LEFT JOIN projects p ON p.id = o.project_id
+    private const FROM = 'billings b JOIN customers c ON c.id = b.customer_id LEFT JOIN orders o ON o.id = b.order_id LEFT JOIN objects p ON p.id = o.object_id
         LEFT JOIN billings rb ON rb.id = b.related_billing_id';
 
-    private const ORDER_STATE = "SELECT o.id, o.order_number, o.title, o.description, o.order_type, o.status, o.customer_id, o.project_id, o.created_at, o.updated_at,
-            p.name AS project_name, p.project_number, c.customer_number, (SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id) AS customer_name,
+    private const ORDER_STATE = "SELECT o.id, o.order_number, o.title, o.description, o.order_type, o.status, o.customer_id, o.object_id, o.created_at, o.updated_at,
+            p.name AS object_name, p.object_number, c.customer_number, (SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id) AS customer_name,
             o.original_net_total, o.billing_closed_at, o.billing_closure_kind, o.billing_recipient_customer_id, o.billing_recipient_address_key,
             o.billing_review_required, o.billing_reviewed_at, o.billing_reviewed_by_user_id, u.display_name AS billing_reviewed_by_name,
             (SELECT COALESCE(group_concat(a.net_total, '|'), '') FROM order_addenda a WHERE a.order_id = o.id) AS addenda_net_totals
-            FROM orders o LEFT JOIN users u ON u.id = o.billing_reviewed_by_user_id LEFT JOIN projects p ON p.id = o.project_id
+            FROM orders o LEFT JOIN users u ON u.id = o.billing_reviewed_by_user_id LEFT JOIN objects p ON p.id = o.object_id
             LEFT JOIN customers c ON c.id = o.customer_id WHERE o.id = :id";
 
     public function __construct(private PDO $pdo)
@@ -130,7 +130,7 @@ final readonly class BillingRepository
     private function filtered(ListQuery $query): Paginator
     {
         $page = (new Paginator($this->pdo))->search($query, ['b.billing_number', 'b.external_number', 'b.title', self::CUSTOMER_NAME, 'c.customer_number',
-            'o.order_number', 'o.title', 'p.name', 'p.project_number']);
+            'o.order_number', 'o.title', 'p.name', 'p.object_number']);
         $status = $query->filter('status');
         if (in_array($status, ['draft', 'prepared', 'booked', 'discarded'], true)) {
             $page->where('b.status = :b_status', ['b_status' => $status]);
@@ -504,7 +504,7 @@ final readonly class BillingRepository
     public function documentFiles(): array
     {
         return $this->pdo->query("SELECT f.id, f.billing_id, f.kind, f.status, f.original_name, f.mime_type, f.created_at,
-                b.billing_number, b.external_number, b.customer_id, b.order_id, o.order_number, o.project_id
+                b.billing_number, b.external_number, b.customer_id, b.order_id, o.order_number, o.object_id
             FROM billing_files f JOIN billings b ON b.id = f.billing_id LEFT JOIN orders o ON o.id = b.order_id ORDER BY f.created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
     }
 }

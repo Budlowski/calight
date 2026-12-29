@@ -1,32 +1,32 @@
-// Übersichtsseite der Objekte (technisch „projects“). Kunden werden seit Phase 4.5 nur in der Kontaktverwaltung geführt.
+// Übersichtsseite der Objekte. Kunden werden seit Phase 4.5 nur in der Kontaktverwaltung geführt.
 (() => {
   "use strict";
 
-  const root = document.querySelector("#customer-project-app");
+  const root = document.querySelector("#objects-app");
   if (!root) return;
 
   const { esc, api, format } = Calight;
   const page = root.dataset.page;
   const canWrite = root.dataset.canWrite === "1";
   const message = root.querySelector("#admin-message");
-  const results = root.querySelector("#project-list");
-  // Bezeichnungen aus CustomerProjectService (Template), keine zweite Liste im Skript.
-  const projectStatuses = JSON.parse(root.dataset.statusLabels || "{}");
+  const results = root.querySelector("#object-list");
+  // Bezeichnungen aus ObjectService (Template), keine zweite Liste im Skript.
+  const objectStatuses = JSON.parse(root.dataset.statusLabels || "{}");
   const objectTypes = JSON.parse(root.dataset.objectTypes || "{}");
   const typeLabel = (item) => (item.objectType ? objectTypes[item.objectType] || item.objectType : "");
 
-  const projectHref = (item) => `/projects/${encodeURIComponent(item.id)}`;
+  const objectHref = (item) => `/objects/${encodeURIComponent(item.id)}`;
   const place = (...parts) => parts.filter(Boolean).join(" ");
-  const projectBadge = (item) => `<span class="status-badge status-${esc(item.status)}">${esc(projectStatuses[item.status] || item.status)}</span>`;
+  const objectBadge = (item) => `<span class="status-badge status-${esc(item.status)}">${esc(objectStatuses[item.status] || item.status)}</span>`;
 
-  function projectActions(item) {
+  function objectActions(item) {
     if (!canWrite) return "";
-    return `<a class="icon-button" data-icon="square-pen" href="${projectHref(item)}/edit" title="Bearbeiten" aria-label="Bearbeiten"></a>`;
+    return `<a class="icon-button" data-icon="square-pen" href="${objectHref(item)}/edit" title="Bearbeiten" aria-label="Bearbeiten"></a>`;
   }
 
-  const projectCard = (item) => `
-    <article class="overview-card${item.status === "archived" ? " archived-row" : ""}" tabindex="0" data-href="${projectHref(item)}">
-      <div class="management-card-head"><span class="service-number">${esc(item.projectNumber || "Ohne Nr.")}</span>${projectBadge(item)}</div>
+  const objectCard = (item) => `
+    <article class="overview-card${item.status === "archived" ? " archived-row" : ""}" tabindex="0" data-href="${objectHref(item)}">
+      <div class="management-card-head"><span class="service-number">${esc(item.objectNumber || "Ohne Nr.")}</span>${objectBadge(item)}</div>
       <div class="overview-card-title" title="${esc(item.name)}">${esc(item.name)}</div>
       <div class="overview-card-meta">
         <span>${esc(typeLabel(item) || "Ohne Objekttyp")}</span>
@@ -34,38 +34,38 @@
         <span>${Calight.format.count(item.offerCount, "Angebot", "Angebote")} · ${Calight.format.count(item.orderCount, "Auftrag", "Aufträge")}</span>
         <span>Geändert ${format.date(item.updatedAt)}</span>
       </div>
-      ${canWrite ? `<div class="overview-card-actions">${projectActions(item)}</div>` : ""}
+      ${canWrite ? `<div class="overview-card-actions">${objectActions(item)}</div>` : ""}
     </article>`;
 
-  const projectTable = (items, header) => `
+  const objectTable = (items, header) => `
     <thead><tr>
       ${header("number", "Objektnummer", "cell-number")}${header("name", "Objektbezeichnung", "cell-title")}${header("type", "Objekttyp", "cell-text")}
       ${header("status", "Status", "cell-status")}${header("city", "Ort", "cell-text")}<th class="cell-count">Angebote</th><th class="cell-count">Aufträge</th>
       ${header("updated", "Geändert", "cell-date")}${canWrite ? '<th class="cell-actions">Aktionen</th>' : ""}
     </tr></thead>
     <tbody>${items.map((item) => `
-      <tr tabindex="0" data-href="${projectHref(item)}"${item.status === "archived" ? ' class="archived-row"' : ""}>
-        <td class="cell-number">${esc(item.projectNumber || "Ohne Nr.")}</td>
+      <tr tabindex="0" data-href="${objectHref(item)}"${item.status === "archived" ? ' class="archived-row"' : ""}>
+        <td class="cell-number">${esc(item.objectNumber || "Ohne Nr.")}</td>
         <td class="cell-title" title="${esc(item.name)}">${esc(item.name)}</td>
         <td class="cell-text">${esc(typeLabel(item) || "–")}</td>
-        <td class="cell-status">${projectBadge(item)}</td>
+        <td class="cell-status">${objectBadge(item)}</td>
         <td class="cell-text">${esc(place(item.sitePostalCode, item.siteCity) || "–")}</td>
         <td class="cell-count">${item.offerCount}</td>
         <td class="cell-count">${item.orderCount}</td>
         <td class="cell-date">${format.date(item.updatedAt)}</td>
-        ${canWrite ? `<td class="cell-actions">${projectActions(item)}</td>` : ""}
+        ${canWrite ? `<td class="cell-actions">${objectActions(item)}</td>` : ""}
       </tr>`).join("")}</tbody>`;
 
   const list = CalightListView.createListPage({
     root,
     module: page,
-    endpoint: "/api/projects",
+    endpoint: "/api/objects",
     results,
-    search: root.querySelector("#project-search"),
-    filters: { status: root.querySelector("#project-status-filter"), type: root.querySelector("#project-type-filter") },
-    sortSelect: root.querySelector("#project-sort"),
-    count: root.querySelector("#project-result-count"),
-    reset: root.querySelector("#project-reset"),
+    search: root.querySelector("#object-search"),
+    filters: { status: root.querySelector("#object-status-filter"), type: root.querySelector("#object-type-filter") },
+    sortSelect: root.querySelector("#object-sort"),
+    count: root.querySelector("#object-result-count"),
+    reset: root.querySelector("#object-reset"),
     message,
     defaultSort: "updated",
     sorts: {
@@ -79,8 +79,8 @@
     emptyText: "Noch keine Objekte vorhanden.",
     noMatchText: "Keine Objekte entsprechen der aktuellen Auswahl.",
     loadingText: "Objekte werden geladen …",
-    renderTable: projectTable,
-    renderCard: projectCard,
+    renderTable: objectTable,
+    renderCard: objectCard,
   });
 
   const addressFields = (prefix = "") => {
@@ -92,7 +92,7 @@
   };
 
   // Objekte werden ohne Kundenbezug angelegt; Kunden ergeben sich aus Angeboten und Aufträgen.
-  function newProject() {
+  function newObject() {
     const form = document.createElement("form");
     form.className = "form-stack";
     form.noValidate = true;
@@ -103,7 +103,7 @@
       <div class="dialog-form-grid">
         <label class="span-all">Objektbezeichnung <span aria-hidden="true">*</span><input name="name" maxlength="200" required></label>
         <label>Objekttyp (optional)<select name="objectType"><option value="">Ohne Objekttyp</option>${typeOptions}</select></label>
-        <label>Objektnummer<input name="projectNumber" maxlength="100" placeholder="Automatisch"></label>
+        <label>Objektnummer<input name="objectNumber" maxlength="100" placeholder="Automatisch"></label>
         ${addressFields("site")}
       </div>
       <p class="field-error" data-dialog-error hidden></p>`;
@@ -116,16 +116,16 @@
       initialFocus: '[name="name"]',
       submit: async () => {
         const data = Object.fromEntries(new FormData(form));
-        const saved = await api("/api/projects", {
+        const saved = await api("/api/objects", {
           method: "POST",
-          body: { ...data, status: "active", autoProjectNumber: !data.projectNumber, siteCountry: "Deutschland" },
+          body: { ...data, status: "active", autoObjectNumber: !data.objectNumber, siteCountry: "Deutschland" },
         });
         // Direkt im Formular weiter (Ansprechpartner zuordnen); Abbrechen führt zur Detailansicht.
-        location.assign(`${projectHref(saved)}/edit`);
+        location.assign(`${objectHref(saved)}/edit`);
       },
     });
   }
 
-  root.querySelector("#new-project")?.addEventListener("click", newProject);
+  root.querySelector("#new-object")?.addEventListener("click", newObject);
   list.start();
 })();

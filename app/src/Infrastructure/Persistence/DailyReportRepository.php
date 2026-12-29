@@ -19,7 +19,7 @@ final readonly class DailyReportRepository
 
     /** Sortierbare Spalten der Berichtsübersicht mit natürlicher Richtung. */
     public const LIST_SORTS = ['date' => 'desc', 'order' => 'asc', 'customer' => 'asc', 'title' => 'asc', 'hours' => 'desc', 'updated' => 'desc'];
-    public const LIST_FILTERS = ['order', 'date', 'employee', 'customer', 'project', 'assignment', 'cost_center', 'status'];
+    public const LIST_FILTERS = ['order', 'date', 'employee', 'customer', 'object', 'assignment', 'cost_center', 'status'];
 
     /**
      * @param string|null $technicianId Techniker: eigene Berichte sowie Berichte freigegebener Aufträge.
@@ -30,7 +30,7 @@ final readonly class DailyReportRepository
         $customer = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
         $employeeNames = '(SELECT group_concat(DISTINCT e.display_name) FROM daily_report_time_entries t JOIN employees e ON e.id = t.employee_id WHERE t.report_id = r.id)';
         $page = (new Paginator($this->pdo))
-            ->search($query, ['o.order_number', 'o.title', 'cc.number', 'cc.name', $customer, 'c.customer_number', 'p.project_number', 'p.name', 'r.title', 'r.activities', $employeeNames]);
+            ->search($query, ['o.order_number', 'o.title', 'cc.number', 'cc.name', $customer, 'c.customer_number', 'p.object_number', 'p.name', 'r.title', 'r.activities', $employeeNames]);
         if ($technicianId !== null) {
             // Eigene Berichte immer, fremde nur an für den Monteur sichtbaren Aufträgen (OrderVisibility).
             $page->where('(r.created_by_user_id = :report_technician OR (r.order_id IS NOT NULL AND ' . OrderVisibility::condition('o', 'report_visibility') . '))',
@@ -39,8 +39,8 @@ final readonly class DailyReportRepository
         if ($query->filter('customer') !== null) {
             $page->where('r.customer_id = :report_customer', ['report_customer' => (string) $query->filter('customer')]);
         }
-        if ($query->filter('project') !== null) {
-            $page->where('r.project_id = :report_project', ['report_project' => (string) $query->filter('project')]);
+        if ($query->filter('object') !== null) {
+            $page->where('r.object_id = :report_object', ['report_object' => (string) $query->filter('object')]);
         }
         // Zuordnung: Auftrag, Kostenstelle, ohne Auftrag (bisheriger Filter) oder ganz ohne Zuordnung.
         $assignment = $query->filter('assignment');
@@ -72,12 +72,12 @@ final readonly class DailyReportRepository
         }
 
         return $page->fetch(
-            "r.id, r.status, r.customer_id, r.project_id, r.order_id, r.cost_center_id, cc.number AS cost_center_number, cc.name AS cost_center_name, r.order_assigned_at, r.labor_counts_for_order, r.report_date, r.title, r.activities, r.created_by_user_id, r.created_at, r.updated_at,
-             o.order_number, o.title AS order_title, o.status AS order_status, c.customer_number, {$customer} AS customer_name, p.project_number, p.name AS project_name,
+            "r.id, r.status, r.customer_id, r.object_id, r.order_id, r.cost_center_id, cc.number AS cost_center_number, cc.name AS cost_center_name, r.order_assigned_at, r.labor_counts_for_order, r.report_date, r.title, r.activities, r.created_by_user_id, r.created_at, r.updated_at,
+             o.order_number, o.title AS order_title, o.status AS order_status, c.customer_number, {$customer} AS customer_name, p.object_number, p.name AS object_name,
              {$employeeNames} AS employee_names,
              (SELECT group_concat(t.duration_hours, '|') FROM daily_report_time_entries t WHERE t.report_id = r.id) AS duration_values,
              (SELECT group_concat(t.labor_cost, '|') FROM daily_report_time_entries t WHERE t.report_id = r.id) AS cost_values",
-            'daily_reports r LEFT JOIN orders o ON o.id = r.order_id LEFT JOIN cost_centers cc ON cc.id = r.cost_center_id LEFT JOIN customers c ON c.id = r.customer_id LEFT JOIN projects p ON p.id = r.project_id',
+            'daily_reports r LEFT JOIN orders o ON o.id = r.order_id LEFT JOIN cost_centers cc ON cc.id = r.cost_center_id LEFT JOIN customers c ON c.id = r.customer_id LEFT JOIN objects p ON p.id = r.object_id',
             [
                 'date' => 'r.report_date',
                 'order' => "COALESCE(o.order_number, cc.number, '') COLLATE NOCASE",
@@ -96,7 +96,7 @@ final readonly class DailyReportRepository
     /** @return array<string,mixed>|null */
     public function find(string $id):?array
     {
-        $s=$this->pdo->prepare("SELECT r.*,o.order_number,o.title order_title,o.status order_status,o.basis_json,o.project_id order_project_id,cc.number cost_center_number,cc.name cost_center_name,c.customer_number,(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id) customer_name,p.project_number,p.name project_name,u.display_name creator_name,ua.display_name order_assigned_by_name FROM daily_reports r LEFT JOIN orders o ON o.id=r.order_id LEFT JOIN cost_centers cc ON cc.id=r.cost_center_id LEFT JOIN customers c ON c.id=r.customer_id LEFT JOIN projects p ON p.id=r.project_id JOIN users u ON u.id=r.created_by_user_id LEFT JOIN users ua ON ua.id=r.order_assigned_by_user_id WHERE r.id=:id");$s->execute(['id'=>$id]);$row=$s->fetch();return is_array($row)?$row:null;
+        $s=$this->pdo->prepare("SELECT r.*,o.order_number,o.title order_title,o.status order_status,o.basis_json,o.object_id order_object_id,cc.number cost_center_number,cc.name cost_center_name,c.customer_number,(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id) customer_name,p.object_number,p.name object_name,u.display_name creator_name,ua.display_name order_assigned_by_name FROM daily_reports r LEFT JOIN orders o ON o.id=r.order_id LEFT JOIN cost_centers cc ON cc.id=r.cost_center_id LEFT JOIN customers c ON c.id=r.customer_id LEFT JOIN objects p ON p.id=r.object_id JOIN users u ON u.id=r.created_by_user_id LEFT JOIN users ua ON ua.id=r.order_assigned_by_user_id WHERE r.id=:id");$s->execute(['id'=>$id]);$row=$s->fetch();return is_array($row)?$row:null;
     }
 
     /** @return list<array<string,mixed>> */
@@ -108,7 +108,7 @@ final readonly class DailyReportRepository
     /** @param array<string,mixed> $data */
     public function insertReport(array $data):void
     {
-        $s=$this->pdo->prepare('INSERT INTO daily_reports(id,customer_id,project_id,order_id,cost_center_id,labor_counts_for_order,report_date,title,activities,notes,created_by_user_id,version,created_at,updated_at) VALUES(:id,:customer_id,:project_id,:order_id,:cost_center_id,:labor_counts_for_order,:report_date,:title,:activities,:notes,:created_by_user_id,1,:created_at,:updated_at)');$s->execute($data);
+        $s=$this->pdo->prepare('INSERT INTO daily_reports(id,customer_id,object_id,order_id,cost_center_id,labor_counts_for_order,report_date,title,activities,notes,created_by_user_id,version,created_at,updated_at) VALUES(:id,:customer_id,:object_id,:order_id,:cost_center_id,:labor_counts_for_order,:report_date,:title,:activities,:notes,:created_by_user_id,1,:created_at,:updated_at)');$s->execute($data);
     }
 
     /** @param array<string,mixed> $data */
@@ -191,14 +191,14 @@ final readonly class DailyReportRepository
      * Die Stunden folgen dem Ziel (labor_counts_for_order = 1 nur mit Auftrag); jede Änderung wird
      * in daily_report_order_events protokolliert (eine Historie für beide Zielarten).
      */
-    public function setTarget(string $id, int $version, ?string $previousOrderId, ?string $previousCostCenterId, ?string $orderId, ?string $costCenterId, ?string $projectId, string $userId, string $at, ?string $customerId = null): bool
+    public function setTarget(string $id, int $version, ?string $previousOrderId, ?string $previousCostCenterId, ?string $orderId, ?string $costCenterId, ?string $objectId, string $userId, string $at, ?string $customerId = null): bool
     {
         // Ein Bericht ohne Kunde übernimmt den Kunden des neu zugeordneten Auftrags; ein vorhandener Kunde bleibt.
-        $statement = $this->pdo->prepare('UPDATE daily_reports SET order_id = :order_id, cost_center_id = :cost_center_id, project_id = COALESCE(:project_id, project_id),
+        $statement = $this->pdo->prepare('UPDATE daily_reports SET order_id = :order_id, cost_center_id = :cost_center_id, object_id = COALESCE(:object_id, object_id),
             customer_id = COALESCE(customer_id, :customer_id),
             labor_counts_for_order = CASE WHEN :order_id IS NULL THEN 0 ELSE 1 END, order_assigned_at = :at, order_assigned_by_user_id = :user,
             version = version + 1, updated_at = :at WHERE id = :id AND version = :version AND order_id IS :previous AND cost_center_id IS :previous_cost_center');
-        $statement->execute(['order_id' => $orderId, 'cost_center_id' => $costCenterId, 'project_id' => $projectId, 'customer_id' => $customerId, 'at' => $at, 'user' => $userId, 'id' => $id, 'version' => $version,
+        $statement->execute(['order_id' => $orderId, 'cost_center_id' => $costCenterId, 'object_id' => $objectId, 'customer_id' => $customerId, 'at' => $at, 'user' => $userId, 'id' => $id, 'version' => $version,
             'previous' => $previousOrderId, 'previous_cost_center' => $previousCostCenterId]);
         if ($statement->rowCount() !== 1) {
             return false;
@@ -229,15 +229,15 @@ final readonly class DailyReportRepository
     }
 
     /** Aktive Objekte, kundenunabhängig (nur Nummer und Name). @return list<array<string,mixed>> */
-    public function projectsForSelection(): array
+    public function objectsForSelection(): array
     {
-        return $this->pdo->query("SELECT id, project_number, name FROM projects WHERE status = 'active' ORDER BY name COLLATE NOCASE, id")->fetchAll();
+        return $this->pdo->query("SELECT id, object_number, name FROM objects WHERE status = 'active' ORDER BY name COLLATE NOCASE, id")->fetchAll();
     }
 
     /** @return array<string,mixed>|null */
-    public function project(string $id): ?array
+    public function object(string $id): ?array
     {
-        $statement = $this->pdo->prepare('SELECT id, status FROM projects WHERE id = :id');
+        $statement = $this->pdo->prepare('SELECT id, status FROM objects WHERE id = :id');
         $statement->execute(['id' => $id]);
         $row = $statement->fetch();
         return is_array($row) ? $row : null;

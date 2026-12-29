@@ -140,7 +140,7 @@ final readonly class NumberRangeRepository
     {
         return match ($rangeCode) {
             'customer' => 'customers customer_number',
-            'project' => 'projects project_number',
+            'object' => 'objects object_number',
             'service_template' => 'service_templates article_number',
             'offer' => 'offers offer_number',
             'change_order' => 'offers offer_number',

@@ -8,7 +8,7 @@
   let orders = [];
   let costTargets = [];
   let customers = [];
-  let projects = [];
+  let objects = [];
   let reference = null;
 
   /** Auswahllisten einmal laden (Aufträge, Kostenziele, Kunden, Objekte mit den Freigaberegeln). */
@@ -18,18 +18,18 @@
     orders = reference.orders;
     costTargets = reference.costTargets || [];
     customers = reference.customers || [];
-    projects = reference.projects || [];
+    objects = reference.objects || [];
     return reference;
   }
 
   const href = (report) => Calight.paths.dailyReport(report.id);
-  const titleOf = (report) => report.title || report.order_title || report.project_name || "Ohne Bezeichnung";
+  const titleOf = (report) => report.title || report.order_title || report.object_name || "Ohne Bezeichnung";
   /** Kostenziel kompakt: Auftrag, sonst Kostenstelle, sonst „Ohne Zuordnung“. */
   /** Statuskennzeichen (Entwurf, eingereicht, festgeschrieben, Korrektur, storniert). */
   const statusBadge = (report) => `<span class="status-badge is-report-${esc(report.status || "draft")}">${esc(report.status_label || "Entwurf")}</span>`;
   const assignmentOf = (report) => report.order_number || report.cost_center_number || "Ohne Zuordnung";
   const customerOption = (customer, selected = "") => `<option value="${esc(customer.id)}"${customer.id === selected ? " selected" : ""}>${esc(customer.customerNumber || "Ohne Nr.")} · ${esc(customer.name)}</option>`;
-  const projectOption = (project, selected = "") => `<option value="${esc(project.id)}"${project.id === selected ? " selected" : ""}>${esc(project.projectNumber ? `${project.projectNumber} · ` : "")}${esc(project.name)}</option>`;
+  const objectOption = (object, selected = "") => `<option value="${esc(object.id)}"${object.id === selected ? " selected" : ""}>${esc(object.objectNumber ? `${object.objectNumber} · ` : "")}${esc(object.name)}</option>`;
   const orderOption = (order, selected = "") => `<option value="${esc(order.id)}"${order.id === selected ? " selected" : ""}>${esc(order.order_number)} · ${esc(order.title)}</option>`;
 
   /**
@@ -51,7 +51,7 @@
       <label><span class="field-label">Bezeichnung (optional)</span><input name="title" maxlength="200" placeholder="z. B. Lagerinventur, Besichtigung, Montage"></label>
       <div class="dialog-form-grid" data-context-fields>
         <label><span class="field-label">Kunde (optional)</span><select name="customerId"><option value="">Ohne Kunde</option>${customers.map((customer) => customerOption(customer, preselectedOrder ? "" : customerId)).join("")}</select></label>
-        <label><span class="field-label">Objekt (optional)</span><select name="projectId"><option value="">Ohne Objekt</option>${projects.map((project) => projectOption(project)).join("")}</select></label>
+        <label><span class="field-label">Objekt (optional)</span><select name="objectId"><option value="">Ohne Objekt</option>${objects.map((object) => objectOption(object)).join("")}</select></label>
       </div>
       <p class="field-error" data-dialog-error hidden></p>`;
     const now = new Date();
@@ -64,13 +64,13 @@
       form.querySelector("[data-context-fields]").hidden = Boolean(order);
       const context = form.querySelector("[data-order-context]");
       context.hidden = !order;
-      context.textContent = order ? `Kunde: ${order.customer_name || "–"}${order.project_name ? ` · Objekt: ${order.project_name}` : ""} (aus dem Auftrag)` : "";
+      context.textContent = order ? `Kunde: ${order.customer_name || "–"}${order.object_name ? ` · Objekt: ${order.object_name}` : ""} (aus dem Auftrag)` : "";
     };
     form.elements.costTarget.addEventListener("change", sync);
     sync();
     // Phase 4.3: Kunde weiterhin optional; serverseitige Suche über aktive Kunden.
     CalightPartnerPicker.attach(form.elements.customerId, { purpose: "daily", placeholder: "Ohne Kunde – Kundennummer oder Name eingeben …" });
-    Calight.searchableSelect(form.elements.projectId, { placeholder: "Objektnummer oder Bezeichnung eingeben …" });
+    Calight.searchableSelect(form.elements.objectId, { placeholder: "Objektnummer oder Bezeichnung eingeben …" });
     Calight.createDialog({
       title: "Tagesbericht anlegen",
       form,
@@ -78,11 +78,11 @@
       discardMessage: "Den begonnenen Tagesbericht verwerfen?",
       initialFocus: preselectedOrder ? '[name="reportDate"]' : ".suggest-select input",
       submit: async () => {
-        const { costTarget, customerId, projectId, ...fields } = Object.fromEntries(new FormData(form));
+        const { costTarget, customerId, objectId, ...fields } = Object.fromEntries(new FormData(form));
         const target = Calight.parseCostTarget(costTarget);
         const report = await api("/api/daily-reports", {
           method: "POST",
-          body: { ...fields, ...target, customerId: target.orderId ? "" : customerId, projectId: target.orderId ? "" : projectId, activities: "", notes: "", entries: [] },
+          body: { ...fields, ...target, customerId: target.orderId ? "" : customerId, objectId: target.orderId ? "" : objectId, activities: "", notes: "", entries: [] },
         });
         location.assign(href(report));
       },
@@ -96,14 +96,14 @@
   const orderFilter = root.querySelector("[data-order-filter]");
   const employeeFilter = root.querySelector("[data-employee-filter]");
   const customerFilter = root.querySelector("[data-customer-filter]");
-  const projectFilter = root.querySelector("[data-project-filter]");
+  const objectFilter = root.querySelector("[data-object-filter]");
 
   const renderCard = (report) => `
     <article class="overview-card" tabindex="0" data-href="${href(report)}">
       <div class="management-card-head"><span class="service-number">${format.date(report.report_date)}</span>${statusBadge(report)}<span>${format.hours(report.total_hours)}</span></div>
       <div class="overview-card-title" title="${esc(titleOf(report))}">${esc(titleOf(report))}</div>
       <div class="overview-card-meta">
-        <span>${[assignmentOf(report), report.customer_name, report.project_name].filter(Boolean).map(esc).join(" · ")}</span>
+        <span>${[assignmentOf(report), report.customer_name, report.object_name].filter(Boolean).map(esc).join(" · ")}</span>
         <span>${esc(report.employee_names || "Keine Arbeitszeiten")}</span>
         ${report.total_labor_cost !== undefined ? `<span>${format.money(report.total_labor_cost)} Ist-Lohnkosten${report.labor_costs_complete === false ? " (ohne Zeiten ohne Kostensatz)" : ""}</span>` : ""}
         <span>Geändert ${format.dateTime(report.updated_at)}</span>
@@ -134,7 +134,7 @@
     results: root.querySelector("[data-list]"),
     search: root.querySelector("[data-search]"),
     primaryFilters: ["customer"],
-    filters: { status: root.querySelector("[data-status-filter]"), customer: customerFilter, project: projectFilter, assignment: root.querySelector("[data-assignment-filter]"), order: orderFilter, date: root.querySelector("[data-date-filter]"), employee: employeeFilter },
+    filters: { status: root.querySelector("[data-status-filter]"), customer: customerFilter, object: objectFilter, assignment: root.querySelector("[data-assignment-filter]"), order: orderFilter, date: root.querySelector("[data-date-filter]"), employee: employeeFilter },
     sortSelect: root.querySelector("[data-sort]"),
     count: root.querySelector("[data-count]"),
     reset: root.querySelector("[data-reset]"),
@@ -163,7 +163,7 @@
     // Filteroptionen zuerst laden, damit Werte aus der URL ausgewählt werden können.
     await loadReference();
     customerFilter.innerHTML = '<option value="">Alle Kunden</option>' + customers.map((customer) => customerOption(customer)).join("");
-    projectFilter.innerHTML = '<option value="">Alle Objekte</option>' + projects.map((project) => projectOption(project)).join("");
+    objectFilter.innerHTML = '<option value="">Alle Objekte</option>' + objects.map((object) => objectOption(object)).join("");
     const employees = reference.filterEmployees || reference.employees;
     orderFilter.innerHTML = '<option value="">Alle Aufträge</option>' + orders.map((order) => orderOption(order)).join("");
     employeeFilter.innerHTML = '<option value="">Alle Mitarbeiter</option>' + employees

@@ -28,7 +28,7 @@ final class NumberRangeManagementTest extends TestCase
             $groups = $service->overview($admin);
             $this->assertSame(['Geschäftsvorgänge', 'Stammdaten'], array_column($groups, 'label'));
             $codes = array_column(array_merge(...array_column($groups, 'items')), 'code');
-            $this->assertSame(['offer', 'order', 'change_order', 'measurement', 'work_report', 'purchase_order', 'billing', 'customer', 'project', 'service_template'], $codes);
+            $this->assertSame(['offer', 'order', 'change_order', 'measurement', 'work_report', 'purchase_order', 'billing', 'customer', 'object', 'service_template'], $codes);
             $this->assertTrue(!in_array('supplement', $codes, true));
             $this->assertThrows(AccessDeniedException::class, fn () => $service->overview($office));
             $this->assertSame(['number_ranges.manage'], AuthorizationPolicy::required(new Request('GET', '/settings/number-ranges', [], [], [], '')));
@@ -112,16 +112,16 @@ final class NumberRangeManagementTest extends TestCase
     {
         $this->withDatabase(function (PDO $pdo, array $admin): void {
             $service = $this->service($pdo);
-            $item = $this->item($service, $admin, 'project');
-            $saved = $service->update('project', [
+            $item = $this->item($service, $admin, 'object');
+            $saved = $service->update('object', [
                 'prefix' => 'PJ', 'format' => '{K}-{NR}', 'minimumLength' => 4,
                 'nextCounter' => $item['nextCounter'] + 1, 'resetMode' => 'none', 'expectedUpdatedAt' => $item['updatedAt'],
             ], $admin);
             $this->assertSame('PJ', $saved['prefix']);
-            $this->assertThrows(NumberRangeConflictException::class, fn () => $service->update('project', [
+            $this->assertThrows(NumberRangeConflictException::class, fn () => $service->update('object', [
                 'prefix' => 'X', 'expectedUpdatedAt' => $item['updatedAt'],
             ], $admin));
-            $history = $pdo->query("SELECT previous_config_json,new_config_json,changed_by_user_id FROM number_range_history h JOIN number_ranges n ON n.id=h.number_range_id WHERE n.code='project'")->fetch();
+            $history = $pdo->query("SELECT previous_config_json,new_config_json,changed_by_user_id FROM number_range_history h JOIN number_ranges n ON n.id=h.number_range_id WHERE n.code='object'")->fetch();
             $this->assertSame($admin['id'], $history['changed_by_user_id']);
             $this->assertSame('PR', json_decode((string) $history['previous_config_json'], true)['prefix']);
             $this->assertSame('PJ', json_decode((string) $history['new_config_json'], true)['prefix']);

@@ -6,7 +6,7 @@ namespace App\Application;
 
 use App\Domain\Contact\ContactValidationException;
 use App\Domain\Contact\VCardDocument;
-use App\Domain\Customer\CustomerProjectValidationException;
+use App\Domain\Objects\ObjectValidationException;
 use App\Security\ContactBookAccess;
 use App\Security\RolePermissions;
 use App\Support\Uuid;
@@ -26,7 +26,7 @@ use PDO;
  * sind nur für aktive Kontakte möglich; bestehende Zuordnungen archivierter oder extern fehlender
  * Kontakte bleiben erhalten und werden gekennzeichnet.
  */
-final readonly class ProjectContacts
+final readonly class ObjectContacts
 {
     /** Objektbezogene Rollen (Datenbankwert => Bezeichnung); „custom“ mit freier Bezeichnung. */
     public const ROLE_LABELS = [
@@ -69,13 +69,13 @@ final readonly class ProjectContacts
      * @param array<string,mixed>|null $actor
      * @return list<array<string,mixed>>
      */
-    public function forProject(string $projectId, ?array $actor = null, ?ContactBookAccess $access = null, bool $businessOnly = false): array
+    public function forObject(string $objectId, ?array $actor = null, ?ContactBookAccess $access = null, bool $businessOnly = false): array
     {
         $statement = $this->pdo->prepare('SELECT pc.*, c.display_name, c.organization, c.kind, c.status AS contact_status, c.book_id, c.vcard,
             EXISTS (SELECT 1 FROM contact_photos ph WHERE ph.contact_id = c.id) AS has_photo
-            FROM project_contacts pc JOIN contacts c ON c.id = pc.contact_id
-            WHERE pc.project_id = :id ORDER BY pc.is_primary DESC, pc.sort_order, c.sort_name COLLATE NOCASE, pc.id');
-        $statement->execute(['id' => $projectId]);
+            FROM object_contacts pc JOIN contacts c ON c.id = pc.contact_id
+            WHERE pc.object_id = :id ORDER BY pc.is_primary DESC, pc.sort_order, c.sort_name COLLATE NOCASE, pc.id');
+        $statement->execute(['id' => $objectId]);
         $role = (string) ($actor['role'] ?? '');
         $readable = [];
         $result = [];
@@ -105,14 +105,14 @@ final readonly class ProjectContacts
      */
     public function forContact(string $contactId): array
     {
-        $statement = $this->pdo->prepare('SELECT p.id, p.project_number, p.name, p.site_city, p.status, pc.role, pc.role_label, pc.is_primary
-            FROM project_contacts pc JOIN projects p ON p.id = pc.project_id
+        $statement = $this->pdo->prepare('SELECT p.id, p.object_number, p.name, p.site_city, p.status, pc.role, pc.role_label, pc.is_primary
+            FROM object_contacts pc JOIN objects p ON p.id = pc.object_id
             WHERE pc.contact_id = :id ORDER BY p.status, p.name COLLATE NOCASE, p.id, pc.sort_order');
         $statement->execute(['id' => $contactId]);
         $result = [];
         foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $id = (string) $row['id'];
-            $result[$id] ??= ['id' => $id, 'number' => $row['project_number'], 'name' => (string) $row['name'],
+            $result[$id] ??= ['id' => $id, 'number' => $row['object_number'], 'name' => (string) $row['name'],
                 'city' => (string) $row['site_city'], 'status' => (string) $row['status'], 'roles' => [], 'primary' => false];
             $result[$id]['roles'][] = self::roleLabel((string) $row['role'], (string) $row['role_label']);
             $result[$id]['primary'] = $result[$id]['primary'] || (int) $row['is_primary'] === 1;
@@ -126,16 +126,16 @@ final readonly class ProjectContacts
      *
      * @return list<array{id:string,name:string,function:string}>
      */
-    public function assignablePersons(?string $projectId): array
+    public function assignablePersons(?string $objectId): array
     {
-        if ($projectId === null || $projectId === '') {
+        if ($objectId === null || $objectId === '') {
             return [];
         }
         $statement = $this->pdo->prepare("SELECT c.id, c.display_name, pc.role, pc.role_label
-            FROM project_contacts pc JOIN contacts c ON c.id = pc.contact_id
-            WHERE pc.project_id = :id AND c.kind = 'individual' AND c.status = 'active'
+            FROM object_contacts pc JOIN contacts c ON c.id = pc.contact_id
+            WHERE pc.object_id = :id AND c.kind = 'individual' AND c.status = 'active'
             ORDER BY pc.is_primary DESC, pc.sort_order, c.sort_name COLLATE NOCASE, pc.id");
-        $statement->execute(['id' => $projectId]);
+        $statement->execute(['id' => $objectId]);
         $result = [];
         foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $id = (string) $row['id'];
@@ -147,13 +147,13 @@ final readonly class ProjectContacts
     }
 
     /** Objektbezogene Rollen eines Kontakts in einem Objekt (Anzeige in Aufträgen), leer ohne Zuordnung. */
-    public function rolesOf(?string $projectId, string $contactId): string
+    public function rolesOf(?string $objectId, string $contactId): string
     {
-        if ($projectId === null || $projectId === '') {
+        if ($objectId === null || $objectId === '') {
             return '';
         }
-        $statement = $this->pdo->prepare('SELECT role, role_label FROM project_contacts WHERE project_id = :project AND contact_id = :contact ORDER BY is_primary DESC, sort_order');
-        $statement->execute(['project' => $projectId, 'contact' => $contactId]);
+        $statement = $this->pdo->prepare('SELECT role, role_label FROM object_contacts WHERE object_id = :object AND contact_id = :contact ORDER BY is_primary DESC, sort_order');
+        $statement->execute(['object' => $objectId, 'contact' => $contactId]);
         return implode(', ', array_map(static fn (array $row): string => self::roleLabel((string) $row['role'], (string) $row['role_label']), $statement->fetchAll(PDO::FETCH_ASSOC)));
     }
 
@@ -164,14 +164,14 @@ final readonly class ProjectContacts
      *
      * @param array<string,mixed> $actor
      */
-    public function replace(string $projectId, mixed $rows, array $actor, ContactBookAccess $access, string $now): void
+    public function replace(string $objectId, mixed $rows, array $actor, ContactBookAccess $access, string $now): void
     {
         if (!is_array($rows) || !array_is_list($rows) || count($rows) > self::MAX_ROWS) {
-            throw new CustomerProjectValidationException(['Ungültige Ansprechpartner (höchstens ' . self::MAX_ROWS . ' Zuordnungen).']);
+            throw new ObjectValidationException(['Ungültige Ansprechpartner (höchstens ' . self::MAX_ROWS . ' Zuordnungen).']);
         }
         $existing = [];
-        $statement = $this->pdo->prepare('SELECT id, contact_id, created_at FROM project_contacts WHERE project_id = :id');
-        $statement->execute(['id' => $projectId]);
+        $statement = $this->pdo->prepare('SELECT id, contact_id, created_at FROM object_contacts WHERE object_id = :id');
+        $statement->execute(['id' => $objectId]);
         foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $existing[(string) $row['id']] = $row;
         }
@@ -182,36 +182,36 @@ final readonly class ProjectContacts
         $primary = 0;
         foreach ($rows as $index => $row) {
             if (!is_array($row)) {
-                throw new CustomerProjectValidationException(['Ungültige Ansprechpartnerzuordnung.']);
+                throw new ObjectValidationException(['Ungültige Ansprechpartnerzuordnung.']);
             }
             $contactId = trim((string) ($row['contactId'] ?? ''));
             $type = (string) ($row['role'] ?? '');
             $label = trim((string) ($row['roleLabel'] ?? ''));
             $note = trim((string) ($row['note'] ?? ''));
             if (!array_key_exists($type, self::ROLE_LABELS)) {
-                throw new CustomerProjectValidationException(['Bitte für jeden Ansprechpartner eine Rolle wählen.']);
+                throw new ObjectValidationException(['Bitte für jeden Ansprechpartner eine Rolle wählen.']);
             }
             if ($type === 'custom' && $label === '') {
-                throw new CustomerProjectValidationException(['Bitte eine eigene Rollenbezeichnung eingeben.']);
+                throw new ObjectValidationException(['Bitte eine eigene Rollenbezeichnung eingeben.']);
             }
             $label = $type === 'custom' ? $label : '';
             if (mb_strlen($label) > 100 || mb_strlen($note) > 1000) {
-                throw new CustomerProjectValidationException(['Rollenbezeichnung (100) oder Bemerkung (1000 Zeichen) ist zu lang.']);
+                throw new ObjectValidationException(['Rollenbezeichnung (100) oder Bemerkung (1000 Zeichen) ist zu lang.']);
             }
-            $contact = $this->contact($contactId) ?? throw new CustomerProjectValidationException(['Ein ausgewählter Kontakt wurde nicht gefunden.']);
+            $contact = $this->contact($contactId) ?? throw new ObjectValidationException(['Ein ausgewählter Kontakt wurde nicht gefunden.']);
             if (!isset($assigned[$contactId])) {
                 // Neue Zuordnung: nur lesbare, aktive Kontakte (serverseitige Prüfung jeder ID).
                 if (!RolePermissions::allows($role, 'contacts.read') || !$access->canRead($role, (string) $contact['book_id'])) {
-                    throw new CustomerProjectValidationException(['Ein ausgewählter Kontakt wurde nicht gefunden.']);
+                    throw new ObjectValidationException(['Ein ausgewählter Kontakt wurde nicht gefunden.']);
                 }
                 if ($contact['status'] !== 'active') {
-                    throw new CustomerProjectValidationException([sprintf('%s ist %s und kann nicht neu zugeordnet werden.', $contact['display_name'],
+                    throw new ObjectValidationException([sprintf('%s ist %s und kann nicht neu zugeordnet werden.', $contact['display_name'],
                         $contact['status'] === 'archived' ? 'archiviert' : 'in der externen Quelle nicht mehr vorhanden')]);
                 }
             }
             $key = $contactId . "\0" . $type . "\0" . mb_strtolower($label);
             if (isset($keys[$key])) {
-                throw new CustomerProjectValidationException([sprintf('%s ist bereits mit dieser Rolle zugeordnet.', $contact['display_name'])]);
+                throw new ObjectValidationException([sprintf('%s ist bereits mit dieser Rolle zugeordnet.', $contact['display_name'])]);
             }
             $keys[$key] = true;
             $isPrimary = filter_var($row['primary'] ?? false, FILTER_VALIDATE_BOOL);
@@ -222,13 +222,13 @@ final readonly class ProjectContacts
                 'primary' => $isPrimary ? 1 : 0, 'sort' => $index, 'created' => $keep ? (string) $existing[$id]['created_at'] : $now];
         }
         if ($primary > 1) {
-            throw new CustomerProjectValidationException(['Höchstens ein Hauptansprechpartner je Objekt.']);
+            throw new ObjectValidationException(['Höchstens ein Hauptansprechpartner je Objekt.']);
         }
-        $this->pdo->prepare('DELETE FROM project_contacts WHERE project_id = :id')->execute(['id' => $projectId]);
-        $insert = $this->pdo->prepare('INSERT INTO project_contacts (id, project_id, contact_id, role, role_label, note, is_primary, sort_order, created_at, updated_at)
-            VALUES (:id, :project, :contact, :role, :label, :note, :primary, :sort, :created, :now)');
+        $this->pdo->prepare('DELETE FROM object_contacts WHERE object_id = :id')->execute(['id' => $objectId]);
+        $insert = $this->pdo->prepare('INSERT INTO object_contacts (id, object_id, contact_id, role, role_label, note, is_primary, sort_order, created_at, updated_at)
+            VALUES (:id, :object, :contact, :role, :label, :note, :primary, :sort, :created, :now)');
         foreach ($clean as $row) {
-            $insert->execute($row + ['project' => $projectId, 'now' => $now]);
+            $insert->execute($row + ['object' => $objectId, 'now' => $now]);
         }
     }
 

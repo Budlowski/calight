@@ -23,7 +23,7 @@ use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Infrastructure\Persistence\OfferJsonStore;
 use App\Infrastructure\Persistence\OfferRepository;
 use App\Infrastructure\Persistence\OrderRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Security\AuthorizationPolicy;
 use App\Support\Uuid;
 use App\Tests\TestCase;
@@ -413,7 +413,7 @@ final class ContactPickerTest extends TestCase
     {
         $validator = new OfferValidator();
         $calculator = new OfferCalculator(new PriceCalculator());
-        return new OfferService($pdo, new ProjectRepository($pdo), new OfferRepository($pdo), new OfferJsonStore($tmp . '/offers', $validator), $calculator,
+        return new OfferService($pdo, new ObjectLookupRepository($pdo), new OfferRepository($pdo), new OfferJsonStore($tmp . '/offers', $validator), $calculator,
             new NumberRangeRepository($pdo), new OfferPdfService($pdo, new DocumentSettingsRepository($pdo), $validator, $calculator));
     }
 

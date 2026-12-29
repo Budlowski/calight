@@ -581,7 +581,7 @@ final class PdfLayoutTest extends TestCase
         $report = [
             'id' => 'tb-1', 'report_date' => '2026-12-22', 'title' => '', 'customer_id' => 'k1', 'customer_name' => 'Musterkunde GmbH', 'customer_number' => 'K-100',
             'order_id' => 'a1', 'order_number' => 'AU-7', 'order_title' => 'Elektroinstallation Neubau Halle 3', 'cost_center_id' => null,
-            'project_id' => 'p1', 'project_number' => 'PR-9', 'project_name' => 'Gewerbepark Nord', 'creator_name' => 'Max Muster',
+            'object_id' => 'p1', 'object_number' => 'PR-9', 'object_name' => 'Gewerbepark Nord', 'creator_name' => 'Max Muster',
             'activities' => 'Leitungen verlegt.', 'entries' => [], 'notes' => '', 'attachments' => [],
         ];
         foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {

@@ -362,8 +362,8 @@ final readonly class MobileWorkspace
                 'orderDate' => $order['orderDate'],
                 'customerName' => $order['customerName'],
                 'customerNumber' => $order['customerNumber'],
-                'projectName' => $order['projectName'],
-                'projectNumber' => $order['projectNumber'],
+                'objectName' => $order['objectName'],
+                'objectNumber' => $order['objectNumber'],
             ],
             'site' => $this->site($context),
             'customerAddress' => $this->customerAddress($context),
@@ -463,8 +463,8 @@ final readonly class MobileWorkspace
             'number' => $row['orderNumber'],
             'title' => $row['title'],
             'customerName' => $row['customerName'],
-            'projectName' => $row['projectName'],
-            'projectNumber' => $row['projectNumber'],
+            'objectName' => $row['objectName'],
+            'objectNumber' => $row['objectNumber'],
             'site' => self::join([$row['siteStreet'] ?? null, $row['siteCity'] ?? null]) ?: (string) ($row['siteText'] ?? ''),
             'status' => $row['status'],
             'statusLabel' => self::ORDER_STATUS[$row['status']] ?? $row['status'],
@@ -479,16 +479,16 @@ final readonly class MobileWorkspace
      */
     private function site(array $context): ?array
     {
-        $project = $context['project'] ?? null;
-        if ($project === null) {
+        $object = $context['object'] ?? null;
+        if ($object === null) {
             return null;
         }
         $lines = array_values(array_filter([
-            trim($project['street'] . ' ' . $project['houseNumber']),
-            trim($project['postalCode'] . ' ' . $project['city']),
+            trim($object['street'] . ' ' . $object['houseNumber']),
+            trim($object['postalCode'] . ' ' . $object['city']),
         ], static fn (string $line): bool => $line !== ''));
-        if ($lines === [] && trim((string) $project['freeText']) !== '') {
-            $lines = array_values(array_filter(array_map('trim', preg_split('/\R/', (string) $project['freeText']) ?: []), static fn (string $line): bool => $line !== ''));
+        if ($lines === [] && trim((string) $object['freeText']) !== '') {
+            $lines = array_values(array_filter(array_map('trim', preg_split('/\R/', (string) $object['freeText']) ?: []), static fn (string $line): bool => $line !== ''));
         }
         return $lines === [] ? null : ['lines' => $lines, 'query' => implode(', ', $lines)];
     }

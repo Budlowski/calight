@@ -37,7 +37,7 @@
       <div class="overview-card-title" title="${esc(order.title)}">${esc(order.title)}</div>
       <div class="overview-card-meta">
         <span>${esc(order.customerName)}</span>
-        <span>${esc(order.projectName || "Ohne Objekt")}</span>
+        <span>${esc(order.objectName || "Ohne Objekt")}</span>
         <span>${esc(source(order))}</span>
         <span>${format.date(order.orderDate)}</span>
         ${order.contractNetTotal !== null ? `<span>${total(order)} netto</span>` : ""}
@@ -55,7 +55,7 @@
         <td class="cell-number">${esc(order.orderNumber)}</td>
         <td class="cell-title" title="${esc(order.title)}">${esc(order.title)}</td>
         <td class="cell-text cell-customer" title="${esc(order.customerName)}">${esc(order.customerName)}</td>
-        <td class="cell-text" title="${esc(order.projectName || "")}">${esc(order.projectName || "Ohne Objekt")}</td>
+        <td class="cell-text" title="${esc(order.objectName || "")}">${esc(order.objectName || "Ohne Objekt")}</td>
         <td class="cell-text">${esc(source(order))}</td>
         <td class="cell-status">${badge(order)}</td>
         <td class="cell-date">${format.date(order.orderDate)}</td>
@@ -97,7 +97,7 @@
     // Phase 4.3: einheitliche Kundenauswahl; der gewählte Ansprechpartner wird Hauptansprechpartner.
     CalightPartnerPicker.attach(form.elements.customerId, { purpose: "orders" });
     CalightPartnerPicker.details(form.elements.customerId, { purpose: "orders", person: form.elements.contactPersonId });
-    Calight.searchableSelect(form.elements.projectId, { placeholder: "Objektnummer oder Bezeichnung eingeben …" });
+    Calight.searchableSelect(form.elements.objectId, { placeholder: "Objektnummer oder Bezeichnung eingeben …" });
     Calight.createDialog({
       title: "Regieauftrag anlegen",
       form,

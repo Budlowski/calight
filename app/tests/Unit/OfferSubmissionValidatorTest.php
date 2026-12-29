@@ -42,7 +42,7 @@ final class OfferSubmissionValidatorTest extends TestCase
     }
 
     /** @param list<array<string,mixed>> $nodes @return array<string,mixed> */
-    private function offer(array $nodes):array{return['schemaVersion'=>1,'id'=>Uuid::v4(),'projectId'=>Uuid::v4(),'offerNumber'=>null,'revision'=>0,'status'=>'draft','title'=>'Prüfangebot','createdAt'=>'2026-11-09T10:00:00+01:00','updatedAt'=>'2026-11-09T10:00:00+01:00','nodes'=>$nodes];}
+    private function offer(array $nodes):array{return['schemaVersion'=>1,'id'=>Uuid::v4(),'objectId'=>Uuid::v4(),'offerNumber'=>null,'revision'=>0,'status'=>'draft','title'=>'Prüfangebot','createdAt'=>'2026-11-09T10:00:00+01:00','updatedAt'=>'2026-11-09T10:00:00+01:00','nodes'=>$nodes];}
     /** @return array<string,mixed> */
     private function position(string $type,?string $manual,string $quantity):array{return['id'=>Uuid::v4(),'type'=>'position','positionType'=>$type,'workStatus'=>'open','shortText'=>'Testposition','longText'=>'','quantity'=>$quantity,'unit'=>'Stk.','manualUnitPrice'=>$manual,'components'=>[]];}
     /** @param array<string,mixed> $offer @return array<string,mixed> */

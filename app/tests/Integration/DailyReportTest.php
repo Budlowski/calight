@@ -105,36 +105,36 @@ final class DailyReportTest extends TestCase
             $colleague = ['id' => $colleagueId, 'role' => 'technician'];
             $otherCustomer = Uuid::v4();
             self::insertCustomer($pdo, ['id' => $otherCustomer, 'customer_number' => '10004', 'customer_type' => 'company', 'company_name' => 'Fremd', 'active' => 1]);
-            $project = Uuid::v4();
-            $archivedProject = Uuid::v4();
+            $object = Uuid::v4();
+            $archivedObject = Uuid::v4();
             // Objekte sind kundenunabhängig (Migration 0055).
-            $insertProject = $pdo->prepare("INSERT INTO projects(id,project_number,name,status,created_at,updated_at) VALUES(:id,:number,:name,:status,:now,:now)");
-            $insertProject->execute(['id' => $project, 'number' => 'P1', 'name' => 'Neubau Halle', 'status' => 'active', 'now' => $now]);
-            $insertProject->execute(['id' => $archivedProject, 'number' => 'P2', 'name' => 'Altobjekt', 'status' => 'archived', 'now' => $now]);
+            $insertObject = $pdo->prepare("INSERT INTO objects(id,object_number,name,status,created_at,updated_at) VALUES(:id,:number,:name,:status,:now,:now)");
+            $insertObject->execute(['id' => $object, 'number' => 'P1', 'name' => 'Neubau Halle', 'status' => 'active', 'now' => $now]);
+            $insertObject->execute(['id' => $archivedObject, 'number' => 'P2', 'name' => 'Altobjekt', 'status' => 'archived', 'now' => $now]);
             $entry = ['employeeId' => $own['id'], 'durationHours' => '2', 'targetKey' => 'order', 'description' => 'Besichtigung'];
             $base = ['reportDate' => '2026-11-12', 'title' => 'Besichtigung vor Angebot', 'activities' => 'Bestandsaufnahme Verteilung', 'entries' => [$entry]];
 
             // Kunde und Objekt optional und voneinander unabhängig; nur aktive Objekte; Auftrag zum Kunden und zum Objekt.
-            $this->assertThrows(DailyReportValidationException::class, fn () => $service->create(['projectId' => $archivedProject] + $base, $tech), 'Archiviertes Objekt.');
-            $this->assertThrows(DailyReportValidationException::class, fn () => $service->create(['customerId' => $ids['customer'], 'projectId' => Uuid::v4()] + $base, $tech), 'Unbekanntes Objekt.');
-            $objectOnly = $service->create(['projectId' => $project] + $base, $tech);
-            $this->assertSame([null, $project, null], [$objectOnly['customer_id'], $objectOnly['project_id'], $objectOnly['order_id']], 'Objekt ohne Kunde.');
+            $this->assertThrows(DailyReportValidationException::class, fn () => $service->create(['objectId' => $archivedObject] + $base, $tech), 'Archiviertes Objekt.');
+            $this->assertThrows(DailyReportValidationException::class, fn () => $service->create(['customerId' => $ids['customer'], 'objectId' => Uuid::v4()] + $base, $tech), 'Unbekanntes Objekt.');
+            $objectOnly = $service->create(['objectId' => $object] + $base, $tech);
+            $this->assertSame([null, $object, null], [$objectOnly['customer_id'], $objectOnly['object_id'], $objectOnly['order_id']], 'Objekt ohne Kunde.');
             $service->delete($objectOnly['id'], (int) $objectOnly['version'], $tech);
-            $foreignObject = $service->create(['customerId' => $otherCustomer, 'projectId' => $project] + $base, $office);
-            $this->assertSame([$otherCustomer, $project], [$foreignObject['customer_id'], $foreignObject['project_id']], 'Objekt mit beliebigem Kunden.');
+            $foreignObject = $service->create(['customerId' => $otherCustomer, 'objectId' => $object] + $base, $office);
+            $this->assertSame([$otherCustomer, $object], [$foreignObject['customer_id'], $foreignObject['object_id']], 'Objekt mit beliebigem Kunden.');
             $service->delete($foreignObject['id'], (int) $foreignObject['version'], $office);
             $reference = $service->referenceData($tech);
-            $this->assertSame(['id', 'projectNumber', 'name'], array_keys($reference['projects'][0]), 'Monteure erhalten nur Nummer und Name der Objekte.');
-            $this->assertSame([$project], array_column($reference['projects'], 'id'), 'Nur aktive Objekte.');
+            $this->assertSame(['id', 'objectNumber', 'name'], array_keys($reference['objects'][0]), 'Monteure erhalten nur Nummer und Name der Objekte.');
+            $this->assertSame([$object], array_column($reference['objects'], 'id'), 'Nur aktive Objekte.');
             $this->assertThrows(DailyReportValidationException::class, fn () => $service->create(['customerId' => $otherCustomer, 'orderId' => $ids['order']] + $base, $office));
-            $this->assertThrows(DailyReportValidationException::class, fn () => $service->create(['orderId' => $ids['order'], 'projectId' => $project] + $base, $office), 'Projekt passt nicht zum Auftrag.');
+            $this->assertThrows(DailyReportValidationException::class, fn () => $service->create(['orderId' => $ids['order'], 'objectId' => $object] + $base, $office), 'Projekt passt nicht zum Auftrag.');
             $reference = $service->referenceData($tech);
             $this->assertSame(['id', 'customerNumber', 'name'], array_keys($reference['customers'][0]), 'Monteure erhalten nur Nummer und Name der Kunden.');
 
             // Ohne Auftrag – ohne künstlichen Auftrag, dauerhaft gültig.
             $ordersBefore = (int) $pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn();
-            $report = $service->create(['customerId' => $ids['customer'], 'projectId' => $project] + $base, $tech);
-            $this->assertSame([null, $ids['customer'], $project, false], [$report['order_id'], $report['customer_id'], $report['project_id'], $report['labor_counts_for_order']]);
+            $report = $service->create(['customerId' => $ids['customer'], 'objectId' => $object] + $base, $tech);
+            $this->assertSame([null, $ids['customer'], $object, false], [$report['order_id'], $report['customer_id'], $report['object_id'], $report['labor_counts_for_order']]);
             $this->assertSame('draft', $report['status']);
             $this->assertSame('2.000', $report['entries'][0]['duration_hours'], 'Mitarbeiterzeiten ohne Auftrag.');
             $this->assertSame($ordersBefore, (int) $pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn());
@@ -153,7 +153,7 @@ final class DailyReportTest extends TestCase
             $this->assertSame(1, $service->page([], $colleague)['total'], 'Nur der Bericht des freigegebenen Auftrags.');
             $this->assertSame(2, $service->page([], $tech)['total']);
             $this->assertSame(1, $service->page(['assignment' => 'without_order'], $office)['total']);
-            $this->assertSame(1, $service->page(['project' => $project], $office)['total']);
+            $this->assertSame(1, $service->page(['object' => $object], $office)['total']);
             $this->assertSame(2, $service->page(['customer' => $ids['customer']], $office)['total']);
             $this->assertSame(1, $service->page(['q' => 'Neubau'], $office)['total'], 'Suche nach Objekt.');
 
@@ -178,7 +178,7 @@ final class DailyReportTest extends TestCase
             $this->assertSame('image/png', $service->attachmentFile($report['id'], $attachment['id'], $office)['mimeType']);
             $this->assertThrows(AccessDeniedException::class, fn () => $service->attachmentFile($report['id'], $attachment['id'], $colleague));
             $documents = array_values(array_filter((new DocumentRepository($pdo))->dailyReports(), static fn (array $row): bool => $row['id'] === $report['id']));
-            $this->assertSame([$ids['customer'], $project, null], [$documents[0]['customer_id'], $documents[0]['project_id'], $documents[0]['order_id']], 'Bericht erscheint in der Dokumentenübersicht.');
+            $this->assertSame([$ids['customer'], $object, null], [$documents[0]['customer_id'], $documents[0]['object_id'], $documents[0]['order_id']], 'Bericht erscheint in der Dokumentenübersicht.');
 
             // Nachträgliche Zuordnung: nur Büro, nur Aufträge desselben Kunden; organisatorisch.
             $foreignOrder = Uuid::v4();
@@ -192,7 +192,7 @@ final class DailyReportTest extends TestCase
             $entriesBefore = $pdo->query('SELECT id, duration_hours, labor_cost, hourly_cost_rate_snapshot, updated_at FROM daily_report_time_entries WHERE report_id = ' . $pdo->quote($report['id']))->fetchAll();
             $assigned = $service->assignOrder($report['id'], ['version' => $current['version'], 'orderId' => $ids['order']], $office);
             $this->assertSame([$ids['order'], 'Büro', true], [$assigned['order_id'], $assigned['order_assigned_by_name'], $assigned['labor_counts_for_order']], 'Stunden folgen dem Auftrag.');
-            $this->assertSame([$report['created_at'], 'Bestandsaufnahme ergänzt', $project], [$assigned['created_at'], $assigned['activities'], $assigned['project_id']], 'Erstellungszeitpunkt, Tätigkeiten und Objekt bleiben.');
+            $this->assertSame([$report['created_at'], 'Bestandsaufnahme ergänzt', $object], [$assigned['created_at'], $assigned['activities'], $assigned['object_id']], 'Erstellungszeitpunkt, Tätigkeiten und Objekt bleiben.');
             $this->assertSame($entriesBefore, $pdo->query('SELECT id, duration_hours, labor_cost, hourly_cost_rate_snapshot, updated_at FROM daily_report_time_entries WHERE report_id = ' . $pdo->quote($report['id']))->fetchAll(), 'Zeiten unverändert.');
             $this->assertSame('4.000', $service->orderTotals($ids['order'])['hours'], 'Nach der Zuordnung zählen die Stunden zum Auftrag – ohne neue Buchung.');
             $this->assertSame(2, (int) $pdo->query("SELECT COUNT(*) FROM time_entries WHERE source_kind = 'daily_report'")->fetchColumn(), 'Kein Duplikat der Buchung.');

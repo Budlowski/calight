@@ -74,11 +74,11 @@ final readonly class DailyReportService
         // Kunden und Objekte nur mit Nummer und Name (wie bei Rapporten), damit Monteure Berichte ohne Auftrag anlegen können.
         // Objekte sind kundenunabhängig; es werden keine Vorgänge oder Kundenbezüge eines Objekts ausgeliefert.
         $customers=array_map(static fn(array $row):array=>['id'=>$row['id'],'customerNumber'=>$row['customer_number'],'name'=>$row['name']],$this->reports->activeCustomers());
-        $projects=array_map(static fn(array $row):array=>['id'=>$row['id'],'projectNumber'=>$row['project_number'],'name'=>$row['name']],$this->reports->projectsForSelection());
+        $objects=array_map(static fn(array $row):array=>['id'=>$row['id'],'objectNumber'=>$row['object_number'],'name'=>$row['name']],$this->reports->objectsForSelection());
         // Gemeinsames Suchfeld „Auftrag / Kostenstelle“ (Aufträge mit denselben Freigaberegeln).
         // Auswahl für neue Zuordnungen: nur Aufträge, die neue Leistungen annehmen (OrderWorkRules); die Auftragsliste bleibt vollständig (Filter).
         $costTargets=(new CostTargets($this->pdo))->options(array_map(static fn(array $o):array=>['id'=>$o['id'],'orderNumber'=>$o['order_number'],'title'=>$o['title']],array_values(array_filter($orders,static fn(array $o):bool=>OrderWorkRules::acceptsNewWork((string)$o['status'])))));
-        return['orders'=>$orders,'costTargets'=>$costTargets,'customers'=>$customers,'projects'=>$projects,'employees'=>$this->visibleEmployees($employees,$actor),'filterEmployees'=>$this->visibleEmployees($filterEmployees,$actor),
+        return['orders'=>$orders,'costTargets'=>$costTargets,'customers'=>$customers,'objects'=>$objects,'employees'=>$this->visibleEmployees($employees,$actor),'filterEmployees'=>$this->visibleEmployees($filterEmployees,$actor),
             // Eigener aktiver Mitarbeiter (nur über employees.user_id) für die Vorbelegung neuer Stundenpositionen.
             'ownEmployeeId'=>array_values(array_filter($employees,static fn(array $e):bool=>(string)$e['user_id']===(string)($actor['id']??'')))[0]['id']??null];
     }
@@ -164,15 +164,15 @@ final readonly class DailyReportService
         $current=array_values(array_filter($report['statements'],static fn(array $row):bool=>$row['current']));
         $report['currentStatementId']=$current[0]['id']??null;
 
-        unset($report['order_project_id']);return$report;
+        unset($report['order_object_id']);return$report;
     }
 
     /** @param array<string,mixed> $input @param array<string,mixed> $actor @return array<string,mixed> */
     public function create(array $input,array $actor):array
     {
-        ['customer_id'=>$customerId,'project_id'=>$projectId,'order_id'=>$orderId,'cost_center_id'=>$costCenterId]=$this->resolveAssignment($input,$actor);
+        ['customer_id'=>$customerId,'object_id'=>$objectId,'order_id'=>$orderId,'cost_center_id'=>$costCenterId]=$this->resolveAssignment($input,$actor);
         $values=$this->validateReport($input,true);$id=Uuid::v4();$now=Clock::now();$entries=$this->validateEntries($input['entries']??[],$id,$orderId,$values['report_date'],$actor,$now,[]);
-        $this->pdo->exec('BEGIN IMMEDIATE');try{$this->reports->insertReport(['id'=>$id,'customer_id'=>$customerId,'project_id'=>$projectId,'order_id'=>$orderId,'cost_center_id'=>$costCenterId,
+        $this->pdo->exec('BEGIN IMMEDIATE');try{$this->reports->insertReport(['id'=>$id,'customer_id'=>$customerId,'object_id'=>$objectId,'order_id'=>$orderId,'cost_center_id'=>$costCenterId,
             // Mit Auftrag angelegt: Stunden zählen wie bisher als Ist-Stunden. Ohne Auftrag: nie automatisch.
             'labor_counts_for_order'=>$orderId!==null?1:0,
             'report_date'=>$values['report_date'],'title'=>$values['title'],'activities'=>$values['activities'],'notes'=>$values['notes'],'created_by_user_id'=>$actor['id'],'created_at'=>$now,'updated_at'=>$now]);$this->reports->replaceEntries($id,$entries);(new ReportTimeBookings($this->pdo))->syncDailyReport($id,(string)$actor['id'],$now);$this->pdo->commit();}catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw$e;}
@@ -185,13 +185,13 @@ final readonly class DailyReportService
      * - Mit Auftrag: Kunde und Objekt kommen aus dem Auftrag; abweichende Angaben sind ein Fehler.
      * - Sonst: Kunde optional (aktiv); Objekt optional (aktiv), unabhängig vom Kunden.
      *
-     * @param array<string,mixed> $input orderId | costCenterId, customerId, projectId
+     * @param array<string,mixed> $input orderId | costCenterId, customerId, objectId
      * @param array<string,mixed> $actor
-     * @return array{customer_id:?string,project_id:?string,order_id:?string,cost_center_id:?string}
+     * @return array{customer_id:?string,object_id:?string,order_id:?string,cost_center_id:?string}
      */
     private function resolveAssignment(array $input,array $actor):array
     {
-        $orderId=trim((string)($input['orderId']??''));$customerId=trim((string)($input['customerId']??''));$projectId=trim((string)($input['projectId']??''));
+        $orderId=trim((string)($input['orderId']??''));$customerId=trim((string)($input['customerId']??''));$objectId=trim((string)($input['objectId']??''));
         // Kostenstelle: nur ohne Auftrag (gemeinsame Prüfung in CostTargets).
         $costCenterId=$this->costCenter($input['costCenterId']??'',$orderId!==''?$orderId:null,null);
         if($orderId!==''){
@@ -199,16 +199,16 @@ final readonly class DailyReportService
             // Neuer Bericht = neue Leistung: nur Aufträge, die neue Leistungen annehmen (OrderWorkRules).
             if(!OrderWorkRules::acceptsNewWork((string)$order['status']))throw new DailyReportValidationException([OrderWorkRules::newWorkMessage($order)]);
             if($customerId!==''&&$customerId!==(string)$order['customer_id'])throw new DailyReportValidationException(['Der Auftrag gehört nicht zum ausgewählten Kunden.']);
-            $orderProject=$order['project_id']!==null?(string)$order['project_id']:null;
-            if($projectId!==''&&$projectId!==$orderProject)throw new DailyReportValidationException(['Das Objekt passt nicht zum ausgewählten Auftrag.']);
-            return['customer_id'=>(string)$order['customer_id'],'project_id'=>$orderProject,'order_id'=>$orderId,'cost_center_id'=>null];
+            $orderObject=$order['object_id']!==null?(string)$order['object_id']:null;
+            if($objectId!==''&&$objectId!==$orderObject)throw new DailyReportValidationException(['Das Objekt passt nicht zum ausgewählten Auftrag.']);
+            return['customer_id'=>(string)$order['customer_id'],'object_id'=>$orderObject,'order_id'=>$orderId,'cost_center_id'=>null];
         }
         if($customerId!==''&&!$this->reports->customerIsActive($customerId))throw new DailyReportValidationException(['Bitte einen aktiven Kunden auswählen.']);
         // Ohne Auftrag: beliebiges aktives Objekt, unabhängig vom (optionalen) Kunden.
-        if($projectId!==''){
-            $project=$this->reports->project($projectId);if($project===null||$project['status']==='archived')throw new DailyReportValidationException(['Bitte ein aktives Objekt auswählen.']);
+        if($objectId!==''){
+            $object=$this->reports->object($objectId);if($object===null||$object['status']==='archived')throw new DailyReportValidationException(['Bitte ein aktives Objekt auswählen.']);
         }
-        return['customer_id'=>$customerId!==''?$customerId:null,'project_id'=>$projectId!==''?$projectId:null,'order_id'=>null,'cost_center_id'=>$costCenterId];
+        return['customer_id'=>$customerId!==''?$customerId:null,'object_id'=>$objectId!==''?$objectId:null,'order_id'=>null,'cost_center_id'=>$costCenterId];
     }
 
     /**
@@ -233,14 +233,14 @@ final readonly class DailyReportService
             if($orderId!==(string)($report['order_id']??'')&&!OrderWorkRules::acceptsNewWork((string)$order['status']))throw new DailyReportValidationException([OrderWorkRules::newWorkMessage($order)]);
             // Ohne Kunde übernimmt der Bericht den Auftragskunden; ein anderer Kunde wäre ein Widerspruch.
             if($report['customer_id']!==null&&(string)$order['customer_id']!==(string)$report['customer_id'])throw new DailyReportValidationException(['Der Auftrag gehört nicht zum Kunden des Berichts.']);
-            $reportProject=$report['order_id']===null?$report['project_id']:null;
-            if($reportProject!==null&&$order['project_id']!==null&&(string)$reportProject!==(string)$order['project_id'])throw new DailyReportValidationException(['Der Auftrag gehört zu einem anderen Objekt als der Bericht.']);
+            $reportObject=$report['order_id']===null?$report['object_id']:null;
+            if($reportObject!==null&&$order['object_id']!==null&&(string)$reportObject!==(string)$order['object_id'])throw new DailyReportValidationException(['Der Auftrag gehört zu einem anderen Objekt als der Bericht.']);
         }
         if(($order['id']??null)===$report['order_id']&&$costCenterId===$report['cost_center_id'])throw new DailyReportValidationException(['Der Bericht ist diesem Ziel bereits zugeordnet.']);
         $now=Clock::now();
         $this->pdo->exec('BEGIN IMMEDIATE');
         try{
-            if(!$this->reports->setTarget($id,(int)($input['version']??0),$report['order_id']!==null?(string)$report['order_id']:null,$report['cost_center_id']!==null?(string)$report['cost_center_id']:null,$order!==null?(string)$order['id']:null,$costCenterId,$order!==null&&$order['project_id']!==null?(string)$order['project_id']:null,(string)$actor['id'],$now,$order!==null?(string)$order['customer_id']:null))throw new DailyReportValidationException(['Der Tagesbericht wurde zwischenzeitlich geändert. Bitte neu laden.']);
+            if(!$this->reports->setTarget($id,(int)($input['version']??0),$report['order_id']!==null?(string)$report['order_id']:null,$report['cost_center_id']!==null?(string)$report['cost_center_id']:null,$order!==null?(string)$order['id']:null,$costCenterId,$order!==null&&$order['object_id']!==null?(string)$order['object_id']:null,(string)$actor['id'],$now,$order!==null?(string)$order['customer_id']:null))throw new DailyReportValidationException(['Der Tagesbericht wurde zwischenzeitlich geändert. Bitte neu laden.']);
             (new ReportTimeBookings($this->pdo))->syncDailyReport($id,(string)$actor['id'],$now);
             $this->pdo->commit();
         }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw$e;}

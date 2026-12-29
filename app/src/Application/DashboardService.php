@@ -69,7 +69,7 @@ final class DashboardService
         private OfferService $offers,
         private OrderService $orders,
         private MeasurementService $measurements,
-        private CustomerProjectService $projects,
+        private ObjectService $objects,
         private ?PurchaseOrderService $purchases = null,
         private ?MaterialRequestService $materialRequests = null,
         private ?WorkReportService $workReports = null,
@@ -146,7 +146,7 @@ final class DashboardService
         return [
             'offers' => $this->can($actor, 'offers.read'),
             'orders' => $this->can($actor, 'orders.read'),
-            'projects' => $this->can($actor, 'projects.read'),
+            'objects' => $this->can($actor, 'objects.read'),
             'measurements' => $this->can($actor, 'measurements.read'),
             'purchases' => $procurement && $this->purchases !== null && $this->can($actor, 'purchases.read'),
             'materials' => $procurement && $this->materialRequests !== null && $this->can($actor, 'reports.read'),
@@ -188,7 +188,7 @@ final class DashboardService
             $submitted = $offer['status'] === 'submitted';
             $rows[] = $this->row(
                 $isChange ? 'Nachtrag' : 'Angebot', (string) ($offer['offerNumber'] ?: 'Entwurf'), (string) $offer['title'], (string) $offer['customerName'],
-                (string) ($offer['projectName'] ?? ''), $submitted ? 'In Entscheidung' : (self::OFFER_STATUS[$offer['status']] ?? (string) $offer['status']), 'status-' . $offer['status'],
+                (string) ($offer['objectName'] ?? ''), $submitted ? 'In Entscheidung' : (self::OFFER_STATUS[$offer['status']] ?? (string) $offer['status']), 'status-' . $offer['status'],
                 $submitted ? ($offer['submittedAt'] ?? null) : $offer['updatedAt'], $submitted ? 'abgegeben' : 'geändert',
                 $commercial ? (string) $offer['netTotal'] : null, '/offers/' . rawurlencode((string) $offer['id']), (string) $offer['updatedAt'],
             );
@@ -232,7 +232,7 @@ final class DashboardService
         foreach ([...$progress['items'], ...$open['items']] as $order) {
             $rows[] = $this->row(
                 $order['orderType'] === 'regie' ? 'Regieauftrag' : 'Auftrag', (string) $order['orderNumber'], (string) $order['title'], (string) $order['customerName'],
-                (string) ($order['projectName'] ?? ''), $order['status'] === 'completed' && $commercial ? 'Abschluss ausstehend' : (self::ORDER_STATUS[$order['status']] ?? (string) $order['status']), 'status-' . $order['status'],
+                (string) ($order['objectName'] ?? ''), $order['status'] === 'completed' && $commercial ? 'Abschluss ausstehend' : (self::ORDER_STATUS[$order['status']] ?? (string) $order['status']), 'status-' . $order['status'],
                 $order['updatedAt'], 'geändert', $commercial ? $order['contractNetTotal'] : null, '/orders/' . rawurlencode((string) $order['id']), (string) $order['updatedAt'],
             );
         }
@@ -833,7 +833,7 @@ final class DashboardService
      */
     private function isEmpty(array $features): bool
     {
-        foreach (['offers' => 'offers', 'orders' => 'orders', 'projects' => 'projects'] as $feature => $table) {
+        foreach (['offers' => 'offers', 'orders' => 'orders', 'objects' => 'objects'] as $feature => $table) {
             if ($features[$feature] && (int) $this->pdo->query("SELECT EXISTS (SELECT 1 FROM {$table})")->fetchColumn() === 1) {
                 return false;
             }
@@ -903,10 +903,10 @@ final class DashboardService
                     'url' => '/billings/' . rawurlencode((string) $billing['id'])];
             }
         }
-        if ($features['projects']) {
-            foreach ($this->projects->projectPage(['sort' => 'updated', 'per_page' => '10'])['items'] as $project) {
-                $items[] = ['type' => 'Objekt', 'icon' => 'building', 'label' => (string) $project['name'],
-                    'detail' => self::join([$project['projectNumber'] ?? null, $project['siteCity'] ?? null]), 'updatedAt' => (string) $project['updatedAt'], 'url' => '/projects/' . rawurlencode((string) $project['id'])];
+        if ($features['objects']) {
+            foreach ($this->objects->objectPage(['sort' => 'updated', 'per_page' => '10'])['items'] as $object) {
+                $items[] = ['type' => 'Objekt', 'icon' => 'building', 'label' => (string) $object['name'],
+                    'detail' => self::join([$object['objectNumber'] ?? null, $object['siteCity'] ?? null]), 'updatedAt' => (string) $object['updatedAt'], 'url' => '/objects/' . rawurlencode((string) $object['id'])];
             }
         }
         usort($items, static fn (array $a, array $b): int => strcmp($b['updatedAt'], $a['updatedAt']));

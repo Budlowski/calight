@@ -7,7 +7,7 @@ namespace App\Application;
 use App\Domain\Offer\OfferValidationException;
 use App\Domain\MasterData\MasterDataConflictException;
 use App\Domain\MasterData\MasterDataValidationException;
-use App\Domain\Customer\CustomerProjectValidationException;
+use App\Domain\Objects\ObjectValidationException;
 use App\Domain\Contact\ContactConflictException;
 use App\Domain\Contact\ContactValidationException;
 use App\Http\Request;
@@ -17,7 +17,7 @@ use App\Http\Session;
 use App\Http\CsrfException;
 use App\Http\AccessDeniedException;
 use App\Http\MasterDataController;
-use App\Http\CustomerProjectController;
+use App\Http\ObjectController;
 use App\Http\OfferCalculationController;
 use App\Http\SettingsController;
 use App\Http\OrderController;
@@ -41,7 +41,7 @@ use App\Domain\Document\DocumentValidationException;
 use App\Domain\DocumentLockException;
 use App\Infrastructure\Persistence\OfferConflictException;
 use App\Infrastructure\Persistence\OfferRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Infrastructure\Persistence\UserRepository;
 use App\View\View;
 use App\Security\AuthorizationPolicy;
@@ -66,11 +66,11 @@ final readonly class Application
         private Router $router,
         private View $view,
         private UserRepository $users,
-        private ProjectRepository $projects,
+        private ObjectLookupRepository $objects,
         private OfferRepository $offers,
         private OfferService $offerService,
         private MasterDataController $masterDataController,
-        private CustomerProjectController $customerProjectController,
+        private ObjectController $objectController,
         private OfferCalculationController $offerCalculationController,
         private SettingsController $settingsController,
         private OfferPdfService $offerPdfService,
@@ -144,7 +144,7 @@ final readonly class Application
             return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => $exception->errors], 422);
         } catch (MasterDataValidationException $exception) {
             return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => $exception->errors], 422);
-        } catch (CustomerProjectValidationException $exception) {
+        } catch (ObjectValidationException $exception) {
             return Response::json(['error' => 'Validierung fehlgeschlagen.', 'details' => $exception->errors], 422);
         } catch (\App\Domain\Billing\BillingConfirmationException $exception) {
             // Abrechnung: Warnung ohne Sperre, Vorgang nach ausdrücklicher Bestätigung wiederholbar.
@@ -273,7 +273,7 @@ final readonly class Application
     private function registerRoutes(): void
     {
         $this->masterDataController->register($this->router);
-        $this->customerProjectController->register($this->router);
+        $this->objectController->register($this->router);
         $this->offerCalculationController->register($this->router);
         $this->settingsController->register($this->router);
         $this->orderController->register($this->router);
@@ -346,7 +346,7 @@ final readonly class Application
 
 
         $this->router->add('GET', '/offers', fn (): Response => $this->protected(
-            fn (): Response => $this->view->render('offers/index',['projects'=>$this->projects->selectable(),'customers'=>$this->projects->customers()])
+            fn (): Response => $this->view->render('offers/index',['objects'=>$this->objects->selectable(),'customers'=>$this->objects->customers()])
         ));
 
         $this->router->add('GET', '/api/offers', fn (Request $request): Response => $this->protected(
@@ -358,9 +358,9 @@ final readonly class Application
             try { $data=json_decode($request->body,true,flags:JSON_THROW_ON_ERROR); }
             catch(JsonException){ return Response::json(['error'=>'Ungültiger JSON-Anfrageinhalt.'],400); }
             if(!is_array($data)) return Response::json(['error'=>'Der Anfrageinhalt muss ein JSON-Objekt sein.'],400);
-            $projectId=trim((string)($data['projectId']??''))?:null;$customerId=trim((string)($data['customerId']??''));$title=trim((string)($data['title']??''));
+            $objectId=trim((string)($data['objectId']??''))?:null;$customerId=trim((string)($data['customerId']??''));$title=trim((string)($data['title']??''));
             if($customerId===''||$title==='')return Response::json(['error'=>'Kunde und Angebotsbezeichnung sind erforderlich.'],422);
-            $id=$this->offerService->createDraft($projectId,$title,$customerId);
+            $id=$this->offerService->createDraft($objectId,$title,$customerId);
             // Phase 4.3: optionaler Ansprechpartner und gewählte Anschrift (serverseitig geprüft).
             if(trim((string)($data['contactPersonId']??''))!==''||trim((string)($data['addressKey']??''))!=='')$this->offerService->setPartnerDetails($id,(string)($data['contactPersonId']??''),(string)($data['addressKey']??''));
             return Response::json(['id'=>$id,'url'=>'/offers/'.rawurlencode($id)],201);
@@ -384,8 +384,8 @@ final readonly class Application
             $draft['revisionHistory']=$this->offerService->revisionHistory($parameters['id']);
             $draft['partnerSelection']=$this->offerService->partnerSelection($parameters['id']);
             $draft['lifecycle']=$this->offerService->lifecycle($parameters['id']);
-            $draft['breadcrumbProject']=$draft['metadata']['project_id']!==null
-                ? $this->projects->find((string)$draft['metadata']['project_id'])
+            $draft['breadcrumbObject']=$draft['metadata']['object_id']!==null
+                ? $this->objects->find((string)$draft['metadata']['object_id'])
                 : null;
             return $this->view->render('offers/edit', $draft);
         }));
@@ -455,15 +455,15 @@ final readonly class Application
         }));
         $this->router->add('POST','/offers/{id}/delete',fn(Request $request,array $parameters):Response=>$this->protected(function()use($request,$parameters):Response{
             $this->requireCsrf($request);$result=$this->offerService->deleteDraft($parameters['id']);Session::flash('success','Angebotsentwurf gelöscht.');
-            return Response::redirect($result['projectId']!==''?'/projects/'.rawurlencode($result['projectId']):'/offers');
+            return Response::redirect($result['objectId']!==''?'/objects/'.rawurlencode($result['objectId']):'/offers');
         }));
 
         $this->router->add('GET','/api/offers/{id}/export',fn(Request $request,array $parameters):Response=>$this->protected(function()use($parameters){$export=$this->offerService->exportDraft($parameters['id']);$visible=Session::can('costs.read')?$export['offer']:ConfidentialDataFilter::offer($export['offer']);$json=json_encode($visible,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)."\n";return new Response($json,200,['Content-Type'=>'application/json; charset=utf-8','Content-Disposition'=>'attachment; filename="angebot-'.$parameters['id'].'.json"','ETag'=>'"'.$export['etag'].'"']);}));
         $this->router->add('POST','/api/offers/{id}/import-preview',fn(Request $request,array $parameters):Response=>$this->protected(function()use($request,$parameters){$this->requireCsrf($request,$request->headers['x-csrf-token']??null);$data=$this->jsonBody($request);$etag=trim((string)($request->headers['if-match']??''),'"');if($etag==='')return Response::json(['error'=>'If-Match-Header fehlt.'],428);return Response::json($this->offerService->previewImport($parameters['id'],$data,$etag));}));
         $this->router->add('PUT','/api/offers/{id}/import',fn(Request $request,array $parameters):Response=>$this->protected(function()use($request,$parameters){$this->requireCsrf($request,$request->headers['x-csrf-token']??null);$this->requireOfferLock($request,$parameters['id']);$data=$this->jsonBody($request);$etag=trim((string)($request->headers['if-match']??''),'"');if($etag==='')return Response::json(['error'=>'If-Match-Header fehlt.'],428);$new=$this->offerService->importExisting($parameters['id'],$data,$etag,fn()=>$this->requireOfferLock($request,$parameters['id']));return Response::json(['saved'=>true,'etag'=>$new],headers:['ETag'=>'"'.$new.'"']);}));
-        $this->router->add('POST','/api/offers/import',fn(Request $request):Response=>$this->protected(function()use($request){$this->requireCsrf($request,$request->headers['x-csrf-token']??null);$data=$this->jsonBody($request);$project=trim((string)($data['projectId']??''))?:null;$customer=trim((string)($data['customerId']??''));$offer=$data['offer']??null;if($customer===''||!is_array($offer))return Response::json(['error'=>'Kunde und Angebotsdokument sind erforderlich.'],422);$id=$this->offerService->importNew($project,$offer,$customer);return Response::json(['id'=>$id,'url'=>'/offers/'.rawurlencode($id)],201);}));
-        $this->router->add('POST','/api/offers/{id}/pdf',fn(Request $request,array $parameters):Response=>$this->protected(function()use($request,$parameters){$this->requireCsrf($request,$request->headers['x-csrf-token']??null);$loaded=$this->offerService->loadDraft($parameters['id']);if(($loaded['metadata']['status']??'draft')!=='draft'){$archive=$this->offerService->submittedPdf($parameters['id']);return new Response($archive['pdf'],200,['Content-Type'=>'application/pdf','Content-Disposition'=>'inline; filename="'.$archive['fileName'].'"','Cache-Control'=>'private, no-store']);}$offer=$this->jsonBody($request);$stored=$loaded['offer'];if(($offer['id']??null)!==$parameters['id']||($offer['projectId']??null)!==$stored['projectId'])return Response::json(['error'=>'Angebots- oder Objekt-ID stimmt nicht überein.'],422);$offer['offerNumber']=$stored['offerNumber']??null;$offer['revision']=$stored['revision']??0;$offer['status']='draft';$pdf=$this->offerPdfService->render($offer,PdfTemplates::requested($request->query['layout']??null));$fileName=$this->offerPdfService->fileName($offer);return new Response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'inline; filename="'.$fileName.'"','Cache-Control'=>'no-store']);}));
-        $this->router->add('POST','/api/offers/{id}/calculation-pdf',fn(Request $request,array $parameters):Response=>$this->protected(function()use($request,$parameters){$this->requireCsrf($request,$request->headers['x-csrf-token']??null);$loaded=$this->offerService->loadDraft($parameters['id']);$stored=$loaded['offer'];if(($loaded['metadata']['status']??'draft')==='draft'){$offer=$this->jsonBody($request);if(($offer['id']??null)!==$parameters['id']||($offer['projectId']??null)!==$stored['projectId'])return Response::json(['error'=>'Angebots- oder Objekt-ID stimmt nicht überein.'],422);$offer['offerNumber']=$stored['offerNumber']??null;$offer['revision']=$stored['revision']??0;$offer['status']='draft';}else{$offer=$stored;}$pdf=$this->internalCalculationPdfService->render($offer);$fileName=$this->internalCalculationPdfService->fileName($offer);return new Response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'inline; filename="'.$fileName.'"','Cache-Control'=>'no-store']);}));
+        $this->router->add('POST','/api/offers/import',fn(Request $request):Response=>$this->protected(function()use($request){$this->requireCsrf($request,$request->headers['x-csrf-token']??null);$data=$this->jsonBody($request);$object=trim((string)($data['objectId']??''))?:null;$customer=trim((string)($data['customerId']??''));$offer=$data['offer']??null;if($customer===''||!is_array($offer))return Response::json(['error'=>'Kunde und Angebotsdokument sind erforderlich.'],422);$id=$this->offerService->importNew($object,$offer,$customer);return Response::json(['id'=>$id,'url'=>'/offers/'.rawurlencode($id)],201);}));
+        $this->router->add('POST','/api/offers/{id}/pdf',fn(Request $request,array $parameters):Response=>$this->protected(function()use($request,$parameters){$this->requireCsrf($request,$request->headers['x-csrf-token']??null);$loaded=$this->offerService->loadDraft($parameters['id']);if(($loaded['metadata']['status']??'draft')!=='draft'){$archive=$this->offerService->submittedPdf($parameters['id']);return new Response($archive['pdf'],200,['Content-Type'=>'application/pdf','Content-Disposition'=>'inline; filename="'.$archive['fileName'].'"','Cache-Control'=>'private, no-store']);}$offer=$this->jsonBody($request);$stored=$loaded['offer'];if(($offer['id']??null)!==$parameters['id']||($offer['objectId']??null)!==$stored['objectId'])return Response::json(['error'=>'Angebots- oder Objekt-ID stimmt nicht überein.'],422);$offer['offerNumber']=$stored['offerNumber']??null;$offer['revision']=$stored['revision']??0;$offer['status']='draft';$pdf=$this->offerPdfService->render($offer,PdfTemplates::requested($request->query['layout']??null));$fileName=$this->offerPdfService->fileName($offer);return new Response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'inline; filename="'.$fileName.'"','Cache-Control'=>'no-store']);}));
+        $this->router->add('POST','/api/offers/{id}/calculation-pdf',fn(Request $request,array $parameters):Response=>$this->protected(function()use($request,$parameters){$this->requireCsrf($request,$request->headers['x-csrf-token']??null);$loaded=$this->offerService->loadDraft($parameters['id']);$stored=$loaded['offer'];if(($loaded['metadata']['status']??'draft')==='draft'){$offer=$this->jsonBody($request);if(($offer['id']??null)!==$parameters['id']||($offer['objectId']??null)!==$stored['objectId'])return Response::json(['error'=>'Angebots- oder Objekt-ID stimmt nicht überein.'],422);$offer['offerNumber']=$stored['offerNumber']??null;$offer['revision']=$stored['revision']??0;$offer['status']='draft';}else{$offer=$stored;}$pdf=$this->internalCalculationPdfService->render($offer);$fileName=$this->internalCalculationPdfService->fileName($offer);return new Response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'inline; filename="'.$fileName.'"','Cache-Control'=>'no-store']);}));
     }
 
     /** @return array<string,mixed> */ private function jsonBody(Request $request):array{if(strlen($request->body)>5_000_000)throw new OfferValidationException(['JSON-Dateien dürfen höchstens 5 MB groß sein.']);try{$data=json_decode($request->body,true,flags:JSON_THROW_ON_ERROR);}catch(JsonException){throw new OfferValidationException(['Die Datei enthält kein gültiges JSON.']);}if(!is_array($data))throw new OfferValidationException(['Das JSON-Wurzelelement muss ein Objekt sein.']);return $data;}

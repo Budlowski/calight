@@ -193,7 +193,7 @@
     const rows = [
       ["Auftrag", `${esc(order.number)} · ${esc(order.title)}<small>${esc(order.typeLabel)} · ${esc(order.statusLabel)}</small>`],
       ["Kunde", esc(order.customerNumber ? `${order.customerNumber} · ${order.customerName}` : order.customerName)],
-      order.projectName ? ["Objekt", esc(order.projectNumber ? `${order.projectNumber} · ${order.projectName}` : order.projectName)] : null,
+      order.objectName ? ["Objekt", esc(order.objectNumber ? `${order.objectNumber} · ${order.objectName}` : order.objectName)] : null,
       ["Kaufmännischer Status", esc(context.closureLabel || summary.state.label)],
     ];
     if (mode === "draft") {

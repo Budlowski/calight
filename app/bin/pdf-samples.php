@@ -101,11 +101,11 @@ final class PdfSamples extends TestCase
             }
 
             // 1. Angebote mit dem echten Angebotsrenderer: einseitig, mittel (ohne Titelübersicht) und umfangreich.
-            [$project, $customer] = self::objectAndCustomer($pdo, 'Neubau Bürogebäude Musterpark, Bauabschnitt 2', 'Musterkunde Gebäudetechnik und Facility-Management GmbH', 'Musterpark 1, 12345 Musterstadt');
+            [$object, $customer] = self::objectAndCustomer($pdo, 'Neubau Bürogebäude Musterpark, Bauabschnitt 2', 'Musterkunde Gebäudetechnik und Facility-Management GmbH', 'Musterpark 1, 12345 Musterstadt');
             foreach (PdfTemplates::LABELS as $template => $label) {
-                $this->sample("10_Angebot_einseitig_{$label}", fn (): string => $offers->render($this->offer($project, $customer, 'short'), $template));
-                $this->sample("11_Angebot_drei-Titel_{$label}", fn (): string => $offers->render($this->offer($project, $customer, 'medium'), $template));
-                $this->sample("12_Angebot_mehrseitig_{$label}", fn (): string => $offers->render($this->offer($project, $customer, 'long'), $template));
+                $this->sample("10_Angebot_einseitig_{$label}", fn (): string => $offers->render($this->offer($object, $customer, 'short'), $template));
+                $this->sample("11_Angebot_drei-Titel_{$label}", fn (): string => $offers->render($this->offer($object, $customer, 'medium'), $template));
+                $this->sample("12_Angebot_mehrseitig_{$label}", fn (): string => $offers->render($this->offer($object, $customer, 'long'), $template));
             }
 
             // 2. Aufmaße, Gesamtaufmaß und Rapport aus dem Praxisfall der Tests.
@@ -184,7 +184,7 @@ final class PdfSamples extends TestCase
             foreach ($variants as $name => $changes) {
                 $settings->save(array_replace($base, $changes));
                 foreach (PdfTemplates::LABELS as $template => $label) {
-                    $this->sample("{$name}_Angebot_{$label}", fn (): string => $offers->render($this->offer($project, $customer, 'medium'), $template));
+                    $this->sample("{$name}_Angebot_{$label}", fn (): string => $offers->render($this->offer($object, $customer, 'medium'), $template));
                 }
                 if (in_array($name, ['44_Schrift-Helvetica', '45_Schriftgroesse-10pt'], true)) {
                     $this->sample("{$name}_Aufmass_bewertet_Kompakt", fn (): string => $measurementPdf->render($measurement, null, true, PdfTemplates::COMPACT));
@@ -229,7 +229,7 @@ final class PdfSamples extends TestCase
     }
 
     /** @return array<string,mixed> */
-    private function offer(string $project, string $customer, string $variant): array
+    private function offer(string $object, string $customer, string $variant): array
     {
         $position = static fn (string $text, string $quantity, string $unit, string $price, string $long = '', string $type = 'normal'): array => [
             'id' => Uuid::v4(), 'type' => 'position', 'positionType' => $type, 'shortText' => $text, 'longText' => $long,
@@ -267,7 +267,7 @@ final class PdfSamples extends TestCase
             }
         }
         return [
-            'schemaVersion' => 1, 'id' => Uuid::v4(), 'projectId' => $project, 'customerId' => $customer, 'offerNumber' => null, 'revision' => 0,
+            'schemaVersion' => 1, 'id' => Uuid::v4(), 'objectId' => $object, 'customerId' => $customer, 'offerNumber' => null, 'revision' => 0,
             'status' => 'draft', 'title' => $long ? 'Elektro- und KNX-Installation Neubau Bürogebäude, Bauabschnitt 2' : 'Elektroinstallation Werkstatt',
             'createdAt' => '2026-12-01T08:00:00Z', 'updatedAt' => '2026-12-01T08:00:00Z', 'documentDate' => '2026-12-20',
             'offerAdjustment' => $long ? ['type' => 'discount', 'mode' => 'percentage', 'value' => '3.00', 'label' => 'Projektnachlass'] : ['type' => 'none'],
@@ -281,7 +281,7 @@ final class PdfSamples extends TestCase
         return [
             'id' => Uuid::v4(), 'report_date' => '2026-12-21', 'title' => 'Montage Unterverteilung und Leitungszüge', 'customer_id' => 'x', 'customer_name' => 'Musterkunde GmbH',
             'customer_number' => 'K-0001', 'order_id' => 'x', 'order_number' => 'AU-MUSTER-1', 'order_title' => 'Elektroinstallation Werkstatt', 'cost_center_id' => null,
-            'project_id' => 'x', 'project_number' => 'OB-1', 'project_name' => 'Werkstatt Musterstraße', 'creator_name' => 'Max Mustermann',
+            'object_id' => 'x', 'object_number' => 'OB-1', 'object_name' => 'Werkstatt Musterstraße', 'creator_name' => 'Max Mustermann',
             'activities' => "Unterverteilung gesetzt und angeschlossen.\nLeitungszüge im Erdgeschoss verlegt, Dosen gesetzt.",
             'entries' => [
                 ['employee_name' => 'Monteur A', 'work_date' => '2026-12-21', 'description' => 'Montage Unterverteilung', 'duration_hours' => '7.5'],

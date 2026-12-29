@@ -162,7 +162,7 @@
     const reportDate = format.date(report.report_date);
     root.querySelector("[data-title]").textContent = report.title || `Tagesbericht vom ${reportDate}`;
     const assignment = report.order_id ? report.order_number : report.cost_center_id ? report.cost_center_number : "Ohne Zuordnung";
-    root.querySelector("[data-meta]").textContent = [assignment, report.customer_name, report.project_name, `erstellt von ${report.creator_name}`].filter(Boolean).join(" · ");
+    root.querySelector("[data-meta]").textContent = [assignment, report.customer_name, report.object_name, `erstellt von ${report.creator_name}`].filter(Boolean).join(" · ");
     root.querySelector("[data-order-crumb]").innerHTML = report.order_id ? `<a href="${Calight.paths.order(report.order_id)}">${esc(report.order_number)}</a>` : "";
     root.querySelector("[data-order-crumb]").hidden = !report.order_id;
     root.querySelector("[data-current-crumb]").textContent = reportDate;
@@ -188,7 +188,7 @@
         : report.cost_center_id ? `${esc(report.cost_center_number)} · ${esc(report.cost_center_name)} <small class="muted">Kostenstelle</small>${assigned}`
           : '<span class="muted">Ohne Zuordnung</span>'}</dd>`,
       report.customer_id ? `<dt>Kunde</dt><dd>${Calight.partnerLink("customer", report.customer_id, report.customer_name)}${report.customer_number ? ` <span class="muted">(${esc(report.customer_number)})</span>` : ""}</dd>` : "",
-      report.project_id ? `<dt>Objekt</dt><dd>${esc([report.project_number, report.project_name].filter(Boolean).join(" · "))}</dd>` : "",
+      report.object_id ? `<dt>Objekt</dt><dd>${esc([report.object_number, report.object_name].filter(Boolean).join(" · "))}</dd>` : "",
     ];
     const events = report.orderEvents || [];
     box.innerHTML = `<dl class="report-assignment">${lines.join("")}</dl>
@@ -320,7 +320,7 @@
     // Gemeinsames Feld: Aufträge dieses Kunden (passendes Objekt) und allgemeine Kostenstellen.
     // Mit Kunde nur dessen Aufträge (passendes Objekt); ohne Kunde alle erlaubten Aufträge (der Kunde wird übernommen).
     const customerOrders = new Set(referenceOrders.filter((order) => (!report.customer_id || order.customer_id === report.customer_id)
-      && (report.order_id || !report.project_id || !order.project_id || order.project_id === report.project_id)).map((order) => order.id));
+      && (report.order_id || !report.object_id || !order.object_id || order.object_id === report.object_id)).map((order) => order.id));
     const targets = referenceTargets.filter((target) => target.type !== "order" || customerOrders.has(target.id));
     const dialog = document.createElement("form");
     dialog.className = "form-stack";

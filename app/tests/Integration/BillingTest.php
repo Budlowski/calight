@@ -31,7 +31,7 @@ use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Infrastructure\Persistence\OfferJsonStore;
 use App\Infrastructure\Persistence\OfferRepository;
 use App\Infrastructure\Persistence\OrderRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Security\AuthorizationPolicy;
 use App\Support\Uuid;
 use App\Tests\TestCase;
@@ -276,9 +276,9 @@ final class BillingTest extends TestCase
             // Bereinigung: Aufträge nur zusammen mit Abrechnungen; Rechnungs-PDFs werden mit erfasst.
             $planner = new SystemPurgePlanner($pdo, $tmp . '/documents', $tmp . '/offers');
             $selection = static fn (array $areas): array => ['areas' => $areas, 'mode' => 'all', 'from' => null, 'to' => null, 'resetNumbers' => false];
-            $withoutBillings = $planner->analyze($selection(['customers', 'projects', 'orders', 'offers']));
+            $withoutBillings = $planner->analyze($selection(['customers', 'objects', 'orders', 'offers']));
             $this->assertTrue(str_contains(implode(' ', $withoutBillings['blockers']), 'Abrechnungen'), implode(' ', $withoutBillings['blockers']));
-            $complete = $planner->analyze($selection(['customers', 'projects', 'orders', 'offers', 'billings']));
+            $complete = $planner->analyze($selection(['customers', 'objects', 'orders', 'offers', 'billings']));
             $this->assertSame([1, 1, 1], [$complete['counts']['billings'] ?? 0, $complete['counts']['billing_files'] ?? 0, $complete['files']['count']]);
             // Löschung ausschließlich unter dem Bereinigungsschutz.
             $pdo->exec('BEGIN');
@@ -448,7 +448,7 @@ final class BillingTest extends TestCase
             $validator = new OfferValidator();
             $calculator = new OfferCalculator(new PriceCalculator());
             $numbers = new NumberRangeRepository($pdo);
-            $offerService = new OfferService($pdo, new ProjectRepository($pdo), $offers, new OfferJsonStore($tmp . '/offers', $validator), $calculator, $numbers,
+            $offerService = new OfferService($pdo, new ObjectLookupRepository($pdo), $offers, new OfferJsonStore($tmp . '/offers', $validator), $calculator, $numbers,
                 new OfferPdfService($pdo, new DocumentSettingsRepository($pdo), $validator, $calculator));
             $orders = new OrderService($pdo, new OrderRepository($pdo), $offers, $offerService, $numbers);
             $order = (string) $orders->createRegie(['customerId' => $customer, 'title' => 'Montage', 'orderDate' => '2026-11-01'])['id'];

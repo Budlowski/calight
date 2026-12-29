@@ -103,7 +103,7 @@
       <tr tabindex="0" data-href="${orderHref(order)}" data-order-row="${esc(order.id)}">
         <td class="cell-toggle">${toggle(order, `billing-detail-${order.id}`)}</td>
         <td class="cell-number"><a href="${orderHref(order)}">${esc(order.number)}</a><small class="billing-order-status">${statusLine(order)}</small></td>
-        <td class="cell-text cell-title"><a class="billing-order-title" href="${orderHref(order)}" title="${esc(order.title)}">${esc(order.title)}</a><small class="muted" title="${esc(order.customerName)}">${esc(order.customerName)}${order.projectName ? ` · ${esc(order.projectName)}` : ""}</small></td>
+        <td class="cell-text cell-title"><a class="billing-order-title" href="${orderHref(order)}" title="${esc(order.title)}">${esc(order.title)}</a><small class="muted" title="${esc(order.customerName)}">${esc(order.customerName)}${order.objectName ? ` · ${esc(order.objectName)}` : ""}</small></td>
         <td class="cell-money">${order.forecastBasis === "reports" ? marker(`Vorläufig. ${HELP.regie}`) : ""}${moneyCell(order.forecast, forecastHelp(order))}</td>
         <td class="cell-money">${moneyCell(order.prepared, HELP.prepared)}</td>
         <td class="cell-money">${order.invoicedComplete ? "" : marker("Bekannte Teilsumme: mindestens ein Beleg ohne bekannten Betrag.")}${moneyCell(order.invoiced, invoicedTitle(order))}</td>
@@ -121,7 +121,7 @@
       <header class="billing-card-head">
         <div class="management-card-head"><span class="service-number">${esc(order.number)}</span><span class="management-card-badges">${cardStatus(order)}</span></div>
         <div class="overview-card-title" title="${esc(order.title)}">${esc(order.title)}</div>
-        <div class="overview-card-meta"><span>${esc(order.customerName)}${order.projectName ? ` · ${esc(order.projectName)}` : ""}</span></div>
+        <div class="overview-card-meta"><span>${esc(order.customerName)}${order.objectName ? ` · ${esc(order.objectName)}` : ""}</span></div>
       </header>
       <dl class="billing-card-figures">
         ${figure("Prognose", forecastHelp(order), order.forecast, order.forecastBasis === "reports" ? marker(`Vorläufig. ${HELP.regie}`) : "")}

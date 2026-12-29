@@ -8,18 +8,18 @@ use PDO;
 final readonly class OrderRepository
 {
  public function __construct(private PDO $pdo){}
- /** @return list<array<string,mixed>> */ public function all():array{return$this->pdo->query("SELECT o.*,p.name project_name,p.project_number,c.customer_number,(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id) customer_name,COALESCE(ofr.offer_number,root.offer_number) source_offer_number,ofr.revision_number source_revision FROM orders o JOIN customers c ON c.id=o.customer_id LEFT JOIN projects p ON p.id=o.project_id LEFT JOIN offers ofr ON ofr.id=o.source_offer_id LEFT JOIN offers root ON root.id=ofr.revision_root_id ORDER BY o.updated_at DESC")->fetchAll();}
- /** @return array<string,mixed>|null */ public function find(string $id):?array{$s=$this->pdo->prepare("SELECT o.*,p.name project_name,p.project_number,c.customer_number,(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id) customer_name,COALESCE(ofr.offer_number,root.offer_number) source_offer_number,ofr.revision_number source_revision FROM orders o JOIN customers c ON c.id=o.customer_id LEFT JOIN projects p ON p.id=o.project_id LEFT JOIN offers ofr ON ofr.id=o.source_offer_id LEFT JOIN offers root ON root.id=ofr.revision_root_id WHERE o.id=:id");$s->execute(['id'=>$id]);$r=$s->fetch();return is_array($r)?$r:null;}
+ /** @return list<array<string,mixed>> */ public function all():array{return$this->pdo->query("SELECT o.*,p.name object_name,p.object_number,c.customer_number,(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id) customer_name,COALESCE(ofr.offer_number,root.offer_number) source_offer_number,ofr.revision_number source_revision FROM orders o JOIN customers c ON c.id=o.customer_id LEFT JOIN objects p ON p.id=o.object_id LEFT JOIN offers ofr ON ofr.id=o.source_offer_id LEFT JOIN offers root ON root.id=ofr.revision_root_id ORDER BY o.updated_at DESC")->fetchAll();}
+ /** @return array<string,mixed>|null */ public function find(string $id):?array{$s=$this->pdo->prepare("SELECT o.*,p.name object_name,p.object_number,c.customer_number,(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id) customer_name,COALESCE(ofr.offer_number,root.offer_number) source_offer_number,ofr.revision_number source_revision FROM orders o JOIN customers c ON c.id=o.customer_id LEFT JOIN objects p ON p.id=o.object_id LEFT JOIN offers ofr ON ofr.id=o.source_offer_id LEFT JOIN offers root ON root.id=ofr.revision_root_id WHERE o.id=:id");$s->execute(['id'=>$id]);$r=$s->fetch();return is_array($r)?$r:null;}
     /** Sortierbare Spalten der Auftragsübersicht mit natürlicher Richtung. */
     public const LIST_SORTS = ['updated' => 'desc', 'number' => 'asc', 'title' => 'asc', 'customer' => 'asc', 'status' => 'asc', 'date' => 'desc', 'total' => 'desc'];
     public const LIST_FILTERS = ['status', 'type', 'billing'];
 
     /**
      * @param string|null $technicianId Monteur: nur für ihn sichtbare Aufträge (OrderVisibility).
-     * @param string|null $projectId Nur Aufträge dieses Objekts (Objektübersicht).
+     * @param string|null $objectId Nur Aufträge dieses Objekts (Objektübersicht).
      * @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string}
      */
-    public function page(ListQuery $query, ?string $technicianId, ?string $projectId = null, ?string $customerId = null, bool $commercial = true): array
+    public function page(ListQuery $query, ?string $technicianId, ?string $objectId = null, ?string $customerId = null, bool $commercial = true): array
     {
         // Ohne Preisrecht ordnet „Status“ nur nach dem operativen Status (kein Rückschluss auf den Abschluss).
         $statusSort = $commercial
@@ -28,12 +28,12 @@ final readonly class OrderRepository
         $customer = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
         $sourceNumber = 'COALESCE(ofr.offer_number, root.offer_number)';
         $page = (new Paginator($this->pdo))
-            ->search($query, ['o.order_number', 'o.title', 'o.description', $customer, 'c.customer_number', 'p.name', 'p.project_number', $sourceNumber]);
+            ->search($query, ['o.order_number', 'o.title', 'o.description', $customer, 'c.customer_number', 'p.name', 'p.object_number', $sourceNumber]);
         if ($technicianId !== null) {
             $page->where(OrderVisibility::condition('o', 'order_visibility'), ['order_visibility' => $technicianId]);
         }
-        if ($projectId !== null) {
-            $page->where('o.project_id = :order_project', ['order_project' => $projectId]);
+        if ($objectId !== null) {
+            $page->where('o.object_id = :order_object', ['order_object' => $objectId]);
         }
         if ($customerId !== null) {
             $page->where('o.customer_id = :order_customer', ['order_customer' => $customerId]);
@@ -58,13 +58,13 @@ final readonly class OrderRepository
         }
 
         return $page->fetch(
-            "o.id, o.order_number, o.customer_id, o.project_id, o.source_offer_id, o.order_type, o.title, o.description, o.order_date,
-             o.status, o.updated_at, o.original_net_total, o.billing_closed_at, o.billing_closure_kind, o.billing_closure_reason, p.name AS project_name, p.project_number, c.customer_number,
+            "o.id, o.order_number, o.customer_id, o.object_id, o.source_offer_id, o.order_type, o.title, o.description, o.order_date,
+             o.status, o.updated_at, o.original_net_total, o.billing_closed_at, o.billing_closure_kind, o.billing_closure_reason, p.name AS object_name, p.object_number, c.customer_number,
              p.site_street, p.site_house_number, p.site_postal_code, p.site_city, p.site_address,
              {$customer} AS customer_name, {$sourceNumber} AS source_offer_number, ofr.revision_number AS source_revision,
              (SELECT group_concat(a.net_total, '|') FROM order_addenda a WHERE a.order_id = o.id) AS addenda_net_totals",
             'orders o JOIN customers c ON c.id = o.customer_id
-             LEFT JOIN projects p ON p.id = o.project_id
+             LEFT JOIN objects p ON p.id = o.object_id
              LEFT JOIN offers ofr ON ofr.id = o.source_offer_id
              LEFT JOIN offers root ON root.id = ofr.revision_root_id',
             [
@@ -87,10 +87,10 @@ final readonly class OrderRepository
  public function contacts(string $orderId):array{$s=$this->pdo->prepare('SELECT contact_id,is_primary,sort_order FROM order_contacts WHERE order_id=:id ORDER BY is_primary DESC,sort_order,created_at');$s->execute(['id'=>$orderId]);return$s->fetchAll(PDO::FETCH_ASSOC);}
  /** @param list<array{id:string,primary:bool}> $rows */
  public function replaceContacts(string $orderId,array $rows,string $now):void{$this->pdo->prepare('DELETE FROM order_contacts WHERE order_id=:id')->execute(['id'=>$orderId]);$s=$this->pdo->prepare('INSERT INTO order_contacts(order_id,contact_id,is_primary,sort_order,created_at) VALUES(:order,:contact,:primary,:sort,:now)');foreach(array_values($rows) as $index=>$row)$s->execute(['order'=>$orderId,'contact'=>$row['id'],'primary'=>$row['primary']?1:0,'sort'=>$index,'now'=>$now]);}
- /** @param array<string,mixed> $d */ public function insert(array $d):void{$s=$this->pdo->prepare('INSERT INTO orders(id,order_number,customer_id,project_id,source_offer_id,order_type,title,description,order_date,status,basis_json,basis_sha256,original_net_total,created_at,updated_at) VALUES(:id,:order_number,:customer_id,:project_id,:source_offer_id,:order_type,:title,:description,:order_date,:status,:basis_json,:basis_sha256,:original_net_total,:created_at,:updated_at)');$s->execute($d);}
- public function updateDetails(string $id,string $expectedUpdatedAt,string $title,string $description,?string $projectId,string $updatedAt):bool{$s=$this->pdo->prepare('UPDATE orders SET title=:title,description=:description,project_id=:project_id,updated_at=:updated_at WHERE id=:id AND updated_at=:expected_updated_at');$s->execute(['title'=>$title,'description'=>$description,'project_id'=>$projectId,'updated_at'=>$updatedAt,'id'=>$id,'expected_updated_at'=>$expectedUpdatedAt]);return$s->rowCount()===1;}
- public function addProjectHistory(string $orderId,?string $previousProjectId,?string $newProjectId,string $userId,string $at):void{$s=$this->pdo->prepare('INSERT INTO order_project_history(id,order_id,previous_project_id,new_project_id,changed_by_user_id,changed_at) VALUES(:id,:order,:previous,:new,:user,:at)');$s->execute(['id'=>\App\Support\Uuid::v4(),'order'=>$orderId,'previous'=>$previousProjectId,'new'=>$newProjectId,'user'=>$userId,'at'=>$at]);}
- /** @return list<array<string,mixed>> */ public function projectHistory(string $id):array{$s=$this->pdo->prepare('SELECT h.*, old.name AS previous_project_name, old.project_number AS previous_project_number, new.name AS new_project_name, new.project_number AS new_project_number, u.display_name AS changed_by_name FROM order_project_history h LEFT JOIN projects old ON old.id=h.previous_project_id LEFT JOIN projects new ON new.id=h.new_project_id JOIN users u ON u.id=h.changed_by_user_id WHERE h.order_id=:id ORDER BY h.changed_at DESC,h.rowid DESC');$s->execute(['id'=>$id]);return$s->fetchAll();}
+ /** @param array<string,mixed> $d */ public function insert(array $d):void{$s=$this->pdo->prepare('INSERT INTO orders(id,order_number,customer_id,object_id,source_offer_id,order_type,title,description,order_date,status,basis_json,basis_sha256,original_net_total,created_at,updated_at) VALUES(:id,:order_number,:customer_id,:object_id,:source_offer_id,:order_type,:title,:description,:order_date,:status,:basis_json,:basis_sha256,:original_net_total,:created_at,:updated_at)');$s->execute($d);}
+ public function updateDetails(string $id,string $expectedUpdatedAt,string $title,string $description,?string $objectId,string $updatedAt):bool{$s=$this->pdo->prepare('UPDATE orders SET title=:title,description=:description,object_id=:object_id,updated_at=:updated_at WHERE id=:id AND updated_at=:expected_updated_at');$s->execute(['title'=>$title,'description'=>$description,'object_id'=>$objectId,'updated_at'=>$updatedAt,'id'=>$id,'expected_updated_at'=>$expectedUpdatedAt]);return$s->rowCount()===1;}
+ public function addObjectHistory(string $orderId,?string $previousObjectId,?string $newObjectId,string $userId,string $at):void{$s=$this->pdo->prepare('INSERT INTO order_object_history(id,order_id,previous_object_id,new_object_id,changed_by_user_id,changed_at) VALUES(:id,:order,:previous,:new,:user,:at)');$s->execute(['id'=>\App\Support\Uuid::v4(),'order'=>$orderId,'previous'=>$previousObjectId,'new'=>$newObjectId,'user'=>$userId,'at'=>$at]);}
+ /** @return list<array<string,mixed>> */ public function objectHistory(string $id):array{$s=$this->pdo->prepare('SELECT h.*, old.name AS previous_object_name, old.object_number AS previous_object_number, new.name AS new_object_name, new.object_number AS new_object_number, u.display_name AS changed_by_name FROM order_object_history h LEFT JOIN objects old ON old.id=h.previous_object_id LEFT JOIN objects new ON new.id=h.new_object_id JOIN users u ON u.id=h.changed_by_user_id WHERE h.order_id=:id ORDER BY h.changed_at DESC,h.rowid DESC');$s->execute(['id'=>$id]);return$s->fetchAll();}
     /** Statuswechsel mit Verlaufseintrag (Art, Benutzer, Begründung, bestätigte offene Vorgänge; Migration 0051). Optimistisch über den erwarteten Status. */
     public function changeStatus(string $id, string $from, string $to, string $historyId, string $at, ?string $userId = null, string $kind = 'advance', string $reason = '', string $openItemsJson = '[]'): bool
     {
@@ -119,21 +119,21 @@ final readonly class OrderRepository
      * Mit $businessOnly (Benutzer ohne allgemeinen Kontaktzugriff, z. B. Monteure) nur geschäftliche
      * bzw. nicht ausdrücklich private Telefonnummern und E-Mail-Adressen, nie Fax.
      *
-     * @return array{project:array<string,mixed>|null,customer:array<string,mixed>|null,contacts:list<array<string,mixed>>,objectContacts:list<array<string,mixed>>}
+     * @return array{object:array<string,mixed>|null,customer:array<string,mixed>|null,contacts:list<array<string,mixed>>,objectContacts:list<array<string,mixed>>}
      */
     public function executionContext(string $orderId, bool $businessOnly = false): array
     {
         $statement = $this->pdo->prepare(
-            "SELECT o.customer_id, o.project_id,
+            "SELECT o.customer_id, o.object_id,
                 p.site_street, p.site_house_number, p.site_postal_code, p.site_city, p.site_country, p.site_address
              FROM orders o
-             LEFT JOIN projects p ON p.id = o.project_id
+             LEFT JOIN objects p ON p.id = o.object_id
              WHERE o.id = :id"
         );
         $statement->execute(['id' => $orderId]);
         $row = $statement->fetch();
         if (!is_array($row)) {
-            return ['project' => null, 'customer' => null, 'contacts' => [], 'objectContacts' => []];
+            return ['object' => null, 'customer' => null, 'contacts' => [], 'objectContacts' => []];
         }
         // Kundendaten und Ansprechpartner aus den verknüpften Kontakten (Reihenfolge der Beziehung).
         $partners = new BusinessPartnerInfo($this->pdo);
@@ -149,7 +149,7 @@ final readonly class OrderRepository
             $row['email'] = $communication['email'];
         }
         return [
-            'project' => $row['project_id'] !== null ? [
+            'object' => $row['object_id'] !== null ? [
                 'street' => $row['site_street'], 'houseNumber' => $row['site_house_number'], 'postalCode' => $row['site_postal_code'],
                 'city' => $row['site_city'], 'country' => $row['site_country'], 'freeText' => $row['site_address'],
             ] : null,
@@ -159,8 +159,8 @@ final readonly class OrderRepository
             ],
             'contacts' => $this->mobileContacts($orderId, $partners, $businessOnly) ?: $partners->contactPersons((string) $row['customer_id'], 5, $businessOnly),
             // Objektbezogene Ansprechpartner (Migration 0063) als eigene Gruppe; archivierte entfallen.
-            'objectContacts' => $row['project_id'] !== null ? array_values(array_filter(
-                (new \App\Application\ProjectContacts($this->pdo))->forProject((string) $row['project_id'], null, null, $businessOnly),
+            'objectContacts' => $row['object_id'] !== null ? array_values(array_filter(
+                (new \App\Application\ObjectContacts($this->pdo))->forObject((string) $row['object_id'], null, null, $businessOnly),
                 static fn (array $contact): bool => $contact['contactStatus'] !== 'archived',
             )) : [],
         ];

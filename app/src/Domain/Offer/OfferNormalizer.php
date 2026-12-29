@@ -15,9 +15,28 @@ use InvalidArgumentException;
 /** Canonicalizes the one and only internal/import/export offer document. */
 final class OfferNormalizer
 {
+    /**
+     * Angebotsdokumente vor Migration 0085 führen das Objekt unter „projectId“. Abgegebene Snapshots,
+     * Auftragsgrundlagen und exportierte Dateien sind unveränderlich bzw. extern und werden deshalb nicht
+     * umgeschrieben, sondern beim Lesen auf „objectId“ abgebildet. Gespeichert wird nur noch „objectId“.
+     *
+     * @param array<string,mixed> $offer @return array<string,mixed>
+     */
+    public static function withObjectId(array $offer): array
+    {
+        if (array_key_exists('projectId', $offer)) {
+            if (!array_key_exists('objectId', $offer)) {
+                $offer['objectId'] = $offer['projectId'];
+            }
+            unset($offer['projectId']);
+        }
+        return $offer;
+    }
+
     /** @param array<string,mixed> $offer @return array<string,mixed> */
     public function normalize(array $offer, bool $fillMissingIds = false): array
     {
+        $offer = self::withObjectId($offer);
         unset($offer['calculation']);
         foreach (['createdAt', 'updatedAt','submittedAt'] as $field) {
             if (is_string($offer[$field] ?? null) && trim($offer[$field]) !== '') {

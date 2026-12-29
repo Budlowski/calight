@@ -10,10 +10,10 @@
   const title = (document) => `<a class="document-title" href="${esc(document.url)}" target="_blank" rel="noopener" data-icon="${icon(document)}" title="Öffnen">${esc(document.title)}</a>`;
   // Verweise auf Vorgänge als eindeutige Links. Nennt der Dokumenttitel die Nummer bereits
   // (z. B. „Angebot A-2026-0012.pdf“), genügt die Art („Angebot“); der volle Text steht im Tooltip.
-  const objects = (document) => document.objects.map((object) => {
-    const [noun, key = ""] = String(object.label).split(" ");
-    const short = key && String(document.title || "").includes(key) ? noun : object.label;
-    return `<a class="document-ref" href="${esc(object.href)}" title="${esc(object.label)}">${esc(short)}</a>`;
+  const links = (document) => document.links.map((link) => {
+    const [noun, key = ""] = String(link.label).split(" ");
+    const short = key && String(document.title || "").includes(key) ? noun : link.label;
+    return `<a class="document-ref" href="${esc(link.href)}" title="${esc(link.label)}">${esc(short)}</a>`;
   }).join("");
   const date = (document) => (document.date ? format.date(String(document.date).slice(0, 10)) : "–");
   // Phase 5.7.5: Integritätsprüfung archivierter Originale (ein Dokument je Klick, keine Prüfung beim Laden der Liste).
@@ -43,7 +43,7 @@
         <dl class="document-integrity-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl></div>`;
     }).join("");
   };
-  globalThis.CalightDocuments = Object.freeze({ title, objects, date, checkable, checkButton, integrity });
+  globalThis.CalightDocuments = Object.freeze({ title, links, date, checkable, checkButton, integrity });
 
   const root = document.querySelector("#documents-app");
   if (!root) return;
@@ -53,14 +53,14 @@
   const renderTable = (items, header) => `
     <thead><tr>
       ${header("title", "Dokument", "cell-title document-cell-title")}${header("type", "Dokumentart", "cell-type document-cell-type")}
-      <th class="cell-text document-cell-objects">Zugeordnet zu</th>${header("date", "Datum", "cell-date document-cell-date")}
+      <th class="cell-text document-cell-links">Zugeordnet zu</th>${header("date", "Datum", "cell-date document-cell-date")}
       <th class="cell-actions document-cell-actions"><span class="visually-hidden">Aktionen</span></th>
     </tr></thead>
     <tbody>${items.map((document) => `
       <tr>
         <td class="cell-title document-cell-title" title="${esc(document.fileName)}">${title(document)}</td>
         <td class="cell-type document-cell-type"><span class="status-badge">${esc(document.typeLabel)}</span></td>
-        <td class="cell-text document-cell-objects">${objects(document)}</td>
+        <td class="cell-text document-cell-links">${links(document)}</td>
         <td class="cell-date document-cell-date">${date(document)}</td>
         <td class="cell-actions document-cell-actions">${checkButton(document)}</td>
       </tr>`).join("")}</tbody>`;
@@ -69,7 +69,7 @@
     <article class="overview-card document-card">
       <div class="management-card-head"><span class="status-badge">${esc(document.typeLabel)}</span><span class="document-card-date"><span class="muted">${date(document)}</span>${checkButton(document)}</span></div>
       <div class="overview-card-title">${title(document)}</div>
-      ${document.objects.length ? `<div class="document-card-refs">${objects(document)}</div>` : ""}
+      ${document.links.length ? `<div class="document-card-refs">${links(document)}</div>` : ""}
     </article>`;
 
   // Prüfung auf Anforderung (je Klick erneut), Ergebnis im kleinen Dialog.
@@ -102,7 +102,7 @@
     filters: {
       type: typeFilter,
       customer: root.querySelector('[data-filter="customer"]'),
-      project: root.querySelector('[data-filter="project"]'),
+      object: root.querySelector('[data-filter="object"]'),
       order: root.querySelector('[data-filter="order"]'),
       period: root.querySelector('[data-filter="period"]'),
       format: root.querySelector('[data-filter="format"]'),
@@ -134,7 +134,7 @@
       fill(typeFilter, Object.entries(reference.types), "Alle Dokumentarten");
       fill(root.querySelector('[data-filter="period"]'), Object.entries(reference.periods), "Gesamter Zeitraum");
       fill(root.querySelector('[data-filter="format"]'), Object.entries(reference.formats), "Alle Dateitypen");
-      for (const key of ["customers", "projects", "orders"]) {
+      for (const key of ["customers", "objects", "orders"]) {
         const select = root.querySelector(`[data-filter="${key.slice(0, -1)}"]`);
         fill(select, reference[key].map((entry) => [entry.id, entry.label]), select.options[0].textContent);
       }

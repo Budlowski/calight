@@ -61,7 +61,7 @@ final class DatabaseVerifierTest extends TestCase
             $pdo->exec($trigger);
             $pdo->exec("DELETE FROM schema_migrations WHERE version = (SELECT MAX(version) FROM schema_migrations)");
             $pdo->exec('PRAGMA foreign_keys = OFF');
-            $pdo->prepare("UPDATE orders SET project_id = 'fehlendes-objekt' WHERE id = :id")->execute(['id' => $env['orderId']]);
+            $pdo->prepare("UPDATE orders SET object_id = 'fehlendes-objekt' WHERE id = :id")->execute(['id' => $env['orderId']]);
             $pdo->exec('PRAGMA foreign_keys = ON');
 
             $before = self::snapshot($pdo);
@@ -70,7 +70,7 @@ final class DatabaseVerifierTest extends TestCase
             $messages = array_column(self::findings($result, ['error']), 'message');
             $this->assertTrue(in_array('Kaufmännisch abgeschlossener Auftrag mit vorbereiteter Abrechnung', $messages, true), 'Abschluss trotz vorbereiteter Abrechnung erkannt.');
             $this->assertTrue(in_array('Migrationen nicht ausgeführt (php bin/console migrate)', $messages, true), 'Fehlende Migration erkannt.');
-            $this->assertTrue(in_array('Verweis ohne Zieldatensatz: orders → projects', $messages, true), 'Verwaister Verweis erkannt.');
+            $this->assertTrue(in_array('Verweis ohne Zieldatensatz: orders → objects', $messages, true), 'Verwaister Verweis erkannt.');
             $closure = array_values(array_filter(self::findings($result, ['error']), static fn (array $finding): bool => $finding['message'] === 'Kaufmännisch abgeschlossener Auftrag mit vorbereiteter Abrechnung'))[0];
             $number = (string) $pdo->query('SELECT order_number FROM orders WHERE id = ' . $pdo->quote($env['orderId']))->fetchColumn();
             $this->assertSame([$number], $closure['references'], 'Betroffene Vorgangsnummer wird genannt.');

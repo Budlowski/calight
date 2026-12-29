@@ -97,7 +97,7 @@ if ($showShell): ?>
             ?>
             <?= $navGroup('Allgemein', $navLink('/dashboard', 'layout-dashboard', 'Übersicht', ['dashboard.read'])
                 . $navLink('/contacts', 'contact', 'Kontakte', ['contacts.read'])
-                . $navLink('/projects', 'folder-kanban', 'Objekte', ['projects.read'])
+                . $navLink('/objects', 'folder-kanban', 'Objekte', ['objects.read'])
                 . $navLink('/documents', 'files', 'Dokumente', ['documents.read'])) ?>
             <?= $navGroup('Auftragsabwicklung', $navLink('/offers', 'file-text', 'Angebote', ['offers.read'])
                 . $navLink('/orders', 'clipboard-list', 'Aufträge', ['orders.read'])

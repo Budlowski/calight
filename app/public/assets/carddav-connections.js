@@ -125,7 +125,7 @@
       ${http ? '<p class="carddav-http" data-icon="info" title="Passwort und Kontaktdaten werden im lokalen Netz im Klartext übertragen.">Unverschlüsselte Verbindung (http) – nur im eigenen Netz verwenden.</p>' : ""}
       ${bookTable(connection, { esc, moduleEnabled })}
       <details class="carddav-technical"><summary>Technische Details</summary>
-        <dl class="project-facts">
+        <dl class="object-facts">
           <div><dt>Serveradresse</dt><dd>${esc(connection.baseUrl)}</dd></div>
           <div><dt>Anmeldung</dt><dd>${esc(AUTH[connection.authScheme] || connection.authScheme)} · Passwort ${connection.secretSet ? "gespeichert" : "nicht gesetzt"}</dd></div>
           <div><dt>Netzbereich</dt><dd>${connection.networkScope === "private" ? "Lokales Netz (ausdrücklich freigegeben)" : "Internet"}</dd></div>
@@ -252,7 +252,7 @@
       <label><span class="field-label">Bürozugriff</span><select name="office_access">
         <option value="read" selected>Lesen</option><option value="none">Kein Zugriff</option></select>
         <small class="muted">Nach dem Einbinden zunächst nur lesend. Schreiben auf dem Server lässt sich danach unter „Kontaktbücher → Bearbeiten“ freigeben. Rollen und Ansprechpartner bleiben in Calight bearbeitbar.</small></label>
-      <dl class="project-facts"><div><dt>Recht auf dem Server</dt><dd>${esc(ACCESS[book.access] || ACCESS.unknown)}${book.access === "write" ? " (Schreiben in Calight erst nach Freigabe)" : ""}</dd></div></dl>
+      <dl class="object-facts"><div><dt>Recht auf dem Server</dt><dd>${esc(ACCESS[book.access] || ACCESS.unknown)}${book.access === "write" ? " (Schreiben in Calight erst nach Freigabe)" : ""}</dd></div></dl>
       <p class="notice">Nach dem Einbinden werden alle Kontakte einmal vollständig vom Server geladen. Das kann bei großen Adressbüchern etwas dauern. Das Einbinden selbst verändert auf dem Server nichts.</p>
       <p class="field-error" data-dialog-error hidden></p>`;
     Calight.createDialog({

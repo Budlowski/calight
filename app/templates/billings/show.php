@@ -18,7 +18,7 @@
                 <span class="measurement-dirty-hint" data-dirty-hint hidden>Ungespeicherte Änderungen</span>
             </div>
         </div>
-        <dl class="project-facts" data-facts></dl>
+        <dl class="object-facts" data-facts></dl>
         <div class="billing-head-editor" data-head-editor hidden></div>
     </section>
     <div class="notice" data-message role="status" hidden></div>

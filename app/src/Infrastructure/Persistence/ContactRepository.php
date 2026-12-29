@@ -201,7 +201,7 @@ final readonly class ContactRepository
             (SELECT COUNT(*) FROM contact_migration_map WHERE contact_id = :f) AS migrated,
             (SELECT COUNT(*) FROM offers WHERE contact_person_id = :g) + (SELECT COUNT(*) FROM work_reports WHERE contact_person_id = :h)
               + (SELECT COUNT(*) FROM purchase_orders WHERE contact_person_id = :i) + (SELECT COUNT(*) FROM order_contacts WHERE contact_id = :j) AS processes,
-            (SELECT COUNT(*) FROM project_contacts WHERE contact_id = :k) AS objects');
+            (SELECT COUNT(*) FROM object_contacts WHERE contact_id = :k) AS objects');
         $statement->execute(['a' => $contactId, 'b' => $contactId, 'c' => $contactId, 'd' => $contactId, 'e' => $contactId, 'f' => $contactId,
             'g' => $contactId, 'h' => $contactId, 'i' => $contactId, 'j' => $contactId, 'k' => $contactId]);
         $row = $statement->fetch(PDO::FETCH_ASSOC) ?: [];

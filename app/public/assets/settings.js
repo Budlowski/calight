@@ -6,7 +6,7 @@
   const message=document.querySelector('#settings-message');
   const file=document.querySelector('#company-logo');
   const preview=document.querySelector('#logo-preview');
-  const booleanNames=['showEmptyTitles','showHeader','showFooter','showProjectInfo','showTitleSummary','invoiceShowLongTexts'];
+  const booleanNames=['showEmptyTitles','showHeader','showFooter','showObjectInfo','showTitleSummary','invoiceShowLongTexts'];
   let logoData=null;
   // Ungespeicherte Änderungen wie auf den anderen Bearbeitungsseiten schützen; doppeltes Absenden verhindern.
   let dirty=false,saving=false;

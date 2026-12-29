@@ -153,7 +153,7 @@
     if (order.notes) facts.push(["Bemerkung", esc(order.notes).replace(/\n/g, "<br>")]);
     const requests = order.materialRequests.length
       ? `<p class="muted purchase-request-links">Aus früheren Materialanforderungen übernommen: ${order.materialRequests.map((request) => esc(request.description)).join(" · ")}</p>` : "";
-    root.querySelector("[data-order-view]").innerHTML = `<dl class="project-facts purchase-order-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl>${itemsTable(order.items)}${requests}`;
+    root.querySelector("[data-order-view]").innerHTML = `<dl class="object-facts purchase-order-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl>${itemsTable(order.items)}${requests}`;
   }
 
   let partnerDetails = null;

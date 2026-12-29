@@ -7,10 +7,10 @@ namespace App\Infrastructure\Persistence;
 use PDO;
 
 /**
- * Lesender Zugriff auf Objekte (technisch Tabelle projects) für Angebote und Aufträge.
- * Objekte sind kundenunabhängig; Pflege über CustomerProjectService.
+ * Lesender Zugriff auf Objekte für Angebote und Aufträge.
+ * Objekte sind kundenunabhängig; Pflege über ObjectService.
  */
-final readonly class ProjectRepository
+final readonly class ObjectLookupRepository
 {
     public function __construct(private PDO $pdo)
     {
@@ -23,7 +23,7 @@ final readonly class ProjectRepository
      */
     public function selectable(): array
     {
-        return $this->pdo->query("SELECT id, project_number, name, object_type FROM projects WHERE status = 'active' ORDER BY name COLLATE NOCASE, id")->fetchAll();
+        return $this->pdo->query("SELECT id, object_number, name, object_type FROM objects WHERE status = 'active' ORDER BY name COLLATE NOCASE, id")->fetchAll();
     }
 
     /** @return list<array<string,mixed>> */
@@ -35,10 +35,10 @@ final readonly class ProjectRepository
     /** @return array<string,mixed>|null */
     public function find(string $id): ?array
     {
-        $statement = $this->pdo->prepare('SELECT * FROM projects WHERE id = :id');
+        $statement = $this->pdo->prepare('SELECT * FROM objects WHERE id = :id');
         $statement->execute(['id' => $id]);
-        $project = $statement->fetch();
+        $object = $statement->fetch();
 
-        return is_array($project) ? $project : null;
+        return is_array($object) ? $object : null;
     }
 }

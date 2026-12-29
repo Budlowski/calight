@@ -237,7 +237,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 </div>
             </div>
             <?php if ($card['categories'] !== [] || $card['note'] !== '' || (!$isOrg && ($card['title'] !== '' || $department !== ''))): ?>
-                <dl class="project-facts contact-extra-facts">
+                <dl class="object-facts contact-extra-facts">
                     <?php if (!$isOrg && $card['title'] !== ''): ?><div><dt>Funktion / Titel</dt><dd><?= $escape($card['title']) ?></dd></div><?php endif; ?>
                     <?php if (!$isOrg && $department !== ''): ?><div><dt>Abteilung</dt><dd><?= $escape($department) ?></dd></div><?php endif; ?>
                     <?php if ($card['categories'] !== []): ?><div><dt>Kategorien</dt><dd class="contact-badges"><?php foreach ($card['categories'] as $category): ?><span class="status-badge"><?= $escape($category) ?></span><?php endforeach; ?></dd></div><?php endif; ?>
@@ -247,7 +247,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
             <?php if ($remote !== null): ?>
                 <details class="contact-source-details">
                     <summary>Herkunft und Abgleich</summary>
-                    <dl class="project-facts">
+                    <dl class="object-facts">
                         <div><dt>Quelle</dt><dd>CardDAV<?= $remote['connectionName'] !== '' ? ' · ' . $escape($remote['connectionName']) : '' ?><?= $remote['remoteName'] !== '' ? ' · ' . $escape($remote['remoteName']) : '' ?></dd></div>
                         <div><dt>Kontaktbuch</dt><dd><?= $escape($contact['book']['name']) ?> · <?= $permissions['write'] ? 'Schreiben möglich' : 'nur lesend' ?></dd></div>
                         <div><dt>Letzter Kontaktabgleich</dt><dd><?= $remote['lastSyncSuccessAt'] !== null ? $escape((new DateTimeImmutable((string) $remote['lastSyncSuccessAt']))->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('d.m.Y H:i')) : 'noch nicht' ?></dd></div>
@@ -286,7 +286,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                     <?php if ($role === null): ?>
                         <p class="muted">Nicht als <?= $escape($label) ?> geführt.</p>
                     <?php else: ?>
-                        <dl class="project-facts contact-role-facts">
+                        <dl class="object-facts contact-role-facts">
                             <div><dt><?= $escape($numberLabel) ?></dt><dd><?= $escape((string) ($role['number'] ?: '–')) ?></dd></div>
                             <?php if ($type === 'customer'): ?>
                                 <?php if ($role['vatId'] !== ''): ?><div><dt>Umsatzsteuer-ID</dt><dd><?= $escape($role['vatId']) ?></dd></div><?php endif; ?>
@@ -337,11 +337,11 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 <?php if ($contact['objects'] === []): ?>
                     <p class="empty-state">Keinem Objekt als Ansprechpartner zugeordnet. Zuordnung erfolgt in der Objektbearbeitung.</p>
                 <?php else: ?>
-                    <ul class="project-contact-list">
+                    <ul class="object-contact-list">
                         <?php foreach ($contact['objects'] as $object): ?>
-                            <li class="project-contact-item<?= $object['status'] === 'archived' ? ' archived-row' : '' ?>">
-                                <div class="project-contact-main">
-                                    <strong><a href="/projects/<?= $escape(rawurlencode($object['id'])) ?>"><?= $escape(trim(($object['number'] ?? '') . ' · ' . $object['name'], ' ·')) ?></a></strong>
+                            <li class="object-contact-item<?= $object['status'] === 'archived' ? ' archived-row' : '' ?>">
+                                <div class="object-contact-main">
+                                    <strong><a href="/objects/<?= $escape(rawurlencode($object['id'])) ?>"><?= $escape(trim(($object['number'] ?? '') . ' · ' . $object['name'], ' ·')) ?></a></strong>
                                     <?php if ($object['city'] !== ''): ?><span class="muted">· <?= $escape($object['city']) ?></span><?php endif; ?>
                                     <?php foreach ($object['roles'] as $roleName): ?><span class="status-badge"><?= $escape($roleName) ?></span><?php endforeach; ?>
                                     <?php if ($object['primary']): ?><span class="status-badge status-active">Hauptansprechpartner</span><?php endif; ?>
@@ -377,7 +377,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                     <div class="offer-detail-list">
                         <?php foreach ($offers as $item):
                             $displayDate = $item['status'] === 'draft' || empty($item['submittedAt']) ? $item['updatedAt'] : $item['submittedAt'];
-                            $object = trim(($item['projectNumber'] ?? '') . ' · ' . ($item['projectName'] ?? ''), ' ·'); ?>
+                            $object = trim(($item['objectNumber'] ?? '') . ' · ' . ($item['objectName'] ?? ''), ' ·'); ?>
                             <div class="offer-detail-row">
                                 <a class="offer-detail-main" href="/offers/<?= $escape(rawurlencode($item['id'])) ?>"><strong><?= $escape($item['title']) ?></strong><small><?= $escape($item['offerNumber'] ?: 'Entwurf ohne Nummer') ?><?= ($item['revision'] ?? 0) > 0 ? ' · Revision ' . $escape((string) $item['revision']) : '' ?><?= $object !== '' ? ' · Objekt ' . $escape($object) : '' ?></small></a>
                                 <span class="status-badge status-<?= $escape($item['status']) ?>"><?= $escape($offerStatusLabels[$item['status']] ?? $item['status']) ?></span>
@@ -394,7 +394,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 <div class="section-heading"><div><h2><span class="section-icon" data-icon="clipboard-list" aria-hidden="true"></span>Aufträge (<?= count($orders) ?>)</h2></div></div>
                 <?php if ($orders === []): ?><p class="empty-state contact-empty">Noch keine Aufträge für diesen Kunden.</p><?php else: ?>
                     <div class="offer-detail-list">
-                        <?php foreach ($orders as $item): $object = trim(($item['projectNumber'] ?? '') . ' · ' . ($item['projectName'] ?? ''), ' ·'); ?>
+                        <?php foreach ($orders as $item): $object = trim(($item['objectNumber'] ?? '') . ' · ' . ($item['objectName'] ?? ''), ' ·'); ?>
                             <div class="offer-detail-row">
                                 <a class="offer-detail-main" href="/orders/<?= $escape(rawurlencode($item['id'])) ?>"><strong><?= $escape($item['title']) ?></strong><small><?= $escape($item['orderNumber']) ?><?= $object !== '' ? ' · Objekt ' . $escape($object) : '' ?></small></a>
                                 <span class="status-badge status-<?= $escape($item['status']) ?>"><?= $escape($orderStatusLabels[$item['status']] ?? $item['status']) ?></span>

@@ -50,9 +50,9 @@ $runner = new class extends TestCase {
             $validator = new OfferValidator();
             $calculator = new OfferCalculator(new PriceCalculator());
             $pdf = new OfferPdfService($pdo, new DocumentSettingsRepository($pdo), $validator, $calculator);
-            [$project, $customer] = self::objectAndCustomer($pdo, 'Synthetisches Großprojekt', 'Synthetischer Testkunde GmbH', 'Teststraße 1, 12345 Teststadt');
+            [$object, $customer] = self::objectAndCustomer($pdo, 'Synthetisches Großprojekt', 'Synthetischer Testkunde GmbH', 'Teststraße 1, 12345 Teststadt');
             foreach ($sizes as $size) {
-                $offer = self::offer($project, $customer, $size);
+                $offer = self::offer($object, $customer, $size);
                 $request = json_encode($offer, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
                 printf("\n%d Positionen (Anfrage %.0f KB)\n", $size, strlen($request) / 1024);
                 $this->measure('Neuberechnung je Änderung (calculate)', static function () use ($request, $validator, $calculator): string {
@@ -86,7 +86,7 @@ $runner = new class extends TestCase {
     }
 
     /** Angebot mit $size Positionen in zehn Titeln, je Position zwei manuelle Kalkulationsbausteine. @return array<string,mixed> */
-    private static function offer(string $project, string $customer, int $size): array
+    private static function offer(string $object, string $customer, int $size): array
     {
         $long = 'Liefern und fachgerecht montieren einschließlich Befestigungsmaterial, Kleinteilen und Anschluss. Ausführung nach DIN VDE und den anerkannten Regeln der Technik.';
         $titles = [];
@@ -109,7 +109,7 @@ $runner = new class extends TestCase {
             ];
         }
         return [
-            'schemaVersion' => 1, 'id' => Uuid::v4(), 'projectId' => $project, 'customerId' => $customer, 'offerNumber' => null, 'revision' => 0,
+            'schemaVersion' => 1, 'id' => Uuid::v4(), 'objectId' => $object, 'customerId' => $customer, 'offerNumber' => null, 'revision' => 0,
             'status' => 'draft', 'title' => 'Synthetisches Großangebot (' . $size . ' Positionen)',
             'createdAt' => '2026-12-01T08:00:00Z', 'updatedAt' => '2026-12-01T08:00:00Z', 'documentDate' => '2026-12-20',
             'offerAdjustment' => ['type' => 'discount', 'mode' => 'percentage', 'value' => '3.00', 'label' => 'Projektnachlass'],

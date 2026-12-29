@@ -25,7 +25,7 @@ use PDO;
  * dazu Regressionen aus dem Abschlussreview der Kontaktintegration.
  * Das CardDAV-Modul ist in diesen Tests abgeschaltet (Standard).
  */
-final class ProjectContactsTest extends TestCase
+final class ObjectContactsTest extends TestCase
 {
     public function testAssignmentsAreSavedWithTheObjectValidatedAndShownOnBothSides(): void
     {
@@ -36,11 +36,11 @@ final class ProjectContactsTest extends TestCase
             $verwaltung = $setup['verwaltung'];
 
             // Anlegen mit Ansprechpartner (gemeinsam mit dem Objekt gespeichert).
-            $created = $this->send($app, 'POST', '/api/projects', ['name' => 'Schule Nord', 'siteCity' => 'Ulm',
+            $created = $this->send($app, 'POST', '/api/objects', ['name' => 'Schule Nord', 'siteCity' => 'Ulm',
                 'contacts' => [['contactId' => $hans, 'role' => 'caretaker', 'primary' => true]]]);
             $this->assertSame(201, $created->status, $created->body);
-            $project = $this->data($created);
-            $this->assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM project_contacts')->fetchColumn());
+            $object = $this->data($created);
+            $this->assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM object_contacts')->fetchColumn());
 
             // Mehrere Rollen desselben Kontakts, Organisation, eigene Rolle mit Bemerkung.
             $rows = [
@@ -49,17 +49,17 @@ final class ProjectContactsTest extends TestCase
                 ['contactId' => $verwaltung, 'role' => 'property_management'],
                 ['contactId' => $verwaltung, 'role' => 'custom', 'roleLabel' => 'Brandschutz'],
             ];
-            $saved = $this->data($this->send($app, 'PUT', "/api/projects/{$project['id']}", ['name' => 'Schule Nord', 'version' => $project['version'], 'contacts' => $rows]));
+            $saved = $this->data($this->send($app, 'PUT', "/api/objects/{$object['id']}", ['name' => 'Schule Nord', 'version' => $object['version'], 'contacts' => $rows]));
             $this->assertSame(4, count($saved['contacts']));
-            $this->assertSame($project['version'] + 1, $saved['version'], 'Jedes Speichern erhöht die Version.');
+            $this->assertSame($object['version'] + 1, $saved['version'], 'Jedes Speichern erhöht die Version.');
             $this->assertSame(['Hausmeister', true, 'Schlüssel im Hausmeisterbüro', '0170 1234567'],
                 [$saved['contacts'][0]['roleName'], $saved['contacts'][0]['primary'], $saved['contacts'][0]['note'], $saved['contacts'][0]['mobile']], 'Hauptansprechpartner zuerst, Kommunikation aus der vCard.');
             $this->assertSame(['Brandschutz'], array_values(array_map(static fn (array $c): string => $c['roleName'], array_filter($saved['contacts'], static fn (array $c): bool => $c['role'] === 'custom'))));
             $this->assertTrue($saved['contacts'][0]['canOpen'], 'Link zur Kontaktansicht mit Buchrecht.');
 
             // Validierung: Dubletten, mehrere Hauptansprechpartner, leere eigene Rolle, unbekannte Rolle/ID.
-            $put = fn (array $contacts, ?int $version = null, string $name = 'Schule Nord'): Response => $this->send($app, 'PUT', "/api/projects/{$project['id']}",
-                ['name' => $name, 'version' => $version ?? $this->version($pdo, $project['id']), 'contacts' => $contacts]);
+            $put = fn (array $contacts, ?int $version = null, string $name = 'Schule Nord'): Response => $this->send($app, 'PUT', "/api/objects/{$object['id']}",
+                ['name' => $name, 'version' => $version ?? $this->version($pdo, $object['id']), 'contacts' => $contacts]);
             $this->assertSame(422, $put([...$rows, ['contactId' => $hans, 'role' => 'caretaker']])->status, 'Identische Zuordnung.');
             $this->assertSame(422, $put([...$rows, ['contactId' => $verwaltung, 'role' => 'custom', 'roleLabel' => 'brandschutz']])->status, 'Eigene Rolle ohne Groß-/Kleinschreibung.');
             $this->assertSame(422, $put([['contactId' => $hans, 'role' => 'caretaker', 'primary' => true], ['contactId' => $verwaltung, 'role' => 'owner', 'primary' => true]])->status);
@@ -68,21 +68,21 @@ final class ProjectContactsTest extends TestCase
             $this->assertSame(422, $put([['contactId' => '00000000-0000-4000-8000-000000000000', 'role' => 'owner']])->status);
             $this->assertSame(422, $put([['contactId' => $setup['hidden'], 'role' => 'owner']])->status, 'Kontakt in einem Buch ohne Büroleserecht.');
             // Atomare Versionsprüfung: veraltete Version (auch innerhalb derselben Sekunde) ändert weder Stammdaten noch Zuordnungen.
-            $stale = $put([['contactId' => $hans, 'role' => 'owner']], $this->version($pdo, $project['id']) - 1, 'Überschrieben');
+            $stale = $put([['contactId' => $hans, 'role' => 'owner']], $this->version($pdo, $object['id']) - 1, 'Überschrieben');
             $this->assertSame(422, $stale->status, 'Zwischenzeitliche Änderung wird erkannt.');
             $this->assertTrue(str_contains($stale->body, 'zwischenzeitlich'), 'Verständlicher Hinweis.');
-            $this->assertSame('Schule Nord', (string) $pdo->query('SELECT name FROM projects WHERE id = ' . $pdo->quote($project['id']))->fetchColumn());
-            $this->assertSame(4, (int) $pdo->query('SELECT COUNT(*) FROM project_contacts')->fetchColumn(), 'Abgelehnte Anfragen ändern nichts.');
-            $this->assertSame(200, $this->send($app, 'PUT', "/api/projects/{$project['id']}", ['name' => 'Schule Nord'])->status, 'Ohne „contacts“ bleiben Zuordnungen unverändert.');
-            $this->assertSame(4, (int) $pdo->query('SELECT COUNT(*) FROM project_contacts')->fetchColumn());
+            $this->assertSame('Schule Nord', (string) $pdo->query('SELECT name FROM objects WHERE id = ' . $pdo->quote($object['id']))->fetchColumn());
+            $this->assertSame(4, (int) $pdo->query('SELECT COUNT(*) FROM object_contacts')->fetchColumn(), 'Abgelehnte Anfragen ändern nichts.');
+            $this->assertSame(200, $this->send($app, 'PUT', "/api/objects/{$object['id']}", ['name' => 'Schule Nord'])->status, 'Ohne „contacts“ bleiben Zuordnungen unverändert.');
+            $this->assertSame(4, (int) $pdo->query('SELECT COUNT(*) FROM object_contacts')->fetchColumn());
 
             // Objektdetail: Rolle, Bemerkung und direkte Anruf-/Mail-Links; Kontaktdetail: Bereich „Objekte“.
-            $page = $app->handle($this->get("/projects/{$project['id']}"));
+            $page = $app->handle($this->get("/objects/{$object['id']}"));
             $this->assertSame(200, $page->status);
             foreach (['Hans Meister', 'Hausmeister', 'Schlüssel im Hausmeisterbüro', 'tel:01701234567', 'Brandschutz', 'Hausverwaltung Süd GmbH'] as $text) {
                 $this->assertTrue(str_contains($page->body, $text), 'Objektdetail zeigt ' . $text);
             }
-            $this->assertSame(200, $app->handle($this->get("/projects/{$project['id']}/edit"))->status);
+            $this->assertSame(200, $app->handle($this->get("/objects/{$object['id']}/edit"))->status);
             $detail = $this->data($app->handle($this->get("/api/contacts/{$hans}")));
             $this->assertSame([['Hausmeister', 'Ansprechpartner vor Ort']], array_column($detail['objects'], 'roles'));
             $this->assertSame(2, $detail['references']['objects']);
@@ -91,18 +91,18 @@ final class ProjectContactsTest extends TestCase
 
             // Admin darf Kontakte aller Bücher zuordnen.
             $this->login('admin');
-            $this->assertSame(200, $this->send($app, 'PUT', "/api/projects/{$project['id']}", ['name' => 'Schule Nord', 'contacts' => [...$rows, ['contactId' => $setup['hidden'], 'role' => 'owner']]])->status);
+            $this->assertSame(200, $this->send($app, 'PUT', "/api/objects/{$object['id']}", ['name' => 'Schule Nord', 'contacts' => [...$rows, ['contactId' => $setup['hidden'], 'role' => 'owner']]])->status);
             $this->login('office');
             // Bestehende Zuordnung eines nicht lesbaren Kontakts bleibt beim Speichern durch das Büro erhalten (ohne Link).
-            $officeView = array_values(array_filter((new \App\Application\ProjectContacts($pdo))->forProject($project['id'], ['role' => 'office'], new \App\Security\ContactBookAccess($pdo)), static fn (array $c): bool => $c['contactId'] === $setup['hidden']));
+            $officeView = array_values(array_filter((new \App\Application\ObjectContacts($pdo))->forObject($object['id'], ['role' => 'office'], new \App\Security\ContactBookAccess($pdo)), static fn (array $c): bool => $c['contactId'] === $setup['hidden']));
             $this->assertSame([false], array_column($officeView, 'canOpen'));
             $this->assertSame(200, $put([...$rows, ['contactId' => $setup['hidden'], 'role' => 'owner']])->status);
-            $this->assertSame(5, (int) $pdo->query('SELECT COUNT(*) FROM project_contacts')->fetchColumn());
+            $this->assertSame(5, (int) $pdo->query('SELECT COUNT(*) FROM object_contacts')->fetchColumn());
 
             // Monteure: keine Objekt- und keine Kontaktverwaltung.
-            $this->assertSame(['projects.write'], AuthorizationPolicy::required(new Request('PUT', "/api/projects/{$project['id']}", [], [], [], '')));
+            $this->assertSame(['objects.write'], AuthorizationPolicy::required(new Request('PUT', "/api/objects/{$object['id']}", [], [], [], '')));
             $this->login('technician');
-            $this->assertSame(403, $app->handle($this->get("/projects/{$project['id']}"))->status);
+            $this->assertSame(403, $app->handle($this->get("/objects/{$object['id']}"))->status);
             $this->assertSame(403, $app->handle($this->get('/api/contacts/search', ['q' => 'Hans']))->status);
         });
     }
@@ -113,13 +113,13 @@ final class ProjectContactsTest extends TestCase
             $this->login('office');
             $setup = $this->setup($app);
             $hans = $setup['hans'];
-            $project = $this->data($this->send($app, 'POST', '/api/projects', ['name' => 'Klinik West', 'contacts' => [
+            $object = $this->data($this->send($app, 'POST', '/api/objects', ['name' => 'Klinik West', 'contacts' => [
                 ['contactId' => $hans, 'role' => 'technical_contact', 'primary' => true, 'note' => 'Zugang über Pforte'],
                 ['contactId' => $setup['verwaltung'], 'role' => 'operator'],
             ]]));
 
             // Auftrag zum Objekt: Objektansprechpartner als eigene Gruppe, Person wählbar, Organisation nicht.
-            $order = $this->data($this->send($app, 'POST', '/api/orders', ['customerId' => $setup['customer'], 'projectId' => $project['id'], 'title' => 'Wartung', 'orderDate' => '2026-12-01']));
+            $order = $this->data($this->send($app, 'POST', '/api/orders', ['customerId' => $setup['customer'], 'objectId' => $object['id'], 'title' => 'Wartung', 'orderDate' => '2026-12-01']));
             $detail = $order;
             $this->assertSame([[$hans, 'Technischer Ansprechpartner', true], [$setup['verwaltung'], 'Betreiber', false]],
                 array_map(static fn (array $c): array => [$c['id'], $c['function'], $c['assignable']], $detail['objectContacts']));
@@ -138,19 +138,19 @@ final class ProjectContactsTest extends TestCase
             // Archivierter Kontakt: bestehende Zuordnung bleibt (gekennzeichnet), keine Neuzuordnung.
             $before = $pdo->query('SELECT vcard_sha256, version FROM contacts WHERE id = ' . $pdo->quote($setup['verwaltung']))->fetch(PDO::FETCH_ASSOC);
             $this->assertSame(200, $this->send($app, 'POST', "/api/contacts/{$setup['verwaltung']}/archive", ['archived' => true])->status);
-            $kept = $this->send($app, 'PUT', "/api/projects/{$project['id']}", ['name' => 'Klinik West', 'contacts' => [
+            $kept = $this->send($app, 'PUT', "/api/objects/{$object['id']}", ['name' => 'Klinik West', 'contacts' => [
                 ['contactId' => $hans, 'role' => 'technical_contact', 'primary' => true], ['contactId' => $setup['verwaltung'], 'role' => 'operator'],
             ]]);
             $this->assertSame(200, $kept->status, $kept->body);
             $this->assertSame('archived', $this->data($kept)['contacts'][1]['contactStatus']);
-            $this->assertTrue(str_contains($app->handle($this->get("/projects/{$project['id']}"))->body, 'Kontakt archiviert'));
-            $other = $this->data($this->send($app, 'POST', '/api/projects', ['name' => 'Anderes Objekt']));
-            $this->assertSame(422, $this->send($app, 'PUT', "/api/projects/{$other['id']}", ['name' => 'Anderes Objekt', 'contacts' => [['contactId' => $setup['verwaltung'], 'role' => 'owner']]])->status);
+            $this->assertTrue(str_contains($app->handle($this->get("/objects/{$object['id']}"))->body, 'Kontakt archiviert'));
+            $other = $this->data($this->send($app, 'POST', '/api/objects', ['name' => 'Anderes Objekt']));
+            $this->assertSame(422, $this->send($app, 'PUT', "/api/objects/{$other['id']}", ['name' => 'Anderes Objekt', 'contacts' => [['contactId' => $setup['verwaltung'], 'role' => 'owner']]])->status);
             $names = array_column((new OrderRepository($pdo))->executionContext($order['id'])['objectContacts'], 'name');
             $this->assertSame(['Hans Meister'], $names, 'Archivierte Kontakte nicht im Ausführungskontext.');
 
             // Entfernen der Zuordnung ändert den Kontakt nicht; danach ist er wieder löschbar (ohne weitere Bezüge).
-            $this->assertSame(200, $this->send($app, 'PUT', "/api/projects/{$project['id']}", ['name' => 'Klinik West', 'contacts' => [['contactId' => $hans, 'role' => 'technical_contact', 'primary' => true]]])->status);
+            $this->assertSame(200, $this->send($app, 'PUT', "/api/objects/{$object['id']}", ['name' => 'Klinik West', 'contacts' => [['contactId' => $hans, 'role' => 'technical_contact', 'primary' => true]]])->status);
             $after = $pdo->query('SELECT vcard_sha256, version FROM contacts WHERE id = ' . $pdo->quote($setup['verwaltung']))->fetch(PDO::FETCH_ASSOC);
             $this->assertSame([$before['vcard_sha256']], [$after['vcard_sha256']], 'vCard unverändert.');
             $this->assertSame(0, (new ContactRepository($pdo))->references($setup['verwaltung'])['objects']);
@@ -159,11 +159,11 @@ final class ProjectContactsTest extends TestCase
             // Löschschutz auch auf Datenbankebene; Datenbereinigung kennt die Tabelle.
             $this->assertThrows(\PDOException::class, fn () => $pdo->prepare('DELETE FROM contacts WHERE id = :id')->execute(['id' => $hans]));
             $areas = (new \ReflectionClassConstant(SystemPurgePlanner::class, 'TABLE_AREAS'))->getValue();
-            $this->assertSame('projects', $areas['project_contacts'] ?? null);
+            $this->assertSame('objects', $areas['object_contacts'] ?? null);
             // Objekt löschen (Bereinigung) entfernt nur die Zuordnungen, nie den Kontakt.
-            $this->assertSame(200, $this->send($app, 'PUT', "/api/projects/{$other['id']}", ['name' => 'Anderes Objekt', 'contacts' => [['contactId' => $hans, 'role' => 'owner']]])->status);
-            $pdo->prepare('DELETE FROM projects WHERE id = :id')->execute(['id' => $other['id']]);
-            $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM project_contacts WHERE project_id = ' . $pdo->quote($other['id']))->fetchColumn());
+            $this->assertSame(200, $this->send($app, 'PUT', "/api/objects/{$other['id']}", ['name' => 'Anderes Objekt', 'contacts' => [['contactId' => $hans, 'role' => 'owner']]])->status);
+            $pdo->prepare('DELETE FROM objects WHERE id = :id')->execute(['id' => $other['id']]);
+            $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM object_contacts WHERE object_id = ' . $pdo->quote($other['id']))->fetchColumn());
             $this->assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM contacts WHERE id = ' . $pdo->quote($hans))->fetchColumn());
         });
     }
@@ -182,8 +182,8 @@ final class ProjectContactsTest extends TestCase
                 'emails' => [['value' => 'petra@privat.test', 'type' => 'home', 'pref' => true], ['value' => 'petra@firma.test', 'type' => 'work']]]]);
             $this->assertSame(201, $created->status, $created->body);
             $petra = (string) $this->data($created)['id'];
-            $project = $this->data($this->send($app, 'POST', '/api/projects', ['name' => 'Halle Ost', 'contacts' => [['contactId' => $petra, 'role' => 'onsite_contact', 'primary' => true]]]));
-            $order = $this->data($this->send($app, 'POST', '/api/orders', ['customerId' => $setup['customer'], 'projectId' => $project['id'], 'title' => 'Service', 'orderDate' => '2026-12-01']));
+            $object = $this->data($this->send($app, 'POST', '/api/objects', ['name' => 'Halle Ost', 'contacts' => [['contactId' => $petra, 'role' => 'onsite_contact', 'primary' => true]]]));
+            $order = $this->data($this->send($app, 'POST', '/api/orders', ['customerId' => $setup['customer'], 'objectId' => $object['id'], 'title' => 'Service', 'orderDate' => '2026-12-01']));
 
             $office = (new OrderRepository($pdo))->executionContext($order['id']);
             $this->assertSame(['0711 999', 'petra@privat.test'], [$office['objectContacts'][0]['phone'], $office['objectContacts'][0]['email']], 'Büro: bevorzugte Werte wie bisher.');
@@ -231,8 +231,8 @@ final class ProjectContactsTest extends TestCase
 
             // Person nur über das Objekt als Auftragsansprechpartner zugeordnet: kein Wechsel zur Organisation.
             $this->login('office');
-            $project = $this->data($this->send($app, 'POST', '/api/projects', ['name' => 'Halle', 'contacts' => [['contactId' => $setup['hans'], 'role' => 'caretaker']]]));
-            $order = $this->data($this->send($app, 'POST', '/api/orders', ['customerId' => $setup['customer'], 'projectId' => $project['id'], 'title' => 'Prüfung', 'orderDate' => '2026-12-01']));
+            $object = $this->data($this->send($app, 'POST', '/api/objects', ['name' => 'Halle', 'contacts' => [['contactId' => $setup['hans'], 'role' => 'caretaker']]]));
+            $order = $this->data($this->send($app, 'POST', '/api/orders', ['customerId' => $setup['customer'], 'objectId' => $object['id'], 'title' => 'Prüfung', 'orderDate' => '2026-12-01']));
             $this->assertSame(200, $this->send($app, 'PUT', "/api/orders/{$order['id']}/contacts", ['contacts' => [['id' => $setup['hans'], 'primary' => true]]])->status);
             $detail = $this->data($app->handle($this->get('/api/contacts/' . $setup['hans'])));
             $card = ['kind' => 'org', 'organization' => 'Meister GmbH'];
@@ -241,9 +241,9 @@ final class ProjectContactsTest extends TestCase
         });
     }
 
-    private function version(PDO $pdo, string $projectId): int
+    private function version(PDO $pdo, string $objectId): int
     {
-        return (int) $pdo->query('SELECT version FROM projects WHERE id = ' . $pdo->quote($projectId))->fetchColumn();
+        return (int) $pdo->query('SELECT version FROM objects WHERE id = ' . $pdo->quote($objectId))->fetchColumn();
     }
 
     /** @return array<string,string> */
@@ -297,7 +297,7 @@ final class ProjectContactsTest extends TestCase
 
     private function withApplication(callable $test): void
     {
-        $tmp = sys_get_temp_dir() . '/calight-project-contacts-' . bin2hex(random_bytes(6));
+        $tmp = sys_get_temp_dir() . '/calight-object-contacts-' . bin2hex(random_bytes(6));
         foreach (['database', 'offers', 'documents', 'templates', 'backups'] as $directory) {
             mkdir($tmp . '/' . $directory, 0770, true);
         }

@@ -10,7 +10,7 @@ use App\Application\ContactBookService;
 use App\Application\ContactManagementService;
 use App\Application\ContactPhotoService;
 use App\Application\ContactService;
-use App\Application\CustomerProjectService;
+use App\Application\ObjectService;
 use App\Domain\Contact\ContactConflictException;
 use App\Domain\Contact\ContactValidationException;
 use App\Domain\Contact\VCardDocument;
@@ -21,7 +21,7 @@ use App\Infrastructure\Database\Migrator;
 use App\Infrastructure\Persistence\AttachmentStore;
 use App\Infrastructure\Persistence\BusinessRoleRepository;
 use App\Infrastructure\Persistence\ContactRepository;
-use App\Infrastructure\Persistence\CustomerProjectRepository;
+use App\Infrastructure\Persistence\ObjectRepository;
 use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Security\AuthorizationPolicy;
 use App\Security\ContactBookAccess;
@@ -93,7 +93,7 @@ final class ContactManagementTest extends TestCase
 
     public function testRoleLifecycleKeepsNumberAndPreventsContradictoryStates(): void
     {
-        $this->with(function (PDO $pdo, ContactManagementService $contacts, CustomerProjectService $customers): void {
+        $this->with(function (PDO $pdo, ContactManagementService $contacts, ObjectService $customers): void {
             $id = $contacts->create(['card' => ['kind' => 'individual', 'given_name' => 'Erika', 'family_name' => 'Muster']], self::OFFICE);
             $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM assigned_numbers')->fetchColumn(), 'Ohne Rolle keine Nummer.');
             $contacts->role($id, 'customer', 'assign', ['customer_number' => 'K-500', 'vat_id' => 'DE1', 'notes' => 'Notiz'], self::OFFICE);
@@ -207,7 +207,7 @@ final class ContactManagementTest extends TestCase
 
     public function testBookPermissionsMoveAndBookManagement(): void
     {
-        $this->with(function (PDO $pdo, ContactManagementService $contacts, CustomerProjectService $customers, ContactBookService $books): void {
+        $this->with(function (PDO $pdo, ContactManagementService $contacts, ObjectService $customers, ContactBookService $books): void {
             $default = (string) $pdo->query('SELECT id FROM contact_books WHERE is_default = 1')->fetchColumn();
             $readOnly = $books->create(['name' => 'Partner', 'office_access' => 'read'], self::ADMIN);
             $hidden = $books->create(['name' => 'Geschäftsführung', 'office_access' => 'none'], self::ADMIN);
@@ -343,7 +343,7 @@ final class ContactManagementTest extends TestCase
             $service = new ContactService($repository, $access);
             $roles = new BusinessRoleService(new BusinessRoleRepository($pdo), $service, new BusinessPartnerInfo($pdo), new NumberRangeRepository($pdo));
             $contacts = new ContactManagementService($repository, $service, $roles, $access, new ContactPhotoService($repository, new AttachmentStore($tmp . '/documents')));
-            $test($pdo, $contacts, new CustomerProjectService(new CustomerProjectRepository($pdo), new NumberRangeRepository($pdo)), new ContactBookService($repository));
+            $test($pdo, $contacts, new ObjectService(new ObjectRepository($pdo), new NumberRangeRepository($pdo)), new ContactBookService($repository));
         } finally {
             $pdo = null;
             foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($tmp, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $item) {

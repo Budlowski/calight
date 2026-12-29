@@ -16,7 +16,7 @@ use App\Infrastructure\Persistence\DocumentSettingsRepository;
 use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Infrastructure\Persistence\OfferJsonStore;
 use App\Infrastructure\Persistence\OfferRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Support\Uuid;
 use App\Tests\TestCase;
 
@@ -27,18 +27,18 @@ final class OfferRevisionTest extends TestCase
         $root=dirname(__DIR__,2);$tmp=sys_get_temp_dir().'/calight-revision-'.bin2hex(random_bytes(6));mkdir($tmp,0770,true);
         try{
             $pdo=ConnectionFactory::create($tmp.'/db.sqlite');(new Migrator($pdo,$root.'/migrations'))->migrate();
-            $projects=new ProjectRepository($pdo);$repository=new OfferRepository($pdo);$validator=new OfferValidator();
+            $objects=new ObjectLookupRepository($pdo);$repository=new OfferRepository($pdo);$validator=new OfferValidator();
             $calculator=new OfferCalculator(new PriceCalculator());$store=new OfferJsonStore($tmp.'/offers',$validator);
-            $service=new OfferService($pdo,$projects,$repository,$store,$calculator,new NumberRangeRepository($pdo),
+            $service=new OfferService($pdo,$objects,$repository,$store,$calculator,new NumberRangeRepository($pdo),
                 new OfferPdfService($pdo,new DocumentSettingsRepository($pdo),$validator,$calculator));
-            [$project,$customer]=self::objectAndCustomer($pdo,'Revisionen','Kunde','Baustelle');$original=$service->createDraft($project,'Angebot mit Revisionen',$customer);
+            [$object,$customer]=self::objectAndCustomer($pdo,'Revisionen','Kunde','Baustelle');$original=$service->createDraft($object,'Angebot mit Revisionen',$customer);
             $loaded=$service->loadDraft($original);$document=$loaded['offer'];$document['nodes']=[[
                 'id'=>Uuid::v4(),'type'=>'position','positionType'=>'normal','workStatus'=>'done','shortText'=>'Leistung','longText'=>'',
                 'quantity'=>'1.000','unit'=>'Stk.','manualUnitPrice'=>'100.00','components'=>[],
             ]];
             $etag=$service->saveDraft($original,$document,$loaded['etag']);
             $submitted=$service->submitOffer($original,$etag,null,'2026-11-09',true);$number=$submitted['offerNumber'];
-            $originalSnapshot=$tmp.'/offers/'.$project.'/'.$original.'/snapshot.json';$originalPdf=$tmp.'/offers/'.$project.'/'.$original.'/submitted.pdf';
+            $originalSnapshot=$tmp.'/offers/'.$object.'/'.$original.'/snapshot.json';$originalPdf=$tmp.'/offers/'.$object.'/'.$original.'/submitted.pdf';
             $snapshotHash=hash_file('sha256',$originalSnapshot);$pdfHash=hash_file('sha256',$originalPdf);
 
             $created=$service->createRevision($original);$this->assertSame(true,$created['created']);$this->assertSame(1,$created['revision']);
@@ -49,8 +49,8 @@ final class OfferRevisionTest extends TestCase
             $revisionSubmitted=$service->submitOffer($created['id'],$revisionEtag,null,'2026-11-10',true);
             $this->assertSame($number,$revisionSubmitted['offerNumber']);$this->assertSame(1,$revisionSubmitted['revision']);
             $this->assertSame($snapshotHash,hash_file('sha256',$originalSnapshot));$this->assertSame($pdfHash,hash_file('sha256',$originalPdf));
-            $this->assertTrue(is_file($tmp.'/offers/'.$project.'/'.$created['id'].'/snapshot.json'));
-            $this->assertTrue(is_file($tmp.'/offers/'.$project.'/'.$created['id'].'/submitted.pdf'));
+            $this->assertTrue(is_file($tmp.'/offers/'.$object.'/'.$created['id'].'/snapshot.json'));
+            $this->assertTrue(is_file($tmp.'/offers/'.$object.'/'.$created['id'].'/submitted.pdf'));
 
             $this->assertSame('commissioned',$service->changeStatus($original,'submitted','commissioned')['status']);
             $this->assertThrows(OfferValidationException::class,fn()=>$service->changeStatus($created['id'],'submitted','commissioned'));

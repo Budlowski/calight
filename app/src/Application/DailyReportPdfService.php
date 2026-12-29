@@ -74,13 +74,13 @@ final readonly class DailyReportPdfService
                 // Primär das Kostenziel (Auftrag ODER Kostenstelle), dann das Objekt.
                 $report['order_id'] !== null ? ['Auftrag', (string) $report['order_number']] : null,
                 ($report['cost_center_id'] ?? null) !== null ? ['Kostenstelle', (string) $report['cost_center_number']] : null,
-                $report['project_id'] !== null && trim((string) ($report['project_number'] ?? '')) !== '' ? ['Objekt', (string) $report['project_number']] : null,
+                $report['object_id'] !== null && trim((string) ($report['object_number'] ?? '')) !== '' ? ['Objekt', (string) $report['object_number']] : null,
             ])),
         );
         $pdf->facts([
             ['Auftrag', $orderTitle],
             ['Kostenstelle', ($report['cost_center_id'] ?? null) !== null ? trim((string) ($report['cost_center_name'] ?? '')) : ''],
-            ['Objekt', $report['project_id'] !== null ? trim((string) ($report['project_name'] ?? '')) : ''],
+            ['Objekt', $report['object_id'] !== null ? trim((string) ($report['object_name'] ?? '')) : ''],
             ['Erstellt von', (string) ($report['creator_name'] ?? '')],
         ], true);
 

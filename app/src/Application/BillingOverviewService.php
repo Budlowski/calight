@@ -188,7 +188,7 @@ final readonly class BillingOverviewService
             $pattern = '%' . addcslashes(mb_strtolower($term, 'UTF-8'), '%_\\') . '%';
             $matches = [];
             foreach (['o.order_number', 'o.title', '(SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id)', 'c.customer_number',
-                'p.name', 'p.project_number', '(SELECT so.offer_number FROM offers so WHERE so.id = o.source_offer_id)'] as $column) {
+                'p.name', 'p.object_number', '(SELECT so.offer_number FROM offers so WHERE so.id = o.source_offer_id)'] as $column) {
                 $name = 'search_' . $index++;
                 $matches[] = "calight_fold({$column}) LIKE :{$name} ESCAPE '\\'";
                 $parameters[$name] = $pattern;
@@ -223,7 +223,7 @@ final readonly class BillingOverviewService
             $conditions[] = '(' . self::RELEVANT . " OR o.status = 'completed')";
         }
         $where = $conditions === [] ? '' : ' WHERE ' . implode(' AND ', $conditions);
-        $statement = $this->pdo->prepare('SELECT o.id FROM orders o LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN projects p ON p.id = o.project_id' . $where);
+        $statement = $this->pdo->prepare('SELECT o.id FROM orders o LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN objects p ON p.id = o.object_id' . $where);
         $statement->execute($parameters);
         // Auftragsstände gebündelt laden (eine Abfrage statt einer je Auftrag).
         return $this->billings->orderStates(array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN)));
@@ -290,8 +290,8 @@ final readonly class BillingOverviewService
             'customerId' => (string) $order['customer_id'],
             'customerName' => (string) ($order['customer_name'] ?? ''),
             'customerNumber' => $order['customer_number'] ?? null,
-            'projectName' => $order['project_name'] ?? null,
-            'projectNumber' => $order['project_number'] ?? null,
+            'objectName' => $order['object_name'] ?? null,
+            'objectNumber' => $order['object_number'] ?? null,
             // Kaufmännischer Stand getrennt vom operativen Auftragsstatus.
             'commercial' => [
                 'closed' => $closed,

@@ -19,7 +19,7 @@ use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Infrastructure\Persistence\OfferJsonStore;
 use App\Infrastructure\Persistence\OfferRepository;
 use App\Infrastructure\Persistence\OrderRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Support\Clock;
 use App\Support\Uuid;
 use App\Tests\TestCase;
@@ -113,7 +113,7 @@ final class ChangeOrderManagementTest extends TestCase
         $numbers = new NumberRangeRepository($pdo);
         $offers = new OfferService(
             $pdo,
-            new ProjectRepository($pdo),
+            new ObjectLookupRepository($pdo),
             $offerRepository,
             new OfferJsonStore($tmp . '/offers', $validator),
             $calculator,

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration;
 
-use App\Application\CustomerProjectService;
+use App\Application\ObjectService;
 use App\Application\DailyReportService;
 use App\Application\OfferPdfService;
 use App\Application\OfferService;
@@ -14,7 +14,7 @@ use App\Domain\Offer\OfferCalculator;
 use App\Domain\Offer\OfferValidator;
 use App\Infrastructure\Database\ConnectionFactory;
 use App\Infrastructure\Database\Migrator;
-use App\Infrastructure\Persistence\CustomerProjectRepository;
+use App\Infrastructure\Persistence\ObjectRepository;
 use App\Infrastructure\Persistence\DailyReportRepository;
 use App\Infrastructure\Persistence\DocumentSettingsRepository;
 use App\Infrastructure\Persistence\EmployeeRepository;
@@ -22,7 +22,7 @@ use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Infrastructure\Persistence\OfferJsonStore;
 use App\Infrastructure\Persistence\OfferRepository;
 use App\Infrastructure\Persistence\OrderRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Support\ListQuery;
 use App\Support\Uuid;
 use App\Tests\TestCase;
@@ -170,18 +170,18 @@ final class ListViewTest extends TestCase
     public function testObjectsSearchAddressAndFilterStatusAndType(): void
     {
         $this->withDatabase(function (PDO $pdo): void {
-            $service = new CustomerProjectService(new CustomerProjectRepository($pdo), new NumberRangeRepository($pdo));
-            $active = $service->createProject(['name' => 'Werk Ehningen', 'objectType' => 'site', 'siteStreet' => 'Industriestraße', 'siteCity' => 'Ehningen', 'status' => 'active', 'autoProjectNumber' => true]);
-            $service->createProject(['name' => 'Altbau', 'objectType' => 'building', 'status' => 'archived', 'autoProjectNumber' => true]);
-            $special = $service->createProject(['name' => 'Sonderobjekt', 'description' => 'Zufahrt über Hinterhof', 'status' => 'active', 'autoProjectNumber' => true]);
+            $service = new ObjectService(new ObjectRepository($pdo), new NumberRangeRepository($pdo));
+            $active = $service->createObject(['name' => 'Werk Ehningen', 'objectType' => 'site', 'siteStreet' => 'Industriestraße', 'siteCity' => 'Ehningen', 'status' => 'active', 'autoObjectNumber' => true]);
+            $service->createObject(['name' => 'Altbau', 'objectType' => 'building', 'status' => 'archived', 'autoObjectNumber' => true]);
+            $special = $service->createObject(['name' => 'Sonderobjekt', 'description' => 'Zufahrt über Hinterhof', 'status' => 'active', 'autoObjectNumber' => true]);
 
-            $this->assertSame(3, $service->projectPage([])['total']);
-            $this->assertSame($active['id'], $service->projectPage(['q' => 'ehningen'])['items'][0]['id'], 'Suche über die Objektadresse.');
-            $this->assertSame([$special['id']], array_column($service->projectPage(['q' => 'hinterhof'])['items'], 'id'), 'Suche über die Objektbeschreibung.');
-            $this->assertSame(1, $service->projectPage(['status' => 'archived'])['total']);
-            $this->assertSame(1, $service->projectPage(['type' => 'site'])['total']);
-            $this->assertSame(3, $service->projectPage(['type' => 'unbekannt'])['total'], 'Ungültige Filter werden ignoriert.');
-            $byType = $service->projectPage(['sort' => 'type', 'dir' => 'asc']);
+            $this->assertSame(3, $service->objectPage([])['total']);
+            $this->assertSame($active['id'], $service->objectPage(['q' => 'ehningen'])['items'][0]['id'], 'Suche über die Objektadresse.');
+            $this->assertSame([$special['id']], array_column($service->objectPage(['q' => 'hinterhof'])['items'], 'id'), 'Suche über die Objektbeschreibung.');
+            $this->assertSame(1, $service->objectPage(['status' => 'archived'])['total']);
+            $this->assertSame(1, $service->objectPage(['type' => 'site'])['total']);
+            $this->assertSame(3, $service->objectPage(['type' => 'unbekannt'])['total'], 'Ungültige Filter werden ignoriert.');
+            $byType = $service->objectPage(['sort' => 'type', 'dir' => 'asc']);
             $this->assertSame('Altbau', $byType['items'][0]['name'], 'Sortierung nach Objekttyp (Gebäude zuerst, ohne Typ am Ende).');
             $this->assertSame('Sonderobjekt', $byType['items'][2]['name']);
             $this->assertTrue(!array_key_exists('customerName', $byType['items'][0]), 'Objektliste ohne Kundenbezug.');
@@ -209,7 +209,7 @@ final class ListViewTest extends TestCase
         $validator = new OfferValidator();
         $calculator = new OfferCalculator(new PriceCalculator());
         $numbers = new NumberRangeRepository($pdo);
-        $offerService = new OfferService($pdo, new ProjectRepository($pdo), $offers, new OfferJsonStore($tmp . '/offers', $validator), $calculator, $numbers,
+        $offerService = new OfferService($pdo, new ObjectLookupRepository($pdo), $offers, new OfferJsonStore($tmp . '/offers', $validator), $calculator, $numbers,
             new OfferPdfService($pdo, new DocumentSettingsRepository($pdo), $validator, $calculator));
         return [$offerService, new OrderService($pdo, new OrderRepository($pdo), $offers, $offerService, $numbers)];
     }

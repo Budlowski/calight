@@ -3,9 +3,9 @@
 (() => {
   "use strict";
 
-  const root = document.querySelector("#project-detail");
+  const root = document.querySelector("#object-detail");
   if (!root) return;
-  const projectId = root.dataset.projectId;
+  const objectId = root.dataset.objectId;
 
   const offerTemplate = root.querySelector("[data-offer-template]");
   root.querySelector("[data-new-offer]")?.addEventListener("click", () => {
@@ -24,7 +24,7 @@
         const result = await Calight.api("/api/offers", {
           method: "POST",
           body: {
-            projectId,
+            objectId,
             customerId: form.elements.customerId.value,
             contactPersonId: form.elements.contactPersonId.value,
             addressKey: form.elements.addressKey.value,
@@ -54,7 +54,7 @@
         const order = await Calight.api("/api/orders", {
           method: "POST",
           body: {
-            projectId,
+            objectId,
             customerId: form.elements.customerId.value,
             title: form.elements.title.value,
             orderDate: form.elements.orderDate.value,

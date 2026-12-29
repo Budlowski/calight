@@ -55,7 +55,7 @@ final readonly class DocumentService
         'billing_invoice' => 'Rechnungs-PDF',
     ];
     public const LIST_SORTS = ['date' => 'desc', 'title' => 'asc', 'type' => 'asc'];
-    public const LIST_FILTERS = ['type', 'customer', 'contact', 'project', 'offer', 'order', 'period', 'format'];
+    public const LIST_FILTERS = ['type', 'customer', 'contact', 'object', 'offer', 'order', 'period', 'format'];
     /** Zeitraum-Filter: Tage zurück ab heute bzw. laufendes Jahr. */
     public const PERIODS = ['30' => 'Letzte 30 Tage', '90' => 'Letzte 90 Tage', '365' => 'Letzte 12 Monate', 'year' => 'Dieses Jahr'];
     public const FORMATS = ['pdf' => 'PDF', 'image' => 'Bild'];
@@ -65,8 +65,8 @@ final readonly class DocumentService
         'image/heic' => 'heic', 'image/heif' => 'heif',
     ];
     public const MAX_BYTES = 15 * 1024 * 1024;
-    private const READ = ['customer' => 'contacts.read', 'contact' => 'contacts.read', 'project' => 'projects.read', 'offer' => 'offers.read', 'order' => 'orders.read'];
-    private const WRITE = ['customer' => 'contacts.write', 'contact' => 'contacts.write', 'project' => 'projects.write', 'offer' => 'offers.write', 'order' => 'orders.write'];
+    private const READ = ['customer' => 'contacts.read', 'contact' => 'contacts.read', 'object' => 'objects.read', 'offer' => 'offers.read', 'order' => 'orders.read'];
+    private const WRITE = ['customer' => 'contacts.write', 'contact' => 'contacts.write', 'object' => 'objects.write', 'offer' => 'offers.write', 'order' => 'orders.write'];
     private const MAX_LINKS = 10;
 
     public function __construct(
@@ -93,7 +93,7 @@ final readonly class DocumentService
             $rows = array_filter($rows, static fn (array $row): bool => $row['type'] === $type);
         }
         // Kontextfilter (direkt oder über das zugehörige Geschäftsobjekt).
-        foreach (['customer', 'contact', 'project', 'offer', 'order'] as $context) {
+        foreach (['customer', 'contact', 'object', 'offer', 'order'] as $context) {
             $value = $query->filter($context);
             if ($value !== null) {
                 $rows = array_filter($rows, static fn (array $row): bool => in_array($value, $row['context'][$context] ?? [], true));
@@ -113,7 +113,7 @@ final readonly class DocumentService
         foreach ($query->searchTerms() as $term) {
             $needle = mb_strtolower($term);
             $rows = array_filter($rows, static fn (array $row): bool => str_contains(mb_strtolower($row['title'] . ' ' . $row['fileName'] . ' ' . $row['typeLabel'] . ' '
-                . implode(' ', array_column($row['objects'], 'label')) . ' ' . $row['description']), $needle));
+                . implode(' ', array_column($row['links'], 'label')) . ' ' . $row['description']), $needle));
         }
         $rows = array_values($rows);
         $direction = $query->direction === 'asc' ? 1 : -1;
@@ -149,7 +149,7 @@ final readonly class DocumentService
             'periods' => self::PERIODS,
             'formats' => self::FORMATS,
             'customers' => $this->can($actor, 'contacts.read') ? $this->documents->customers() : [],
-            'projects' => $this->can($actor, 'projects.read') ? $this->documents->projects() : [],
+            'objects' => $this->can($actor, 'objects.read') ? $this->documents->objects() : [],
             'orders' => $this->can($actor, 'orders.read') ? $this->documents->orders() : [],
         ];
     }
@@ -164,13 +164,13 @@ final readonly class DocumentService
     private function visibleDocuments(array $actor): array
     {
         $rows = [];
-        $context = static fn (?string $customer = null, ?string $project = null, ?string $order = null, ?string $offer = null): array => array_filter([
-            'customer' => $customer !== null ? [$customer] : [], 'project' => $project !== null ? [$project] : [],
+        $context = static fn (?string $customer = null, ?string $object = null, ?string $order = null, ?string $offer = null): array => array_filter([
+            'customer' => $customer !== null ? [$customer] : [], 'object' => $object !== null ? [$object] : [],
             'order' => $order !== null ? [$order] : [], 'offer' => $offer !== null ? [$offer] : [],
         ]);
-        $row = static fn (string $id, string $type, string $title, string $fileName, string $mime, ?string $date, array $objects, string $url, array $ctx, string $description = '', bool $removable = false): array => [
+        $row = static fn (string $id, string $type, string $title, string $fileName, string $mime, ?string $date, array $links, string $url, array $ctx, string $description = '', bool $removable = false): array => [
             'id' => $id, 'type' => $type, 'typeLabel' => self::TYPE_LABELS[$type], 'title' => $title, 'fileName' => $fileName,
-            'mimeType' => $mime, 'date' => $date, 'objects' => $objects, 'url' => $url, 'context' => $ctx, 'description' => $description, 'removable' => $removable,
+            'mimeType' => $mime, 'date' => $date, 'links' => $links, 'url' => $url, 'context' => $ctx, 'description' => $description, 'removable' => $removable,
         ];
 
         if ($this->can($actor, 'offers.read')) {
@@ -182,7 +182,7 @@ final readonly class DocumentService
                 $rows[] = $row('offer:' . $offer['id'], $changeOrder ? 'change_order' : 'offer', $title, $title . '.pdf', 'application/pdf', $offer['submitted_at'],
                     [['label' => trim(($changeOrder ? 'Nachtrag ' : 'Angebot ') . $number . ' ' . (string) $offer['list_title']), 'href' => '/offers/' . rawurlencode((string) $offer['id'])],
                      ...($offer['customer_id'] !== null ? [['label' => 'Kunde ' . (string) $offer['customer_name'], 'href' => '/customers/' . rawurlencode((string) $offer['customer_id'])]] : [])],
-                    '/api/offers/' . rawurlencode((string) $offer['id']) . '/submitted-pdf', $context($offer['customer_id'], $offer['project_id'], $offer['order_id'], (string) $offer['id']));
+                    '/api/offers/' . rawurlencode((string) $offer['id']) . '/submitted-pdf', $context($offer['customer_id'], $offer['object_id'], $offer['order_id'], (string) $offer['id']));
             }
         }
         if ($this->can($actor, 'purchases.read')) {
@@ -197,7 +197,7 @@ final readonly class DocumentService
                 $rows[] = $row('purchase:' . $document['id'], $own ? 'purchase_order' : 'supplier_document', $title, (string) $document['original_name'], (string) $document['mime_type'], $document['created_at'],
                     [['label' => 'Bestellung ' . $document['order_number'] . ' · ' . $document['supplier_name'], 'href' => '/purchase-orders/' . rawurlencode((string) $document['purchase_order_id'])]],
                     '/api/purchase-orders/' . rawurlencode((string) $document['purchase_order_id']) . '/documents/' . rawurlencode((string) $document['id']),
-                    $context($document['customer_id'], $document['project_id'], $document['order_id']));
+                    $context($document['customer_id'], $document['object_id'], $document['order_id']));
             }
         }
         // Rechnungs-PDFs der Abrechnung (Phase 5.2): kaufmännische Belege nur mit billing.read und
@@ -208,13 +208,13 @@ final readonly class DocumentService
                     continue;
                 }
                 $label = 'Rechnung ' . ($file['external_number'] ?? $file['billing_number'] ?? '');
-                $objects = [['label' => 'Abrechnung ' . $file['billing_number'], 'href' => '/billings/' . rawurlencode((string) $file['billing_id'])]];
+                $links = [['label' => 'Abrechnung ' . $file['billing_number'], 'href' => '/billings/' . rawurlencode((string) $file['billing_id'])]];
                 if ($file['order_id'] !== null) {
-                    $objects[] = ['label' => 'Auftrag ' . $file['order_number'], 'href' => '/orders/' . rawurlencode((string) $file['order_id'])];
+                    $links[] = ['label' => 'Auftrag ' . $file['order_number'], 'href' => '/orders/' . rawurlencode((string) $file['order_id'])];
                 }
-                $rows[] = $row('billing:' . $file['id'], 'billing_invoice', trim($label), (string) $file['original_name'], (string) $file['mime_type'], $file['created_at'], $objects,
+                $rows[] = $row('billing:' . $file['id'], 'billing_invoice', trim($label), (string) $file['original_name'], (string) $file['mime_type'], $file['created_at'], $links,
                     '/api/billings/' . rawurlencode((string) $file['billing_id']) . '/files/' . rawurlencode((string) $file['id']),
-                    $context($file['customer_id'], $file['project_id'], $file['order_id']));
+                    $context($file['customer_id'], $file['object_id'], $file['order_id']));
             }
         }
         // Zusätzliche Absicherung für Monteure (falls ihnen documents.read gegeben würde): nur eigene bzw.
@@ -225,14 +225,14 @@ final readonly class DocumentService
                 if (OrderVisibility::restricted($actor) && (string) ($report['created_by_user_id'] ?? '') !== (string) $actor['id'] && !$orderVisible($report['order_id'] !== null ? (string) $report['order_id'] : null)) {
                     continue;
                 }
-                $objects = [['label' => 'Rapport ' . $report['report_number'], 'href' => '/work-reports/' . rawurlencode((string) $report['id'])],
+                $links = [['label' => 'Rapport ' . $report['report_number'], 'href' => '/work-reports/' . rawurlencode((string) $report['id'])],
                     ['label' => 'Kunde ' . $report['customer_name'], 'href' => '/customers/' . rawurlencode((string) $report['customer_id'])]];
-                $ctx = $context($report['customer_id'], $report['project_id'], $report['order_id']);
+                $ctx = $context($report['customer_id'], $report['object_id'], $report['order_id']);
                 $rows[] = $row('work-report:' . $report['id'], 'work_report', 'Rapport ' . $report['report_number'], 'Rapport_' . $report['report_number'] . '.pdf', 'application/pdf',
-                    $report['submitted_at'], $objects, '/api/work-reports/' . rawurlencode((string) $report['id']) . '/pdf', $ctx);
+                    $report['submitted_at'], $links, '/api/work-reports/' . rawurlencode((string) $report['id']) . '/pdf', $ctx);
                 if ($report['confirmation_evidence_path'] !== null) {
                     $rows[] = $row('work-report-evidence:' . $report['id'], 'work_report_evidence', 'Bestätigung Rapport ' . $report['report_number'],
-                        (string) $report['confirmation_evidence_name'], (string) $report['confirmation_evidence_mime'], $report['confirmed_at'], $objects,
+                        (string) $report['confirmation_evidence_name'], (string) $report['confirmation_evidence_mime'], $report['confirmed_at'], $links,
                         '/api/work-reports/' . rawurlencode((string) $report['id']) . '/confirmation-evidence', $ctx);
                 }
             }
@@ -248,7 +248,7 @@ final readonly class DocumentService
                     'application/pdf', $measurement['completed_at'],
                     [['label' => 'Aufmaß ' . $measurement['measurement_number'] . ($measurement['title'] !== '' ? ' · ' . $measurement['title'] : ''), 'href' => '/measurements/' . rawurlencode((string) $measurement['id'])],
                      ['label' => 'Auftrag ' . $measurement['order_number'], 'href' => '/orders/' . rawurlencode((string) $measurement['order_id'])]],
-                    '/api/measurements/' . rawurlencode((string) $measurement['id']) . $measurementPdf, $context($measurement['customer_id'], $measurement['project_id'], $measurement['order_id']));
+                    '/api/measurements/' . rawurlencode((string) $measurement['id']) . $measurementPdf, $context($measurement['customer_id'], $measurement['object_id'], $measurement['order_id']));
             }
         }
         if ($this->can($actor, 'reports.read')) {
@@ -268,7 +268,7 @@ final readonly class DocumentService
                     // Berichte ohne Auftrag: keine leere Auftragsreferenz, nur der Bericht selbst.
                     $report['order_id'] !== null ? [['label' => 'Auftrag ' . $report['order_number'], 'href' => '/orders/' . rawurlencode((string) $report['order_id'])]]
                         : [['label' => 'Tagesbericht ' . $date, 'href' => '/daily-reports/' . rawurlencode((string) $report['id'])]],
-                    '/api/daily-reports/' . rawurlencode((string) $report['id']) . '/pdf', $context($report['customer_id'], $report['project_id'], $report['order_id']));
+                    '/api/daily-reports/' . rawurlencode((string) $report['id']) . '/pdf', $context($report['customer_id'], $report['object_id'], $report['order_id']));
             }
             foreach ($this->documents->dailyReportStatements() as $statement) {
                 if (!$visible($statement)) {
@@ -280,7 +280,7 @@ final readonly class DocumentService
                     array_merge([['label' => 'Tagesbericht ' . $date, 'href' => '/daily-reports/' . rawurlencode((string) $statement['report_id'])]],
                         $statement['order_id'] !== null ? [['label' => 'Auftrag ' . $statement['order_number'], 'href' => '/orders/' . rawurlencode((string) $statement['order_id'])]] : []),
                     '/api/daily-reports/' . rawurlencode((string) $statement['report_id']) . '/statements/' . rawurlencode((string) $statement['id']) . '/pdf',
-                    $context($statement['customer_id'], $statement['project_id'], $statement['order_id']));
+                    $context($statement['customer_id'], $statement['object_id'], $statement['order_id']));
             }
             foreach ($this->documents->dailyReportAttachments() as $attachment) {
                 if (!$visible($attachment)) {
@@ -291,7 +291,7 @@ final readonly class DocumentService
                     array_merge([['label' => 'Tagesbericht ' . (new DateTimeImmutable((string) $attachment['report_date']))->format('d.m.Y'), 'href' => '/daily-reports/' . rawurlencode((string) $attachment['report_id'])]],
                         $attachment['order_id'] !== null ? [['label' => 'Auftrag ' . $attachment['order_number'], 'href' => '/orders/' . rawurlencode((string) $attachment['order_id'])]] : []),
                     '/api/daily-reports/' . rawurlencode((string) $attachment['report_id']) . '/attachments/' . rawurlencode((string) $attachment['id']),
-                    $context($attachment['customer_id'], $attachment['project_id'], $attachment['order_id']));
+                    $context($attachment['customer_id'], $attachment['object_id'], $attachment['order_id']));
             }
         }
         // Stundennachweise: Büro alle, Mitarbeiter nur die eigenen (Download prüft erneut).
@@ -315,11 +315,11 @@ final readonly class DocumentService
             if ($resolved === null) {
                 continue;
             }
-            $ctx = ['customer' => [], 'contact' => [], 'project' => [], 'offer' => [], 'order' => []];
+            $ctx = ['customer' => [], 'contact' => [], 'object' => [], 'offer' => [], 'order' => []];
             foreach ($resolved as $target) {
                 $ctx[$target['type']][] = $target['id'];
                 // Indirekter Kontext: Ziel gehört zu Kunde/Objekt/Auftrag (Objekte selbst haben keinen Kunden).
-                foreach (['customer' => 'customer_id', 'project' => 'project_id', 'order' => 'order_id'] as $key => $column) {
+                foreach (['customer' => 'customer_id', 'object' => 'object_id', 'order' => 'order_id'] as $key => $column) {
                     if ($target[$column] !== null) {
                         $ctx[$key][] = $target[$column];
                     }

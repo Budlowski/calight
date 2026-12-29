@@ -31,7 +31,7 @@ final readonly class DocumentSettingsService
     public function save(array $input): array
     {
         $current=$this->get();
-        $booleans=['showEmptyTitles','showHeader','showFooter','showProjectInfo','showTitleSummary','invoiceShowLongTexts'];
+        $booleans=['showEmptyTitles','showHeader','showFooter','showObjectInfo','showTitleSummary','invoiceShowLongTexts'];
         foreach(self::OBSOLETE as $key)unset($current[$key]);
         foreach(array_keys($current) as $key){
             if(in_array($key,['logoData','pdfTemplates','pdfFont','baseFontSize'],true)||!array_key_exists($key,$input))continue;

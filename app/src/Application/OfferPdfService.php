@@ -53,8 +53,8 @@ final readonly class OfferPdfService
  public function render(array $offer,?string $layout=null):string
  {
   $this->validator->validate($offer);
-  $project=$this->project($offer['projectId']!==null?(string)$offer['projectId']:null,(string)($offer['customerId']??''),(string)($offer['id']??''));
-  return $this->document($offer,$project,$layout,null);
+  $object=$this->object($offer['objectId']!==null?(string)$offer['objectId']:null,(string)($offer['customerId']??''),(string)($offer['id']??''));
+  return $this->document($offer,$object,$layout,null);
  }
 
  /**
@@ -62,7 +62,7 @@ final readonly class OfferPdfService
   * Angebotsbedingungen, aber mit erfundenem Empfänger und Objekt statt Datenbankbezug; Wasserzeichen „MUSTER“.
   *
   * @param array<string,mixed> $offer
-  * @param array{customer_display:string,recipient_lines:list<string>,project_number:string,name:string} $party
+  * @param array{customer_display:string,recipient_lines:list<string>,object_number:string,name:string} $party
   */
  public function preview(array $offer,array $party,?string $layout=null):string
  {
@@ -70,8 +70,8 @@ final readonly class OfferPdfService
   return $this->document($offer,$party,$layout,'MUSTER');
  }
 
- /** @param array<string,mixed> $offer @param array<string,mixed> $project */
- private function document(array $offer,array $project,?string $layout,?string $watermark):string
+ /** @param array<string,mixed> $offer @param array<string,mixed> $object */
+ private function document(array $offer,array $object,?string $layout,?string $watermark):string
  {
   $offer=$this->calculator->calculate($offer);
   $settings=$this->settings->get();$terms=$this->terms($offer,$settings);$numbers=new PdfNumberFormatter();
@@ -80,15 +80,15 @@ final readonly class OfferPdfService
   $pdf=new LetterheadPdf($settings,$watermark??($isDraft?'ENTWURF':null),$changeOrder?'change_order':'offer',$layout);
   $formattedDate=(new DateTimeImmutable((string)($offer['documentDate']??date('Y-m-d'))))->format('d.m.Y');
   $revision=(int)($offer['revision']??0);$documentIdentifier=(string)($offer['offerNumber']??'').($revision>0?' / Rev. '.$revision:'');
-  $meta=($settings['showProjectInfo']??true)?[
+  $meta=($settings['showObjectInfo']??true)?[
    ['Belegnummer',$isDraft&&$documentIdentifier===''?'folgt bei verbindlicher Ausgabe':$documentIdentifier],['Datum',$formattedDate],
    // Phase 5.7.4: im Informationsblock nur Nummern; die Objektbezeichnung steht im Angabenblock darunter.
-   ['Objekt',(string)($project['project_number']??'')],
+   ['Objekt',(string)($object['object_number']??'')],
   ]:[];
   if($documentIdentifier!=='')$pdf->reference($documentIdentifier);
-  $recipient=[(string)($project['customer_display']??'')?:'Kein Kunde zugeordnet',...array_map('strval',$project['recipient_lines']??[])];
+  $recipient=[(string)($object['customer_display']??'')?:'Kein Kunde zugeordnet',...array_map('strval',$object['recipient_lines']??[])];
   $pdf->begin($isDraft?$documentLabel.' – Entwurf':$documentLabel,(string)$offer['title'],$recipient,$meta);
-  if($settings['showProjectInfo']??true)$pdf->facts([['Objekt',trim((string)($project['name']??''))]],true);
+  if($settings['showObjectInfo']??true)$pdf->facts([['Objekt',trim((string)($object['name']??''))]],true);
   if(trim($terms['introText'])!=='')$pdf->paragraph($terms['introText']);
 
   // Positionstabelle: Spalten in mm relativ zum Satzspiegel der Vorlage.
@@ -289,7 +289,7 @@ final readonly class OfferPdfService
   *
   * @return array<string,mixed>
   */
- private function project(?string $id,string $customerId,string $offerId=''):array
+ private function object(?string $id,string $customerId,string $offerId=''):array
  {
   $partners=new BusinessPartnerInfo($this->pdo);
   $customer=$partners->customer($customerId);if($customer===null)throw new RuntimeException('Kunde wurde nicht gefunden.');
@@ -302,10 +302,10 @@ final readonly class OfferPdfService
   $lines=$address!==null?BusinessPartnerInfo::addressLines($address):[];
   if($person!==null&&$person['name']!=='')array_unshift($lines,'z. Hd. '.$person['name']);
   $row=['customer_display'=>$customer['display_name'],'recipient_lines'=>$lines,'customer_street'=>(string)($address['street']??''),'customer_house_number'=>(string)($address['house_number']??''),'customer_postal_code'=>(string)($address['postal_code']??''),'customer_city'=>(string)($address['city']??'')];
-  $row['project_number']='';$row['name']='';
+  $row['object_number']='';$row['name']='';
   if($id!==null){
-   $p=$this->pdo->prepare('SELECT project_number,name FROM projects WHERE id=:id');$p->execute(['id'=>$id]);$object=$p->fetch();
-   if(is_array($object)){$row['project_number']=(string)($object['project_number']??'');$row['name']=(string)$object['name'];}
+   $p=$this->pdo->prepare('SELECT object_number,name FROM objects WHERE id=:id');$p->execute(['id'=>$id]);$object=$p->fetch();
+   if(is_array($object)){$row['object_number']=(string)($object['object_number']??'');$row['name']=(string)$object['name'];}
   }
   return$row;
  }

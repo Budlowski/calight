@@ -37,7 +37,7 @@ use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Infrastructure\Persistence\OfferJsonStore;
 use App\Infrastructure\Persistence\OfferRepository;
 use App\Infrastructure\Persistence\OrderRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Infrastructure\Persistence\PurchaseOrderRepository;
 use App\Infrastructure\Persistence\TimeTrackingRepository;
 use App\Infrastructure\Persistence\WorkReportRepository;
@@ -292,7 +292,7 @@ final class CostCenterTest extends TestCase
 
             // Lagerinventur auf K120 – ohne Kunde und Projekt.
             $inventory = $reports->create(['costCenterId' => $k120, 'reportDate' => '2026-11-20', 'title' => 'Lagerinventur', 'activities' => 'Inventur', 'entries' => $entries('3')], $tech);
-            $this->assertSame([null, null, $k120, null], [$inventory['customer_id'], $inventory['project_id'], $inventory['cost_center_id'], $inventory['order_id']]);
+            $this->assertSame([null, null, $k120, null], [$inventory['customer_id'], $inventory['object_id'], $inventory['cost_center_id'], $inventory['order_id']]);
             $this->assertSame([[null, $k120, 180]], $booking($inventory['id']), 'Kostenstellenstunden aus kundenlosem Tagesbericht.');
             // Ohne Kunde und ohne Kostenziel.
             $plain = $reports->create(['reportDate' => '2026-11-20', 'activities' => 'Interne Softwareentwicklung', 'entries' => $entries('1')], $tech);
@@ -431,7 +431,7 @@ final class CostCenterTest extends TestCase
             $validator = new OfferValidator();
             $calculator = new OfferCalculator(new PriceCalculator());
             $numbers = new NumberRangeRepository($pdo);
-            $offerService = new OfferService($pdo, new ProjectRepository($pdo), $offers, new OfferJsonStore($tmp . '/offers', $validator), $calculator, $numbers,
+            $offerService = new OfferService($pdo, new ObjectLookupRepository($pdo), $offers, new OfferJsonStore($tmp . '/offers', $validator), $calculator, $numbers,
                 new OfferPdfService($pdo, new DocumentSettingsRepository($pdo), $validator, $calculator));
             $orders = new OrderService($pdo, new OrderRepository($pdo), $offers, $offerService, $numbers);
             $released = $orders->createRegie(['customerId' => $customer, 'title' => 'Gebäudeautomation Villa', 'orderDate' => '2026-11-12']);

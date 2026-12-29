@@ -37,7 +37,7 @@ $listUrl = static function (array $changes) use ($list): string {
                     <span class="mobile-list-main">
                         <small class="mobile-list-kicker"><?= $escape($order['number']) ?></small>
                         <strong><?= $escape($order['title']) ?></strong>
-                        <small><?= $escape($order['customerName']) ?><?= $order['projectName'] ? ' · ' . $escape($order['projectName']) : '' ?></small>
+                        <small><?= $escape($order['customerName']) ?><?= $order['objectName'] ? ' · ' . $escape($order['objectName']) : '' ?></small>
                         <?php if ($order['site'] !== ''): ?><small class="muted"><?= $escape($order['site']) ?></small><?php endif; ?>
                     </span>
                     <span class="<?= $escape($mobileStatusClass($order['status'])) ?>"><?= $escape($order['statusLabel']) ?></span>

@@ -169,7 +169,7 @@ final readonly class WorkReportService
             }
             $customerId = (string) $order['customer_id'];
         }
-        $projectId = $original['project_id'] ?? ($order['project_id'] ?? null);
+        $objectId = $original['object_id'] ?? ($order['object_id'] ?? null);
         if ($original === null && !$this->customerIsActive($customerId)) {
             throw new OrderValidationException(['Bitte einen aktiven Kunden auswählen.']);
         }
@@ -188,7 +188,7 @@ final readonly class WorkReportService
                 'id' => $id,
                 'customer_id' => $customerId,
                 'order_id' => $orderId !== '' ? $orderId : null,
-                'project_id' => $projectId,
+                'object_id' => $objectId,
                 'work_date' => $original['work_date'] ?? $date,
                 'work_date_to' => $original['work_date_to'] ?? null,
                 'contact_person' => $original['contact_person'] ?? $personName,
@@ -251,8 +251,8 @@ final readonly class WorkReportService
                 trim(($context['street'] ?? '') . ' ' . ($context['house_number'] ?? '')),
                 trim(($context['postal_code'] ?? '') . ' ' . ($context['city'] ?? '')),
             ]))),
-            'projectNumber' => $context['project_number'] ?? null,
-            'projectName' => $context['project_name'] ?? null,
+            'objectNumber' => $context['object_number'] ?? null,
+            'objectName' => $context['object_name'] ?? null,
             'labor' => array_map(static fn (array $item): array => [
                 'id' => $item['id'], 'workDate' => $item['work_date'], 'employeeId' => $item['employee_id'], 'workerName' => $item['worker_name'], 'hours' => $item['hours'],
                 'laborItemId' => $item['labor_item_id'], 'laborItemName' => $item['labor_item_name'], 'activity' => $item['activity'],
@@ -369,7 +369,7 @@ final readonly class WorkReportService
             if ($report['order_id'] === null) {
                 [$orderId, $createdOrder] = $this->orderForSubmission($report, $input, $actor);
                 $assignedOrder=$this->orders->find($orderId)??throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
-                if (!$this->reports->assignOrder($id, $version, $orderId, $assignedOrder['project_id']!==null?(string)$assignedOrder['project_id']:null, (string) $actor['id'], $now)) {
+                if (!$this->reports->assignOrder($id, $version, $orderId, $assignedOrder['object_id']!==null?(string)$assignedOrder['object_id']:null, (string) $actor['id'], $now)) {
                     throw new OrderValidationException(['Der Rapport wurde zwischenzeitlich geändert oder eingereicht. Bitte neu laden.']);
                 }
                 $version++;
@@ -666,7 +666,7 @@ final readonly class WorkReportService
         }
         $this->pdo->exec('BEGIN IMMEDIATE');
         try {
-            if (!$this->reports->assignOrder($id, $this->version($input), (string) $order['id'], $order['project_id']!==null?(string)$order['project_id']:null, (string) $actor['id'], Clock::now())) {
+            if (!$this->reports->assignOrder($id, $this->version($input), (string) $order['id'], $order['object_id']!==null?(string)$order['object_id']:null, (string) $actor['id'], Clock::now())) {
                 throw new OrderValidationException(['Der Rapport wurde zwischenzeitlich geändert. Bitte neu laden.']);
             }
             // Zeitbuchungen folgen dem Auftrag des Rapports (keine neuen Buchungen).

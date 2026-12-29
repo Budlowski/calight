@@ -7,12 +7,12 @@ namespace App\Infrastructure\Persistence;
 use App\Support\ListQuery;
 use PDO;
 
-final readonly class CustomerProjectRepository
+final readonly class ObjectRepository
 {
     /** Sortierbare Spalten der Objektübersicht mit natürlicher Richtung. */
-    public const PROJECT_SORTS = ['updated' => 'desc', 'number' => 'asc', 'name' => 'asc', 'type' => 'asc', 'status' => 'asc', 'city' => 'asc'];
-    public const PROJECT_FILTERS = ['status', 'type'];
-    /** Objekttypen (projects.object_type); dienen nur der Organisation und Filterung. */
+    public const OBJECT_SORTS = ['updated' => 'desc', 'number' => 'asc', 'name' => 'asc', 'type' => 'asc', 'status' => 'asc', 'city' => 'asc'];
+    public const OBJECT_FILTERS = ['status', 'type'];
+    /** Objekttypen (objects.object_type); dienen nur der Organisation und Filterung. */
     public const OBJECT_TYPES = ['building', 'site', 'facility', 'project', 'other'];
 
     public function __construct(private PDO $pdo)
@@ -25,25 +25,25 @@ final readonly class CustomerProjectRepository
     }
 
     /** @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string} */
-    public function projectPage(ListQuery $query): array
+    public function objectPage(ListQuery $query): array
     {
         $page = (new Paginator($this->pdo))
-            ->search($query, ['p.project_number', 'p.name', 'p.description', 'p.site_street', 'p.site_postal_code', 'p.site_city', 'p.site_address']);
+            ->search($query, ['p.object_number', 'p.name', 'p.description', 'p.site_street', 'p.site_postal_code', 'p.site_city', 'p.site_address']);
         if (in_array($query->filter('status'), ['active', 'archived'], true)) {
-            $page->where('p.status = :project_status', ['project_status' => (string) $query->filter('status')]);
+            $page->where('p.status = :object_status', ['object_status' => (string) $query->filter('status')]);
         }
         if (in_array($query->filter('type'), self::OBJECT_TYPES, true)) {
             $page->where('p.object_type = :object_type', ['object_type' => (string) $query->filter('type')]);
         }
 
         return $page->fetch(
-            "p.id, p.project_number, p.name, p.object_type, p.status, p.site_street, p.site_house_number, p.site_postal_code, p.site_city, p.updated_at,
-             (SELECT COUNT(DISTINCT COALESCE(o.revision_root_id, o.id)) FROM offers o WHERE o.project_id=p.id) AS offer_count,
-             (SELECT COUNT(*) FROM orders r WHERE r.project_id=p.id) AS order_count",
-            'projects p',
+            "p.id, p.object_number, p.name, p.object_type, p.status, p.site_street, p.site_house_number, p.site_postal_code, p.site_city, p.updated_at,
+             (SELECT COUNT(DISTINCT COALESCE(o.revision_root_id, o.id)) FROM offers o WHERE o.object_id=p.id) AS offer_count,
+             (SELECT COUNT(*) FROM orders r WHERE r.object_id=p.id) AS order_count",
+            'objects p',
             [
                 'updated' => 'p.updated_at',
-                'number' => 'p.project_number COLLATE NOCASE',
+                'number' => 'p.object_number COLLATE NOCASE',
                 'name' => 'p.name COLLATE NOCASE',
                 'type' => "CASE p.object_type WHEN 'building' THEN 0 WHEN 'site' THEN 1 WHEN 'facility' THEN 2 WHEN 'project' THEN 3 WHEN 'other' THEN 4 END",
                 'status' => "CASE p.status WHEN 'active' THEN 0 ELSE 1 END",
@@ -55,12 +55,12 @@ final readonly class CustomerProjectRepository
     }
 
     /** @return array<string,mixed>|null */
-    public function project(string $id): ?array
+    public function object(string $id): ?array
     {
         return $this->one('SELECT p.*,
-            (SELECT COUNT(DISTINCT COALESCE(o.revision_root_id, o.id)) FROM offers o WHERE o.project_id=p.id) AS offer_count,
-            (SELECT COUNT(*) FROM orders r WHERE r.project_id=p.id) AS order_count
-            FROM projects p WHERE p.id=:id', ['id' => $id]);
+            (SELECT COUNT(DISTINCT COALESCE(o.revision_root_id, o.id)) FROM offers o WHERE o.object_id=p.id) AS offer_count,
+            (SELECT COUNT(*) FROM orders r WHERE r.object_id=p.id) AS order_count
+            FROM objects p WHERE p.id=:id', ['id' => $id]);
     }
 
     /**
@@ -68,26 +68,26 @@ final readonly class CustomerProjectRepository
      *
      * @return array<string,mixed>|null
      */
-    public function legacyCustomer(string $projectId): ?array
+    public function legacyCustomer(string $objectId): ?array
     {
-        return $this->one('SELECT * FROM project_legacy_customers WHERE project_id=:id', ['id' => $projectId]);
+        return $this->one('SELECT * FROM object_legacy_customers WHERE object_id=:id', ['id' => $objectId]);
     }
 
     /** @param array<string,mixed> $data */
-    public function insertProject(array $data): void
+    public function insertObject(array $data): void
     {
-        $this->execute('INSERT INTO projects
-            (id, project_number, name, object_type, description, site_street, site_house_number,
+        $this->execute('INSERT INTO objects
+            (id, object_number, name, object_type, description, site_street, site_house_number,
              site_postal_code, site_city, site_country, site_address, status, created_at, updated_at)
-            VALUES (:id,:project_number,:name,:object_type,:description,:site_street,:site_house_number,
+            VALUES (:id,:object_number,:name,:object_type,:description,:site_street,:site_house_number,
              :site_postal_code,:site_city,:site_country,:site_address,:status,:created_at,:updated_at)', $data);
     }
 
     /** @param array<string,mixed> $data */
     /** Speichert nur, wenn die erwartete Version noch aktuell ist (atomare Prüfung), und erhöht sie. */
-    public function updateProject(array $data, int $expectedVersion): bool
+    public function updateObject(array $data, int $expectedVersion): bool
     {
-        $statement = $this->pdo->prepare('UPDATE projects SET name=:name, object_type=:object_type, description=:description,
+        $statement = $this->pdo->prepare('UPDATE objects SET name=:name, object_type=:object_type, description=:description,
             site_street=:site_street, site_house_number=:site_house_number, site_postal_code=:site_postal_code,
             site_city=:site_city, site_country=:site_country, site_address=:site_address,
             status=:status, updated_at=:updated_at, version=version + 1 WHERE id=:id AND version=:expected_version');
@@ -95,9 +95,9 @@ final readonly class CustomerProjectRepository
         return $statement->rowCount() === 1;
     }
 
-    public function setProjectNumber(string $id, string $number): void
+    public function setObjectNumber(string $id, string $number): void
     {
-        $this->execute('UPDATE projects SET project_number=:number WHERE id=:id', ['number' => $number, 'id' => $id]);
+        $this->execute('UPDATE objects SET object_number=:number WHERE id=:id', ['number' => $number, 'id' => $id]);
     }
 
     public function begin(): void { $this->pdo->exec('BEGIN IMMEDIATE'); }

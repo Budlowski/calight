@@ -7,15 +7,15 @@ const assert = (condition, message) => {
 
 globalThis.document = { querySelector: () => null, querySelectorAll: () => [] };
 await import("../../public/assets/documents.js");
-const { title, objects, date, checkable, checkButton, integrity } = globalThis.CalightDocuments;
+const { title, links, date, checkable, checkButton, integrity } = globalThis.CalightDocuments;
 
-const pdf = { title: 'Abnahme <script>', url: "/api/attachments/1", mimeType: "application/pdf", objects: [{ label: "Kunde Müller & Co", href: "/customers/1" }, { label: "Auftrag A1", href: "/orders/2" }], date: "2026-11-19T10:00:00Z" };
+const pdf = { title: 'Abnahme <script>', url: "/api/attachments/1", mimeType: "application/pdf", links: [{ label: "Kunde Müller & Co", href: "/customers/1" }, { label: "Auftrag A1", href: "/orders/2" }], date: "2026-11-19T10:00:00Z" };
 const link = title(pdf);
 assert(link.includes('href="/api/attachments/1"') && link.includes('target="_blank"') && link.includes('rel="noopener"'), "title opens the document in a new tab");
 assert(link.includes("&lt;script&gt;") && !link.includes("<script>"), "title is escaped");
 assert(link.includes('data-icon="file-text"'), "PDFs use the document icon");
 assert(title({ ...pdf, mimeType: "image/png" }).includes('data-icon="file-down"'), "other files use the download icon");
-const related = objects(pdf);
+const related = links(pdf);
 assert(related.includes('href="/customers/1"') && related.includes("Müller &amp; Co") && related.includes('href="/orders/2"'), "related objects link to their pages");
 assert(date(pdf) === "19.11.2026", `date uses German format: ${date(pdf)}`);
 assert(date({ date: null }) === "–", "missing date renders a dash");

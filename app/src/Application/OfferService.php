@@ -7,7 +7,7 @@ namespace App\Application;
 use App\Infrastructure\Persistence\OfferConflictException;
 use App\Infrastructure\Persistence\OfferJsonStore;
 use App\Infrastructure\Persistence\OfferRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Domain\Offer\OfferCalculator;
 use App\Domain\Offer\OfferValidator;
@@ -27,7 +27,7 @@ final readonly class OfferService
 {
     public function __construct(
         private PDO $pdo,
-        private ProjectRepository $projects,
+        private ObjectLookupRepository $objects,
         private OfferRepository $offers,
         private OfferJsonStore $store,
         private OfferCalculator $calculator,
@@ -36,19 +36,19 @@ final readonly class OfferService
     ) {
     }
 
-    public function createDraft(?string $projectId,string $title,?string $customerId=null): string
+    public function createDraft(?string $objectId,string $title,?string $customerId=null): string
     {
         // Objekte sind kundenunabhängig: Der Kunde stammt immer aus der Eingabe, nie aus dem Objekt.
-        $this->assertProject($projectId,true);
+        $this->assertObject($objectId,true);
         $customerId=(string)$customerId;
         $this->assertCustomer($customerId,true);
-        $storageKey=$projectId??$customerId;
+        $storageKey=$objectId??$customerId;
 
         $offerId = Uuid::v4();
         $offer = [
             'schemaVersion' => 1,
             'id' => $offerId,
-            'projectId' => $projectId,
+            'objectId' => $objectId,
             'customerId'=>$customerId,
             'documentType'=>'offer',
             'orderId'=>null,
@@ -64,7 +64,7 @@ final readonly class OfferService
 
         $etag = $this->store->saveDraft($storageKey, $offerId, $offer, null);
         try {
-            $this->offers->create($offerId,$projectId,$customerId,$storageKey,$this->store->relativeDraftPath($storageKey,$offerId),$etag);
+            $this->offers->create($offerId,$objectId,$customerId,$storageKey,$this->store->relativeDraftPath($storageKey,$offerId),$etag);
         } catch (Throwable $exception) {
             // Eine verwaiste JSON-Datei ist sicherer als ein DB-Eintrag ohne Datei und wird
             // durch die spaetere Konsistenzpruefung erkennbar. Archivierte Daten werden nie geloescht.
@@ -80,13 +80,13 @@ final readonly class OfferService
         if(!is_array($order))throw new OfferValidationException(['Auftrag wurde nicht gefunden.']);
         $this->assertChangeOrderWritable(['document_type'=>'change_order','order_id'=>$orderId]);
         $title=trim($title);if($title==='')throw new OfferValidationException(['Die Nachtragsbezeichnung ist erforderlich.']);
-        $offerId=Uuid::v4();$projectId=$order['project_id']!==null?(string)$order['project_id']:null;$customerId=(string)$order['customer_id'];$storageKey=$projectId??$customerId;
-        $offer=['schemaVersion'=>1,'id'=>$offerId,'projectId'=>$projectId,'customerId'=>$customerId,'documentType'=>'change_order','orderId'=>$orderId,
+        $offerId=Uuid::v4();$objectId=$order['object_id']!==null?(string)$order['object_id']:null;$customerId=(string)$order['customer_id'];$storageKey=$objectId??$customerId;
+        $offer=['schemaVersion'=>1,'id'=>$offerId,'objectId'=>$objectId,'customerId'=>$customerId,'documentType'=>'change_order','orderId'=>$orderId,
             'offerNumber'=>null,'revision'=>0,'status'=>'draft','title'=>$title,
             'offerAdjustment'=>['type'=>'none','mode'=>'percentage','value'=>'0.00','label'=>null],
             'createdAt'=>Clock::now(),'updatedAt'=>Clock::now(),'nodes'=>[]];
         $etag=$this->store->saveDraft($storageKey,$offerId,$offer,null);
-        $this->offers->create($offerId,$projectId,$customerId,$storageKey,$this->store->relativeDraftPath($storageKey,$offerId),$etag,'change_order',$orderId);
+        $this->offers->create($offerId,$objectId,$customerId,$storageKey,$this->store->relativeDraftPath($storageKey,$offerId),$etag,'change_order',$orderId);
         // Nachtrag: Hauptansprechpartner des Auftrags übernehmen (danach unabhängig änderbar).
         $this->pdo->prepare('UPDATE offers SET contact_person_id=(SELECT contact_id FROM order_contacts WHERE order_id=:order AND is_primary=1) WHERE id=:id')->execute(['order'=>$orderId,'id'=>$offerId]);
         return$offerId;
@@ -99,7 +99,7 @@ final readonly class OfferService
         $this->assignNewNodeIds($source['nodes']);
 
         // Die Kopie behält das Objekt der Vorlage, auch wenn es inzwischen archiviert ist.
-        $copy=$this->importNew($source['projectId']!==null?(string)$source['projectId']:null,$source,(string)($source['customerId']??''),(string)($source['documentType']??'offer'),$source['orderId']??null,false);
+        $copy=$this->importNew($source['objectId']!==null?(string)$source['objectId']:null,$source,(string)($source['customerId']??''),(string)($source['documentType']??'offer'),$source['orderId']??null,false);
         $this->copyPartnerDetails($offerId,$copy);
         return $copy;
     }
@@ -199,7 +199,7 @@ final readonly class OfferService
         if($error!==null)throw new OfferValidationException([$error==='Kunde wurde nicht gefunden.'?'Ein gültiger Kunde ist erforderlich.':$error]);
     }
 
-    /** @return array{deleted:true,projectId:string} */
+    /** @return array{deleted:true,objectId:string} */
     public function deleteDraft(string $offerId):array
     {
         $metadata=$this->offers->find($offerId);
@@ -207,7 +207,7 @@ final readonly class OfferService
         if(($metadata['status']??null)==='discarded')throw new OfferValidationException(['Verworfene Entwürfe bleiben nachvollziehbar erhalten. Zum Löschen bitte zuerst als Entwurf reaktivieren.']);
         if(($metadata['status']??null)!=='draft'||($metadata['offer_number']??null)!==null)throw new OfferValidationException(['Nur Angebotsentwürfe ohne Angebotsnummer können gelöscht werden.']);
         $this->assertChangeOrderWritable($metadata);
-        $storageKey=(string)$metadata['storage_key'];$projectId=$metadata['project_id']!==null?(string)$metadata['project_id']:'';$staged=null;
+        $storageKey=(string)$metadata['storage_key'];$objectId=$metadata['object_id']!==null?(string)$metadata['object_id']:'';$staged=null;
         $this->pdo->exec('BEGIN IMMEDIATE');
         try{
             $staged=$this->store->stageDraftDeletion($storageKey,$offerId);
@@ -219,7 +219,7 @@ final readonly class OfferService
             throw$exception;
         }
         try{$this->store->finalizeStagedDeletion((string)$staged);}catch(Throwable $exception){error_log('Vorbereitete Angebotsdateien konnten nicht abschließend entfernt werden: '.$exception->getMessage());}
-        return['deleted'=>true,'projectId'=>$projectId];
+        return['deleted'=>true,'objectId'=>$objectId];
     }
 
     /**
@@ -227,13 +227,13 @@ final readonly class OfferService
      *
      * @return list<array<string,mixed>>
      */
-    public function overview(?string $projectId = null, ?string $customerId = null): array
+    public function overview(?string $objectId = null, ?string $customerId = null): array
     {
         $items = [];
         $pageNumber = 1;
         $this->refreshListings();
         do {
-            $page = $this->offers->page(new ListQuery('', [], 'updated', 'desc', $pageNumber, 100), $projectId, $customerId);
+            $page = $this->offers->page(new ListQuery('', [], 'updated', 'desc', $pageNumber, 100), $objectId, $customerId);
             array_push($items, ...array_map($this->mapListItem(...), $page['items']));
             $pageNumber++;
         } while ($pageNumber <= $page['pageCount']);
@@ -281,9 +281,9 @@ final readonly class OfferService
     {
         return [
             'id' => $row['id'],
-            'projectId' => $row['project_id'],
-            'projectName' => $row['project_name'],
-            'projectNumber' => $row['project_number'],
+            'objectId' => $row['object_id'],
+            'objectName' => $row['object_name'],
+            'objectNumber' => $row['object_number'],
             'customerId' => $row['customer_id'],
             'customerName' => $row['customer_name'] ?? '',
             'offerNumber' => $row['effective_offer_number'],
@@ -347,7 +347,7 @@ final readonly class OfferService
         }
         $revision=(int)($metadata['revision_number']??0);
         $expectedNumber=$revision===0?null:(string)($metadata['effective_offer_number']??'');
-        if(($offer['id']??null)!==$offerId||($offer['projectId']??null)!==$metadata['project_id']||($offer['customerId']??null)!==$metadata['customer_id']
+        if(($offer['id']??null)!==$offerId||($offer['objectId']??null)!==$metadata['object_id']||($offer['customerId']??null)!==$metadata['customer_id']
             ||($offer['documentType']??'offer')!==($metadata['document_type']??'offer')||($offer['orderId']??null)!==$metadata['order_id']||($offer['status']??null)!=='draft'
             ||($offer['offerNumber']??null)!==$expectedNumber||($offer['revision']??null)!==$revision
             ||array_key_exists('submittedAt',$offer)||array_key_exists('documentDate',$offer)){
@@ -409,7 +409,7 @@ final readonly class OfferService
             $accepted->execute(['root'=>$rootId]);
             if($accepted->fetchColumn()!==false)throw new OfferValidationException(['Ein bereits in den Auftrag übernommener Nachtrag kann nicht mehr revidiert werden. Bitte legen Sie einen neuen Nachtrag an.']);
         }
-        $newId='';$projectId=$metadata['project_id']!==null?(string)$metadata['project_id']:null;$storageKey=(string)$metadata['storage_key'];$customerId=(string)$metadata['customer_id'];$documentType=(string)($metadata['document_type']??'offer');$orderId=$metadata['order_id']!==null?(string)$metadata['order_id']:null;
+        $newId='';$objectId=$metadata['object_id']!==null?(string)$metadata['object_id']:null;$storageKey=(string)$metadata['storage_key'];$customerId=(string)$metadata['customer_id'];$documentType=(string)($metadata['document_type']??'offer');$orderId=$metadata['order_id']!==null?(string)$metadata['order_id']:null;
         $this->pdo->exec('BEGIN IMMEDIATE');
         try{
             $open=$this->offers->openRevision($rootId);
@@ -420,12 +420,12 @@ final readonly class OfferService
             if($latest===null)throw new OfferConflictException('Der letzte abgegebene Angebotsstand ist nicht verfügbar.');
             $source=$this->store->loadSnapshot($storageKey,(string)$latest['id'],(string)$latest['snapshot_etag']);
             $revision=max((int)$latest['revision_number'],(int)($highest['revision_number']??0))+1;$newId=Uuid::v4();$now=Clock::now();
-            $source['id']=$newId;$source['projectId']=$projectId;$source['customerId']=$customerId;$source['documentType']=$documentType;$source['orderId']=$orderId;$source['offerNumber']=(string)$latest['effective_offer_number'];
+            $source['id']=$newId;$source['objectId']=$objectId;$source['customerId']=$customerId;$source['documentType']=$documentType;$source['orderId']=$orderId;$source['offerNumber']=(string)$latest['effective_offer_number'];
             $source['revision']=$revision;$source['status']='draft';$source['createdAt']=$now;$source['updatedAt']=$now;
             unset($source['submittedAt'],$source['documentDate']);
             $source=(new OfferNormalizer())->normalize($source);(new OfferValidator())->validate($source);$this->calculator->calculate($source);
             $etag=$this->store->saveDraft($storageKey,$newId,$source,null);
-            $this->offers->createRevision($newId,$projectId,$customerId,$storageKey,$this->store->relativeDraftPath($storageKey,$newId),$etag,$rootId,$revision,(string)$latest['id'],$documentType,$orderId);
+            $this->offers->createRevision($newId,$objectId,$customerId,$storageKey,$this->store->relativeDraftPath($storageKey,$newId),$etag,$rootId,$revision,(string)$latest['id'],$documentType,$orderId);
             $this->copyPartnerDetails((string)$latest['id'],$newId);
             $this->pdo->commit();return['id'=>$newId,'url'=>'/offers/'.rawurlencode($newId),'created'=>true,'revision'=>$revision];
         }catch(Throwable $exception){
@@ -465,11 +465,11 @@ final readonly class OfferService
         $this->assertChangeOrderWritable($metadata);
         $date=DateTimeImmutable::createFromFormat('!Y-m-d',$documentDate);
         if($date===false||$date->format('Y-m-d')!==$documentDate)throw new OfferValidationException(['Das Dokumentdatum ist ungültig.']);
-        $projectId=(string)$metadata['storage_key'];
+        $objectId=(string)$metadata['storage_key'];
         $this->pdo->exec('BEGIN IMMEDIATE');$published=false;
         try{
             if($writeGuard!==null)$writeGuard();
-            return$this->store->withExclusiveLock($projectId,$offerId,function()use($offerId,$expectedEtag,$manualNumber,$documentDate,$confirmIncomplete,$projectId,&$published):array{
+            return$this->store->withExclusiveLock($objectId,$offerId,function()use($offerId,$expectedEtag,$manualNumber,$documentDate,$confirmIncomplete,$objectId,&$published):array{
                 $metadata=$this->offers->find($offerId);
                 if($metadata===null)throw new RuntimeException('Angebot wurde nicht gefunden.');
                 if($metadata['status']!=='draft'){
@@ -477,11 +477,11 @@ final readonly class OfferService
                     throw new OfferConflictException('Der bestehende Abschluss besitzt keinen unveränderlichen Snapshot.');
                 }
                 if(!hash_equals((string)$metadata['draft_etag'],$expectedEtag))throw new OfferConflictException('Der Entwurf wurde zwischenzeitlich geändert. Bitte neu laden.');
-                $draft=$this->store->loadDraft($projectId,$offerId);
+                $draft=$this->store->loadDraft($objectId,$offerId);
                 if(!hash_equals($expectedEtag,$draft['etag']))throw new OfferConflictException('Der Entwurf wurde zwischenzeitlich geändert. Bitte neu laden.');
                 $calculated=null;$calculationErrors=[];
                 try{$calculated=$this->calculator->calculate($draft['offer']);}catch(Throwable $exception){$calculationErrors[]=$exception->getMessage()?:'Die Angebotskalkulation ist nicht berechenbar.';}
-                $validation=(new OfferSubmissionValidator())->inspect($draft['offer'],$calculated,$metadata['project_id']!==null?$this->projects->find((string)$metadata['project_id']):null,$calculationErrors,$this->customer((string)$metadata['customer_id']));
+                $validation=(new OfferSubmissionValidator())->inspect($draft['offer'],$calculated,$metadata['object_id']!==null?$this->objects->find((string)$metadata['object_id']):null,$calculationErrors,$this->customer((string)$metadata['customer_id']));
                 if($validation['errors']!==[]||($validation['warnings']!==[]&&!$confirmIncomplete)){
                     $this->pdo->rollBack();
                     $hasIncomplete=array_filter($validation['warnings'],fn(array $item):bool=>$item['code']==='incomplete_cost_basis')!==[];
@@ -507,11 +507,11 @@ final readonly class OfferService
                 $calculated['documentTerms']=$this->pdfService->resolvedDocumentTerms($calculated);
                 $calculated=$this->calculator->calculate($calculated);(new OfferValidator())->validate($calculated);
                 $pdf=$this->pdfService->render($calculated);
-                $files=$this->store->publishSubmission($projectId,$offerId,$calculated,$pdf);$published=true;
+                $files=$this->store->publishSubmission($objectId,$offerId,$calculated,$pdf);$published=true;
                 if(!$this->offers->markSubmitted($offerId,$expectedEtag,$number,$calculated['submittedAt'],$documentDate,$files))throw new OfferConflictException('Das Angebot wurde zwischenzeitlich abgeschlossen.');
                 $this->pdo->commit();return['submitted'=>true,'idempotent'=>false,'offerNumber'=>$number,'revision'=>$revision,'status'=>'submitted','submittedAt'=>$calculated['submittedAt'],'documentDate'=>$documentDate,'snapshotSha256'=>$files['snapshotHash'],'pdfSha256'=>$files['pdfHash']];
             });
-        }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();if($published)$this->store->removePublishedSubmission($projectId,$offerId);if($e instanceof PDOException&&str_starts_with((string)$e->getCode(),'23'))throw new OfferValidationException(['Die Angebotsnummer ist bereits vergeben.']);throw$e;}
+        }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();if($published)$this->store->removePublishedSubmission($objectId,$offerId);if($e instanceof PDOException&&str_starts_with((string)$e->getCode(),'23'))throw new OfferValidationException(['Die Angebotsnummer ist bereits vergeben.']);throw$e;}
     }
 
     /** @return array<string,mixed> */
@@ -681,7 +681,7 @@ final readonly class OfferService
         }
         $prepared = $this->prepareImport(
             $imported,
-            $current['offer']['projectId']!==null?(string)$current['offer']['projectId']:null,
+            $current['offer']['objectId']!==null?(string)$current['offer']['objectId']:null,
             (string)$current['offer']['customerId'],
             $offerId,
             (string) $current['offer']['createdAt'],
@@ -717,18 +717,18 @@ final readonly class OfferService
     }
 
     /** @param array<string,mixed> $imported */
-    public function importNew(?string $projectId,array $imported,?string $customerId=null,string $documentType='offer',?string $orderId=null,bool $requireActiveProject=true): string
+    public function importNew(?string $objectId,array $imported,?string $customerId=null,string $documentType='offer',?string $orderId=null,bool $requireActiveObject=true): string
     {
-        $this->assertProject($projectId,$requireActiveProject);
+        $this->assertObject($objectId,$requireActiveObject);
         // Neue Angebote nur für aktive Kunden; Kopien bestehender Angebote behalten ihren Kunden.
-        $customerId=(string)$customerId;$this->assertCustomer($customerId,$requireActiveProject);
-        $storageKey=$projectId??$customerId;
+        $customerId=(string)$customerId;$this->assertCustomer($customerId,$requireActiveObject);
+        $storageKey=$objectId??$customerId;
         $id = Uuid::v4();
         if(!in_array($documentType,['offer','change_order'],true)||($documentType==='change_order'&&$orderId===null))throw new OfferValidationException(['Ungültige Dokumentart oder Auftragszuordnung.']);
         $this->assertChangeOrderWritable(['document_type'=>$documentType,'order_id'=>$orderId]);
-        $prepared=$this->prepareImport($imported,$projectId,$customerId,$id,Clock::now(),$documentType,$orderId);
+        $prepared=$this->prepareImport($imported,$objectId,$customerId,$id,Clock::now(),$documentType,$orderId);
         $etag=$this->store->saveDraft($storageKey,$id,$prepared,null);
-        $this->offers->create($id,$projectId,$customerId,$storageKey,$this->store->relativeDraftPath($storageKey,$id),$etag,$documentType,$orderId);
+        $this->offers->create($id,$objectId,$customerId,$storageKey,$this->store->relativeDraftPath($storageKey,$id),$etag,$documentType,$orderId);
         return $id;
     }
 
@@ -753,11 +753,11 @@ final readonly class OfferService
     }
 
     /** @param array<string,mixed> $offer @return array<string,mixed> */
-    private function prepareImport(array $offer,?string $projectId,string $customerId,string $offerId,string $createdAt,string $documentType='offer',?string $orderId=null):array
+    private function prepareImport(array $offer,?string $objectId,string $customerId,string $offerId,string $createdAt,string $documentType='offer',?string $orderId=null):array
     {
         $offer['schemaVersion'] = 1;
         $offer['id'] = $offerId;
-        $offer['projectId'] = $projectId;
+        $offer['objectId'] = $objectId;
         $offer['customerId']=$customerId;
         $offer['documentType']=$documentType;
         $offer['orderId']=$orderId;
@@ -777,12 +777,12 @@ final readonly class OfferService
      * Objektzuordnung prüfen: beliebiges Objekt ohne Kundenfilter; neue Zuordnungen nur zu aktiven
      * (nicht archivierten) Objekten. Revisionen, Nachträge und Kopien behalten das bestehende Objekt.
      */
-    private function assertProject(?string $projectId,bool $requireActive):void
+    private function assertObject(?string $objectId,bool $requireActive):void
     {
-        if($projectId===null)return;
-        $project=$this->projects->find($projectId);
-        if($project===null)throw new OfferValidationException(['Objekt wurde nicht gefunden.']);
-        if($requireActive&&(string)$project['status']==='archived')throw new OfferValidationException(['Das Objekt ist archiviert. Bitte ein aktives Objekt auswählen.']);
+        if($objectId===null)return;
+        $object=$this->objects->find($objectId);
+        if($object===null)throw new OfferValidationException(['Objekt wurde nicht gefunden.']);
+        if($requireActive&&(string)$object['status']==='archived')throw new OfferValidationException(['Das Objekt ist archiviert. Bitte ein aktives Objekt auswählen.']);
     }
 
     /** @return array<string,mixed>|null */

@@ -31,7 +31,7 @@ final class OfferInternalNotePdfTest extends TestCase
             $customer = Uuid::v4();
             self::insertCustomer($pdo, ['id' => $customer, 'customer_number' => 'K1', 'company_name' => 'Kunde']);
             $offer = [
-                'schemaVersion' => 1, 'id' => Uuid::v4(), 'projectId' => null, 'customerId' => $customer,
+                'schemaVersion' => 1, 'id' => Uuid::v4(), 'objectId' => null, 'customerId' => $customer,
                 'offerNumber' => null, 'revision' => 0, 'status' => 'draft', 'title' => 'Vermerkprüfung',
                 'createdAt' => $now, 'updatedAt' => $now,
                 'nodes' => [[

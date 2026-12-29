@@ -20,7 +20,7 @@ use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Infrastructure\Persistence\OfferJsonStore;
 use App\Infrastructure\Persistence\OfferRepository;
 use App\Infrastructure\Persistence\OrderRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Support\Uuid;
 use App\Tests\TestCase;
 use PDOException;
@@ -37,12 +37,12 @@ final class OfferDiscardOrderDeletionTest extends TestCase
             $actor = ['id' => 'u-test', 'role' => 'admin'];
             $repository = new OfferRepository($pdo); $validator = new OfferValidator(); $calculator = new OfferCalculator(new PriceCalculator());
             $numbers = new NumberRangeRepository($pdo);
-            $service = new OfferService($pdo, new ProjectRepository($pdo), $repository, new OfferJsonStore($tmp . '/offers', $validator), $calculator, $numbers,
+            $service = new OfferService($pdo, new ObjectLookupRepository($pdo), $repository, new OfferJsonStore($tmp . '/offers', $validator), $calculator, $numbers,
                 new OfferPdfService($pdo, new DocumentSettingsRepository($pdo), $validator, $calculator));
-            [$project, $customer] = self::objectAndCustomer($pdo, 'Verwerfen', 'Kunde Verwerfen', 'Baustelle');
+            [$object, $customer] = self::objectAndCustomer($pdo, 'Verwerfen', 'Kunde Verwerfen', 'Baustelle');
 
             // Entwurf verwerfen: keine Nummer, kein PDF, Protokoll; reaktivieren.
-            $draft = $service->createDraft($project, 'Nie abgegeben', $customer);
+            $draft = $service->createDraft($object, 'Nie abgegeben', $customer);
             $service->discard($draft, 'Doppelt angelegt', $actor);
             $row = $repository->find($draft);
             $this->assertSame('discarded', $row['status']); $this->assertSame(null, $row['offer_number']); $this->assertSame(null, $row['submitted_pdf_sha256']);

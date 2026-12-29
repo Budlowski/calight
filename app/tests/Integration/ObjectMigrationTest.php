@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration;
 
-use App\Application\CustomerProjectService;
+use App\Application\ObjectService;
 use App\Infrastructure\Database\ConnectionFactory;
 use App\Infrastructure\Database\Migrator;
-use App\Infrastructure\Persistence\CustomerProjectRepository;
+use App\Infrastructure\Persistence\ObjectRepository;
 use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Tests\TestCase;
 use PDO;
@@ -16,11 +16,12 @@ use PDOException;
 /**
  * Migration 0055: Bestehende, kundengebundene Projekte werden zu kundenunabhängigen Objekten.
  * Zuordnungen von Angeboten, Aufträgen, Berichten und Verläufen sowie Nummern bleiben erhalten;
- * der frühere Kundenbezug wird als unveränderlicher Nachweis gesichert.
+ * der frühere Kundenbezug wird als unveränderlicher Nachweis gesichert. Anschließend benennt Migration 0085
+ * Tabellen, Spalten und Schlüssel in „objects“ um; alle Zuordnungen und Nummern bleiben dabei unverändert.
  */
 final class ObjectMigrationTest extends TestCase
 {
-    public function testLegacyProjectsBecomeCustomerIndependentObjectsWithoutLosingAssignments(): void
+    public function testLegacyProjectsBecomeObjectsAndKeepAllAssignmentsThroughRenaming(): void
     {
         $tmp = sys_get_temp_dir() . '/calight-object-migration-' . bin2hex(random_bytes(6));
         mkdir($tmp . '/migrations', 0770, true);
@@ -93,13 +94,25 @@ final class ObjectMigrationTest extends TestCase
             $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE projects SET customer_id='c1' WHERE id='p4'"));
             $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE projects SET status='completed' WHERE id='p4'"));
 
-            $service = new CustomerProjectService(new CustomerProjectRepository($pdo), new NumberRangeRepository($pdo));
-            $detail = $service->projectDetail('p1');
+            // Migration 0085 (alle weiteren Migrationen): Umbenennung in „objects“, Daten unverändert.
+            foreach (glob(dirname(__DIR__, 2) . '/migrations/*.sql') ?: [] as $file) {
+                copy($file, $tmp . '/migrations/' . basename($file));
+            }
+            (new Migrator($pdo, $tmp . '/migrations'))->migrate();
+            $this->assertSame($before, $this->assignments($pdo, false), 'Zuordnungen nach der Umbenennung unverändert.');
+            $this->assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE '%project%'")->fetchColumn(), 'Keine Tabelle, kein Index und kein Trigger mit altem Namen.');
+            $this->assertSame(['Objekte', 'PR', 5], array_values($pdo->query("SELECT label,prefix,next_counter FROM number_ranges WHERE code='object'")->fetch(PDO::FETCH_NUM)));
+            $this->assertSame(false, $pdo->query("SELECT 1 FROM number_ranges WHERE code='project'")->fetchColumn());
+            $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE object_legacy_customers SET customer_name='X' WHERE object_id='p1'"));
+            $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE objects SET customer_id='c1' WHERE id='p4'"));
+
+            $service = new ObjectService(new ObjectRepository($pdo), new NumberRangeRepository($pdo));
+            $detail = $service->objectDetail('p1');
             $this->assertSame(['Muster GmbH', 'Max Bauleiter', 'draft'], [$detail['legacyCustomer']['customerName'], $detail['legacyCustomer']['contactName'], $detail['legacyCustomer']['previousStatus']]);
-            $this->assertSame(null, $service->projectDetail('p4')['legacyCustomer']);
+            $this->assertSame(null, $service->objectDetail('p4')['legacyCustomer']);
             $this->assertSame([1, 1], [$detail['offerCount'], $detail['orderCount']]);
             // Neue Objekte setzen den Zähler fort.
-            $this->assertSame('5', substr($service->createProject(['name' => 'Neues Objekt'])['projectNumber'], -1));
+            $this->assertSame('5', substr($service->createObject(['name' => 'Neues Objekt'])['objectNumber'], -1));
 
             $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
         } finally {
@@ -108,17 +121,21 @@ final class ObjectMigrationTest extends TestCase
         }
     }
 
-    /** @return array<string,list<array<int,mixed>>> */
-    private function assignments(PDO $pdo): array
+    /**
+     * Zuordnungen in vergleichbarer Form; vor Migration 0085 mit den alten, danach mit den neuen Namen.
+     * @return array<string,list<array<int,mixed>>>
+     */
+    private function assignments(PDO $pdo, bool $legacy = true): array
     {
+        [$table, $column, $history, $type] = $legacy ? ['order_project_history', 'project_id', 'project', 'project'] : ['order_object_history', 'object_id', 'object', 'object'];
         $result = [];
         foreach ([
-            'offers' => 'SELECT id,project_id,customer_id,status,offer_number,updated_at FROM offers ORDER BY id',
-            'orders' => 'SELECT id,project_id,customer_id,updated_at FROM orders ORDER BY id',
-            'history' => 'SELECT id,previous_project_id,new_project_id FROM order_project_history ORDER BY id',
-            'daily' => 'SELECT id,project_id,customer_id FROM daily_reports ORDER BY id',
-            'work' => 'SELECT id,project_id,customer_id FROM work_reports ORDER BY id',
-            'numbers' => "SELECT business_number,entity_id,counter_value FROM assigned_numbers WHERE entity_type='project' ORDER BY entity_id",
+            'offers' => "SELECT id,$column,customer_id,status,offer_number,updated_at FROM offers ORDER BY id",
+            'orders' => "SELECT id,$column,customer_id,updated_at FROM orders ORDER BY id",
+            'history' => "SELECT id,previous_{$history}_id,new_{$history}_id FROM $table ORDER BY id",
+            'daily' => "SELECT id,$column,customer_id FROM daily_reports ORDER BY id",
+            'work' => "SELECT id,$column,customer_id FROM work_reports ORDER BY id",
+            'numbers' => "SELECT business_number,entity_id,counter_value FROM assigned_numbers WHERE entity_type='$type' ORDER BY entity_id",
         ] as $key => $sql) {
             $result[$key] = $pdo->query($sql)->fetchAll(PDO::FETCH_NUM);
         }

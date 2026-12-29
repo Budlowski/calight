@@ -30,27 +30,27 @@ final readonly class OfferRepository
     }
 
     /** @return list<array<string,mixed>> */
-    public function forProject(string $projectId): array
+    public function forObject(string $objectId): array
     {
         $statement = $this->pdo->prepare('SELECT o.*,
             COALESCE(o.offer_number, root.offer_number) AS effective_offer_number
             FROM offers o LEFT JOIN offers root ON root.id = COALESCE(o.revision_root_id, o.id)
-            WHERE o.project_id = :project_id AND o.status <> \'discarded\'
+            WHERE o.object_id = :object_id AND o.status <> \'discarded\'
               AND NOT EXISTS (SELECT 1 FROM offers newer
                 WHERE COALESCE(newer.revision_root_id,newer.id)=COALESCE(o.revision_root_id,o.id)
                   AND newer.revision_number>o.revision_number AND newer.status <> \'discarded\')
             ORDER BY o.created_at DESC');
-        $statement->execute(['project_id' => $projectId]);
+        $statement->execute(['object_id' => $objectId]);
         return $statement->fetchAll();
     }
 
     /** @return list<array<string,mixed>> */
     public function all(): array
     {
-        return $this->pdo->query("SELECT o.*, p.name AS project_name, p.project_number,c.customer_number,
+        return $this->pdo->query("SELECT o.*, p.name AS object_name, p.object_number,c.customer_number,
             (SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id) AS customer_name,
             COALESCE(o.offer_number, root.offer_number) AS effective_offer_number, ord.order_number
-            FROM offers o LEFT JOIN projects p ON p.id=o.project_id
+            FROM offers o LEFT JOIN objects p ON p.id=o.object_id
             LEFT JOIN customers c ON c.id=o.customer_id
             LEFT JOIN offers root ON root.id=COALESCE(o.revision_root_id,o.id)
             LEFT JOIN orders ord ON ord.id=o.order_id
@@ -61,7 +61,7 @@ final readonly class OfferRepository
     }
 
     /** Sortierbare Spalten der Angebotsübersicht mit natürlicher Richtung. */
-    public const LIST_SORTS = ['updated' => 'desc', 'number' => 'asc', 'title' => 'asc', 'customer' => 'asc', 'project' => 'asc', 'status' => 'asc', 'net' => 'desc'];
+    public const LIST_SORTS = ['updated' => 'desc', 'number' => 'asc', 'title' => 'asc', 'customer' => 'asc', 'object' => 'asc', 'status' => 'asc', 'net' => 'desc'];
     public const LIST_FILTERS = ['status', 'type'];
 
     /** ETag des Dokumentstands, den die Listenansicht zeigt (abgegeben: Snapshot, sonst Entwurf). */
@@ -99,7 +99,7 @@ final readonly class OfferRepository
     }
 
     /** @return array{items:list<array<string,mixed>>,total:int,page:int,perPage:int,pageCount:int,sort:string,dir:string} */
-    public function page(ListQuery $query, ?string $projectId = null, ?string $customerId = null): array
+    public function page(ListQuery $query, ?string $objectId = null, ?string $customerId = null): array
     {
         $customer = "(SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = c.contact_id)";
         $number = 'COALESCE(o.offer_number, root.offer_number)';
@@ -109,9 +109,9 @@ final readonly class OfferRepository
         $awaiting = $query->filter('status') === 'awaiting';
         $page = (new Paginator($this->pdo))
             ->where($awaiting ? self::AWAITING_DECISION : self::LATEST_REVISION)
-            ->search($query, ['o.list_title', $customer, 'p.name', 'p.project_number', $number, 'ord.order_number']);
-        if ($projectId !== null) {
-            $page->where('o.project_id = :project_id', ['project_id' => $projectId]);
+            ->search($query, ['o.list_title', $customer, 'p.name', 'p.object_number', $number, 'ord.order_number']);
+        if ($objectId !== null) {
+            $page->where('o.object_id = :object_id', ['object_id' => $objectId]);
         }
         if ($customerId !== null) {
             $page->where('o.customer_id = :customer_id', ['customer_id' => $customerId]);
@@ -127,12 +127,12 @@ final readonly class OfferRepository
         }
 
         return $page->fetch(
-            "o.id, o.project_id, o.customer_id, o.status, o.updated_at, o.submitted_at, o.document_date, o.revision_number,
+            "o.id, o.object_id, o.customer_id, o.status, o.updated_at, o.submitted_at, o.document_date, o.revision_number,
              o.document_type, o.order_id, o.list_title, o.list_net_total, o.list_valid_until, o.discarded_at, o.discard_reason,
              {$number} AS effective_offer_number,
-             p.name AS project_name, p.project_number, {$customer} AS customer_name, ord.order_number",
+             p.name AS object_name, p.object_number, {$customer} AS customer_name, ord.order_number",
             'offers o LEFT JOIN offers root ON root.id = COALESCE(o.revision_root_id, o.id)
-             LEFT JOIN projects p ON p.id = o.project_id
+             LEFT JOIN objects p ON p.id = o.object_id
              LEFT JOIN customers c ON c.id = o.customer_id
              LEFT JOIN orders ord ON ord.id = o.order_id',
             [
@@ -140,7 +140,7 @@ final readonly class OfferRepository
                 'number' => "{$number} COLLATE NOCASE",
                 'title' => 'o.list_title COLLATE NOCASE',
                 'customer' => "{$customer} COLLATE NOCASE",
-                'project' => 'p.name COLLATE NOCASE',
+                'object' => 'p.name COLLATE NOCASE',
                 'status' => "CASE o.status WHEN 'draft' THEN 0 WHEN 'submitted' THEN 1 WHEN 'commissioned' THEN 2 WHEN 'rejected' THEN 3 ELSE 4 END",
                 // Nur zum Ordnen; angezeigte Beträge bleiben exakte Dezimalstrings.
                 'net' => 'CAST(o.list_net_total AS REAL)',
@@ -150,16 +150,16 @@ final readonly class OfferRepository
         );
     }
 
-    public function create(string $id,?string $projectId,string $customerId,string $storageKey,string $relativePath,string $etag,string $documentType='offer',?string $orderId=null): void
+    public function create(string $id,?string $objectId,string $customerId,string $storageKey,string $relativePath,string $etag,string $documentType='offer',?string $orderId=null): void
     {
         $now = Clock::now();
         $statement = $this->pdo->prepare(
-            'INSERT INTO offers (id,project_id,customer_id,storage_key,document_type,order_id,draft_relative_path,draft_etag,revision_root_id,revision_number,created_at,updated_at)
-             VALUES (:id,:project_id,:customer_id,:storage_key,:document_type,:order_id,:draft_relative_path,:draft_etag,:id,0,:created_at,:updated_at)'
+            'INSERT INTO offers (id,object_id,customer_id,storage_key,document_type,order_id,draft_relative_path,draft_etag,revision_root_id,revision_number,created_at,updated_at)
+             VALUES (:id,:object_id,:customer_id,:storage_key,:document_type,:order_id,:draft_relative_path,:draft_etag,:id,0,:created_at,:updated_at)'
         );
         $statement->execute([
             'id' => $id,
-            'project_id' => $projectId,
+            'object_id' => $objectId,
             'customer_id'=>$customerId,'storage_key'=>$storageKey,'document_type'=>$documentType,'order_id'=>$orderId,
             'draft_relative_path' => $relativePath,
             'draft_etag' => $etag,
@@ -168,13 +168,13 @@ final readonly class OfferRepository
         ]);
     }
 
-    public function createRevision(string $id,?string $projectId,string $customerId,string $storageKey,string $relativePath,string $etag,string $rootId,int $revision,string $previousId,string $documentType='offer',?string $orderId=null):void
+    public function createRevision(string $id,?string $objectId,string $customerId,string $storageKey,string $relativePath,string $etag,string $rootId,int $revision,string $previousId,string $documentType='offer',?string $orderId=null):void
     {
         $now=Clock::now();
         $statement=$this->pdo->prepare('INSERT INTO offers
-            (id,project_id,customer_id,storage_key,document_type,order_id,draft_relative_path,draft_etag,revision_root_id,revision_number,previous_revision_id,created_at,updated_at)
-            VALUES (:id,:project_id,:customer_id,:storage_key,:document_type,:order_id,:path,:etag,:root,:revision,:previous,:created,:updated)');
-        $statement->execute(['id'=>$id,'project_id'=>$projectId,'customer_id'=>$customerId,'storage_key'=>$storageKey,'document_type'=>$documentType,'order_id'=>$orderId,'path'=>$relativePath,'etag'=>$etag,'root'=>$rootId,
+            (id,object_id,customer_id,storage_key,document_type,order_id,draft_relative_path,draft_etag,revision_root_id,revision_number,previous_revision_id,created_at,updated_at)
+            VALUES (:id,:object_id,:customer_id,:storage_key,:document_type,:order_id,:path,:etag,:root,:revision,:previous,:created,:updated)');
+        $statement->execute(['id'=>$id,'object_id'=>$objectId,'customer_id'=>$customerId,'storage_key'=>$storageKey,'document_type'=>$documentType,'order_id'=>$orderId,'path'=>$relativePath,'etag'=>$etag,'root'=>$rootId,
             'revision'=>$revision,'previous'=>$previousId,'created'=>$now,'updated'=>$now]);
     }
 

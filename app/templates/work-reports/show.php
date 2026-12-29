@@ -28,7 +28,7 @@ $mobile = (bool) ($mobile ?? false); ?>
                 <span class="measurement-dirty-hint" data-dirty-hint hidden>Ungespeicherte Änderungen</span>
             </div>
         </div>
-        <dl class="project-facts">
+        <dl class="object-facts">
             <div><dt>Auftrag</dt><dd data-order></dd></div>
             <div><dt>Kunde</dt><dd data-customer></dd></div>
             <div><dt>Kundenbestätigung</dt><dd data-confirmation>–</dd></div>

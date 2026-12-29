@@ -84,7 +84,7 @@ final class ServiceStatementModelTest extends TestCase
                 'title' => 'Test', 'periodFrom' => '2026-12-01', 'periodTo' => '2026-12-22', 'preparedAt' => '2026-12-22T08:00:00Z', 'createdAt' => null, 'externalNumber' => null,
                 'externalDate' => null, 'externalNetTotal' => null, 'preparedNetTotal' => null, 'hasDifference' => false, 'difference' => '0.00', 'differenceKindLabel' => null],
             'recipient' => ['name' => 'Kunde', 'number' => 'K1', 'addressLines' => ['Weg 1', '12345 Ort']],
-            'order' => ['number' => 'AU1', 'title' => 'Auftrag', 'customerNumber' => 'K1', 'projectNumber' => '', 'projectName' => '', 'site' => ''],
+            'order' => ['number' => 'AU1', 'title' => 'Auftrag', 'customerNumber' => 'K1', 'objectNumber' => '', 'objectName' => '', 'site' => ''],
             'lines' => $lines, 'previous' => [], 'reports' => [], 'measurements' => [['number' => 'AM1', 'date' => null, 'title' => ''], ['number' => 'AM2', 'date' => null, 'title' => '']],
             'final' => $final !== null ? ['summary' => $final + ['preparedPerformance' => '0.00']] : null, 'conflicts' => 0,
         ];

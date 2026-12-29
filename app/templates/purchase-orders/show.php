@@ -19,7 +19,7 @@
                 <div class="order-detail-actions" data-actions></div>
             </div>
         </div>
-        <dl class="project-facts purchase-facts" data-facts></dl>
+        <dl class="object-facts purchase-facts" data-facts></dl>
     </section>
 
     <div class="notice" data-message role="status" hidden></div>

@@ -82,8 +82,8 @@ final class PdfTemplateTest extends TestCase
 
             // Angebot: gleiche Summen in beiden Vorlagen, keine internen Kalkulationswerte.
             $repository = new DocumentSettingsRepository($env['pdo']);
-            [$project, $customer] = self::objectAndCustomer($env['pdo'], 'Vorlagenobjekt', 'Vorlagenkunde', 'Ort');
-            $offer = ['schemaVersion' => 1, 'id' => Uuid::v4(), 'projectId' => $project, 'customerId' => $customer, 'offerNumber' => null, 'revision' => 0, 'status' => 'draft',
+            [$object, $customer] = self::objectAndCustomer($env['pdo'], 'Vorlagenobjekt', 'Vorlagenkunde', 'Ort');
+            $offer = ['schemaVersion' => 1, 'id' => Uuid::v4(), 'objectId' => $object, 'customerId' => $customer, 'offerNumber' => null, 'revision' => 0, 'status' => 'draft',
                 'title' => 'Vorlagenprüfung', 'createdAt' => '2026-12-01T08:00:00Z', 'updatedAt' => '2026-12-01T08:00:00Z', 'nodes' => [
                     ['id' => Uuid::v4(), 'type' => 'position', 'positionType' => 'normal', 'shortText' => 'Montage', 'longText' => 'Kundentext', 'quantity' => '4.000', 'unit' => 'Stk.', 'manualUnitPrice' => '25.00', 'components' => []],
                 ]];

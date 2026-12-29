@@ -39,7 +39,7 @@ abstract class TestCase
     }
 
     /**
-     * Testobjekt und unabhängiger Testkunde. Objekte (technisch projects) gehören seit Migration 0055
+     * Testobjekt und unabhängiger Testkunde. Objekte gehören seit Migration 0055
      * keinem Kunden; Angebote und Aufträge tragen den Kunden selbst.
      *
      * @return array{0:string,1:string} [Objekt-ID, Kunden-ID]
@@ -49,7 +49,7 @@ abstract class TestCase
         $now = '2026-01-01T00:00:00Z';
         $customer = self::insertCustomer($pdo, ['company_name' => $customerName]);
         $object = \App\Support\Uuid::v4();
-        $pdo->prepare("INSERT INTO projects(id,name,site_address,status,created_at,updated_at) VALUES(:id,:name,:site,'active',:now,:now)")
+        $pdo->prepare("INSERT INTO objects(id,name,site_address,status,created_at,updated_at) VALUES(:id,:name,:site,'active',:now,:now)")
             ->execute(['id' => $object, 'name' => $objectName, 'site' => $siteAddress, 'now' => $now]);
         return [$object, $customer];
     }

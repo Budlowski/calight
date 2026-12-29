@@ -83,7 +83,7 @@ final class ServiceStatement
             ['Datum', self::date($date)],
             ['Abrechnungsart', (string) $billing['kindLabel'] . ($variant === self::REMAINING ? ' (Restleistung)' : '')],
             ['Auftrag', (string) $order['number']],
-            ['Objekt', trim((string) ($order['projectNumber'] ?? ''))],
+            ['Objekt', trim((string) ($order['objectNumber'] ?? ''))],
             ['Kundennummer', (string) (($recipient['number'] ?? '') !== '' ? $recipient['number'] : $order['customerNumber'])],
             ['Leistungszeitraum', self::period($billing['periodFrom'] ?? null, $billing['periodTo'] ?? null)],
         ];
@@ -91,7 +91,7 @@ final class ServiceStatement
             $meta[] = ['Rechnung', trim((string) $billing['externalNumber'] . ($billing['externalDate'] ? ' vom ' . self::date((string) $billing['externalDate']) : ''))];
         }
         // Nummern im Informationsblock, Bezeichnungen im Angabenblock (Phase 5.7.4).
-        $object = trim((string) $order['projectName']);
+        $object = trim((string) $order['objectName']);
         $facts = [['Auftrag', (string) $order['title']], ['Objekt', $object], ['Ausführungsort', (string) ($order['site'] ?? '')]];
 
         $notes = [self::intro($kind, $variant, (string) $billing['kindLabel'])];
@@ -483,7 +483,7 @@ final class ServiceStatement
         $order = $source['order'];
         $kind = (string) $billing['kind'];
         $orderRef = 'Auftrag ' . $order['number'];
-        $object = trim((string) $order['projectName']);
+        $object = trim((string) $order['objectName']);
         $scope = [];
         $titles = [];
         $addenda = [];

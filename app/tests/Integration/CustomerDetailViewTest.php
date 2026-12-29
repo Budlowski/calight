@@ -7,7 +7,7 @@ namespace App\Tests\Integration;
 use App\Application\Application;
 use App\Application\Bootstrap;
 use App\Application\Config;
-use App\Application\CustomerProjectService;
+use App\Application\ObjectService;
 use App\Application\OfferPdfService;
 use App\Application\OfferService;
 use App\Application\OrderService;
@@ -17,13 +17,13 @@ use App\Domain\Offer\OfferValidator;
 use App\Http\Request;
 use App\Infrastructure\Database\ConnectionFactory;
 use App\Infrastructure\Database\Migrator;
-use App\Infrastructure\Persistence\CustomerProjectRepository;
+use App\Infrastructure\Persistence\ObjectRepository;
 use App\Infrastructure\Persistence\DocumentSettingsRepository;
 use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Infrastructure\Persistence\OfferJsonStore;
 use App\Infrastructure\Persistence\OfferRepository;
 use App\Infrastructure\Persistence\OrderRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Security\AuthorizationPolicy;
 use App\Tests\TestCase;
 use PDO;
@@ -54,7 +54,7 @@ final class CustomerDetailViewTest extends TestCase
                 $this->assertTrue(str_contains($html, $needle), 'Detailansicht enthält: ' . $needle);
             }
             // Anzeige statt Bearbeitung: kein Kundenformular, kein Editor-Skript.
-            $this->assertTrue(!str_contains($html, 'customer-detail-form') && !str_contains($html, 'customer-project-detail.js') && !str_contains($html, 'name="companyName"'), 'Detailansicht ist schreibgeschützt.');
+            $this->assertTrue(!str_contains($html, 'customer-detail-form') && !str_contains($html, 'object-editor.js') && !str_contains($html, 'name="companyName"'), 'Detailansicht ist schreibgeschützt.');
             // Ansprechpartner und weitere Adressen.
             $this->assertSame(2, substr_count($html, 'class="contact-relation-row"'));
             foreach (['Erika Muster', 'Bauleitung', 'mailto:erika@muster.test'] as $needle) {
@@ -136,7 +136,7 @@ final class CustomerDetailViewTest extends TestCase
     /** @return array<string,mixed> */
     private function scenario(PDO $pdo, string $tmp): array
     {
-        $service = new CustomerProjectService(new CustomerProjectRepository($pdo), new NumberRangeRepository($pdo));
+        $service = new ObjectService(new ObjectRepository($pdo), new NumberRangeRepository($pdo));
         $customer = ['id' => self::insertCustomer($pdo, [
             'customer_number' => '10001', 'company_name' => 'Muster Elektro GmbH', 'street' => 'Werkstraße', 'house_number' => '12',
             'postal_code' => '71139', 'city' => 'Ehningen', 'email' => 'info@muster.test', 'phone' => '0711123', 'website' => 'https://muster.test',
@@ -144,21 +144,21 @@ final class CustomerDetailViewTest extends TestCase
             'addresses' => [['address_type' => 'invoice', 'label' => 'Buchhaltung', 'street' => 'Rechnungsweg', 'house_number' => '3', 'postal_code' => '71139', 'city' => 'Ehningen']],
         ], [['first_name' => 'Erika', 'last_name' => 'Muster', 'function' => 'Bauleitung', 'email' => 'erika@muster.test', 'phone' => '0711124'], ['first_name' => 'Max', 'last_name' => 'Muster']])];
         $foreign = ['id' => self::insertCustomer($pdo, ['customer_number' => '10002', 'company_name' => 'Fremdkunde AG'])];
-        $object = $service->createProject(['projectNumber' => 'PR-1', 'name' => 'Werk Ehningen']);
+        $object = $service->createObject(['objectNumber' => 'PR-1', 'name' => 'Werk Ehningen']);
 
         $validator = new OfferValidator();
         $calculator = new OfferCalculator(new PriceCalculator());
-        $offerService = new OfferService($pdo, new ProjectRepository($pdo), new OfferRepository($pdo), new OfferJsonStore($tmp . '/offers', $validator), $calculator,
+        $offerService = new OfferService($pdo, new ObjectLookupRepository($pdo), new OfferRepository($pdo), new OfferJsonStore($tmp . '/offers', $validator), $calculator,
             new NumberRangeRepository($pdo), new OfferPdfService($pdo, new DocumentSettingsRepository($pdo), $validator, $calculator));
         // Beide Kunden verwenden dasselbe Objekt.
         $offers = ['own' => $offerService->createDraft($object['id'], 'Angebot Muster', $customer['id']), 'foreign' => $offerService->createDraft($object['id'], 'Angebot Fremd', $foreign['id'])];
 
         $now = '2026-11-01T08:00:00Z';
         $orders = ['own' => 'order-own', 'foreign' => 'order-foreign'];
-        $insert = $pdo->prepare("INSERT INTO orders(id,order_number,customer_id,project_id,order_type,title,order_date,status,original_net_total,created_at,updated_at)
-            VALUES(:id,:number,:customer,:project,'regie',:title,'2026-11-01','open','1234.00',:now,:now)");
-        $insert->execute(['id' => $orders['own'], 'number' => 'A-100', 'customer' => $customer['id'], 'project' => $object['id'], 'title' => 'Regie Muster', 'now' => $now]);
-        $insert->execute(['id' => $orders['foreign'], 'number' => 'A-200', 'customer' => $foreign['id'], 'project' => $object['id'], 'title' => 'Regie Fremd', 'now' => $now]);
+        $insert = $pdo->prepare("INSERT INTO orders(id,order_number,customer_id,object_id,order_type,title,order_date,status,original_net_total,created_at,updated_at)
+            VALUES(:id,:number,:customer,:object,'regie',:title,'2026-11-01','open','1234.00',:now,:now)");
+        $insert->execute(['id' => $orders['own'], 'number' => 'A-100', 'customer' => $customer['id'], 'object' => $object['id'], 'title' => 'Regie Muster', 'now' => $now]);
+        $insert->execute(['id' => $orders['foreign'], 'number' => 'A-200', 'customer' => $foreign['id'], 'object' => $object['id'], 'title' => 'Regie Fremd', 'now' => $now]);
 
         $orderService = new OrderService($pdo, new OrderRepository($pdo), new OfferRepository($pdo), $offerService, new NumberRangeRepository($pdo));
         return ['customer' => $customer, 'foreign' => $foreign, 'offers' => $offers, 'orders' => $orders, 'service' => $service, 'orderService' => $orderService];

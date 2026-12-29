@@ -26,7 +26,7 @@ final readonly class NumberRangeService
             'invoice' => 'Rechnungen', 'invoice_correction' => 'Rechnungskorrekturen',
         ]],
         'master_data' => ['label' => 'Stammdaten', 'codes' => [
-            'customer' => 'Kunden', 'project' => 'Objekte', 'service_template' => 'Leistungspositionen',
+            'customer' => 'Kunden', 'object' => 'Objekte', 'service_template' => 'Leistungspositionen',
         ]],
     ];
 

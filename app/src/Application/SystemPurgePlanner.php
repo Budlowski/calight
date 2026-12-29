@@ -27,7 +27,7 @@ final class SystemPurgePlanner
     /** Bereiche: Schlüssel => [Gruppe, Bezeichnung, Zeitraum unterstützt]. Reihenfolge = Auswahlreihenfolge. */
     public const AREAS = [
         'customers' => ['business', 'Kunden', false],
-        'projects' => ['business', 'Objekte', false],
+        'objects' => ['business', 'Objekte', false],
         'orders' => ['business', 'Aufträge einschließlich Nachträge', false],
         'offers' => ['business', 'Angebote einschließlich Revisionen', false],
         'measurements' => ['business', 'Aufmaße', false],
@@ -53,9 +53,9 @@ final class SystemPurgePlanner
     /** Tabelle => Bereich (für verständliche Konfliktmeldungen). */
     private const TABLE_AREAS = [
         'customers' => 'customers', 'customer_contacts' => 'customers', 'customer_addresses' => 'customers',
-        'projects' => 'projects', 'project_legacy_customers' => 'projects', 'project_contacts' => 'projects',
+        'objects' => 'objects', 'object_legacy_customers' => 'objects', 'object_contacts' => 'objects',
         'offers' => 'offers', 'offer_events' => 'offers',
-        'orders' => 'orders', 'order_deletions' => 'orders', 'order_status_history' => 'orders', 'order_billing_history' => 'orders', 'order_project_history' => 'orders', 'order_employees' => 'orders', 'order_addenda' => 'orders', 'order_contacts' => 'orders',
+        'orders' => 'orders', 'order_deletions' => 'orders', 'order_status_history' => 'orders', 'order_billing_history' => 'orders', 'order_object_history' => 'orders', 'order_employees' => 'orders', 'order_addenda' => 'orders', 'order_contacts' => 'orders',
         'measurements' => 'measurements', 'measurement_items' => 'measurements', 'measurement_source_totals' => 'measurements',
         'work_reports' => 'work_reports', 'work_report_labor' => 'work_reports', 'work_report_materials' => 'work_reports', 'work_report_billing_items' => 'work_reports',
         'daily_reports' => 'daily_reports', 'daily_report_time_entries' => 'daily_reports', 'daily_report_events' => 'daily_reports',
@@ -80,8 +80,8 @@ final class SystemPurgePlanner
     /** Verständliche Tabellenbezeichnungen für die Vorschau. */
     public const TABLE_LABELS = [
         'customers' => 'Kunden', 'customer_contacts' => 'Ansprechpartner', 'customer_addresses' => 'Kundenadressen',
-        'projects' => 'Objekte', 'project_legacy_customers' => 'Frühere Kundenbezüge von Objekten', 'project_contacts' => 'Ansprechpartner von Objekten', 'offers' => 'Angebote/Nachträge (alle Revisionen)', 'offer_events' => 'Statusverlauf von Angeboten', 'order_deletions' => 'Protokoll gelöschter Aufträge', 'orders' => 'Aufträge',
-        'order_status_history' => 'Auftragsstatusverlauf', 'order_billing_history' => 'Verlauf des kaufmännischen Abschlusses', 'order_project_history' => 'Objektverlauf von Aufträgen', 'order_employees' => 'Mitarbeiterzuordnungen zu Aufträgen', 'order_addenda' => 'Angenommene Nachträge', 'order_contacts' => 'Ansprechpartner von Aufträgen',
+        'objects' => 'Objekte', 'object_legacy_customers' => 'Frühere Kundenbezüge von Objekten', 'object_contacts' => 'Ansprechpartner von Objekten', 'offers' => 'Angebote/Nachträge (alle Revisionen)', 'offer_events' => 'Statusverlauf von Angeboten', 'order_deletions' => 'Protokoll gelöschter Aufträge', 'orders' => 'Aufträge',
+        'order_status_history' => 'Auftragsstatusverlauf', 'order_billing_history' => 'Verlauf des kaufmännischen Abschlusses', 'order_object_history' => 'Objektverlauf von Aufträgen', 'order_employees' => 'Mitarbeiterzuordnungen zu Aufträgen', 'order_addenda' => 'Angenommene Nachträge', 'order_contacts' => 'Ansprechpartner von Aufträgen',
         'measurements' => 'Aufmaße', 'measurement_items' => 'Aufmaßpositionen', 'measurement_source_totals' => 'Aufmaßsummen',
         'work_reports' => 'Rapporte', 'work_report_labor' => 'Rapport-Stundenpositionen', 'work_report_materials' => 'Rapport-Materialpositionen',
         'work_report_billing_items' => 'Rapport-Abrechnungspositionen',
@@ -117,7 +117,7 @@ final class SystemPurgePlanner
 
     /** Vergabetyp in assigned_numbers => Tabelle des Datensatzes. */
     private const NUMBER_ENTITIES = [
-        'customer' => 'customers', 'project' => 'projects', 'offer' => 'offers', 'change_order' => 'offers', 'order' => 'orders',
+        'customer' => 'customers', 'object' => 'objects', 'offer' => 'offers', 'change_order' => 'offers', 'order' => 'orders',
         'measurement' => 'measurements', 'work_report' => 'work_reports', 'purchase_order' => 'purchase_orders', 'billing' => 'billings', 'invoice' => 'billings', 'invoice_correction' => 'billings',
         'service_template' => 'service_templates', 'supplier' => 'suppliers', 'cost_item' => 'cost_items',
     ];
@@ -319,18 +319,18 @@ final class SystemPurgePlanner
                 $this->add('customer_addresses');
                 // Objekte sind kundenunabhängig und bleiben erhalten; nur der Nachweis eines früheren
                 // Kundenbezugs (Migration 0055) zu bereinigten Kunden entfällt (in der Vorschau aufgeführt).
-                $this->add('project_legacy_customers', 'customer_id IN ' . $in('customers'));
+                $this->add('object_legacy_customers', 'customer_id IN ' . $in('customers'));
                 break;
-            case 'projects':
-                $this->add('projects');
-                $this->add('project_legacy_customers');
-                $this->add('project_contacts');
+            case 'objects':
+                $this->add('objects');
+                $this->add('object_legacy_customers');
+                $this->add('object_contacts');
                 break;
             case 'orders':
                 $this->add('orders');
                 $this->add('order_status_history');
                 $this->add('order_billing_history');
-                $this->add('order_project_history');
+                $this->add('order_object_history');
                 $this->add('order_employees');
                 $this->add('order_addenda');
                 $this->add('order_contacts');
@@ -448,7 +448,7 @@ final class SystemPurgePlanner
                 $this->add('carddav_tombstones');
                 // Objektbezogene Ansprechpartner (0063) verweisen auf Kontakte; die Zuordnungen
                 // entfallen mit ihnen (in der Vorschau aufgeführt), die Objekte bleiben erhalten.
-                $this->add('project_contacts', 'contact_id IN ' . self::selectedValues('contacts', 'id'));
+                $this->add('object_contacts', 'contact_id IN ' . self::selectedValues('contacts', 'id'));
                 break;
         }
     }
@@ -459,7 +459,7 @@ final class SystemPurgePlanner
      */
     private function selectDependentLinks(): void
     {
-        foreach (['customer' => 'customers', 'contact' => 'contacts', 'project' => 'projects', 'offer' => 'offers', 'order' => 'orders'] as $type => $table) {
+        foreach (['customer' => 'customers', 'contact' => 'contacts', 'object' => 'objects', 'offer' => 'offers', 'order' => 'orders'] as $type => $table) {
             $this->add('attachment_links', 'target_type = ' . self::literal($type) . ' AND target_id IN ' . self::selectedValues($table, 'id'));
         }
         $this->add('document_locks', 'document_id IN ' . self::selectedValues('offers', 'id'));

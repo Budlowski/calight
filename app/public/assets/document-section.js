@@ -28,10 +28,10 @@
       <div data-documents><p class="empty-state">Dokumente werden geladen …</p></div>`;
     const message = section.querySelector("[data-message]");
     const box = section.querySelector("[data-documents]");
-    const { title, objects, date } = globalThis.CalightDocuments;
+    const { title, links, date } = globalThis.CalightDocuments;
     const count = section.querySelector("[data-document-count]");
     // Die Zuordnung zum gerade angezeigten Objekt wäre redundant: nur weitere Zuordnungen zeigen.
-    const otherObjects = (document) => objects({ ...document, objects: document.objects.filter((object) => !(object.type === type && object.id === id)) });
+    const otherLinks = (document) => links({ ...document, links: document.links.filter((link) => !(link.type === type && link.id === id)) });
 
     async function load() {
       try {
@@ -39,8 +39,8 @@
         count.textContent = `(${page.total})`;
         box.innerHTML = page.items.length ? `<ul class="document-list">${page.items.map((document) => {
           // Entfernen nur für eigene Anhänge: löst die Zuordnung zu diesem Objekt.
-          const link = document.removable ? document.objects.find((object) => object.type === type && object.id === id) : null;
-          const others = otherObjects(document);
+          const link = document.removable ? document.links.find((entry) => entry.type === type && entry.id === id) : null;
+          const others = otherLinks(document);
           return `<li class="document-list-item">
             <div class="document-list-main">${title(document)}<small class="muted">${esc(document.typeLabel)} · ${date(document)}${document.description ? ` · ${esc(document.description)}` : ""}</small>
               ${others ? `<small>${others}</small>` : ""}</div>

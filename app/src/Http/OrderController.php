@@ -55,7 +55,7 @@ final readonly class OrderController
  {
   $actor=Session::user()??[];
   $order=$this->service->readableDetail($id,$actor);
-  $orderProjects=$this->service->projectsForOrderEdit($order['projectId']!==null?(string)$order['projectId']:null);
+  $orderObjects=$this->service->objectsForOrderEdit($order['objectId']!==null?(string)$order['objectId']:null);
   $workTracking=$this->modules===null||$this->modules->isEnabled('work_tracking');
   $procurement=$this->modules===null||$this->modules->isEnabled('procurement');
   $reportPage=$this->dailyReports!==null&&Session::can('reports.read')?$this->dailyReports->page(['order'=>$id,'per_page'=>'10'],$actor):['items'=>[],'total'=>0];
@@ -80,7 +80,7 @@ final readonly class OrderController
   if(!Session::can('commercial.read')){$order=ConfidentialDataFilter::salesValues($order);if($measurementOverview!==null)$measurementOverview=ConfidentialDataFilter::salesValues($measurementOverview);if($orderProgress!==null)$orderProgress=ConfidentialDataFilter::salesValues($orderProgress);}
   return$this->view->render('orders/show',[
    'order'=>$order,
-   'orderProjects'=>$orderProjects,
+   'orderObjects'=>$orderObjects,
    'commercial'=>Session::can('commercial.read'),
    'closureCheck'=>$closureCheck,
    'modulesActive'=>['work_tracking'=>$workTracking,'procurement'=>$procurement],

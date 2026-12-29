@@ -225,7 +225,7 @@ final readonly class ContactManagementService
             'supplier' => $this->supplierShape($roles['supplier']),
             'relations' => $relations, 'hiddenRelations' => $hidden,
             // Objektbezogene Rollen (Migration 0063) nur mit Leserecht für Objekte.
-            'objects' => RolePermissions::allows($role, 'projects.read') ? (new ProjectContacts($this->repository->pdo()))->forContact($id) : null,
+            'objects' => RolePermissions::allows($role, 'objects.read') ? (new ObjectContacts($this->repository->pdo()))->forContact($id) : null,
             'references' => $references,
             'permissions' => [
                 'write' => $canWrite, 'roles' => $canRoles, 'archive' => $canArchive,

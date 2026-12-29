@@ -17,7 +17,7 @@ INSERT INTO assigned_numbers (id, number_range_id, business_number, entity_type,
 INSERT INTO assigned_numbers (id, number_range_id, business_number, entity_type, entity_id, counter_value, assigned_manually, assigned_at)
     SELECT 'n2', id, 'K-2', 'customer', 'c2', 10002, 0, '2026-01-01T00:00:00Z' FROM number_ranges WHERE code = 'customer';
 
-INSERT INTO projects (id, project_number, name, status, created_at, updated_at) VALUES
+INSERT INTO objects (id, object_number, name, status, created_at, updated_at) VALUES
     ('p1', 'P-1', 'Testobjekt', 'active', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
 INSERT INTO orders (id, order_number, customer_id, order_type, title, order_date, status, created_at, updated_at) VALUES
     ('o1', 'A-1', 'c1', 'regie', 'Regie', '2026-03-01', 'in_progress', '2026-03-01T00:00:00Z', '2026-03-01T00:00:00Z');
@@ -62,5 +62,5 @@ INSERT INTO attachments (id, original_name, mime_type, size_bytes, sha256, stora
     ('a2', 'foto.pdf', 'application/pdf', 10, 'x', 'attachments/a2.pdf', 'u-admin', '2026-01-02T00:00:00Z');
 INSERT INTO attachment_links (attachment_id, target_type, target_id, created_by_user_id, created_at) VALUES
     ('a1', 'customer', 'c1', 'u-admin', '2026-01-02T00:00:00Z'),
-    ('a2', 'project', 'p1', 'u-admin', '2026-01-02T00:00:00Z'),
+    ('a2', 'object', 'p1', 'u-admin', '2026-01-02T00:00:00Z'),
     ('a2', 'customer', 'c2', 'u-admin', '2026-01-02T00:00:00Z');

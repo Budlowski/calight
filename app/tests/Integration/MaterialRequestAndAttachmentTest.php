@@ -25,7 +25,7 @@ use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Infrastructure\Persistence\OfferJsonStore;
 use App\Infrastructure\Persistence\OfferRepository;
 use App\Infrastructure\Persistence\OrderRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Security\AuthorizationPolicy;
 use App\Http\Request;
 use App\Support\Uuid;
@@ -201,7 +201,7 @@ final class MaterialRequestAndAttachmentTest extends TestCase
             $offers = new OfferRepository($pdo);
             $validator = new OfferValidator();
             $numbers = new NumberRangeRepository($pdo);
-            $offerService = new OfferService($pdo, new ProjectRepository($pdo), $offers, new OfferJsonStore($tmp . '/offers', $validator), new OfferCalculator(new PriceCalculator()), $numbers);
+            $offerService = new OfferService($pdo, new ObjectLookupRepository($pdo), $offers, new OfferJsonStore($tmp . '/offers', $validator), new OfferCalculator(new PriceCalculator()), $numbers);
             $orders = new OrderService($pdo, new OrderRepository($pdo), $offers, $offerService, $numbers);
             $reportRepository = new DailyReportRepository($pdo);
             $reports = new DailyReportService($pdo, $reportRepository, new EmployeeRepository($pdo), new OrderRepository($pdo), new AttachmentStore($tmp . '/documents'));

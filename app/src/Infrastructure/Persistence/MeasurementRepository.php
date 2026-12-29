@@ -103,12 +103,12 @@ final readonly class MeasurementRepository
     /** Kundenanschrift und Objekt für die Dokumentausgabe. @return array<string,mixed> */
     public function documentContext(string $id): array
     {
-        $statement = $this->pdo->prepare('SELECT c.id AS customer_id, c.customer_number, p.project_number, p.name AS project_name,
+        $statement = $this->pdo->prepare('SELECT c.id AS customer_id, c.customer_number, p.object_number, p.name AS object_name,
                 p.site_street, p.site_house_number, p.site_postal_code, p.site_city, p.site_address,
                 o.source_offer_id, (SELECT COALESCE(r.offer_number, root.offer_number) FROM offers r LEFT JOIN offers root ON root.id = r.revision_root_id
                     WHERE r.id = o.source_offer_id) AS source_offer_number
             FROM measurements m JOIN orders o ON o.id = m.order_id JOIN customers c ON c.id = o.customer_id
-            LEFT JOIN projects p ON p.id = o.project_id WHERE m.id = :id');
+            LEFT JOIN objects p ON p.id = o.object_id WHERE m.id = :id');
         $statement->execute(['id' => $id]);
         $row = $statement->fetch();
         return is_array($row) ? WorkReportRepository::withCustomerAddress($this->pdo, $row) : [];
@@ -117,9 +117,9 @@ final readonly class MeasurementRepository
     /** Kundenanschrift, Objekt und Einsatzort eines Auftrags (Gesamtaufmaß). @return array<string,mixed> */
     public function orderDocumentContext(string $orderId): array
     {
-        $statement = $this->pdo->prepare('SELECT c.id AS customer_id, c.customer_number, p.project_number, p.name AS project_name,
+        $statement = $this->pdo->prepare('SELECT c.id AS customer_id, c.customer_number, p.object_number, p.name AS object_name,
                 p.site_street, p.site_house_number, p.site_postal_code, p.site_city, p.site_address
-            FROM orders o JOIN customers c ON c.id = o.customer_id LEFT JOIN projects p ON p.id = o.project_id WHERE o.id = :id');
+            FROM orders o JOIN customers c ON c.id = o.customer_id LEFT JOIN objects p ON p.id = o.object_id WHERE o.id = :id');
         $statement->execute(['id' => $orderId]);
         $row = $statement->fetch();
         return is_array($row) ? WorkReportRepository::withCustomerAddress($this->pdo, $row) : [];

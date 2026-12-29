@@ -146,12 +146,12 @@
   });
   editForm.addEventListener('submit',async event=>{
     event.preventDefault();
-    const title=editForm.elements.title.value.trim(),projectId=editForm.elements.projectId.value,newDescription=editForm.elements.description.value.trim(),submit=editForm.querySelector('[type="submit"]');
+    const title=editForm.elements.title.value.trim(),objectId=editForm.elements.objectId.value,newDescription=editForm.elements.description.value.trim(),submit=editForm.querySelector('[type="submit"]');
     if(title===''){editError.textContent='Die Auftragsbezeichnung ist erforderlich.';editError.hidden=false;editForm.elements.title.focus();return;}
     if(title.length>200||newDescription.length>5000){editError.textContent=title.length>200?'Die Auftragsbezeichnung darf höchstens 200 Zeichen lang sein.':'Die Auftragsbeschreibung darf höchstens 5.000 Zeichen lang sein.';editError.hidden=false;return;}
     submit.disabled=true;editError.hidden=true;
     try{
-      await request(`/api/orders/${encodeURIComponent(root.dataset.id)}`,{method:'PATCH',headers:{'Content-Type':'application/json','X-CSRF-Token':root.dataset.csrf},body:JSON.stringify({title,projectId,description:newDescription,expectedUpdatedAt:root.dataset.updatedAt})});
+      await request(`/api/orders/${encodeURIComponent(root.dataset.id)}`,{method:'PATCH',headers:{'Content-Type':'application/json','X-CSRF-Token':root.dataset.csrf},body:JSON.stringify({title,objectId,description:newDescription,expectedUpdatedAt:root.dataset.updatedAt})});
       editDirty=false;location.reload();
     }catch(error){editError.textContent=error.message;editError.hidden=false;}
     finally{submit.disabled=false;}

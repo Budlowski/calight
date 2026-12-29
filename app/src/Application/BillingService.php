@@ -444,7 +444,7 @@ final readonly class BillingService
                 'status' => $order['status'],
                 'statusLabel' => OrderWorkRules::STATUS_LABELS[$order['status']] ?? (OrderWorkRules::HISTORICAL_STATUS_LABELS[$order['status']] ?? (string) $order['status']),
                 'customerName' => (string) ($order['customer_name'] ?? ''), 'customerNumber' => $order['customer_number'] ?? null,
-                'projectName' => $order['project_name'] ?? null, 'projectNumber' => $order['project_number'] ?? null,
+                'objectName' => $order['object_name'] ?? null, 'objectNumber' => $order['object_number'] ?? null,
             ],
             'summary' => $summary,
             'workReports' => $this->workReportEvaluation($orderId, $actor),
@@ -1500,6 +1500,14 @@ final readonly class BillingService
             // Entwurf bzw. vor 5.7.2.1 vorbereitete Abrechnung: Ermittlung aus dem aktuellen Stand.
             return $this->buildStatementSource($id, $actor);
         }
+        // Vor Migration 0085 festgeschriebene Stände führen das Objekt als projectNumber/projectName; der
+        // Snapshot bleibt unverändert gespeichert und wird nur beim Lesen auf die heutigen Schlüssel abgebildet.
+        foreach (['projectNumber' => 'objectNumber', 'projectName' => 'objectName'] as $legacy => $current) {
+            if (is_array($snapshot['order'] ?? null) && array_key_exists($legacy, $snapshot['order'])) {
+                $snapshot['order'][$current] ??= $snapshot['order'][$legacy];
+                unset($snapshot['order'][$legacy]);
+            }
+        }
         // Festgeschriebener Stand vom Vorbereiten; aktuell sind nur Status, Storno und die erfassten Rechnungsangaben.
         $chain = new BillingChain($this->billings->forOrder((string) $row['order_id']));
         $item = $this->listItem($row);
@@ -1636,8 +1644,8 @@ final readonly class BillingService
             $reportRows[(string) $report['id']] = ['number' => (string) $report['report_number'], 'from' => $report['labor_from'] ?? $report['work_date'],
                 'to' => $report['labor_to'] ?? $report['work_date_to'], 'description' => (string) $report['description']];
         }
-        $site = $this->pdo->prepare('SELECT site_street, site_house_number, site_postal_code, site_city FROM projects WHERE id = :id');
-        $site->execute(['id' => (string) ($order['project_id'] ?? '')]);
+        $site = $this->pdo->prepare('SELECT site_street, site_house_number, site_postal_code, site_city FROM objects WHERE id = :id');
+        $site->execute(['id' => (string) ($order['object_id'] ?? '')]);
         $siteRow = $site->fetch(PDO::FETCH_ASSOC) ?: [];
         $siteLine = trim(trim((string) ($siteRow['site_street'] ?? '') . ' ' . (string) ($siteRow['site_house_number'] ?? '')) . ', '
             . trim((string) ($siteRow['site_postal_code'] ?? '') . ' ' . (string) ($siteRow['site_city'] ?? '')), ', ');
@@ -1655,7 +1663,7 @@ final readonly class BillingService
             ],
             'recipient' => $this->recipientView($row),
             'order' => ['number' => (string) $order['order_number'], 'title' => (string) $order['title'], 'customerNumber' => (string) ($order['customer_number'] ?? ''),
-                'projectNumber' => (string) ($order['project_number'] ?? ''), 'projectName' => (string) ($order['project_name'] ?? ''), 'site' => $siteLine],
+                'objectNumber' => (string) ($order['object_number'] ?? ''), 'objectName' => (string) ($order['object_name'] ?? ''), 'site' => $siteLine],
             'lines' => $own,
             'previous' => $previous,
             'reports' => $reportRows,
@@ -3037,9 +3045,9 @@ final readonly class BillingService
     {
         $this->requireRead($actor);
         $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower(trim($query))) . '%';
-        $statement = $this->pdo->prepare("SELECT o.id, o.order_number, o.title, o.order_type, p.name AS project_name,
+        $statement = $this->pdo->prepare("SELECT o.id, o.order_number, o.title, o.order_type, p.name AS object_name,
                 (SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id) AS customer_name
-            FROM orders o LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN projects p ON p.id = o.project_id
+            FROM orders o LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN objects p ON p.id = o.object_id
             WHERE o.billing_closed_at IS NULL AND (lower(o.order_number) LIKE :q ESCAPE '\\' OR lower(o.title) LIKE :q ESCAPE '\\'
                 OR lower(COALESCE(p.name, '')) LIKE :q ESCAPE '\\'
                 OR lower(COALESCE((SELECT k.display_name FROM contacts k WHERE k.id = c.contact_id), '')) LIKE :q ESCAPE '\\')
@@ -3048,7 +3056,7 @@ final readonly class BillingService
         return array_map(static fn (array $row): array => [
             'id' => $row['id'], 'number' => $row['order_number'], 'title' => (string) $row['title'],
             'typeLabel' => $row['order_type'] === 'offer' ? 'Angebotsauftrag' : 'Regieauftrag',
-            'customerName' => (string) ($row['customer_name'] ?? ''), 'objectName' => (string) ($row['project_name'] ?? ''),
+            'customerName' => (string) ($row['customer_name'] ?? ''), 'objectName' => (string) ($row['object_name'] ?? ''),
         ], $statement->fetchAll(PDO::FETCH_ASSOC));
     }
 
@@ -4654,7 +4662,7 @@ final readonly class BillingService
             'origin' => $row['origin'], 'originLabel' => self::ORIGIN_LABELS[$row['origin']] ?? $row['origin'],
             'customerId' => $row['customer_id'], 'customerName' => $row['customer_name'] ?? '', 'customerNumber' => $row['customer_number'] ?? null,
             'orderId' => $row['order_id'], 'orderNumber' => $row['order_number'] ?? null, 'orderTitle' => $row['order_title'] ?? null,
-            'projectName' => $row['project_name'] ?? null,
+            'objectName' => $row['object_name'] ?? null,
             'externalNumber' => $row['external_number'], 'externalDate' => $row['external_date'], 'externalNetTotal' => $row['external_net_total'],
             'preparedNetTotal' => $row['prepared_net_total'],
             'draftNetTotal' => $lineTotal !== null ? Decimal::money($lineTotal) : null,

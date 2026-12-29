@@ -7,7 +7,7 @@ namespace App\Application;
 use App\Domain\Offer\OfferValidator;
 use App\Domain\Calculation\PriceCalculator;
 use App\Http\MasterDataController;
-use App\Http\CustomerProjectController;
+use App\Http\ObjectController;
 use App\Http\OfferCalculationController;
 use App\Http\SettingsController;
 use App\Http\SystemPurgeController;
@@ -35,11 +35,11 @@ use App\Http\Router;
 use App\Infrastructure\Database\ConnectionFactory;
 use App\Infrastructure\Persistence\OfferJsonStore;
 use App\Infrastructure\Persistence\OfferRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Infrastructure\Persistence\UserRepository;
 use App\Infrastructure\Persistence\MasterDataRepository;
 use App\Infrastructure\Persistence\NumberRangeRepository;
-use App\Infrastructure\Persistence\CustomerProjectRepository;
+use App\Infrastructure\Persistence\ObjectRepository;
 use App\Infrastructure\Persistence\DocumentSettingsRepository;
 use App\Infrastructure\Persistence\OrderRepository;
 use App\Infrastructure\Persistence\DocumentLockRepository;
@@ -120,7 +120,7 @@ final readonly class Bootstrap
         }
         // Abgeleitete Kontaktspalten nach geänderten Ableitungsregeln einmalig neu berechnen (vCards bleiben unverändert).
         (new ContactIndexRefresher($this->pdo))->refreshIfOutdated();
-        $projects = new ProjectRepository($this->pdo);
+        $objects = new ObjectLookupRepository($this->pdo);
         $offers = new OfferRepository($this->pdo);
         $store = new OfferJsonStore($this->config->offersPath, new OfferValidator());
         // Zentrale Modulregistrierung: Navigation/Templates (View), Routenprüfung (Application), Einstellungen.
@@ -134,7 +134,7 @@ final readonly class Bootstrap
         $documentSettingsRepository=new DocumentSettingsRepository($this->pdo);
         $settingsService=new DocumentSettingsService($documentSettingsRepository);
         $offerPdfService=new OfferPdfService($this->pdo,$documentSettingsRepository,new OfferValidator(),$offerCalculator);
-        $offerService=new OfferService($this->pdo,$projects,$offers,$store,$offerCalculator,$numberRanges,$offerPdfService);
+        $offerService=new OfferService($this->pdo,$objects,$offers,$store,$offerCalculator,$numberRanges,$offerPdfService);
         $documentStore=new AttachmentStore($this->config->documentsPath);
         $documentArchive=new DocumentArchive(new GeneratedDocumentRepository($this->pdo),$documentStore);
         // PDF-001 (Phase 5.9.4): Originale beim Festschreiben archivieren; die Dokumentdienste melden sich unten an.
@@ -157,9 +157,9 @@ final readonly class Bootstrap
             $contactManagementAccess, new ContactPhotoService($contactRepository, new AttachmentStore($this->config->documentsPath)),
             $this->cardDavWriter($cardDavSync));
         $cardDavBooks = $this->cardDavBooks($root, $cardDavSync, $modules);
-        $customerProjects = new CustomerProjectController(
+        $objectController = new ObjectController(
             $view,
-            $customerProjectService = new CustomerProjectService(new CustomerProjectRepository($this->pdo), $numberRanges, $contactBookAccess),
+            $objectService = new ObjectService(new ObjectRepository($this->pdo), $numberRanges, $contactBookAccess),
             $offerService,
             $orderService,
             $contactManagement,
@@ -192,17 +192,17 @@ final readonly class Bootstrap
         // Startseite „Übersicht“: bündelt die Listen der Fachdienste (keine eigene Statuslogik).
         // Phase 5.8.2: kaufmännische Kennzahlen aus derselben Abrechnungsübersicht wie /billings.
         $billingOverview=new BillingOverviewService($this->pdo, $billingService, new \App\Infrastructure\Persistence\BillingRepository($this->pdo), $closureCheck, $modules);
-        $dashboard=new DashboardService($this->pdo,$modules,$offerService,$orderService,$measurementService,$customerProjectService,$purchaseOrderService,$materialRequestService,$workReportService,$dailyReportService,$timeTracking,$timeApprovals,$billingService,$billingOverview);
+        $dashboard=new DashboardService($this->pdo,$modules,$offerService,$orderService,$measurementService,$objectService,$purchaseOrderService,$materialRequestService,$workReportService,$dailyReportService,$timeTracking,$timeApprovals,$billingService,$billingOverview);
 
         return new Application(
             new Router(),
             $view,
             $userRepository,
-            $projects,
+            $objects,
             $offers,
             $offerService,
             $masterData,
-            $customerProjects,
+            $objectController,
             new OfferCalculationController(new OfferCalculationService($masterDataService,new OfferValidator(),$offerCalculator)),
             new SettingsController($view,$settingsService,new OperationalSettingsService($this->pdo,$modules),$modules,$offerPdfService),
             $offerPdfService,

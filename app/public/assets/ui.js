@@ -6,7 +6,7 @@
         button.title ||= `${button.textContent.trim()} (Strg+S)`;
         button.setAttribute('aria-keyshortcuts', 'Control+S Meta+S');
     });
-    document.querySelectorAll('#new-customer, #new-project, #new-cost-item, #new-service, #new-category, #new-supplier, #add-contact, #add-address').forEach(button => {
+    document.querySelectorAll('#new-customer, #new-object, #new-cost-item, #new-service, #new-category, #new-supplier, #add-contact, #add-address').forEach(button => {
         button.dataset.icon ||= 'plus';
     });
 
@@ -244,7 +244,7 @@
     const visible = element => element && !element.hidden && element.getClientRects().length > 0;
     const editorForms = [
         '#cost-item-form', '#service-form', '#category-form',
-        '#project-form', '#settings-form', '#employee-form', '#daily-report-form'
+        '#object-form', '#settings-form', '#employee-form', '#daily-report-form'
     ];
 
     document.addEventListener('keydown', event => {

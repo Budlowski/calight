@@ -23,7 +23,7 @@ final readonly class DocumentRepository
     /** Abgegebene Angebots- und Nachtragsfassungen mit archiviertem PDF. @return list<array<string,mixed>> */
     public function offerPdfs(): array
     {
-        return $this->pdo->query('SELECT o.id, o.offer_number, o.revision_number, o.document_type, o.list_title, o.submitted_at, o.customer_id, o.project_id, o.order_id, '
+        return $this->pdo->query('SELECT o.id, o.offer_number, o.revision_number, o.document_type, o.list_title, o.submitted_at, o.customer_id, o.object_id, o.order_id, '
             . self::CUSTOMER_NAME . ' AS customer_name
             FROM offers o LEFT JOIN customers c ON c.id = o.customer_id
             WHERE o.submitted_pdf_sha256 IS NOT NULL')->fetchAll();
@@ -33,7 +33,7 @@ final readonly class DocumentRepository
     public function purchaseDocuments(): array
     {
         return $this->pdo->query('SELECT d.id, d.purchase_order_id, d.kind, d.revision, d.original_name, d.mime_type, d.storage_path, d.created_at,
-                p.order_number, p.order_id, (SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = s.contact_id) AS supplier_name, o.customer_id, o.project_id
+                p.order_number, p.order_id, (SELECT bp_name.display_name FROM contacts bp_name WHERE bp_name.id = s.contact_id) AS supplier_name, o.customer_id, o.object_id
             FROM purchase_order_documents d JOIN purchase_orders p ON p.id = d.purchase_order_id JOIN suppliers s ON s.id = p.supplier_id
             LEFT JOIN orders o ON o.id = p.order_id')->fetchAll();
     }
@@ -41,7 +41,7 @@ final readonly class DocumentRepository
     /** Eingereichte Rapporte (PDF) einschließlich Bestätigungsnachweis. @return list<array<string,mixed>> */
     public function workReports(): array
     {
-        return $this->pdo->query("SELECT w.id, w.report_number, w.work_date, w.submitted_at, w.customer_id, w.order_id, o.project_id,
+        return $this->pdo->query("SELECT w.id, w.report_number, w.work_date, w.submitted_at, w.customer_id, w.order_id, o.object_id,
                 w.confirmation_evidence_path, w.confirmation_evidence_name, w.confirmation_evidence_mime, w.confirmed_at, "
             . self::CUSTOMER_NAME . " AS customer_name
             FROM work_reports w JOIN customers c ON c.id = w.customer_id LEFT JOIN orders o ON o.id = w.order_id
@@ -51,14 +51,14 @@ final readonly class DocumentRepository
     /** Abgeschlossene Aufmaße (PDF). @return list<array<string,mixed>> */
     public function measurements(): array
     {
-        return $this->pdo->query("SELECT m.id, m.measurement_number, m.title, m.completed_at, m.order_id, o.order_number, o.customer_id, o.project_id
+        return $this->pdo->query("SELECT m.id, m.measurement_number, m.title, m.completed_at, m.order_id, o.order_number, o.customer_id, o.object_id
             FROM measurements m JOIN orders o ON o.id = m.order_id WHERE m.status = 'completed'")->fetchAll();
     }
 
     /** Tagesberichte (PDF wird vom Fachmodul erzeugt). @return list<array<string,mixed>> */
     public function dailyReports(): array
     {
-        return $this->pdo->query('SELECT r.id, r.report_date, r.title, r.updated_at, r.order_id, o.order_number, o.status AS order_status, r.customer_id, r.project_id, r.status, r.created_by_user_id,
+        return $this->pdo->query('SELECT r.id, r.report_date, r.title, r.updated_at, r.order_id, o.order_number, o.status AS order_status, r.customer_id, r.object_id, r.status, r.created_by_user_id,
                 (SELECT COUNT(*) FROM daily_report_statements s WHERE s.report_id = r.id) AS statement_count
             FROM daily_reports r LEFT JOIN orders o ON o.id = r.order_id')->fetchAll();
     }
@@ -67,7 +67,7 @@ final readonly class DocumentRepository
     public function dailyReportStatements(): array
     {
         return $this->pdo->query('SELECT s.id, s.report_id, s.revision, s.status, s.file_name, s.created_at, r.report_date, r.title, r.order_id, o.order_number, o.status AS order_status,
-                r.customer_id, r.project_id, r.created_by_user_id
+                r.customer_id, r.object_id, r.created_by_user_id
             FROM daily_report_statements s JOIN daily_reports r ON r.id = s.report_id LEFT JOIN orders o ON o.id = r.order_id')->fetchAll();
     }
 
@@ -82,7 +82,7 @@ final readonly class DocumentRepository
     /** Anhänge zu Tagesberichten. @return list<array<string,mixed>> */
     public function dailyReportAttachments(): array
     {
-        return $this->pdo->query('SELECT a.id, a.report_id, a.original_name, a.mime_type, a.storage_path, a.created_at, r.report_date, r.order_id, o.order_number, o.status AS order_status, r.customer_id, r.project_id, r.created_by_user_id
+        return $this->pdo->query('SELECT a.id, a.report_id, a.original_name, a.mime_type, a.storage_path, a.created_at, r.report_date, r.order_id, o.order_number, o.status AS order_status, r.customer_id, r.object_id, r.created_by_user_id
             FROM daily_report_attachments a JOIN daily_reports r ON r.id = a.report_id LEFT JOIN orders o ON o.id = r.order_id')->fetchAll();
     }
 
@@ -94,9 +94,9 @@ final readonly class DocumentRepository
     }
 
     /** @return list<array{id:string,label:string}> */
-    public function projects(): array
+    public function objects(): array
     {
-        return $this->pdo->query("SELECT id, trim(COALESCE(project_number || ' · ', '') || name) AS label FROM projects ORDER BY created_at DESC LIMIT 500")->fetchAll();
+        return $this->pdo->query("SELECT id, trim(COALESCE(object_number || ' · ', '') || name) AS label FROM objects ORDER BY created_at DESC LIMIT 500")->fetchAll();
     }
 
     /** @return list<array{id:string,label:string}> */

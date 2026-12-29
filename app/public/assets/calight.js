@@ -644,17 +644,17 @@
     const copy = (value, label) => `<button class="icon-button contact-copy" type="button" data-icon="copy" data-copy="${esc(value)}" title="${esc(label)} kopieren" aria-label="${esc(label)} kopieren"></button>`;
     const phones = [...new Set((person.phones || []).filter(Boolean))];
     const badges = (person.badges || []).map(([text, css]) => `<span class="status-badge ${esc(css)}">${esc(text)}</span>`).join("");
-    return `<li class="project-person${person.primary ? " is-primary" : ""}">`
+    return `<li class="object-person${person.primary ? " is-primary" : ""}">`
       + (open && person.hasPhoto
         ? `<img class="contact-avatar" src="/api/contacts/${segment(person.contactId)}/photo" alt="" loading="lazy" width="36" height="36">`
         : `<span class="contact-avatar" aria-hidden="true">${esc(initials(person.name))}</span>`)
-      + `<div class="project-person-body"><div class="project-person-name"><strong>${open ? `<a href="/contacts/${segment(person.contactId)}">${esc(person.name)}</a>` : esc(person.name)}</strong>`
+      + `<div class="object-person-body"><div class="object-person-name"><strong>${open ? `<a href="/contacts/${segment(person.contactId)}">${esc(person.name)}</a>` : esc(person.name)}</strong>`
       + (person.organization ? `<span class="muted">${esc(person.organization)}</span>` : "") + "</div>"
-      + (badges ? `<div class="project-person-roles">${badges}</div>` : "")
-      + (phones.length || person.email ? `<ul class="project-person-communication">${phones.map((phone) => `<li><a href="${esc(tel(phone))}" data-icon="phone">${esc(phone)}</a>${copy(phone, "Telefonnummer")}</li>`).join("")}`
+      + (badges ? `<div class="object-person-roles">${badges}</div>` : "")
+      + (phones.length || person.email ? `<ul class="object-person-communication">${phones.map((phone) => `<li><a href="${esc(tel(phone))}" data-icon="phone">${esc(phone)}</a>${copy(phone, "Telefonnummer")}</li>`).join("")}`
         + (person.email ? `<li><a href="mailto:${esc(person.email)}" data-icon="mail">${esc(person.email)}</a>${copy(person.email, "E-Mail-Adresse")}</li>` : "") + "</ul>" : "")
-      + [...new Set(person.notes || [])].map((note) => `<p class="muted project-contact-note">${esc(note)}</p>`).join("")
-      + (actions ? `<div class="project-person-actions">${actions}</div>` : "")
+      + [...new Set(person.notes || [])].map((note) => `<p class="muted object-contact-note">${esc(note)}</p>`).join("")
+      + (actions ? `<div class="object-person-actions">${actions}</div>` : "")
       + "</div></li>";
   }
 

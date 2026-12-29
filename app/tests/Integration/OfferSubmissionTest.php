@@ -16,7 +16,7 @@ use App\Infrastructure\Persistence\DocumentSettingsRepository;
 use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Infrastructure\Persistence\OfferJsonStore;
 use App\Infrastructure\Persistence\OfferRepository;
-use App\Infrastructure\Persistence\ProjectRepository;
+use App\Infrastructure\Persistence\ObjectLookupRepository;
 use App\Support\Uuid;
 use App\Tests\TestCase;
 
@@ -27,11 +27,11 @@ final class OfferSubmissionTest extends TestCase
         $root=dirname(__DIR__,2);$tmp=sys_get_temp_dir().'/calight-submit-'.bin2hex(random_bytes(6));mkdir($tmp,0770,true);
         try{
             $pdo=ConnectionFactory::create($tmp.'/db.sqlite');(new Migrator($pdo,$root.'/migrations'))->migrate();
-            $projects=new ProjectRepository($pdo);$offers=new OfferRepository($pdo);$validator=new OfferValidator();
+            $objects=new ObjectLookupRepository($pdo);$offers=new OfferRepository($pdo);$validator=new OfferValidator();
             $calculator=new OfferCalculator(new PriceCalculator());$store=new OfferJsonStore($tmp.'/offers',$validator);
             $pdf=new OfferPdfService($pdo,new DocumentSettingsRepository($pdo),$validator,$calculator);
-            $service=new OfferService($pdo,$projects,$offers,$store,$calculator,new NumberRangeRepository($pdo),$pdf);
-            [$project,$customer]=self::objectAndCustomer($pdo,'Abschlussprojekt','Kunde','Baustelle');$id=$service->createDraft($project,'Verbindliches Angebot',$customer);
+            $service=new OfferService($pdo,$objects,$offers,$store,$calculator,new NumberRangeRepository($pdo),$pdf);
+            [$object,$customer]=self::objectAndCustomer($pdo,'Abschlussprojekt','Kunde','Baustelle');$id=$service->createDraft($object,'Verbindliches Angebot',$customer);
             $loaded=$service->loadDraft($id);$offer=$loaded['offer'];$offer['nodes']=[[
                 'id'=>Uuid::v4(),'type'=>'position','positionType'=>'normal','shortText'=>'Montage','longText'=>'','quantity'=>'2.000','unit'=>'Stk.',
                 'manualUnitPrice'=>'25.00','components'=>[],
@@ -43,9 +43,9 @@ final class OfferSubmissionTest extends TestCase
             $this->assertSame(true,$result['submitted']);$this->assertSame('submitted',$result['status']);
             $this->assertTrue(str_starts_with((string)$result['offerNumber'],'AG'));
             $metadata=$offers->find($id);$this->assertSame('submitted',$metadata['status']);$this->assertSame('2026-11-09',$metadata['document_date']);
-            $this->assertTrue(is_file($tmp.'/offers/'.$project.'/'.$id.'/snapshot.json'));
-            $this->assertTrue(is_file($tmp.'/offers/'.$project.'/'.$id.'/submitted.pdf'));
-            $snapshotPath=$tmp.'/offers/'.$project.'/'.$id.'/snapshot.json';$pdfPath=$tmp.'/offers/'.$project.'/'.$id.'/submitted.pdf';
+            $this->assertTrue(is_file($tmp.'/offers/'.$object.'/'.$id.'/snapshot.json'));
+            $this->assertTrue(is_file($tmp.'/offers/'.$object.'/'.$id.'/submitted.pdf'));
+            $snapshotPath=$tmp.'/offers/'.$object.'/'.$id.'/snapshot.json';$pdfPath=$tmp.'/offers/'.$object.'/'.$id.'/submitted.pdf';
             $snapshotHash=hash_file('sha256',$snapshotPath);$pdfHash=hash_file('sha256',$pdfPath);
             $final=$service->loadDraft($id);$this->assertSame('submitted',$final['offer']['status']);$this->assertSame('50.00',$final['offer']['calculation']['netTotal']);
             $this->assertThrows(\RuntimeException::class,fn()=>$service->saveDraft($id,$final['offer'],$final['etag']));
@@ -55,7 +55,7 @@ final class OfferSubmissionTest extends TestCase
             $this->assertSame($snapshotHash,hash_file('sha256',$snapshotPath),'Wiederholte Abgabe oder Statuswechsel hat den Snapshot verändert.');
             $this->assertSame($pdfHash,hash_file('sha256',$pdfPath),'Wiederholte Abgabe oder Statuswechsel hat die archivierte PDF verändert.');
             $archive=$service->submittedPdf($id);$this->assertTrue(str_starts_with($archive['pdf'],'%PDF-1.4'));
-            $collision=$service->createDraft($project,'Nummernkollision',$customer);$collisionDraft=$service->loadDraft($collision);
+            $collision=$service->createDraft($object,'Nummernkollision',$customer);$collisionDraft=$service->loadDraft($collision);
             $collisionOffer=$collisionDraft['offer'];$collisionOffer['nodes']=[[
                 'id'=>Uuid::v4(),'type'=>'position','positionType'=>'normal','workStatus'=>'done','shortText'=>'Kollision','longText'=>'','quantity'=>'1.000','unit'=>'Stk.','manualUnitPrice'=>'10.00','components'=>[],
             ]];

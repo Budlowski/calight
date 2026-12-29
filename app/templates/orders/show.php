@@ -25,7 +25,7 @@ $money=static function(?string $value):string{
 };
 ?>
 <div id="order-detail" class="order-detail-page" data-id="<?= $escape($order['id']) ?>" data-status="<?= $escape($order['status']) ?>" data-updated-at="<?= $escape($order['updatedAt']) ?>" data-csrf="<?= $escape($csrfToken) ?>">
-    <nav class="breadcrumb" aria-label="Brotkrümelnavigation"><ol><li><a href="/orders">Aufträge</a></li><?php if($order['projectId']!==null): ?><li><a href="/projects/<?= $escape(rawurlencode((string)$order['projectId'])) ?>"><?= $escape((string)$order['projectName']) ?></a></li><?php endif; ?><li aria-current="page"><?= $escape($order['orderNumber']) ?></li></ol></nav>
+    <nav class="breadcrumb" aria-label="Brotkrümelnavigation"><ol><li><a href="/orders">Aufträge</a></li><?php if($order['objectId']!==null): ?><li><a href="/objects/<?= $escape(rawurlencode((string)$order['objectId'])) ?>"><?= $escape((string)$order['objectName']) ?></a></li><?php endif; ?><li aria-current="page"><?= $escape($order['orderNumber']) ?></li></ol></nav>
 
     <section class="card order-header-card">
         <div class="page-heading order-detail-heading">
@@ -35,7 +35,7 @@ $money=static function(?string $value):string{
                 <?php // Phase 5.4.2: Stammdaten dauerhaft im Kopf (auch beim Wechsel der Bereiche sichtbar). ?>
                 <dl class="order-head-facts">
                     <div><dt>Kunde</dt><dd><?php if(\App\Http\Session::can('contacts.read')): ?><a href="/customers/<?= $escape(rawurlencode((string)$order['customerId'])) ?>"><?= $escape($order['customerName']) ?></a><?php else: ?><?= $escape($order['customerName']) ?><?php endif; ?></dd></div>
-                    <div><dt>Objekt</dt><dd data-order-project><?php if($order['projectId']!==null): ?><a href="/projects/<?= $escape(rawurlencode((string)$order['projectId'])) ?>"><?= $escape(trim((string)($order['projectNumber']??'').' · '.(string)($order['projectName']??''),' ·')) ?></a><?php else: ?><span class="muted">–</span><?php endif; ?></dd></div>
+                    <div><dt>Objekt</dt><dd data-order-object><?php if($order['objectId']!==null): ?><a href="/objects/<?= $escape(rawurlencode((string)$order['objectId'])) ?>"><?= $escape(trim((string)($order['objectNumber']??'').' · '.(string)($order['objectName']??''),' ·')) ?></a><?php else: ?><span class="muted">–</span><?php endif; ?></dd></div>
                     <div><dt>Auftragsdatum</dt><dd><?= $escape((new DateTimeImmutable($order['orderDate']))->format('d.m.Y')) ?></dd></div>
                     <?php if($order['orderType']==='offer'&&($order['sourceOfferId']??null)!==null): ?><div><dt>Angebot</dt><dd><a href="/offers/<?= $escape(rawurlencode((string)$order['sourceOfferId'])) ?>"><?= $escape((string)$order['sourceOfferNumber']) ?><?= $order['sourceRevision']>0?' · Rev. '.$escape((string)$order['sourceRevision']):'' ?></a></dd></div><?php endif; ?>
                 </dl>
@@ -54,7 +54,7 @@ $money=static function(?string $value):string{
         <form class="order-edit-form" data-order-edit hidden novalidate>
             <div class="form-grid order-edit-fields">
                 <label>Auftragsbezeichnung<input name="title" maxlength="200" required value="<?= $escape($order['title']) ?>"></label>
-                <label>Objekt (optional)<select name="projectId"><option value="">Kein Objekt</option><?php foreach($orderProjects as $project): ?><option value="<?= $escape($project['id']) ?>"<?= $project['id']===$order['projectId']?' selected':'' ?>><?= $escape(trim((string)($project['project_number']??'').' · '.$project['name'],' ·').($project['status']==='archived'?' (archiviert)':'')) ?></option><?php endforeach; ?></select></label>
+                <label>Objekt (optional)<select name="objectId"><option value="">Kein Objekt</option><?php foreach($orderObjects as $object): ?><option value="<?= $escape($object['id']) ?>"<?= $object['id']===$order['objectId']?' selected':'' ?>><?= $escape(trim((string)($object['object_number']??'').' · '.$object['name'],' ·').($object['status']==='archived'?' (archiviert)':'')) ?></option><?php endforeach; ?></select></label>
                 <label>Auftragsbeschreibung (optional)<textarea name="description" maxlength="5000" rows="3"><?= $escape($order['description']) ?></textarea></label>
             </div>
             <p class="field-error" data-order-edit-error hidden></p>
@@ -359,10 +359,10 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
         <div class="section-heading"><div><h2><span class="section-icon" data-icon="users" aria-hidden="true"></span><span data-contacts-title>Ansprechpartner (<?= count($order['contacts']) ?>)</span></h2></div><?php if ($canWriteOrders): ?><button class="button button-light button-small" type="button" data-contacts-open data-icon="plus" aria-expanded="false">Zuordnen</button><?php endif; ?></div>
         <div class="notice" data-contacts-message role="status" hidden></div>
         <?php $contactCard = require dirname(__DIR__) . '/partials/contact-card.php'; $canOpenContacts = \App\Http\Session::can('contacts.read'); ?>
-        <ul class="project-person-grid order-contact-cards" data-contacts-list>
+        <ul class="object-person-grid order-contact-cards" data-contacts-list>
             <?php foreach ($order['contacts'] as $contact): ?>
                 <?= $contactCard(['contactId' => $contact['id'], 'name' => $contact['name'], 'canOpen' => $canOpenContacts, 'primary' => $contact['primary'],
-                    'badges' => [...($contact['primary'] ? [['Hauptansprechpartner', 'status-active']] : []), ...($contact['function'] !== '' ? [[$contact['function'], 'project-role-badge']] : []),
+                    'badges' => [...($contact['primary'] ? [['Hauptansprechpartner', 'status-active']] : []), ...($contact['function'] !== '' ? [[$contact['function'], 'object-role-badge']] : []),
                         ...($contact['inactive'] ? [['nicht mehr zugeordnet', 'status-archived']] : [])],
                     'phones' => [$contact['mobile'], $contact['phone']], 'email' => $contact['email']], $escape) ?>
             <?php endforeach; ?>
@@ -377,10 +377,10 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
         <?php endif; ?>
         <?php if (($order['objectContacts'] ?? []) !== []): ?>
             <h3 class="order-object-contacts-heading">Ansprechpartner am Objekt</h3>
-            <ul class="project-person-grid order-contact-cards">
+            <ul class="object-person-grid order-contact-cards">
                 <?php foreach ($order['objectContacts'] as $contact): ?>
                     <?= $contactCard(['contactId' => $contact['id'], 'name' => $contact['name'], 'organization' => $contact['organization'], 'canOpen' => $canOpenContacts,
-                        'primary' => $contact['primary'], 'badges' => [...($contact['primary'] ? [['Hauptansprechpartner', 'status-active']] : []), [$contact['function'], 'project-role-badge']],
+                        'primary' => $contact['primary'], 'badges' => [...($contact['primary'] ? [['Hauptansprechpartner', 'status-active']] : []), [$contact['function'], 'object-role-badge']],
                         'phones' => [$contact['mobile'], $contact['phone']], 'email' => $contact['email'], 'notes' => $contact['note'] !== '' ? [$contact['note']] : []], $escape) ?>
                 <?php endforeach; ?>
             </ul>
@@ -394,8 +394,8 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
     </section>
     <?php endif; ?>
     </div>
-    <details class="card order-history-card"><summary class="section-heading"><h2><span class="section-icon" data-icon="history" aria-hidden="true"></span>Auftragsverlauf (<?= count($order['history']) + count($order['projectHistory']) + count($billingHistory) ?>)</h2></summary><div class="order-status-history">
-        <?php foreach($order['projectHistory'] as $history): $oldProject=trim((string)($history['previous_project_number']??'').' · '.(string)($history['previous_project_name']??''),' ·')?:'Kein Objekt';$newProject=trim((string)($history['new_project_number']??'').' · '.(string)($history['new_project_name']??''),' ·')?:'Kein Objekt'; ?><div class="order-status-entry"><span class="status-badge">Objekt</span><span><?= $escape($oldProject.' → '.$newProject) ?> · <?= $escape((string)$history['changed_by_name']) ?></span><time datetime="<?= $escape($history['changed_at']) ?>"><?= $escape((new DateTimeImmutable($history['changed_at']))->format('d.m.Y H:i')) ?></time></div><?php endforeach; ?>
+    <details class="card order-history-card"><summary class="section-heading"><h2><span class="section-icon" data-icon="history" aria-hidden="true"></span>Auftragsverlauf (<?= count($order['history']) + count($order['objectHistory']) + count($billingHistory) ?>)</h2></summary><div class="order-status-history">
+        <?php foreach($order['objectHistory'] as $history): $oldObject=trim((string)($history['previous_object_number']??'').' · '.(string)($history['previous_object_name']??''),' ·')?:'Kein Objekt';$newObject=trim((string)($history['new_object_number']??'').' · '.(string)($history['new_object_name']??''),' ·')?:'Kein Objekt'; ?><div class="order-status-entry"><span class="status-badge">Objekt</span><span><?= $escape($oldObject.' → '.$newObject) ?> · <?= $escape((string)$history['changed_by_name']) ?></span><time datetime="<?= $escape($history['changed_at']) ?>"><?= $escape((new DateTimeImmutable($history['changed_at']))->format('d.m.Y H:i')) ?></time></div><?php endforeach; ?>
         <?php foreach($billingHistory as $entry): $kindLabel=\App\Application\OrderWorkRules::CLOSURE_KINDS[$entry['closure_kind']]??''; ?><div class="order-status-entry"><span class="status-badge <?= $entry['action']==='reopen'?'status-billing-open':'status-billing-closed' ?>"><?= $escape($entry['action']==='reopen'?'Abrechnung wieder geöffnet':($entry['action']==='migrate'?'Übernahme Altbestand':'Kaufmännisch abgeschlossen')) ?></span><span><?= $escape($kindLabel) ?><?= ($entry['changed_by_name']??null)!==null?' · '.$escape((string)$entry['changed_by_name']):'' ?><?php if(($entry['reason']??'')!==''): ?><br><small class="muted">Begründung: <?= $escape((string)$entry['reason']) ?></small><?php endif; ?><?php $items=json_decode((string)($entry['open_items_json']??'[]'),true); if(is_array($items)&&$items!==[]): ?><br><small class="muted">Bestätigt trotz offener Vorgänge: <?= $escape(implode(', ',array_map(static fn(array $i):string=>$i['count'].' × '.$i['label'],$items))) ?></small><?php endif; ?><?php if((int)($entry['changed_at_estimated']??0)===1): ?><br><small class="muted">Zeitpunkt ersatzweise aus der letzten Auftragsänderung übernommen (kein Statusverlauf vorhanden).</small><?php endif; ?></span><time datetime="<?= $escape($entry['changed_at']) ?>"><?= $escape((new DateTimeImmutable($entry['changed_at']))->format('d.m.Y H:i')) ?><?= (int)($entry['changed_at_estimated']??0)===1?' (ca.)':'' ?></time></div><?php endforeach; ?>
         <?php foreach($order['history'] as $history): ?><div class="order-status-entry"><span class="status-badge status-<?= $escape($history['new_status']) ?>"><?= $escape($labels[$history['new_status']]??$history['new_status']) ?></span><span><?= $history['previous_status']===null?'Auftrag angelegt':$escape(($labels[$history['previous_status']]??$history['previous_status']).' → '.($labels[$history['new_status']]??$history['new_status'])) ?><?= ($history['change_kind']??'')==='revert'?' <strong>(Rücknahme)</strong>':'' ?><?= ($history['changed_by_name']??null)!==null?' · '.$escape((string)$history['changed_by_name']):'' ?><?php if(($history['reason']??'')!==''): ?><br><small class="muted">Begründung: <?= $escape((string)$history['reason']) ?></small><?php endif; ?><?php $confirmed=json_decode((string)($history['open_items_json']??'[]'),true); if(is_array($confirmed)&&$confirmed!==[]): ?><br><small class="muted">Bestätigt trotz offener Vorgänge: <?= $escape(implode(', ',array_map(static fn(array $i):string=>$i['count'].' × '.$i['label'],$confirmed))) ?></small><?php endif; ?></span><time datetime="<?= $escape($history['changed_at']) ?>"><?= $escape((new DateTimeImmutable($history['changed_at']))->format('d.m.Y H:i')) ?></time></div><?php endforeach; ?>
     </div></details>

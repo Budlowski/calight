@@ -154,7 +154,7 @@ final class ServiceStatementTest extends TestCase
             // 5.7.2.1: Die Datengrundlage ist mit dem Vorbereiten festgeschrieben, auch wenn die PDF erst später abgerufen wird.
             $frozen = $env['billing']->statementSource($final['id'], $env['office']);
             $this->assertTrue(is_string($env['pdo']->query("SELECT statement_snapshot FROM billings WHERE id = " . $env['pdo']->quote($final['id']))->fetchColumn()), 'Snapshot beim Vorbereiten.');
-            $env['pdo']->prepare('UPDATE projects SET name = :name WHERE id = (SELECT project_id FROM orders WHERE id = :order)')
+            $env['pdo']->prepare('UPDATE objects SET name = :name WHERE id = (SELECT object_id FROM orders WHERE id = :order)')
                 ->execute(['name' => 'Nachträglich umbenanntes Objekt', 'order' => $env['orderId']]);
             $this->assertSame($frozen['order'], $env['billing']->statementSource($final['id'], $env['office'])['order'], 'Spätere Stammdatenänderung wirkt nicht.');
 
@@ -254,6 +254,38 @@ final class ServiceStatementTest extends TestCase
                 };
                 $remove($documents);
             }
+        });
+    }
+
+    public function testStatementSnapshotsFromBeforeTheObjectRenamingKeepTheirObject(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $pdo = $env['pdo'];
+            $this->fullPractice($env);
+            $object = \App\Support\Uuid::v4();
+            $pdo->prepare("INSERT INTO objects(id,object_number,name,status,created_at,updated_at) VALUES(:id,'PR-ALT','Altbau Nord','active','2026-12-01T08:00:00Z','2026-12-01T08:00:00Z')")->execute(['id' => $object]);
+            $order = $env['orders']->detail($env['orderId']);
+            $env['orders']->updateDetails($env['orderId'], ['title' => $order['title'], 'description' => $order['description'], 'objectId' => $object, 'expectedUpdatedAt' => $order['updatedAt']], $env['office']);
+            $billing = $env['billing'];
+            $view = $billing->positionSelection($env['orderId'], null, $env['office']);
+            $draft = $billing->fromPositions(['orderId' => $env['orderId'], 'kind' => 'partial', 'items' => $this->items($view, $this->rootOf($view, '2026-12-17'))], $env['office']);
+            $billing->prepare($draft['id'], ['version' => $draft['version'], 'confirm' => true], $env['office']);
+            $this->assertSame(['PR-ALT', 'Altbau Nord'], [$billing->statementSource($draft['id'], $env['office'])['order']['objectNumber'], $billing->statementSource($draft['id'], $env['office'])['order']['objectName']]);
+
+            // Vor Migration 0085 festgeschriebener Stand (Schlüssel projectNumber/projectName). Nur in dieser isolierten
+            // Testdatenbank: Schutztrigger kurz entfernen, alten Stand einsetzen, Trigger unverändert wiederherstellen.
+            $trigger = (string) $pdo->query("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'billings_statement_snapshot_once'")->fetchColumn();
+            $this->assertTrue($trigger !== '', 'Schutztrigger vorhanden.');
+            $pdo->exec('DROP TRIGGER billings_statement_snapshot_once');
+            $pdo->prepare("UPDATE billings SET statement_snapshot = replace(replace(statement_snapshot, '\"objectNumber\"', '\"projectNumber\"'), '\"objectName\"', '\"projectName\"') WHERE id = :id")->execute(['id' => $draft['id']]);
+            $pdo->exec($trigger);
+            $stored = (string) $pdo->query('SELECT statement_snapshot FROM billings WHERE id = ' . $pdo->quote($draft['id']))->fetchColumn();
+            $this->assertTrue(str_contains($stored, '"projectNumber"') && !str_contains($stored, '"objectNumber"'));
+
+            $source = $billing->statementSource($draft['id'], $env['office']);
+            $this->assertSame(['PR-ALT', 'Altbau Nord'], [$source['order']['objectNumber'], $source['order']['objectName']], 'Objekt aus dem alten Stand.');
+            $this->assertTrue(!array_key_exists('projectNumber', $source['order']) && !array_key_exists('projectName', $source['order']));
+            $this->assertSame($stored, (string) $pdo->query('SELECT statement_snapshot FROM billings WHERE id = ' . $pdo->quote($draft['id']))->fetchColumn(), 'Gespeicherter Stand unverändert.');
         });
     }
 
