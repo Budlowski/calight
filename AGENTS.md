@@ -417,10 +417,11 @@ Verbindliche Regeln:
 
 - SQLite-Verbindungen aktivieren Fremdschlüssel, `busy_timeout=5000` und WAL-Modus.
 - Migrationen sind lexikografisch sortierte, versionierte SQL-Dateien in `app/migrations`; `schema_migrations` protokolliert jede Anwendung.
-- Seit der Konsolidierung vor 1.0.0 ist `0001_initial` die Grundmigration. Sie und jede spätere veröffentlichte Migration sind **unveränderlich**; neue Schemaänderungen ausschließlich als nächste additive Migration (`0002_…`). Verweise auf Migrationsnummern 0001–0085 in Dokumentation und Kommentaren beziehen sich auf die Entwicklungsmigrationen im Git-Stand `legacy-migrations-0085` (`f1efcb8`).
+- Seit der Konsolidierung vor 1.0.0 ist `0001_initial` die Grundmigration. Sie ist eingefroren; sie und jede spätere veröffentlichte Migration sind **unveränderlich**. Neue Schemaänderungen ausschließlich als nächste Migration (nach `0002_cleanup` also `0003_…`). Verweise auf Migrationsnummern 0001–0085 in Dokumentation und Kommentaren beziehen sich auf die Entwicklungsmigrationen im Git-Stand `legacy-migrations-0085` (`f1efcb8`).
 - Entwicklungsdatenbanken mit den Migrationen 0001–0085 verweigert `migrate`; sie werden einmalig und geprüft mit `db:adopt-baseline` übernommen (`docs/migrations.md`). Keine weiteren Übergangs- oder Übernahmewege für Altstände einführen.
 - Migrationen müssen in einer Transaktion laufen, vorhandene Daten übernehmen und Fremdschlüssel/Indizes/Checks bewusst behandeln.
 - Für komplexe Tabellenneubauten unter SQLite bestehende Beziehungen, Self-References und `PRAGMA defer_foreign_keys` prüfen; Migration `0018` (Git-Stand `legacy-migrations-0085`) ist ein relevantes Beispiel.
+- Referenz für Tabellenneubau und Bereinigung ist `0002_cleanup`: `-- calight:foreign-keys-off`, neue Tabelle anlegen, kopieren, Anzahl prüfen, alte Tabelle löschen, umbenennen; Indizes und Trigger wörtlich neu anlegen, auch Trigger anderer Tabellen, die auf die umgebaute Tabelle verweisen (sonst scheitert das Umbenennen). Strukturen mit Daten nie stillschweigend entfernen: zu Beginn per benannter CHECK-Bedingung einer temporären Prüftabelle abbrechen, damit die ganze Transaktion verworfen wird.
 - Keine produktive Datenbank löschen, zurücksetzen, leeren oder als Experiment migrieren.
 - Migrationen niemals eigenständig gegen eine produktive Installation ausführen. Nur den erforderlichen Befehl dokumentieren.
 - Tests dürfen ausschließlich temporäre isolierte SQLite-Dateien und temporäre Angebotsverzeichnisse verwenden.

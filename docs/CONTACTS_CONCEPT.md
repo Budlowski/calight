@@ -1265,7 +1265,7 @@ Tests: `VCardDocumentTest` (Typen, kombinierte TYPE-Werte, Byte-Stabilität), `A
 **Vereinheitlicht:** Aktivität einer Rolle zentral über `BusinessPartnerInfo::activeRole` (Rolle aktiv, nicht beendet, Kontakt nicht archiviert) in Tagesberichten, Rapporten, Aufträgen, Objekten, Bestellungen und Auswahl. Auswahl und Anlage nutzen dasselbe Standardbuch (`ContactService::newContactBookId`) und dieselbe Schreibprüfung inklusive CardDAV-Sperre. Faxnummern zählen nicht mehr als Telefon/Mobil. Schnellanlage von Vorgängen ist auch an einem Ansprechpartner möglich, wenn genau eine aktive Organisation mit passender Rolle eindeutig ist. Rechnungs- und Bestell-E-Mail bleiben lokale Rollenfelder; kein Modul versendet E-Mails.
 
 **Bewusst erhalten (Altstrukturen):**
-- Altspalten in `customers`/`suppliers`, Tabellen `customer_contacts`/`customer_addresses` und die Schutz-Trigger: Nachweis der Übernahme; Entfernen erst per eigener Migration nach Produktivbewährung und Sicherung.
+- Altspalten in `customers`/`suppliers` und ihre Schutz-Trigger: Nachweis der Übernahme (bewusst erhalten, `docs/migrations.md` Abschnitt 8). Die leeren Tabellen `customer_contacts`/`customer_addresses` und `objects.contact_id` hat `0002_cleanup` entfernt.
 - ~~`ContactMigrationService` und `contacts:backup|migrate|status`~~: mit der Konsolidierung der Migrationen vor 1.0.0 entfallen (`docs/migrations.md`); `LegacyContactMapping` dient nur noch Testdaten.
 - `customers.customer_type` wird geschrieben (`NOT NULL`), aber nicht mehr gelesen; maßgeblich ist `contacts.kind`.
 - Lieferantenexport (nur API) und `supplierId` in Artikeln.

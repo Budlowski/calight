@@ -124,6 +124,6 @@ Bereich „Kontakte“ (Stammdaten): `contacts`, `contact_relations`, `contact_e
 
 ## Hinweis Phase 4.5
 
-Die Konsolidierung hat keine Tabellen hinzugefügt oder entfernt. Die eingefrorenen Altstrukturen (`customer_contacts`, `customer_addresses`, Altspalten in `customers`/`suppliers`) werden weiterhin mit ihrem Bereich bereinigt.
+Die Konsolidierung hat keine Tabellen hinzugefügt oder entfernt. `0002_cleanup` hat die leeren Alttabellen `customer_contacts` und `customer_addresses` entfernt; sie gehören nicht mehr zum Bereich „Kunden“. Die eingefrorenen Altspalten in `customers`/`suppliers` werden weiterhin mit ihrem Bereich bereinigt.
 
 Seit Migration `0063` gehören objektbezogene Ansprechpartner (`object_contacts`) zum Bereich „Objekte“. Werden Kontakte bereinigt, entfallen auch ihre Objektzuordnungen (in der Vorschau aufgeführt); die Objekte selbst bleiben erhalten.

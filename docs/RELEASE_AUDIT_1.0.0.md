@@ -902,13 +902,13 @@ FUNC-005, FUNC-010 (Kontakt zwischen CardDAV-Büchern verschieben), FUNC-018 (XS
 | B | `LegacyContactMapping` wurde nur noch von Testhilfen genutzt | als `tests/Support/ContactFixtureMapping` verschoben, nicht mehr im Anwendungscode |
 | B | `.gitignore` ohne `/backups/` (Entwicklungsinstanz bindet `backups/` im Projektordner ein) | ergänzt |
 | B | README-Roadmap veraltet (5.1/5.2) | aktualisiert |
-| C | API-Endpunkte ohne Aufrufer im Frontend: `GET /api/daily-reports/order/{id}/totals`, `POST /api/billings/from-services`, `GET /api/contacts/{id}/events` | **Rücksprache nötig** (öffentliche Schnittstelle); nicht entfernt |
-| C | Alte Pfade mit Weiterleitung bzw. 410: frühere Kundenseiten, `/api/customers…`, Lieferanten-Schnellanlage, frühere Pfade von Betrieb und Mitarbeitern. Für eine leere Produktion ohne Lesezeichen entbehrlich | Rücksprache, ggf. vor 1.0.0 entfernen |
-| C | Redundante Indizes, jeweils durch einen UNIQUE-Index mit gleicher führender Spalte abgedeckt: `idx_service_components_template`, `idx_purchase_order_documents_order`, `idx_contact_remote_book` | Vorschlag für eine Folgemigration `0002` |
-| C | Ungenutzte Spalten: `daily_reports.labor_assigned_at/_by_user_id`, `offers.latest_revision`, `order_billing_history.source_status_history_id`, Laufprotokollspalten in `contact_migration_runs`, `contact_migration_map.source_table`; eingefrorene Alttabellen `customer_contacts`/`customer_addresses` und Altspalten in `customers`/`suppliers` | Vorschlag; destruktiv, daher gesondert entscheiden |
-| C | Startdaten: `document_settings` enthält die wirkungslosen Schlüssel aus `DocumentSettingsService::OBSOLETE` (werden beim Speichern entfernt); Nummernkreis `object` mit Präfix `PR` (aus „Projekt“) | Vorschlag (Präfix ist fachlich zu entscheiden) |
+| C | API-Endpunkte ohne Aufrufer im Frontend: `GET /api/daily-reports/order/{id}/totals`, `POST /api/billings/from-services`, `GET /api/contacts/{id}/events` | erledigt: Routen entfernt (Abschnitt 21) |
+| C | Alte Pfade mit Weiterleitung bzw. 410: frühere Kundenseiten, `/api/customers…`, Lieferanten-Schnellanlage, frühere Pfade von Betrieb und Mitarbeitern. Für eine leere Produktion ohne Lesezeichen entbehrlich | erledigt: entfernt, Partnerlinks bleiben (Abschnitt 21) |
+| C | Redundante Indizes, jeweils durch einen UNIQUE-Index mit gleicher führender Spalte abgedeckt: `idx_service_components_template`, `idx_purchase_order_documents_order`, `idx_contact_remote_book` | erledigt: `0002_cleanup` (Abschnitt 21) |
+| C | Ungenutzte Spalten: `daily_reports.labor_assigned_at/_by_user_id`, `offers.latest_revision`, `order_billing_history.source_status_history_id`, Laufprotokollspalten in `contact_migration_runs`, `contact_migration_map.source_table`; eingefrorene Alttabellen `customer_contacts`/`customer_addresses` und Altspalten in `customers`/`suppliers` | teilweise erledigt: `0002_cleanup`; Nachweise bewusst erhalten (Abschnitt 21) |
+| C | Startdaten: `document_settings` enthält die wirkungslosen Schlüssel aus `DocumentSettingsService::OBSOLETE` (werden beim Speichern entfernt); Nummernkreis `object` mit Präfix `PR` (aus „Projekt“) | Präfix erledigt: `OB` über `0002_cleanup`; Dokumenteinstellungen unverändert (Abschnitt 21) |
 | C | 13 `!important` in responsiven Überschreibungen (`app.css`, `mobile.css`) | nur mit Sichtprüfung aller Breiten ändern |
-| C | CI (`.github/workflows/quality.yml`): ohne `gd`/`sodium`, ohne JS-Tests, `bin/console` nicht in der Syntaxprüfung | Vorschlag |
+| C | CI (`.github/workflows/quality.yml`): ohne `gd`/`sodium`, ohne JS-Tests, `bin/console` nicht in der Syntaxprüfung | erledigt: Prüfskripte und CI (Abschnitt 21) |
 | C | `BillingService` (rund 3.800 Zeilen) und `LetterheadPdf` sind sehr groß | nach 1.0.0 schrittweise teilen, keine Umstrukturierung vor dem Release |
 | D | Eigene `esc`-Hilfen in `contacts.js`, `time-calendar.js`, `offer-editor.js` | bewusst DOM-frei und einzeln testbar |
 | D | Lesekompatibilität: `projectId`/`projectNumber` in Angebotsdateien und Snapshots (`OfferNormalizer`, `BillingService`), Leselogik für `DocumentSettingsService::OBSOLETE`, Altbestand `legacy` des kaufmännischen Abschlusses, `invoiced`-Links | erhalten |
@@ -922,3 +922,49 @@ Es gab keine TODO-, FIXME-, HACK- oder XXX-Kommentare und keine Debug-Ausgaben. 
 **Umfang** gegenüber dem Stand nach der Konsolidierung (`02d08d5`):
 - Anwendungscode (`src`, `public`, `templates`, `bin`): netto −367 Zeilen.
 - Zusammen mit der Konsolidierung seit `dfa2b1d~1`: rund −4.200 Zeilen. Davon entfallen −2.540 auf die Migrationen; die 85 Dateien wurden durch eine Grundmigration mit 3.248 Zeilen ersetzt.
+
+## 21. Abschließende technische Bereinigung vor 1.0.0
+
+**Status:** umgesetzt, Stand 29.12.2026, nach der OMV-Abnahme der Konsolidierung:
+- 430 Schemaobjekte identisch;
+- Inhaltsfingerabdruck unverändert;
+- 543 Tests ohne Fehler;
+- `db:verify` ohne Befund;
+- 18 von 18 Archivdokumenten bestätigt.
+
+Die Grundmigration `0001_initial` ist eingefroren.
+
+**Lokal geprüft:**
+- PHP-Syntax aller geänderten Dateien;
+- `sh tools/check-local.sh`: `git diff --check`, JS-Syntax, alle JS-Tests, Shell-Skripte, JSON;
+- `0002_cleanup` mit sqlite3 3.55: neue Installation, Datenbestand der Datenbereinigungstests mit Zeilenvergleich aller Tabellen, Abbruchfälle.
+
+PHP-Tests und die Umstellung stehen auf OMV aus ([migrations.md](migrations.md) Abschnitt 8).
+
+| Bereich | Maßnahme |
+|---|---|
+| API | Entfernt: `GET /api/daily-reports/order/{id}/totals`, `POST /api/billings/from-services`, `GET /api/contacts/{id}/events`. Erhalten bleiben die Methoden `DailyReportService::orderTotals`/`assertOrderReadable`, `BillingService::fromPositions` (genutzt von `from-selection`) und `ContactManagementService::events`. Der Ereignisverlauf wird weiter geschrieben. Nebenbei entfällt die protokollierte Ausnahme der `totals`-Route im `PermissionMatrixTest`. |
+| Historische Routen | Entfernt: `/customers`, `/customers/{id}/edit`, vier `/api/customers…`-Schreibwege (410), drei `/api/master-data/suppliers…` (410), `POST /api/purchase-orders/suppliers` (410), `/settings/employees`, `/settings/operations`. Die Rechteregeln dazu sind gestrichen (Default-Deny). Erhalten: die aktiven Partnerlinks `/customers/{id}` und `/suppliers/{id}` (aus `calight.js`, Auftragsansicht, Dokumentverknüpfungen) sowie `/mobile`. PDFs enthalten keine Links und QR-Codes; Dokumentverknüpfungen werden beim Abruf berechnet. |
+| Datenbank | `0002_cleanup` entfernt `customer_contacts`, `customer_addresses`, `objects.contact_id`, `daily_reports.labor_assigned_at/_by_user_id`, `offers.latest_revision` und drei redundante Indizes. `objects` und `daily_reports` werden neu gebaut; alle Trigger, Fremdschlüssel und übrigen Indizes bleiben erhalten. Bei unerwarteten Daten bricht die Migration vollständig ab (`calight_0002_…`). |
+| Startsperre | `MaintenanceGate` prüft `0001_initial` in `schema_migrations` statt des Umschaltvermerks der Kontaktübernahme. Ein nicht übernommener Entwicklungsstand ist jetzt ebenfalls gesperrt. |
+| Nummernkreis | Standardpräfix für Objekte `OB`, nur bei einem unberührten Nummernkreis ohne Objekte. Bestehende Präfixe und Nummern bleiben unverändert. |
+| Datenbereinigung | Bereich „Kunden“ ohne die entfernten Alttabellen |
+| Qualitätssicherung | `tools/check-local.sh` (Manjaro: Git, JavaScript mit `bun`) und `app/bin/check.sh` (OMV-Container: Erweiterungen einschließlich `gd`/`sodium`, PHP-Syntax einschließlich `bin/console`, Composer, PHP-Tests). Die CI führt beide aus und prüft zusätzlich Compose und das Image ([quality.md](quality.md)). |
+| Tests | `BaselineMigrationTest`:<br>- Neuinstallation über 0001 und 0002;<br>- Übernahme mit anschließendem 0002 ohne Datenänderung;<br>- Daten, Fremdschlüssel und Trigger nach 0002;<br>- vollständiger Abbruch je Altstruktur;<br>- Objektpräfix in fünf Ausgangslagen;<br>- Folgemigration 0099 nach beiden Wegen;<br>- Startsperre.<br><br>`BackupTest`:<br>- Sicherung vor 0002 wird wiederhergestellt und nachmigriert, danach erneut gesichert und geprüft;<br>- Sicherung nach 0002 wird von einem älteren Stand abgelehnt;<br>- Entwicklungssicherung (Stand 0085): Startsperre, Übernahme, dann 0002.<br><br>Routen-, Rechte- und Nummernkreistests sind angepasst. |
+
+**Bewusst erhalten (begründet in [migrations.md](migrations.md) Abschnitt 8):**
+- `contact_migration_runs` und `contact_migration_map`: historische Nachweise mit Daten; die Zuordnung schützt übernommene Kontakte vor dem Löschen;
+- die eingefrorenen Stammdatenspalten in `customers`/`suppliers`: Originalwerte, deren Erhalt an anderer Stelle sich nicht verlustfrei nachweisen lässt;
+- `customers.customer_type` und `copied_from_id`: Entfernen nur über einen Neubau von `customers`, ohne fachlichen Gewinn;
+- `order_billing_history.source_status_history_id`, `object_legacy_customers` und die Kennzeichnungen des Altbestands;
+- in `document_settings` die wirkungslosen Altschlüssel (Startdaten der eingefrorenen Grundmigration; werden beim Speichern entfernt).
+
+**Verbleibende technische Altlasten:**
+
+| Kat. | Befund | Empfehlung |
+|---|---|---|
+| C | `deploy/build.sh` setzt Git (sauberer Stand, Tag) **und** Docker auf derselben Maschine voraus. Auf Manjaro gibt es kein Docker, auf OMV kein Git. | Vor dem ersten Produktions-Build lösen (5.9.5b), z. B. Tag und Prüfung auf Manjaro, Build auf OMV aus einem exportierten Stand (`git archive`). Ein Vorschlag folgt mit der Releaseplanung. |
+| C | Die Abschnitte 6 und 7 in [migrations.md](migrations.md) nennen Git-Befehle auf OMV. Der Ablauf ist abgeschlossen und bleibt als Nachweis stehen. | Bei der nächsten Überarbeitung kennzeichnen |
+| C | JS-Tests laufen nur mit `bun`. Unter Node sind sie nicht geprüft. | belassen; `bun` ist das Werkzeug auf Manjaro und in der CI |
+| D | `customers`/`suppliers`-Altspalten, Übernahmetabellen | siehe oben |
+| — | Aufteilung von `BillingService` und `LetterheadPdf`, `!important`- und weitere CSS-Umbauten | bewusst nach 1.0.0 |

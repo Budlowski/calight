@@ -202,7 +202,7 @@ Das mobile Monteurs-Frontend ist unter `/mobile/` erreichbar und lässt sich als
 
 ### Updates und Migrationen
 
-Seit der Konsolidierung vor 1.0.0 gibt es eine einzige Grundmigration `0001_initial`. Neue Installationen führen nur `migrate` aus. Bestehende Entwicklungsdatenbanken mit den früheren Migrationen 0001–0085 werden einmalig mit `db:adopt-baseline` übernommen; die früheren Update-Anleitungen für einzelne Entwicklungsphasen (Kontaktumstellung 4.1, Kontaktfotos 4.2) sind damit entfallen. Ablauf, Nachweis und Rückweg: [migrations.md](migrations.md).
+Seit der Konsolidierung vor 1.0.0 gibt es die eingefrorene Grundmigration `0001_initial` und reguläre Folgemigrationen (zuerst `0002_cleanup`). Neue Installationen führen nur `migrate` aus. Bestehende Entwicklungsdatenbanken mit den früheren Migrationen 0001–0085 werden einmalig mit `db:adopt-baseline` übernommen; die früheren Update-Anleitungen für einzelne Entwicklungsphasen (Kontaktumstellung 4.1, Kontaktfotos 4.2) sind damit entfallen. Ablauf, Nachweis und Rückweg: [migrations.md](migrations.md).
 
 ### Installation ohne Docker
 

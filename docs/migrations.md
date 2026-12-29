@@ -2,7 +2,9 @@
 
 ## 1. Überblick
 
-Bis zur Konsolidierung vor 1.0.0 bestand das Schema aus 85 Entwicklungsmigrationen, von `0001_foundation` bis `0085_objects_naming`. Seitdem gibt es eine einzige Grundmigration: `app/migrations/0001_initial.sql`. Sie erzeugt auf einer leeren Datenbank exakt dasselbe Schema und dieselben Startdaten.
+Bis zur Konsolidierung vor 1.0.0 bestand das Schema aus 85 Entwicklungsmigrationen, von `0001_foundation` bis `0085_objects_naming`. Seitdem gibt es eine Grundmigration: `app/migrations/0001_initial.sql`. Sie erzeugt auf einer leeren Datenbank exakt dasselbe Schema und dieselben Startdaten wie die frühere Kette. Sie ist seit der Umstellung der Entwicklungsinstanz auf OMV **eingefroren**.
+
+Die erste reguläre Folgemigration `0002_cleanup` entfernt danach die verbliebenen Altstrukturen (Abschnitt 8). Neue Installationen führen beide nacheinander aus; übernommene Entwicklungsdatenbanken erhalten `0002_cleanup` mit dem nächsten `migrate`.
 
 | Begriff | Bedeutung |
 |---|---|
@@ -38,7 +40,7 @@ Sichten enthält das Schema nicht.
 | `document_settings` | leere Firmenangaben mit Standardwerten |
 | `operational_settings` | `time_tracking.times_optional = 1` |
 | `contact_books`, `contact_book_permissions` | lokales Standardkontaktbuch „Calight“ (zufällige ID je Installation), Büro mit Schreibrecht |
-| `contact_migration_runs` | Vermerk „Umschaltung auf das Kontaktmodell erfolgt“, auf den sich die Startsperre stützt (`MaintenanceGate`) |
+| `contact_migration_runs` | Vermerk „Umschaltung auf das Kontaktmodell erfolgt“; historischer Nachweis. Die Startsperre (`MaintenanceGate`) stützt sich seit `0002_cleanup` nicht mehr darauf, sondern auf `0001_initial` in `schema_migrations` |
 | `sqlite_sequence` | Zählerstand wie bisher |
 
 Rollen und Berechtigungen sind im Code definiert (`Security\RolePermissions`); dafür gibt es keine Startdaten in der Datenbank.
@@ -183,14 +185,107 @@ Optional, empfohlen: Wiederherstellungsprobe mit dieser alten Sicherung in einer
 
   Ihre strukturellen Zusagen an das Endschema prüft jetzt `BaselineMigrationTest`: Sperrtrigger, entfernte Alttabellen und -spalten, Indizes, Kostenstellenspalten.
 
-**Bleiben, weil sie zum Schema gehören oder zur Laufzeit gelesen werden:**
-- die eingefrorenen Alttabellen (`customer_contacts`, `customer_addresses`; Schreibschutz per Trigger, Bereinigung über die Datenbereinigung) und `object_legacy_customers` (Anzeige früherer Kundenbezüge am Objekt);
-- die Herkunftszuordnung `contact_migration_map`;
-- der Umschaltvermerk;
-- die Startsperre `MaintenanceGate`. Sie greift jetzt bei nicht eingerichteter Datenbank.
-
-Eine Entfernung dieser Tabellen wäre eine eigene, destruktive Folgemigration. Sie ist im Release-Audit als Vorschlag geführt.
+**Blieben mit der Konsolidierung, weil sie zum Schema gehören oder zur Laufzeit gelesen werden:**
+- die eingefrorenen Alttabellen (`customer_contacts`, `customer_addresses`); inzwischen mit `0002_cleanup` entfernt (Abschnitt 8);
+- `object_legacy_customers` (Anzeige früherer Kundenbezüge am Objekt);
+- die Herkunftszuordnung `contact_migration_map` und der Umschaltvermerk;
+- die Startsperre `MaintenanceGate`. Sie greift bei nicht eingerichteter Datenbank und, seit `0002_cleanup`, auch bei einem noch nicht übernommenen Entwicklungsstand.
 
 **Bleibt ebenfalls:** Die Lesekompatibilität historischer Angebotsdateien und Dokument-Snapshots, z. B. `projectId` → `objectId` und `projectNumber` → `objectNumber`, ist unverändert.
 
 Die Sperrdatei `database/app.sqlite.contacts-migrate.lock` und eine frühere Sicherungsablage `backups/database/` auf dem Host werden nicht mehr benutzt. Sie können von Hand entfernt werden; Calight löscht sie nicht.
+
+## 8. Folgemigration `0002_cleanup`
+
+Erste reguläre Migration nach der eingefrorenen Grundmigration. Sie ändert keine Fachlogik und läuft wie jede Migration in einer einzigen Transaktion, mit `-- calight:foreign-keys-off` für die Tabellenneubauten. Vor dem Abschluss prüft der Migrator `foreign_key_check`.
+
+### Was sie entfernt
+
+| Struktur | Ursprung | Heute | Bei der Migration vorausgesetzt |
+|---|---|---|---|
+| `customer_contacts`, `customer_addresses` mit Index und je 3 Schreibschutz-Triggern | Ansprechpartner und Anschriften vor 4.1/4.2 | seit der Kontaktübernahme eingefroren, nirgends gelesen | Tabellen leer |
+| `objects.contact_id` (Fremdschlüssel auf `customer_contacts`) | Objekt-Ansprechpartner vor 4.5 | per Trigger immer `NULL`; Objekt-Ansprechpartner stehen in `object_contacts` | alle Werte `NULL` (der Trigger erzwingt das ohnehin) |
+| `daily_reports.labor_assigned_at`, `labor_assigned_by_user_id` | Übernahme von Tagesberichten ohne Auftrag (0035) | nie gelesen oder geschrieben | alle Werte `NULL` |
+| `offers.latest_revision` | Revisionszähler der ersten Angebotsversion | nie beschrieben; Revisionen über `revision_number`, `revision_root_id`, `previous_revision_id` | alle Werte 0 |
+| `idx_service_components_template`, `idx_purchase_order_documents_order`, `idx_contact_remote_book` | — | jeweils durch einen UNIQUE-Index mit derselben führenden Spalte abgedeckt | — |
+
+Neu gebaut werden `objects` und `daily_reports`: neue Tabelle anlegen, alle Zeilen mit unveränderten IDs kopieren, Anzahl prüfen, alte Tabelle löschen, umbenennen. Danach werden alle Indizes und Trigger wörtlich neu angelegt. Das gilt auch für die drei Sperrtrigger von `daily_report_time_entries`, die auf `daily_reports` verweisen. Nur die Trigger `objects_model_insert/update` verlieren die Bedingung auf die entfernte Spalte `contact_id`. Alle Fremdschlüssel, die auf diese Tabellen verweisen, bleiben bestehen.
+
+### Abbruch statt Teiländerung
+
+Die Migration nimmt nicht an, dass die Altstrukturen leer sind. Sie prüft das zu Beginn. Enthält eine der Strukturen Daten, die nicht verlustfrei entfernt werden können, bricht sie mit einer der folgenden Meldungen ab:
+
+```
+CHECK constraint failed: calight_0002_customer_contacts_not_empty
+CHECK constraint failed: calight_0002_customer_addresses_not_empty
+CHECK constraint failed: calight_0002_objects_contact_id_in_use
+CHECK constraint failed: calight_0002_daily_reports_labor_assigned_in_use
+CHECK constraint failed: calight_0002_offers_latest_revision_in_use
+CHECK constraint failed: calight_0002_copy_incomplete
+```
+
+Der Migrator verwirft dann die gesamte Transaktion. Schema, Daten und `schema_migrations` bleiben unverändert, die Startsperre bleibt aus. Eine solche Datenbank bitte nicht von Hand anpassen. Sie ist ein Fall für eine Klärung im Einzelfall.
+
+### Nummernkreis „Objekte“
+
+Das Standardpräfix ist jetzt `OB` statt `PR`, das noch aus „Projekt“ stammt. Die eingefrorene Grundmigration legt weiterhin `PR` an. `0002_cleanup` ändert es auf `OB`, aber nur, wenn der Nummernkreis nachweislich unberührt ist:
+- Präfix `PR`;
+- Zähler 1, kein Zeitraum;
+- nie geändert (`updated_at = created_at`), auch nicht durch die Datenbereinigung;
+- keine Historie;
+- kein Objekt vorhanden.
+
+Damit erhalten neue Installationen `OB`. Bestehende Nummernkreise, eigene Präfixe, ein bereits verwendetes `PR` und alle vergebenen Objektnummern bleiben unverändert.
+
+### Bewusst erhalten
+
+| Struktur | Grund |
+|---|---|
+| `contact_migration_runs` (Entwicklungsdatenbank: 3 Läufe) | historischer Nachweis der Kontaktübernahme 4.1 mit Zählungen. Eine operative Abhängigkeit gibt es nicht mehr: `MaintenanceGate` prüft `schema_migrations`. Nur noch die Übernahme eines Entwicklungsstands verlangt den Umschaltvermerk. |
+| `contact_migration_map` (Entwicklungsdatenbank: 4 Zuordnungen) | Herkunftsnachweis alter Kunden, Lieferanten und Ansprechpartner. Er schützt übernommene Kontakte vor dem physischen Löschen (`ContactRepository::references`). Eine eigene Archivablage wäre neue Architektur ohne Nutzen. |
+| Eingefrorene Stammdatenspalten in `customers` (Name, Anschrift, Kommunikation) und `suppliers` (`name`, `contact`, Anschrift) | Bei übernommenen Datensätzen enthalten sie die Originalwerte vor 4.1. Ein verlustfreier Erhalt an anderer Stelle lässt sich in SQL nicht nachweisen: Die Kontakte können seitdem bearbeitet worden sein, und die Prüfsummen in `contact_migration_map` beziehen sich auf den Quelldatensatz. Bei neuen Datensätzen sind sie per Trigger leer. |
+| `customers.customer_type` | wird geschrieben (`NOT NULL`, CHECK), nicht mehr gelesen; maßgeblich ist `contacts.kind`. Entfernen verlangt einen Neubau von `customers` (zahlreiche abhängige Tabellen) ohne fachlichen Gewinn. |
+| `customers.copied_from_id` | immer `NULL` (Kopierfunktion entfallen), aber Fremdschlüssel auf sich selbst; dieselbe Abwägung wie bei `customer_type` |
+| `order_billing_history.source_status_history_id`, Kennzeichnung `legacy`/`migrate` im kaufmännischen Abschluss | historische Abschlussinformation (Entwicklungsdatenbank: 1 Abschlussmigration mit Herkunftsverweis) |
+| `object_legacy_customers` | Anzeige früherer Kundenbezüge am Objekt |
+
+### Umstellung der Entwicklungsinstanz auf OMV
+
+Auf OMV gibt es kein Git. Den Code-Stand bringt die SMB-Freigabe mit. Der Container bindet ihn live ein. Bis zum `migrate` läuft der neue Code auf dem Stand `0001_initial`; das ist zulässig, weil er die entfernten Strukturen nicht mehr verwendet.
+
+```bash
+C="docker exec -u www-data -w /var/www/app kalkulationssoftware"
+
+# 1. Prüfung und Tests (neuer Stand)
+$C sh bin/check.sh
+
+# 2. Gesamtsicherung vor der Migration und ihre Prüfung
+$C php bin/console backup:create --reason=vor-0002
+$C php bin/console backup:list
+$C php bin/console backup:verify /var/www/data/backups/full/<Name aus backup:list>
+
+# 3. Migration
+$C php bin/console migrate                 # „0002_cleanup“ angewendet
+$C php bin/console migrate                 # „Keine offenen Migrationen.“
+
+# 4. Abnahme
+$C php bin/console db:verify               # ohne Befund
+$C php bin/console documents:verify        # alle Dokumente bestätigt
+$C php bin/console backup:create --reason=nach-0002
+$C php bin/console backup:verify /var/www/data/backups/full/<neuer Name>
+$C php bin/console backup:verify /var/www/data/backups/full/calight-backup-20261229-134714-90be70   # Stand 0085: weiter prüfbar
+# Stichprobe im Browser: Objekt, Tagesbericht, Angebot, Kontakt, Datenbereinigung (Vorschau)
+```
+
+### Rückweg
+
+**Abbruch in Schritt 3:** Es wurde nichts verändert. Bitte die Meldung notieren und klären; nichts manuell ändern.
+
+**Nach Schritt 3:**
+1. Container stoppen.
+2. `database/app.sqlite` beiseitelegen (umbenennen, nicht löschen).
+3. `database.sqlite` aus der Sicherung `vor-0002` als `database/app.sqlite` kopieren, ohne `-wal`/`-shm`-Dateien. Eigentümer: `chown 33:33`.
+4. Auf dem Entwicklungsrechner den Code-Stand vor `0002_cleanup` auschecken: `git checkout bb6e41a`.
+5. Container starten und `db:verify` ausführen.
+
+Änderungen nach der Sicherung gehen dabei verloren.
