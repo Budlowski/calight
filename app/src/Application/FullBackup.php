@@ -37,6 +37,14 @@ final readonly class FullBackup
     public const NAME_PATTERN = '/^calight-backup-\d{8}-\d{6}-[0-9a-f]{6}$/';
     public const SOURCES = ['documents', 'offers'];
     private const PARTIAL_PREFIX = '.partial-';
+    /**
+     * Schutz von Updatesicherungen (BAK-002): Sicherungen mit Anlass „vor-…“ (vor-migration, vor-baseline,
+     * vor-update-…) zählen nicht zur Aufbewahrung (--keep / APP_BACKUP_KEEP) und werden nie automatisch gelöscht,
+     * bis sie mit „backup:release <Name>“ bewusst freigegeben sind. Die Freigabe ist eine Markierungsdatei
+     * <Name>.released neben der Sicherung; die Sicherung selbst bleibt unverändert.
+     */
+    public const PROTECTED_REASON_PREFIX = 'vor-';
+    public const RELEASE_SUFFIX = '.released';
     /** Wartezeit auf laufende Schreibvorgänge der Anwendung, bevor die Sicherung abbricht. */
     private const LOCK_TIMEOUT_MS = 30000;
 
@@ -256,22 +264,53 @@ final readonly class FullBackup
         if ($keep <= 0) {
             return [];
         }
-        // Die soeben erstellte Sicherung zählt immer mit; von den übrigen bleiben die neuesten $keep - 1.
-        $others = array_values(array_filter(array_column(array_filter(self::list($root), static fn (array $entry): bool => $entry['complete']), 'name'),
-            static fn (string $name): bool => $name !== $current));
+        // Geschützte Updatesicherungen bleiben außen vor (zählen nicht mit, werden nie gelöscht).
+        $entries = array_filter(self::list($root), static fn (array $entry): bool => $entry['complete'] && !$entry['protected']);
+        // Die soeben erstellte Sicherung zählt immer mit (sofern nicht selbst geschützt); von den übrigen bleiben die neuesten.
+        $names = array_column($entries, 'name');
+        $slots = in_array($current, $names, true) ? $keep - 1 : $keep;
+        $others = array_values(array_filter($names, static fn (string $name): bool => $name !== $current));
         rsort($others, SORT_STRING);
         $removed = [];
-        foreach (array_slice($others, $keep - 1) as $name) {
+        foreach (array_slice($others, max(0, $slots)) as $name) {
             BackupFiles::removeTree($root . '/' . $name);
+            @unlink($root . '/' . $name . self::RELEASE_SUFFIX);
             $removed[] = $name;
         }
         return $removed;
     }
 
     /**
+     * Gibt eine geschützte Updatesicherung für die reguläre Aufbewahrung frei (backup:release). Löscht nichts.
+     *
+     * @return array{name:string,alreadyReleased:bool}
+     */
+    public static function release(Config $config, string $name): array
+    {
+        $root = self::directory($config);
+        if (preg_match(self::NAME_PATTERN, $name) !== 1 || !is_dir($root . '/' . $name)) {
+            throw new BackupException('Sicherung nicht gefunden: ' . $name, BackupException::INVALID);
+        }
+        $entry = array_values(array_filter(self::list($root), static fn (array $item): bool => $item['name'] === $name))[0] ?? null;
+        if ($entry === null || !$entry['complete']) {
+            throw new BackupException('Die Sicherung ist unvollständig und wird nicht freigegeben.', BackupException::INVALID);
+        }
+        if (!str_starts_with((string) $entry['reason'], self::PROTECTED_REASON_PREFIX)) {
+            throw new BackupException('Die Sicherung ist keine geschützte Updatesicherung (Anlass ' . ($entry['reason'] ?? '-') . ').', BackupException::REFUSED);
+        }
+        if (!$entry['protected']) {
+            return ['name' => $name, 'alreadyReleased' => true];
+        }
+        if (@file_put_contents($root . '/' . $name . self::RELEASE_SUFFIX, gmdate('Y-m-d\TH:i:s\Z') . "\n") === false) {
+            throw new BackupException('Freigabe konnte nicht gespeichert werden (Schreibrechte im Sicherungsverzeichnis prüfen).');
+        }
+        return ['name' => $name, 'alreadyReleased' => false];
+    }
+
+    /**
      * Vorhandene Gesamtsicherungen (ohne Prüfung der Prüfsummen), älteste zuerst.
      *
-     * @return list<array{name:string,path:string,createdAt:?string,bytes:?int,latestMigration:?string,complete:bool}>
+     * @return list<array{name:string,path:string,createdAt:?string,bytes:?int,latestMigration:?string,version:?string,reason:?string,protected:bool,complete:bool}>
      */
     public static function list(string $root): array
     {
@@ -287,6 +326,10 @@ final readonly class FullBackup
                 'createdAt' => $complete ? (string) ($manifest['createdAt'] ?? '') : null,
                 'bytes' => $complete ? (int) ($manifest['totals']['bytes'] ?? 0) : null,
                 'latestMigration' => $complete ? ($manifest['database']['latestMigration'] ?? null) : null,
+                'version' => $complete && is_string($manifest['application']['version'] ?? null) ? $manifest['application']['version'] : null,
+                'reason' => $complete && is_string($manifest['reason'] ?? null) ? $manifest['reason'] : null,
+                'protected' => $complete && str_starts_with((string) ($manifest['reason'] ?? ''), self::PROTECTED_REASON_PREFIX)
+                    && !is_file($root . '/' . $name . self::RELEASE_SUFFIX),
                 'complete' => $complete,
             ];
         }

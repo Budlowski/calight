@@ -25,7 +25,7 @@ $command = $argv[1] ?? 'help';
 
 // Gesamtsicherung (BAK-001, docs/backup.md). Prüfen, Auflisten und Wiederherstellen öffnen die Datenbank der
 // Installation nicht über Bootstrap: Die Wiederherstellung ersetzt die (leere) Datenbank, die Prüfung ist rein lesend.
-if (in_array($command, ['backup:verify', 'backup:restore', 'backup:list'], true)) {
+if (in_array($command, ['backup:verify', 'backup:restore', 'backup:list', 'backup:release'], true)) {
     /** @var \App\Application\Config $config */
     $config = require $root . '/config/app.php';
     date_default_timezone_set($config->timezone);
@@ -36,12 +36,27 @@ if (in_array($command, ['backup:verify', 'backup:restore', 'backup:list'], true)
             echo "Gesamtsicherungen in {$directory}:\n";
             foreach ($entries as $entry) {
                 echo $entry['complete']
-                    ? sprintf("  %s  %s  %8.1f MB  Migration %s\n", $entry['name'], $entry['createdAt'], $entry['bytes'] / 1048576, $entry['latestMigration'] ?? '-')
+                    ? sprintf("  %s  %s  %8.1f MB  Migration %s  Version %s  Anlass %s\n", $entry['name'], $entry['createdAt'], $entry['bytes'] / 1048576,
+                        $entry['latestMigration'] ?? '-', $entry['version'] ?? '-', ($entry['reason'] ?? '-') . ($entry['protected'] ? ' [geschuetzt]' : ''))
                     : sprintf("  %s  UNVOLLSTAENDIG (kein gueltiges Manifest)\n", $entry['name']);
             }
             if ($entries === []) {
                 echo "  (keine)\n";
             }
+            if (array_filter($entries, static fn (array $entry): bool => $entry['protected']) !== []) {
+                echo "[geschuetzt] = Updatesicherung, nie automatisch geloescht; Freigabe nach erfolgreichem Update: php bin/console backup:release <Name>\n";
+            }
+            exit(0);
+        }
+        if ($command === 'backup:release') {
+            $name = (string) ($argv[2] ?? '');
+            if ($name === '') {
+                throw new \App\Application\BackupException('Aufruf: php bin/console backup:release <Sicherungsname>', 3);
+            }
+            $released = \App\Application\FullBackup::release($config, $name);
+            echo $released['alreadyReleased']
+                ? "Sicherung {$name} war bereits freigegeben.\n"
+                : "Sicherung {$name} freigegeben: Sie unterliegt jetzt der regulaeren Aufbewahrung (APP_BACKUP_KEEP / --keep). Es wurde nichts geloescht.\n";
             exit(0);
         }
         $arguments = array_slice($argv, 2);
@@ -107,9 +122,16 @@ $bootstrap = Bootstrap::create($root);
 
 try {
     if ($command === 'migrate') {
-        $migrator = new Migrator($bootstrap->pdo, $root . '/migrations');
+        // BAK-002: Bestehende Installation mit offenen Migrationen wird vorher gesichert; ohne Sicherung keine Migration.
         try {
-            $applied = $migrator->migrate();
+            $result = (new \App\Application\MigrationUpdate($bootstrap->pdo, $bootstrap->config, $root . '/migrations', \App\Application\AppVersion::fromEnvironment()))->run();
+            $applied = $result['applied'];
+        } catch (\App\Application\BackupException $exception) {
+            fwrite(STDERR, 'Sicherung vor der Migration fehlgeschlagen: ' . $exception->getMessage() . "\nEs wurde NICHT migriert. Ursache beheben und erneut ausfuehren (docs/backup.md).\n");
+            exit($exception->getCode() ?: 3);
+        } catch (\App\Application\MigrationBusyException $exception) {
+            fwrite(STDERR, $exception->getMessage() . "\n");
+            exit(4);
         } catch (Throwable $exception) {
             // Entwicklungsdatenbank vor 1.0.0: zuerst geprüft auf die Grundmigration übernehmen.
             if (str_contains($exception->getMessage(), 'calight_legacy_baseline')) {
@@ -119,6 +141,14 @@ try {
                 exit(2);
             }
             throw $exception;
+        }
+        if ($result['backup'] !== null) {
+            echo "Sicherung vor der Migration erstellt und geprueft: {$result['backup']['path']}\n";
+            foreach ($result['backup']['warnings'] as $warning) {
+                echo "  Warnung: {$warning}\n";
+            }
+        } elseif ($applied !== [] && $result['newInstallation']) {
+            echo "Neue Installation: keine Sicherung vor der Migration noetig.\n";
         }
         if ($applied === []) {
             echo "Keine offenen Migrationen.\n";
@@ -145,8 +175,7 @@ try {
             }
         }
         try {
-            $version = trim((string) (getenv('APP_VERSION') ?: ''));
-            $backup = (new \App\Application\FullBackup($bootstrap->pdo, $bootstrap->config, $root . '/migrations', $version !== '' ? $version : null))->create($reason, $keep);
+            $backup = (new \App\Application\FullBackup($bootstrap->pdo, $bootstrap->config, $root . '/migrations', \App\Application\AppVersion::fromEnvironment()->forManifest()))->create($reason, $keep);
         } catch (\App\Application\BackupException $exception) {
             fwrite(STDERR, 'Sicherung NICHT erstellt: ' . $exception->getMessage() . "\n");
             exit($exception->getCode() ?: 3);
@@ -186,8 +215,7 @@ try {
             echo "\nPruefung bestanden. Es wurde nichts veraendert.\nZum Ausfuehren (erstellt zuerst eine Gesamtsicherung): php bin/console db:adopt-baseline --confirm\n";
             exit(0);
         }
-        $version = trim((string) (getenv('APP_VERSION') ?: ''));
-        $backup = (new \App\Application\FullBackup($bootstrap->pdo, $bootstrap->config, $root . '/migrations', $version !== '' ? $version : null))->create('vor-baseline');
+        $backup = (new \App\Application\FullBackup($bootstrap->pdo, $bootstrap->config, $root . '/migrations', \App\Application\AppVersion::fromEnvironment()->forManifest()))->create('vor-baseline');
         echo "\nGesamtsicherung erstellt und geprueft: {$backup['path']}\n";
         $result = $adoption->adopt();
         echo "Uebernommen: {$result['removed']} Entwicklungsmigrationen durch " . \App\Infrastructure\Database\LegacyMigrations::BASELINE . " ersetzt.\n";
@@ -232,6 +260,21 @@ try {
         $users = new UserRepository($bootstrap->pdo);
         $users->create(Uuid::v4(), $username, password_hash($password, PASSWORD_DEFAULT), $displayName, Clock::now(),$role);
         echo "Benutzerkonto mit Rolle {$role} wurde angelegt.\n";
+        exit(0);
+    }
+
+    if ($command === 'version') {
+        // Diagnose (OPS-005): Programmversion, Laufzeit und Migrationsstand; ändert nichts.
+        $version = \App\Application\AppVersion::fromEnvironment();
+        $pending = (new Migrator($bootstrap->pdo, $root . '/migrations'))->pending();
+        $applied = \App\Application\FullBackup::migrations($bootstrap->pdo);
+        echo 'Calight:      ' . $version->label() . "\n";
+        echo 'Art:          ' . $version->channel . "\n";
+        echo 'PHP:          ' . PHP_VERSION . "\n";
+        echo 'SQLite:       ' . (string) $bootstrap->pdo->query('SELECT sqlite_version()')->fetchColumn() . "\n";
+        echo 'Zeitzone:     ' . date_default_timezone_get() . "\n";
+        echo 'Migrationen:  ' . ($applied === [] ? 'keine angewendet' : count($applied) . ' angewendet, zuletzt ' . $applied[array_key_last($applied)]) . "\n";
+        echo 'Offen:        ' . ($pending === [] ? 'keine' : implode(', ', $pending)) . "\n";
         exit(0);
     }
 
@@ -383,6 +426,8 @@ try {
     echo "  migrate\n";
     echo "  db:adopt-baseline [--confirm]         Entwicklungsdatenbank (0001–0085) gepr. auf die Grundmigration uebernehmen\n";
     echo "  db:baseline-compare --legacy=<Verz.>  Nachweis: Entwicklungsmigrationen gegen Grundmigration vergleichen\n";
+    echo "  backup:release <Name>                 geschuetzte Updatesicherung fuer die regulaere Aufbewahrung freigeben\n";
+    echo "  version                               Programmversion, PHP, SQLite und Migrationsstand anzeigen\n";
     echo "  storage:check\n";
     echo "  backup:create [--keep=<Anzahl>]       Gesamtsicherung erstellen und pruefen (docs/backup.md)\n";
     echo "  backup:list                           vorhandene Gesamtsicherungen anzeigen\n";
