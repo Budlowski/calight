@@ -1018,3 +1018,5 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 - Tests: `SecurityTest::testLogoutWithoutActiveSessionOnlyClearsDataWithoutWarnings` und `testLogoutDestroysAnActiveSessionOnTheServer` (eigener Prozess, Sitzungsdatei wird gelöscht).
 - Der Testläufer wertet unerwartete PHP-Meldungen jetzt als Fehlschlag; dabei kam außer diesem Befund keine weitere Meldung zutage.
 - Abnahmestand lokal (PHP 8.5.13): 551 Tests, 0 Fehler, ohne PHP-Warnungen im Protokoll. Container-Lauf auf OMV mit 551 Tests ausstehend.
+
+**Umstellung der Entwicklungsinstanz auf `calight-dev` abgenommen (30.12.2026):** Compose-Projekt `calight-dev` über die OMV-Compose-Oberfläche, Image `calight:dev`, Port 8085, Ordner `APPDATA/calight-dev`. `db:verify`: 0 Fehler, 0 Warnungen, 0 Hinweise (95 Fremdschlüssel, Migrationsstand 2); `documents:verify`: 18 von 18 bestätigt; `secrets:status`: Schlüssel ok (unveränderter Fingerabdruck der Entwicklungsinstanz); Container „healthy“. Offen: Ersteinrichtung `calight` (Produktion), Wiederherstellungsprobe `calight-restore`, Container-Testlauf mit 551 Tests.
