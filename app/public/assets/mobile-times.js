@@ -166,7 +166,7 @@
   }
 
   global.CalightMobileTimes = Object.freeze({
-    weekBookings,
+    weekBookings, previousEntries,
     addDays, weekStart, monthStart, addMonths, isoWeek, formatMinutes, parseDuration, durationText, previewNet,
     decimalInput, hintsByDate, monthCells, entryPayload, friendlyError, germanDate,
   });
@@ -262,6 +262,10 @@
         state.day = day;
         state.period = period;
         renderDay();
+        const pending = state.openEntry;
+        state.openEntry = null;
+        const opened = pending ? (day.entries || []).find((entry) => entry.id === pending) : null;
+        if (opened && canEdit() && opened.canEditTimes) entryForm(opened);
       } else {
         // Ein gemeinsamer Abruf der Einzelbuchungen des Zeitraums (keine Abrufe je Tag).
         const from = state.view === "week" ? weekStart(state.date) : monthStart(state.date);
@@ -337,8 +341,8 @@
       </div>` : ""}
       <section class="mobile-card">
         <h2>Buchungen</h2>
-        ${day.entries.length ? `<ul class="mobile-list">${day.entries.map(entryItem).join("")}</ul>` : '<p class="mobile-card-text muted">Keine Arbeitszeiten an diesem Tag.</p>'}
-        ${(day.carriedOver || []).length ? `<p class="mobile-card-text muted">Fortsetzung vom Vortag: ${day.carriedOver.map((item) => `00:00–${esc(item.end)} (${formatMinutes(item.netMinutes)}${item.totalNetMinutes ? ` von ${formatMinutes(item.totalNetMinutes)} ab ${esc(item.start)}` : ""})`).join(", ")}</p>` : ""}
+        ${(day.carriedOver || []).length ? weekBookings([], day.carriedOver.map((item) => ({ ...item, netMinutes: item.totalNetMinutes ?? item.netMinutes })), day.date) : ""}
+        ${day.entries.length ? `<ul class="mobile-list">${day.entries.map(entryItem).join("")}</ul>` : (day.carriedOver || []).length ? "" : '<p class="mobile-card-text muted">Keine Arbeitszeiten an diesem Tag.</p>'}
       </section>
       ${day.absences.length ? `<section class="mobile-card"><h2>Abwesenheit</h2><ul class="mobile-list">${day.absences.map((absence) => {
         const tag = editable ? "button" : "div";
@@ -383,18 +387,28 @@
 
   /** Einzelbuchungen eines Tages kompakt (Wochenansicht), chronologisch, ohne Uhrzeit mit Dauer. */
   function bookings(date) {
-    const days = state.range?.days || [];
-    const index = days.findIndex((item) => item.date === date);
-    if (index < 0) return "";
-    const previous = index === 0 ? (state.range.carriedIn || []) : (days[index - 1].entries || []);
-    return weekBookings(days[index].entries || [], previous);
+    const day = (state.range?.days || []).find((item) => item.date === date);
+    return day ? weekBookings(day.entries || [], previousEntries(state.range, date), date) : "";
   }
 
   /**
-   * Buchungen eines Tages in der Wochenliste. Tagesübergreifende Buchungen erscheinen an beiden Tagen mit
-   * Uhrzeitbereich und Tagesanteil: „22:00–24:00 → … 2:00 h“ und „↳ 00:00–06:00 … 6:00 h“ (Anteile vom Server).
+   * Buchungsblöcke eines Kalendertags (Woche und Tag, rein darstellend). Jeder Block: Start–Ende und Nettoanteil
+   * dieses Tages, darunter Kunde/Auftrag/Kostenstelle und Tätigkeit. Tagesübergreifende Buchungen erscheinen an
+   * beiden Tagen („22:00–24:00 →“, „↳ 00:00–06:00“) mit den Tagesanteilen des Servers (dayShares, wie im Büro);
+   * beide Blöcke öffnen dieselbe ganze Buchung (data-open-entry, Beginntag in data-entry-date).
    */
-  function weekBookings(entries, previous = []) {
+  /**
+   * Buchungen des Vortags eines Tages im geladenen Zeitraum; am ersten Tag (Wochen-, Monats- oder Jahreswechsel)
+   * die vom Server mitgelieferten Vortagsbuchungen (carriedIn).
+   */
+  function previousEntries(range, date) {
+    const days = range?.days || [];
+    const index = days.findIndex((item) => item.date === date);
+    if (index < 0) return [];
+    return index === 0 ? (range.carriedIn || []) : (days[index - 1].entries || []);
+  }
+
+  function weekBookings(entries, previous = [], date = "") {
     const calendar = global.CalightTimeCalendar;
     if (!calendar) return "";
     // Eigenes Escaping: reine Hilfsfunktion, auch ohne Calight-Laufzeit (Tests).
@@ -404,14 +418,31 @@
       ...entries.map((entry) => ({ entry, sort: entry.hasTimes ? entry.start : "99", continued: false })),
     ].sort((a, b) => a.sort.localeCompare(b.sort));
     if (!items.length) return "";
-    const label = ({ entry, continued }) => {
-      const text = `${esc(calendar.entryTitle(entry))}${calendar.entryActivity(entry) ? ` · ${esc(calendar.entryActivity(entry))}` : ""}`;
-      if (!entry.hasTimes) return `<b>${formatMinutes(entry.netMinutes)}</b> ${text}`;
-      if (continued) return `<b>↳ 00:00–${esc(entry.end)}</b> ${text} <small class="muted">${formatMinutes(calendar.segmentMinutes(entry, { continued: true }))} · Fortsetzung vom Vortag</small>`;
-      if (entry.endsNextDay) return `<b>${esc(entry.start)}–24:00 →</b> ${text} <small class="muted">${formatMinutes(calendar.segmentMinutes(entry, { continued: false }))} · weiter am Folgetag</small>`;
-      return `<b>${esc(entry.start)}</b> ${text}`;
+    const block = (item) => {
+      const { entry, continued } = item;
+      const continuing = !continued && entry.hasTimes && entry.endsNextDay;
+      const range = !entry.hasTimes ? "Ohne Uhrzeit"
+        : continued ? `↳ 00:00–${entry.end}` : continuing ? `${entry.start}–24:00 →` : `${entry.start}–${entry.end}`;
+      const minutes = entry.hasTimes ? calendar.segmentMinutes(entry, item) : entry.netMinutes;
+      const target = [entry.customerName, calendar.entryContext(entry)].filter(Boolean).join(" · ") || calendar.entryTitle(entry);
+      const activity = calendar.entryActivity(entry);
+      const note = continued ? `Fortsetzung vom Vortag · gesamt ${formatMinutes(entry.netMinutes)}` : continuing ? `weiter am Folgetag · gesamt ${formatMinutes(entry.netMinutes)}` : "";
+      return `<li><button type="button" class="mobile-week-booking tc-src-${esc(entry.sourceKind)}${continued ? " is-continued" : ""}${continuing ? " is-continuing" : ""}${entry.hasTimes ? "" : " is-untimed"}"
+          data-open-entry="${esc(entry.id || "")}" data-entry-date="${esc(continued ? entry.date || date : date || entry.date || "")}" title="${esc(calendar.entryDescription(entry, item))}">
+        <span class="mobile-week-booking-line"><b>${esc(range)}</b><span class="mobile-week-booking-hours">${formatMinutes(minutes)}</span></span>
+        <span class="mobile-week-booking-target">${esc(target)}</span>
+        ${activity || note ? `<small class="mobile-week-booking-sub">${esc([activity, note].filter(Boolean).join(" · "))}</small>` : ""}
+      </button></li>`;
     };
-    return `<span class="mobile-week-bookings">${items.map((item) => `<span class="tc-month-item tc-src-${esc(item.entry.sourceKind)}${item.continued ? " is-continued" : ""}${!item.continued && item.entry.endsNextDay ? " is-continuing" : ""}" title="${esc(calendar.entryDescription(item.entry, item))}">${label(item)}</span>`).join("")}</span>`;
+    return `<ul class="mobile-week-bookings">${items.map(block).join("")}</ul>`;
+  }
+
+
+  /** Tag des Zeitraums mit den Fortsetzungen vom Vortag (Monatsindikatoren zeigen auch den zweiten Kalendertag). */
+  function withCarried(date) {
+    const day = (state.range?.days || []).find((item) => item.date === date);
+    if (!day) return {};
+    return { ...day, entries: [...previousEntries(state.range, date).filter((entry) => entry.hasTimes && entry.endsNextDay && entry.end !== "00:00"), ...(day.entries || [])] };
   }
 
   function renderPeriod() {
@@ -419,16 +450,24 @@
     const hints = hintsByDate(period);
     const days = Object.fromEntries(period.days.map((day) => [day.date, day]));
     const body = state.view === "week"
-      ? `<ul class="mobile-list mobile-card mobile-week">${period.days.map((day) => `<li><button class="mobile-list-item mobile-entry${day.date === today ? " is-today" : ""}" type="button" data-open-day="${esc(day.date)}">
-          <span class="mobile-week-date"><strong>${weekday(day.date)}</strong><small>${germanDate(day.date).slice(0, 6)}</small></span>
-          <span class="mobile-list-main">
-            <span>${DAY_SYMBOL[day.status] ? `<span aria-hidden="true">${DAY_SYMBOL[day.status]}</span> ` : ""}<small class="muted">${esc(DAY_STATUS[day.status] || day.status)}</small> ${dayMarkers(day.date, hints)}</span>
-            ${day.absences.length ? `<small>${esc(day.absences.map((absence) => absence.label).join(", "))}</small>` : ""}
-            ${day.holiday ? `<small class="muted">${esc(day.holiday)}</small>` : ""}
-            ${bookings(day.date)}
-          </span>
-          <span class="mobile-entry-hours">${day.netMinutes ? formatMinutes(day.netMinutes) : "–"}</span>
-        </button></li>`).join("")}</ul>`
+      ? `<ul class="mobile-card mobile-week">${period.days.map((day) => {
+          const bookingList = bookings(day.date);
+          // Standardstatus „Offen“ wird nicht wiederholt; abweichende Status, Hinweise, Abwesenheiten und Feiertage bleiben sichtbar.
+          const flags = [
+            day.status !== "open" ? `<span class="mobile-week-status">${DAY_SYMBOL[day.status] ? `<span aria-hidden="true">${DAY_SYMBOL[day.status]}</span> ` : ""}${esc(DAY_STATUS[day.status] || day.status)}</span>` : "",
+            dayMarkers(day.date, hints),
+            ...day.absences.map((absence) => `<span class="mobile-week-absence">${esc(absence.label)}</span>`),
+            day.holiday ? `<span class="mobile-week-holiday">${esc(day.holiday)}</span>` : "",
+          ].filter(Boolean).join(" ");
+          return `<li class="mobile-week-day${day.date === today ? " is-today" : ""}${bookingList ? "" : " is-empty"}">
+            <button class="mobile-week-head" type="button" data-open-day="${esc(day.date)}" aria-label="${esc(`${weekday(day.date)} ${germanDate(day.date)}: ${day.netMinutes ? formatMinutes(day.netMinutes) : "keine Arbeitszeit"}${day.date === today ? ", heute" : ""} – Tag öffnen`)}">
+              <span class="mobile-week-date"><strong>${weekday(day.date)}</strong> ${germanDate(day.date).slice(0, 6)}</span>
+              ${flags ? `<span class="mobile-week-flags">${flags}</span>` : ""}
+              <span class="mobile-week-sum">${day.netMinutes ? formatMinutes(day.netMinutes) : "–"}</span>
+            </button>
+            ${bookingList}
+          </li>`;
+        }).join("")}</ul>`
       : `<div class="mobile-card mobile-month" role="grid" aria-label="Monatskalender">
           ${["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((name) => `<span class="mobile-month-head" role="columnheader">${name}</span>`).join("")}
           ${monthCells(state.date).map((date) => {
@@ -439,7 +478,7 @@
                 aria-label="${germanDate(date)}: ${formatMinutes(day.netMinutes)}, ${esc(DAY_STATUS[day.status] || day.status)}">
               <span class="mobile-month-number">${Number(date.slice(8, 10))}${DAY_SYMBOL[day.status] ? `<span aria-hidden="true">${DAY_SYMBOL[day.status]}</span>` : ""}</span>
               <span class="mobile-month-hours">${day.netMinutes ? formatMinutes(day.netMinutes).replace(" h", "") : ""}</span>${absence}${dayMarkers(date, hints) ? `<span class="mobile-month-marker">${dayMarkers(date, hints)}</span>` : ""}
-              ${global.CalightTimeCalendar ? global.CalightTimeCalendar.indicators((state.range?.days || []).find((item) => item.date === date) || {}, 3) : ""}
+              ${global.CalightTimeCalendar ? global.CalightTimeCalendar.indicators(withCarried(date), 3) : ""}
             </button>`;
           }).join("")}
         </div>`;
@@ -784,7 +823,16 @@
     const target = event.target.closest("button, a");
     if (!target) return;
     const find = (list, id) => list.find((item) => item.id === id);
-    if (target.dataset.openDay) {
+    if (target.hasAttribute("data-open-entry") && state.view === "day" && target.dataset.entryDate === state.date && state.day) {
+      const entry = find(state.day.entries, target.dataset.openEntry);
+      if (entry && canEdit() && entry.canEditTimes) entryForm(entry);
+    } else if (target.hasAttribute("data-open-entry")) {
+      // Block einer Buchung (auch Fortsetzung am Folgetag): Tag des Beginns öffnen, dort die ganze Buchung.
+      state.view = "day";
+      state.date = target.dataset.entryDate || state.date;
+      state.openEntry = target.dataset.openEntry || null;
+      load(true);
+    } else if (target.dataset.openDay) {
       state.view = "day";
       state.date = target.dataset.openDay;
       load(true);

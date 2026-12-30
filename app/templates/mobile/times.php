@@ -21,9 +21,9 @@ $pageScripts = ['time-calendar.js', 'mobile-times.js'];
     <nav class="mobile-day-nav" aria-label="Zeitraum wählen">
         <button class="button button-light" type="button" data-step="-1" aria-label="Zurück">‹</button>
         <button class="mobile-day-label" type="button" data-period-label aria-live="polite" title="Datum wählen"></button><input class="time-date-picker" type="date" data-date-picker tabindex="-1" aria-label="Datum wählen">
+        <button class="link-button mobile-today-link" type="button" data-go-today>Heute</button>
         <button class="button button-light" type="button" data-step="1" aria-label="Weiter">›</button>
     </nav>
-    <p class="mobile-center"><button class="link-button mobile-today-link" type="button" data-go-today>Heute</button></p>
 
     <div class="notice" data-message role="status" hidden></div>
     <div data-content><p class="mobile-card empty-state">Zeiten werden geladen …</p></div>

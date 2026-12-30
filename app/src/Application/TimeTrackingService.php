@@ -118,10 +118,11 @@ final readonly class TimeTrackingService
         foreach ($withPrevious as $entry) {
             if ($entry['work_date'] === $previous && (bool) $entry['ends_next_day']) {
                 $share = self::split($entry)[1];
+                // Anzeigeangaben der ganzen Buchung (Kunde, Auftrag, Tätigkeit) plus Anteil dieses Tages; nicht bearbeitbar über den Folgetag.
                 $carried[] = ['id' => $entry['id'], 'date' => $entry['work_date'], 'start' => $entry['start_time'], 'end' => $entry['end_time'], 'netMinutes' => $share['net'], 'travelMinutes' => $share['travel'],
                     'totalNetMinutes' => (int) $entry['net_minutes'], 'breakMinutes' => (int) $entry['break_minutes'],
                     'dayShares' => array_map(static fn (array $segment): array => ['date' => $segment[0], 'netMinutes' => $segment[1]['net'], 'travelMinutes' => $segment[1]['travel']], self::segments($entry)),
-                    'sourceKind' => $entry['source_kind'], 'sourceLabel' => self::SOURCE_KINDS[$entry['source_kind']]];
+                    'sourceKind' => $entry['source_kind'], 'sourceLabel' => self::SOURCE_KINDS[$entry['source_kind']]] + $this->mapEntry($entry, $employee, $costs, $timesOptional, false);
             }
         }
         $details = $this->times->details((string) $employee['id'], $date);

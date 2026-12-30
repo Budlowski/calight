@@ -212,10 +212,6 @@ button.mobile-list-item:active { background: #f5f9fc; }
 .mobile-warning-text { color: #8a5a00; font-weight: 600; }
 .mobile-lock-mixed { background: var(--status-warning-bg); color: var(--status-warning-fg); }
 
-.mobile-week { padding: var(--space-2) var(--space-5); }
-.mobile-week .mobile-list-item { align-items: center; }
-.mobile-week-date { display: grid; width: 48px; flex: 0 0 48px; text-align: center; }
-.mobile-week .is-today .mobile-week-date strong, .mobile-month-cell.is-today .mobile-month-number { color: var(--primary); }
 
 .mobile-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; padding: var(--space-3); }
 .mobile-month-head { padding: 2px 0 6px; color: var(--muted); font-size: 12px; font-weight: 700; text-align: center; }
@@ -372,14 +368,10 @@ button.mobile-list-item:active { background: #f5f9fc; }
 .mobile-list-item.mobile-booking { border-left: 3px solid var(--tc-bar); border-radius: 0 8px 8px 0; background: linear-gradient(to right, var(--tc-bg), #fff 65%); }
 .mobile-booking .mobile-list-kicker { color: var(--tc-fg); }
 .mobile-today + .tc-strip { margin-top: var(--space-2); }
-.mobile-week-bookings { display: grid; gap: 2px; margin-top: 4px; min-width: 0; }
-.mobile-week-bookings .tc-month-item { font-size: 12px; }
 .mobile-month-cell .tc-indicators { display: flex; margin-top: auto; }
 .mobile-month-cell .tc-marker { margin-top: 1px; }
 /* Feinschliff Zeitkalender mobil */
 .mobile-list-item.mobile-booking { padding-left: 12px; }
-.mobile-week-bookings { gap: 4px; margin-top: 6px; }
-.mobile-week-bookings .tc-month-item { padding: 4px 8px 4px 9px; border-radius: 6px; font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
 .mobile-month-cell { position: relative; }
 .mobile-month-marker { position: absolute; top: 3px; right: 3px; line-height: 0; }
 .mobile-month-cell .tc-indicators { padding-top: 3px; border-top: 1px solid #eef1f4; width: 80%; }
@@ -389,3 +381,34 @@ button.mobile-list-item:active { background: #f5f9fc; }
 .mobile-today-link:disabled { opacity: .45; cursor: default; }
 .mobile-times { padding-bottom: var(--space-5); }
 .mobile-day-nav > .mobile-day-label { width: auto; min-height: 0; font-size: inherit; line-height: 1.35; }
+
+/* Mobile Zeiterfassung: Wochenliste mit Tageskopf und einzelnen Buchungsblöcken; „Heute“ in der Zeitraumnavigation. */
+.mobile-times { gap: var(--space-3); }
+.mobile-times .mobile-day-nav { grid-template-columns: var(--mobile-touch) minmax(0, 1fr) auto var(--mobile-touch); gap: var(--space-2); }
+.mobile-times .mobile-day-nav > .mobile-today-link { width: auto; min-height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--primary); font-size: var(--font-small); font-weight: 600; line-height: 1; text-decoration: none; }
+.mobile-times .mobile-day-nav > .mobile-today-link:disabled { border-color: transparent; background: transparent; color: var(--muted); opacity: 1; }
+.mobile-month-cell.is-today .mobile-month-number { color: var(--primary); }
+.mobile-week { display: grid; gap: 0; margin: 0; padding: 0 var(--space-3); list-style: none; }
+.mobile-week-day { display: grid; gap: 6px; padding: 8px 0 10px; border-bottom: 1px solid #edf1f4; }
+.mobile-week-day:last-child { border-bottom: 0; }
+.mobile-week-day.is-empty { gap: 0; padding: 4px 0; }
+.mobile-week-day.is-today { margin: 0 calc(-1 * var(--space-3)); padding-right: var(--space-3); padding-left: var(--space-3); background: #f6f9fc; box-shadow: inset 3px 0 0 var(--primary); }
+.mobile-week-head { display: flex; width: 100%; min-height: 40px; align-items: center; gap: var(--space-2); padding: 0; border: 0; background: transparent; color: var(--text); cursor: pointer; font: inherit; text-align: left; }
+.mobile-week-date { flex: 0 0 auto; white-space: nowrap; }
+.mobile-week-day.is-today .mobile-week-date strong { color: var(--primary); }
+.mobile-week-flags { display: flex; min-width: 0; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; }
+.mobile-week-sum { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
+.mobile-week-day.is-empty .mobile-week-sum { color: var(--muted); font-weight: 400; }
+.mobile-week-status { color: var(--muted); }
+.mobile-week-absence { padding: 1px 8px; border-radius: 999px; background: var(--status-special-bg, #f3ecfa); color: var(--status-special-fg); }
+.mobile-week-holiday { padding: 1px 8px; border: 1px solid #d9e0e6; border-radius: 999px; color: var(--muted); }
+.mobile-week-bookings { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.mobile-week-booking { display: grid; width: 100%; min-height: 44px; gap: 1px; padding: 6px 10px 6px 10px; border: 0; border-left: 3px solid var(--tc-bar); border-radius: 0 8px 8px 0; background: var(--tc-bg); color: var(--tc-fg); cursor: pointer; font: inherit; font-size: 14px; line-height: 1.3; text-align: left; }
+.mobile-week-booking-line { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); font-variant-numeric: tabular-nums; }
+.mobile-week-booking-hours { font-weight: 700; white-space: nowrap; }
+.mobile-week-booking-target { overflow-wrap: anywhere; color: var(--text); }
+.mobile-week-booking-sub { color: var(--muted); overflow-wrap: anywhere; }
+.mobile-week-booking.is-continuing { border-bottom-right-radius: 0; }
+.mobile-week-booking.is-continued { border-top-right-radius: 0; }
+.mobile-week-booking.is-untimed { border-left-style: dashed; }
+.mobile-card > .mobile-week-bookings + .mobile-list { margin-top: 6px; }

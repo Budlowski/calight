@@ -38,5 +38,6 @@ Bekannte Einschränkungen und nach 1.0.0 verschobene Punkte: `docs/RELEASE_AUDIT
 - Gleichzeitige erste Zugriffe auf eine neue Datenbank („database is locked“).
 - `secrets:status` bei noch nicht eingerichteter Datenbank.
 - Kalenderblöcke von Buchungen über Mitternacht zeigen den Nettoanteil ihres Kalendertags statt zweimal die Gesamtzeit.
+- Mobile Zeiterfassung: Wochenansicht mit Tageskopf und antippbaren Buchungsblöcken (Start–Ende, Tagesanteil, Kunde/Auftrag, Tätigkeit); Buchungen über Mitternacht an beiden Tagen, auch über Wochen-, Monats- und Jahreswechsel; Standardstatus „Offen“ ausgeblendet; „Heute“ in der Datumsnavigation.
 - Belegdaten (Leistungsnachweis, Belegliste, Prüfung des Rechnungsdatums, Abschlussgrenze) in Ortszeit statt aus dem
   UTC-Zeitstempel; Nummernkreis-Vorschau zum Jahres-/Monatswechsel in der Installationszeitzone (OPS-014).

@@ -131,6 +131,7 @@ final class TimeTrackingTest extends TestCase
             $carried = $service->day(null, '2026-12-31', $tech)['carriedOver'][0];
             $this->assertSame([$entry['id'], '2026-12-30', 360, 480], [$carried['id'], $carried['date'], $carried['netMinutes'], $carried['totalNetMinutes']], 'Folgetag: Anteil und Gesamtzeit, Verweis auf die ganze Buchung.');
             $this->assertSame($entry['dayShares'], $carried['dayShares']);
+            $this->assertSame([$entry['activityLabel'], false, false], [$carried['activityLabel'], $carried['canEditTimes'], $carried['canDelete']], 'Anzeigeangaben der ganzen Buchung; Bearbeiten nur über den Beginntag.');
             $range = $service->range(null, '2026-12-28', '2027-01-03', $tech);
             $this->assertSame($entry['dayShares'], $range['days'][2]['entries'][0]['dayShares'], 'Wochenansicht mit denselben Anteilen.');
             // Gleiche Aufteilung wie die Summen; Pause anteilig.
