@@ -144,20 +144,22 @@ final readonly class WorkReportPdfService
                 $cells[] = $numbers->quantity((string) $row['hours']) . ' h';
                 $rows[] = ['cells' => $cells];
             }
+            // RC-056: Namen einzeilig in passender Breite (die Textspalten geben Platz ab); eine durchgehend leere
+            // Tätigkeitsart entfällt, ihre Breite erhält die Tätigkeit.
             $columns = $withActivity ? [
-                ['label' => 'Mitarbeiter', 'width' => 150, 'wrap' => 32],
-                ['label' => 'Tätigkeitsart', 'width' => 110, 'wrap' => 24],
-                ['label' => 'Tätigkeit', 'width' => 175, 'wrap' => 38],
+                ['label' => 'Mitarbeiter', 'width' => 120],
+                ['label' => 'Tätigkeitsart', 'width' => 110, 'wrap' => 24, 'optional' => true],
+                ['label' => 'Tätigkeit', 'width' => 205, 'wrap' => 44],
                 ['label' => 'Stunden', 'width' => 70, 'align' => 'right'],
             ] : [
-                ['label' => 'Mitarbeiter', 'width' => 220, 'wrap' => 48],
-                ['label' => 'Tätigkeitsart', 'width' => 215, 'wrap' => 47],
+                ['label' => 'Mitarbeiter', 'width' => 180],
+                ['label' => 'Tätigkeitsart', 'width' => 255, 'wrap' => 55],
                 ['label' => 'Stunden', 'width' => 70, 'align' => 'right'],
             ];
             if ($dated) {
-                // Datumsspalte vorn; die Breite wird der Mitarbeiterspalte entnommen (Gesamtbreite unverändert).
-                $columns[0]['width'] -= 65;
-                $columns[0]['wrap'] = (int) round($columns[0]['wrap'] * $columns[0]['width'] / ($columns[0]['width'] + 65));
+                // Datumsspalte vorn; die Breite wird der ersten Textspalte entnommen (Gesamtbreite unverändert).
+                $textIndex = $withActivity ? 2 : 1;
+                $columns[$textIndex]['width'] -= 65;
                 array_unshift($columns, ['label' => 'Datum', 'width' => 65]);
             }
             $sum = array_fill(0, count($columns), '');

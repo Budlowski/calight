@@ -607,6 +607,74 @@ final class PdfLayoutTest extends TestCase
         }
     }
 
+    /**
+     * RC-044/045/051/065: Auch sehr umfangreiche Unternehmensdaten erscheinen vollständig – in Fußzeile, Rücksendezeile
+     * und Folgeseitenkopf, in beiden Vorlagen und in beiden Fußzeilenarten. Kein Auslassungszeichen, IBAN in Vierergruppen.
+     */
+    public function testExtremeCompanyDataIsNeverTruncated(): void
+    {
+        $settings = [
+            'companyName' => 'Elektro- und Gebäudetechnik Mustermann-Beispielhausen Energie- und Kommunikationssysteme', 'legalForm' => 'GmbH & Co. KG',
+            'street' => 'Hauptstraße der Ortsgemeinde Musterhausen-Nordwest', 'houseNumber' => '123a', 'postalCode' => '12345', 'city' => 'Musterstadt an der Beispielach',
+            'phone' => '+49 1234 567890-100', 'email' => 'auftragsannahme@elektro-gebaeudetechnik-mustermann.example', 'website' => 'https://www.elektro-gebaeudetechnik-mustermann.example',
+            'owner' => 'Maximiliane Musterfrau-Beispielmann', 'commercialRegister' => 'Amtsgericht Musterstadt an der Beispielach HRA 123456',
+            'taxNumber' => '86/368/49672', 'vatId' => 'DE465072552', 'bankName' => 'Volks- und Raiffeisenbank Musterstadt an der Beispielach eG',
+            'iban' => 'DE53110101015865637748', 'bic' => 'GENODEF1XYZ', 'footerText' => 'Muster-Fußzeilentext',
+        ] + self::COMPANY;
+        foreach (['offer' => true, 'time_statement' => false] as $type => $full) {
+            foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+                $pdf = new LetterheadPdf($settings, null, $type, $template);
+                $pdf->begin('Angebot', 'Sehr lange Projektbezeichnung', ['Kunde'], [['Angebots-Nr.', 'AG202612345']]);
+                $pdf->table([['label' => 'Pos.', 'width' => 40], ['label' => 'Leistung', 'width' => 400, 'wrap' => 1], ['label' => 'Gesamt', 'width' => 100, 'align' => 'right']],
+                    array_map(static fn (int $index): array => ['cells' => [(string) $index, 'Leistung ' . $index, '10,00 €']], range(1, 90)));
+                $output = $pdf->output();
+                $texts = $this->texts($output);
+                $label = $type . ' ' . $template;
+                $this->assertTrue($pdf->pdf()->pageCount() > 1, $label . ': mehrseitig (Folgeseitenkopf geprüft).');
+                $this->assertTrue(!str_contains($texts, SimplePdf::encode('…')), $label . ': kein Auslassungszeichen.');
+                foreach (['auftragsannahme@elektro-gebaeudetechnik-mustermann.example', 'https://www.elektro-gebaeudetechnik-mustermann.example', 'Muster-Fußzeilentext', 'AG202612345'] as $part) {
+                    $this->assertTrue(str_contains($texts, SimplePdf::encode($part)), $label . ': vollständig ' . $part);
+                }
+                if ($full) {
+                    foreach (['IBAN DE53 1101 0101 5865 6377 48', 'BIC GENODEF1XYZ', 'USt-IdNr. DE465072552', 'St.-Nr. 86/368/49672'] as $part) {
+                        $this->assertTrue(str_contains($texts, SimplePdf::encode($part)), $label . ': vollständig in einer Zeile ' . $part);
+                    }
+                }
+                // Firmierung vollständig (ggf. an Wortgrenzen umbrochen): jedes Wort kommt vor.
+                foreach (preg_split('/ +/', $settings['companyName'] . ' ' . $settings['legalForm']) ?: [] as $word) {
+                    $this->assertTrue(str_contains($texts, SimplePdf::encode($word)), $label . ': Firmierung enthält ' . $word);
+                }
+            }
+        }
+    }
+
+    /** RC-047: Einfache Feldbezeichnungen werden nie mitten im Wort getrennt (auch im schmalen Infoblock der klassischen Vorlage). */
+    public function testMetaLabelsAreNeverSplitWithinAWord(): void
+    {
+        $pdf = new LetterheadPdf(self::COMPANY, null, 'purchase_order', PdfTemplates::CLASSIC);
+        $pdf->begin('Bestellung', 'Test', ['Lieferant'], [['Lieferantennummerangabe', '70002'], ['Gewünschte Lieferung', '03.12.2026']]);
+        $texts = $this->texts($pdf->output());
+        $this->assertTrue(str_contains($texts, 'Lieferantennummerangabe'), 'Langes Einzelwort bleibt ganz.');
+        $this->assertTrue(str_contains($texts, SimplePdf::encode('Gewünschte')) && str_contains($texts, 'Lieferung'), 'Mehrere Wörter brechen nur an Wortgrenzen um.');
+    }
+
+    /** RC-056/057: Optionale Spalten entfallen nur, wenn keine Zeile einen Wert enthält. */
+    public function testEmptyOptionalColumnIsDroppedOnlyWithoutValues(): void
+    {
+        $columns = [['label' => 'Mitarbeiter', 'width' => 120], ['label' => 'Tätigkeitsart', 'width' => 110, 'wrap' => 1, 'optional' => true],
+            ['label' => 'Tätigkeit', 'width' => 205, 'wrap' => 1], ['label' => 'Stunden', 'width' => 70, 'align' => 'right']];
+        $render = function (string $kind) use ($columns): string {
+            $pdf = new LetterheadPdf(self::COMPANY, null, 'work_report');
+            $pdf->begin('Rapport', 'Test', ['Kunde'], []);
+            $pdf->table($columns, [['cells' => ['Jonas Helmbrecht', $kind, 'Verwaltung', '1 h']], ['cells' => ['Tobias Wendel', '–', 'Wartung', '2 h']]]);
+            return $this->texts($pdf->output());
+        };
+        $this->assertTrue(!str_contains($render('–'), SimplePdf::encode('Tätigkeitsart')), 'Durchgehend leer: Spalte entfällt.');
+        $with = $render('Montage');
+        $this->assertTrue(str_contains($with, SimplePdf::encode('Tätigkeitsart')) && str_contains($with, 'Montage'), 'Ein Wert vorhanden: Spalte bleibt.');
+        $this->assertTrue(str_contains($with, 'Jonas Helmbrecht'), 'Mitarbeitername einzeilig.');
+    }
+
     /** Nur die gesetzten Texte (Tj), nicht eingebettete Schrift- oder Bilddaten. */
     private function texts(string $pdf): string
     {

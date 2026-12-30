@@ -164,7 +164,7 @@ final class OrderProgressPracticeTest extends TestCase
             $priced = $pdf->pdf($am2['id'], $office)['pdf'];
             $this->assertTrue(!str_contains($proof, '16,82') && !str_contains($proof, '1.964,94'), 'Aufmaßnachweis ohne Preise.');
             $this->assertTrue(str_contains($priced, '16,82') && str_contains($priced, '706,44') && str_contains($priced, '1.964,94'), 'Bewertetes Aufmaß mit EP, Betrag und Nettosumme.');
-            $this->assertTrue(str_contains($priced, 'Summe 1 ') || str_contains($priced, '(Summe 1'), 'Titelsummen im bewerteten Aufmaß.');
+            $this->assertTrue(str_contains($priced, 'Summe Titel 1: ') || str_contains($priced, '(Summe Titel 1'), 'Titelsummen im bewerteten Aufmaß.');
             $this->assertTrue(str_contains($priced, '(50) Tj') && !str_contains($priced, '50,000'), 'Mengen ohne überflüssige Nachkommastellen.');
 
             $summaryProof = $pdf->orderSummary($order['id'], $office, false)['pdf'];

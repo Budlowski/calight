@@ -157,7 +157,8 @@ final readonly class ServiceStatementPdfService
         }
 
         if ($model['evidence'] !== []) {
-            $pdf->section('Nachweise', 40);
+            // RC-046/060: Überschrift nur mit der ersten Nachweiszeile zusammenhalten (keine pauschale Reserve).
+            $pdf->section('Nachweise', $pdf->fontSize() * 1.36 + 2);
             $pdf->facts(array_map(static fn (array $pair): array => [(string) $pair[0], (string) $pair[1]], $model['evidence']));
         }
         return $pdf->output();

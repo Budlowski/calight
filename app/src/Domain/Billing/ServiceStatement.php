@@ -314,7 +314,7 @@ final class ServiceStatement
     {
         while (count($open) > $keep) {
             $title = array_pop($open);
-            $rows[] = ['type' => 'subtotal', 'depth' => $title['depth'], 'text' => trim('Summe ' . $title['number'] . ' ' . $title['text']), 'total' => self::amount($title['total'])];
+            $rows[] = ['type' => 'subtotal', 'depth' => $title['depth'], 'text' => trim($title['number'] !== '' ? 'Summe Titel ' . $title['number'] . ': ' . $title['text'] : 'Summe ' . $title['text']), 'total' => self::amount($title['total'])];
         }
     }
 

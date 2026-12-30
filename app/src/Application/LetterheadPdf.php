@@ -76,6 +76,8 @@ final class LetterheadPdf
     private float $contentStart = -1;
     /** @var array<string,mixed>|null vorab gesetzte Fußzeile (RC-045) */
     private ?array $footer = null;
+    /** @var array{keep:float,start:float}|null letzte Empfehlung von tableKeep() (Rückfall in section()) */
+    private ?array $tableKeepHint = null;
     /** @var (callable():void)|null Wiederholter Tabellenkopf nach Seitenumbruch */
     private $repeatHeader = null;
 
@@ -162,6 +164,14 @@ final class LetterheadPdf
         $size = $this->font + 2.5;
         $before = self::SPACE_SECTION_BEFORE + $this->sectionTopSpacing;
         // Der Abstand gehört in die Platzberechnung: keine Überschrift allein am Seitenende.
+        $hint = $this->tableKeepHint;
+        $this->tableKeepHint = null;
+        if ($hint !== null && $keepWithNext >= $hint['keep'] && !$this->fits($before + $size + self::SPACE_SECTION_AFTER + $keepWithNext)
+            && $this->remaining() > $this->contentHeight() * self::KEEP_WASTE) {
+            // RC-046/060: Passt die ganze kurze Tabelle knapp nicht mehr, beginnt sie hier (Kopf, führende Titel und
+            // erste Position) statt eine große Fläche frei zu lassen.
+            $keepWithNext = $hint['start'] + ($keepWithNext - $hint['keep']);
+        }
         $this->ensure($before + $size + self::SPACE_SECTION_AFTER + $keepWithNext);
         if (!$this->atPageTop()) {
             $this->y -= $before;
@@ -184,7 +194,12 @@ final class LetterheadPdf
         $size ??= $this->font + 1;
         $color = $color === '0 0 0' ? self::TEXT : $color;
         $pitch = $size * 1.34;
-        foreach ($this->lines($text, $this->width(), $size, $bold) as $line) {
+        $lines = $this->lines($text, $this->width(), $size, $bold);
+        // RC-046: Kurze Absätze (bis vier Zeilen) nicht trennen – keine einzelne Zeile allein auf der Folgeseite.
+        if (count($lines) <= 4) {
+            $this->ensure(count($lines) * $pitch);
+        }
+        foreach ($lines as $line) {
             $this->ensure($pitch);
             if ($line !== '') {
                 $this->pdf->text($this->left, $this->y, $size, $line, $bold, $color);
@@ -192,6 +207,33 @@ final class LetterheadPdf
             $this->y -= $pitch;
         }
         $this->y -= self::SPACE_BLOCK - 2;
+    }
+
+    /**
+     * Aufzählung mit einheitlichem Zeichen und hängendem Einzug mehrzeiliger Einträge (RC-058); kurze Einträge
+     * werden nicht über Seiten getrennt.
+     *
+     * @param list<string> $items
+     */
+    public function bulletList(array $items, ?float $size = null): void
+    {
+        $size ??= $this->font + 1;
+        $pitch = $size * 1.34;
+        $indent = 4 * self::MM;
+        foreach ($items as $item) {
+            $lines = $this->lines($item, $this->width() - $indent, $size);
+            $this->ensure(min(count($lines), 4) * $pitch);
+            foreach ($lines as $index => $line) {
+                $this->ensure($pitch);
+                if ($index === 0) {
+                    $this->pdf->text($this->left, $this->y, $size, '•', false, self::MUTED);
+                }
+                $this->pdf->text($this->left + $indent, $this->y, $size, $line, false, self::TEXT);
+                $this->y -= $pitch;
+            }
+            $this->y -= 2;
+        }
+        $this->y -= self::SPACE_BLOCK - 4;
     }
 
     /**
@@ -265,6 +307,7 @@ final class LetterheadPdf
      */
     public function table(array $columns, array $rows, float $keepLastWith = 0): void
     {
+        [$columns, $rows] = $this->withoutEmptyOptional($columns, $rows);
         $columns = $this->scaleColumns($columns, $rows);
         $size = $this->font;
         $pitch = $size * 1.28;
@@ -471,6 +514,7 @@ final class LetterheadPdf
      */
     public function tableKeep(array $columns, array $rows, float $minimum = 40): float
     {
+        [$columns, $rows] = $this->withoutEmptyOptional($columns, $rows);
         $columns = $this->scaleColumns($columns, $rows);
         $pitch = $this->font * 1.28;
         $height = $this->headerSize() + 4 + $this->font * .74 + 4.5 - ($this->font * .72 + 3.5)
@@ -488,8 +532,10 @@ final class LetterheadPdf
             return $start;
         }
         // Kurze Tabelle zusammenhalten – aber nicht, wenn dafür ein großer Teil der Seite leer bliebe.
-        $available = $this->remaining() - (self::SPACE_SECTION_BEFORE + $this->sectionTopSpacing + $this->font * 1.3 + 7 + self::SPACE_SECTION_AFTER);
-        return $height <= $available || $available <= $this->contentHeight() * self::KEEP_WASTE ? max($height, $minimum) : $start;
+        $available = $this->remaining() - (self::SPACE_SECTION_BEFORE + $this->sectionTopSpacing + $this->font + 2.5 + self::SPACE_SECTION_AFTER);
+        $keep = $height <= $available || $available <= $this->contentHeight() * self::KEEP_WASTE ? max($height, $minimum) : $start;
+        $this->tableKeepHint = ['keep' => $keep, 'start' => $start];
+        return $keep;
     }
 
     /** Verbleibende Höhe bis zum Fußbereich der aktuellen Seite. */
@@ -554,7 +600,7 @@ final class LetterheadPdf
             $height += count($this->lines($note, $width, $noteSize)) * $noteSize * 1.34 + self::SPACE_BLOCK - 2;
         }
         $checksum = (string) ($confirmation['checksum'] ?? '');
-        $checksumSize = 6.5;
+        $checksumSize = 7.5; // RC-056: besser lesbar; Beschriftung und Hashwert bei Bedarf in getrennten Zeilen
         $checksumLines = $checksum !== '' ? $this->checksumLines((string) ($confirmation['checksumLabel'] ?? 'Prüfsumme (SHA-256)'), $checksum, $checksumSize) : [];
         $height += $checksumLines !== [] ? 4 + count($checksumLines) * $checksumSize * 1.35 : 0;
         $this->section('Bestätigung durch den Kunden', $height);
@@ -1246,6 +1292,60 @@ final class LetterheadPdf
     }
 
     // --- Tabellenhilfen -----------------------------------------------------------------------------
+
+    /**
+     * Spalten mit `optional` entfallen, wenn keine Zeile einen Wert enthält (leer oder nur „–“); ihre Breite erhält
+     * die letzte umbrechende Spalte (RC-056/057). Sobald ein Wert vorhanden ist, bleibt die Spalte erhalten.
+     *
+     * @param list<array<string,mixed>> $columns
+     * @param list<array<string,mixed>> $rows
+     * @return array{0:list<array<string,mixed>>,1:list<array<string,mixed>>}
+     */
+    private function withoutEmptyOptional(array $columns, array $rows): array
+    {
+        $drop = [];
+        foreach ($columns as $index => $column) {
+            if (!($column['optional'] ?? false)) {
+                continue;
+            }
+            $values = array_filter($rows, static fn (array $row): bool => !in_array(trim((string) ($row['cells'][$index] ?? '')), ['', '–', '-'], true));
+            if ($values === []) {
+                $drop[] = $index;
+            }
+        }
+        if ($drop === []) {
+            return [$columns, $rows];
+        }
+        $freed = 0.0;
+        foreach ($drop as $index) {
+            $freed += (float) $columns[$index]['width'];
+            unset($columns[$index]);
+        }
+        $columns = array_values($columns);
+        // Letzte umbrechende Spalte, sonst die erste linksbündige (nie eine Betrags- oder Stundenspalte).
+        $target = null;
+        foreach ($columns as $index => $column) {
+            if (isset($column['wrap'])) {
+                $target = $index;
+            }
+        }
+        foreach ($target === null ? $columns : [] as $index => $column) {
+            if (($column['align'] ?? 'left') !== 'right') {
+                $target = $index;
+                break;
+            }
+        }
+        $target ??= 0;
+        $columns[$target]['width'] = (float) $columns[$target]['width'] + $freed;
+        $rows = array_map(static function (array $row) use ($drop): array {
+            foreach ($drop as $index) {
+                unset($row['cells'][$index]);
+            }
+            $row['cells'] = array_values($row['cells'] ?? []);
+            return $row;
+        }, $rows);
+        return [$columns, $rows];
+    }
 
     /**
      * @param list<array<string,mixed>> $columns

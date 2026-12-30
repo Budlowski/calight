@@ -303,24 +303,14 @@ final class PdfSampleDocument
     private static function measurement(array $settings, string $template, array $recipient, bool $priced): string
     {
         $pdf = new LetterheadPdf($settings, 'MUSTER', $priced ? 'measurement_priced' : 'measurement_proof', $template);
-        $pdf->begin($priced ? 'Aufmaß (bewertet)' : 'Aufmaßnachweis', '2. Teilaufmaß Erdgeschoss', $recipient, [
+        $pdf->begin($priced ? 'Bewertetes Aufmaß' : 'Aufmaßnachweis', '2. Teilaufmaß Erdgeschoss', $recipient, [
             ['Aufmaß-Nr.', 'AM-2026-0107'], ['Aufmaßdatum', date('d.m.Y')], ['Leistungszeitraum', '02.11.2026 – 27.11.2026'],
             ['Kunden-Nr.', 'K-10042'], ['Auftrag', 'AU-2026-0031'], ['Objekt', self::OBJECT_NUMBER], ['Angebot', 'AG-2026-0815'],
         ]);
         $pdf->facts([['Auftrag', self::ORDER_TITLE], ['Objekt', self::OBJECT], ['Einsatzort', self::SITE]]);
-        $pdf->paragraph('Nur Positionen mit Menge in diesem Aufmaß. „Bisher“: frühere abgeschlossene Aufmaße, „Gesamt“: einschließlich dieses Aufmaßes.', $pdf->fontSize() - .5, false, self::MUTED_TEXT);
-        $columns = $priced
-            ? [
-                ['label' => 'Pos.', 'width' => 38], ['label' => 'Leistung', 'width' => 142, 'wrap' => 1], ['label' => 'Einh.', 'width' => 30],
-                ['label' => 'Vereinbart', 'width' => 50, 'align' => 'right'], ['label' => 'Bisher', 'width' => 45, 'align' => 'right'],
-                ['label' => 'Dieses Aufmaß', 'width' => 52, 'align' => 'right', 'strong' => true], ['label' => 'Gesamt', 'width' => 46, 'align' => 'right'],
-                ['label' => 'EP netto', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag netto', 'width' => 52, 'align' => 'right'],
-            ]
-            : [
-                ['label' => 'Pos.', 'width' => 45], ['label' => 'Leistung', 'width' => 185, 'wrap' => 1], ['label' => 'Einh.', 'width' => 40],
-                ['label' => 'Vereinbart', 'width' => 60, 'align' => 'right'], ['label' => 'Bisher', 'width' => 55, 'align' => 'right'],
-                ['label' => 'Dieses Aufmaß', 'width' => 60, 'align' => 'right', 'strong' => true], ['label' => 'Gesamt', 'width' => 60, 'align' => 'right'],
-            ];
+        $pdf->paragraph(MeasurementPdfService::TABLE_NOTE, $pdf->fontSize(), false, self::MUTED_TEXT);
+        // RC-062: dieselben Spalten wie das tatsächliche Aufmaß.
+        $columns = MeasurementPdfService::columns($priced);
         $rows = [];
         $net = 0.0;
         foreach (array_slice(self::TITLES, 0, 3) as $titleIndex => [$name, $positions]) {
@@ -345,7 +335,7 @@ final class PdfSampleDocument
             $rows[] = ['cells' => [$number, $name], 'bold' => true];
             array_push($rows, ...$titleRows);
             if ($priced) {
-                $rows[] = ['cells' => ['', 'Summe ' . $number . ' ' . $name, '', '', '', '', '', '', self::money($sum)], 'bold' => true, 'indent' => 1];
+                $rows[] = ['cells' => ['', 'Summe Titel ' . $number . ': ' . $name, '', '', '', '', '', '', self::money($sum)], 'bold' => true, 'indent' => 1];
             }
             $net += $sum;
         }
@@ -366,7 +356,7 @@ final class PdfSampleDocument
     private static function summary(array $settings, string $template, array $recipient): string
     {
         $pdf = new LetterheadPdf($settings, 'MUSTER', 'measurement_summary', $template);
-        $pdf->begin('Gesamtaufmaß (bewertet)', self::ORDER_TITLE, $recipient, [
+        $pdf->begin('Bewertetes Gesamtaufmaß', self::ORDER_TITLE, $recipient, [
             ['Auftrag', 'AU-2026-0031'], ['Objekt', self::OBJECT_NUMBER], ['Angebot', 'AG-2026-0815'], ['Kunden-Nr.', 'K-10042'], ['Stand', date('d.m.Y')], ['Leistungszeitraum', '05.10.2026 – 27.11.2026'],
         ]);
         $pdf->facts([['Objekt', self::OBJECT], ['Einsatzort', self::SITE]]);
@@ -397,7 +387,7 @@ final class PdfSampleDocument
                 $contract += $agreed * $price;
                 $overrun += $more * $price;
             }
-            $rows[] = ['cells' => ['', 'Summe ' . $number . ' ' . $name, '', '', '', '', '', '', self::money($sum)], 'bold' => true, 'indent' => 1];
+            $rows[] = ['cells' => ['', 'Summe Titel ' . $number . ': ' . $name, '', '', '', '', '', '', self::money($sum)], 'bold' => true, 'indent' => 1];
             $measured += $sum;
         }
         $pdf->section('Auftrag AU-2026-0031');

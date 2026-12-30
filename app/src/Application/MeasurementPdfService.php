@@ -145,13 +145,39 @@ final readonly class MeasurementPdfService
         return ['pdf' => $this->renderSummary($progress, $priced, (bool) ($options['signatures'] ?? false), $layout), 'fileName' => $fileName];
     }
 
+    /** Erläuterung der Mengenspalten (gemeinsam mit der Mustervorlage, RC-062). */
+    public const TABLE_NOTE = 'Nur Positionen mit Menge in diesem Aufmaß. „Bisher“: frühere abgeschlossene Aufmaße, „Dieses Aufmaß“: in diesem Aufmaß festgestellt, „Gesamt“: einschließlich dieses Aufmaßes.';
+
+    /**
+     * Spalten des Aufmaßes bzw. Aufmaßnachweises (gemeinsam mit der Mustervorlage, RC-062).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public static function columns(bool $priced): array
+    {
+        return $priced
+            ? [
+                // RC-055: feste Spalten so schmal wie ihr Inhalt (scaleColumns verbreitert bei Bedarf), Rest für die Leistung.
+                ['label' => 'Pos.', 'width' => 30], ['label' => 'Leistung', 'width' => 183, 'wrap' => 30], ['label' => 'Einh.', 'width' => 26],
+                ['label' => 'Vereinbart', 'width' => 44, 'align' => 'right'], ['label' => 'Bisher', 'width' => 36, 'align' => 'right'],
+                ['label' => 'Dieses Aufmaß', 'width' => 42, 'align' => 'right', 'strong' => true], ['label' => 'Gesamt', 'width' => 38, 'align' => 'right'],
+                ['label' => 'EP netto', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag netto', 'width' => 52, 'align' => 'right'],
+            ]
+            : [
+                ['label' => 'Pos.', 'width' => 32], ['label' => 'Leistung', 'width' => 263, 'wrap' => 40], ['label' => 'Einh.', 'width' => 30],
+                ['label' => 'Vereinbart', 'width' => 46, 'align' => 'right'], ['label' => 'Bisher', 'width' => 42, 'align' => 'right'],
+                ['label' => 'Dieses Aufmaß', 'width' => 46, 'align' => 'right', 'strong' => true], ['label' => 'Gesamt', 'width' => 46, 'align' => 'right'],
+            ];
+    }
+
     /** @param array<string,mixed> $measurement @param bool $priced false: Aufmaßnachweis ohne Beträge */
     public function render(array $measurement, ?string $watermark, bool $priced = true, ?string $layout = null): string
     {
         $numbers = new PdfNumberFormatter();
         $context = $this->repository->documentContext((string) $measurement['id']);
         $pdf = new LetterheadPdf($this->settings->get(), $watermark, $priced ? 'measurement_priced' : 'measurement_proof', $layout);
-        $label = ($measurement['correctionOfId'] ? 'Korrekturaufmaß' : 'Aufmaß') . ($priced ? ' (bewertet)' : 'nachweis');
+        // RC-055: „Bewertetes Aufmaß“ bzw. „Aufmaßnachweis“ (ohne Preise) bleiben eindeutig unterscheidbar.
+        $label = $priced ? ($measurement['correctionOfId'] ? 'Bewertetes Korrekturaufmaß' : 'Bewertetes Aufmaß') : ($measurement['correctionOfId'] ? 'Korrekturaufmaßnachweis' : 'Aufmaßnachweis');
         $pdf->begin($label, (string) $measurement['title'], $this->recipient((string) $measurement['customerName'], $context), [
             ['Aufmaß-Nr.', (string) ($measurement['measurementNumber'] ?? 'Entwurf')],
             ['Aufmaßdatum', $this->date((string) $measurement['measurementDate'])],
@@ -167,25 +193,15 @@ final readonly class MeasurementPdfService
             ['Objekt', $this->objectText($context)],
             ['Einsatzort', $this->siteText($context)],
         ], true);
-        $pdf->paragraph('Nur Positionen mit Menge in diesem Aufmaß. „Bisher“: frühere abgeschlossene Aufmaße, „Gesamt“: einschließlich dieses Aufmaßes.', $pdf->fontSize() - .5, false, $pdf->mutedColor());
+        // Individuelle Bemerkung zuerst (normaler Text), danach der einheitliche Hinweis zur Tabelle (gedämpft, lesbar).
         if (trim((string) ($measurement['notes'] ?? '')) !== '') {
             $pdf->paragraph((string) $measurement['notes']);
         }
+        $pdf->paragraph(self::TABLE_NOTE, $pdf->fontSize(), false, $pdf->mutedColor());
 
         // Phase 5.7.4: gleiche Bezeichnungen und Reihenfolge in beiden Fassungen; „Dieses Aufmaß“ ist die wesentliche
         // Angabe (fett, Überschrift bei Bedarf zweizeilig statt gekürzt); Preis- und Betragsspalten wie in der Leistungsaufstellung.
-        $columns = $priced
-            ? [
-                ['label' => 'Pos.', 'width' => 38], ['label' => 'Leistung', 'width' => 142, 'wrap' => 30], ['label' => 'Einh.', 'width' => 30],
-                ['label' => 'Vereinbart', 'width' => 50, 'align' => 'right'], ['label' => 'Bisher', 'width' => 45, 'align' => 'right'],
-                ['label' => 'Dieses Aufmaß', 'width' => 52, 'align' => 'right', 'strong' => true], ['label' => 'Gesamt', 'width' => 46, 'align' => 'right'],
-                ['label' => 'EP netto', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag netto', 'width' => 52, 'align' => 'right'],
-            ]
-            : [
-                ['label' => 'Pos.', 'width' => 45], ['label' => 'Leistung', 'width' => 185, 'wrap' => 40], ['label' => 'Einh.', 'width' => 40],
-                ['label' => 'Vereinbart', 'width' => 60, 'align' => 'right'], ['label' => 'Bisher', 'width' => 55, 'align' => 'right'],
-                ['label' => 'Dieses Aufmaß', 'width' => 60, 'align' => 'right', 'strong' => true], ['label' => 'Gesamt', 'width' => 60, 'align' => 'right'],
-            ];
+        $columns = self::columns($priced);
         $tables = [];
         foreach ($measurement['sources'] as $source) {
             [$rows] = $this->rows($source['nodes'], 0, $numbers, $priced);
@@ -235,7 +251,7 @@ final readonly class MeasurementPdfService
         $standLabel = $progress['date'] !== null ? 'Stichtag' : 'Stand';
         $stand = $progress['date'] !== null ? $this->date((string) $progress['date']) : (new DateTimeImmutable())->format('d.m.Y');
         $last = $progress['measurements'] !== [] ? end($progress['measurements']) : null;
-        $pdf->begin($priced ? 'Gesamtaufmaß (bewertet)' : 'Gesamtaufmaß', (string) $progress['orderTitle'], $this->recipient((string) $progress['customerName'], $context), [
+        $pdf->begin($priced ? 'Bewertetes Gesamtaufmaß' : 'Gesamtaufmaß', (string) $progress['orderTitle'], $this->recipient((string) $progress['customerName'], $context), [
             ['Auftrag', (string) $progress['orderNumber']],
             ['Objekt', (string) ($context['object_number'] ?? '')],
             ['Angebot', (string) ($progress['sourceOfferNumber'] ?? '')],
@@ -319,7 +335,7 @@ final readonly class MeasurementPdfService
                     $rows[] = ['cells' => [(string) $node['number'], (string) $node['name']], 'bold' => true, 'indent' => $depth];
                     array_push($rows, ...$children);
                     if ($priced) {
-                        $rows[] = ['cells' => ['', 'Summe ' . $node['number'] . ' ' . $node['name'], '', '', '', '', '', '', $numbers->money((string) $titleSum)], 'bold' => true, 'indent' => $depth];
+                        $rows[] = ['cells' => ['', 'Summe Titel ' . $node['number'] . ': ' . $node['name'], '', '', '', '', '', '', $numbers->money((string) $titleSum)], 'bold' => true, 'indent' => $depth];
                     }
                     $sum = $sum->plus($titleSum);
                 }
@@ -363,7 +379,7 @@ final readonly class MeasurementPdfService
                     $rows[] = ['cells' => [(string) $node['number'], (string) $node['name']], 'bold' => true, 'indent' => $depth];
                     array_push($rows, ...$children);
                     if ($priced) {
-                        $rows[] = ['cells' => ['', 'Summe ' . $node['number'] . ' ' . $node['name'], '', '', '', '', '', '', $numbers->money((string) $node['measuredValue'])], 'bold' => true, 'indent' => $depth];
+                        $rows[] = ['cells' => ['', 'Summe Titel ' . $node['number'] . ': ' . $node['name'], '', '', '', '', '', '', $numbers->money((string) $node['measuredValue'])], 'bold' => true, 'indent' => $depth];
                     }
                 }
                 continue;

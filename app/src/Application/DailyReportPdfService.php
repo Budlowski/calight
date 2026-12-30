@@ -102,9 +102,10 @@ final readonly class DailyReportPdfService
             $rows[] = ['cells' => ['Summe', '', '', $numbers->quantity((string) $total) . ' h'], 'bold' => true];
             $pdf->section('Arbeitszeiten');
             $pdf->table([
-                ['label' => 'Mitarbeiter', 'width' => 140, 'wrap' => 30],
+                // RC-057: Mitarbeiter einzeilig; eine durchgehend leere Tätigkeitsspalte entfällt.
+                ['label' => 'Mitarbeiter', 'width' => 150],
                 ['label' => 'Datum', 'width' => 65],
-                ['label' => 'Tätigkeit', 'width' => 230, 'wrap' => 50],
+                ['label' => 'Tätigkeit', 'width' => 220, 'wrap' => 50, 'optional' => true],
                 ['label' => 'Stunden', 'width' => 70, 'align' => 'right'],
             ], $rows);
         }
