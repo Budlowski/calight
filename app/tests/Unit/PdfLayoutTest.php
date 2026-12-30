@@ -686,7 +686,10 @@ final class PdfLayoutTest extends TestCase
             foreach (['Maximilian-Alexander', 'Mustermann-', 'Beispielhausen', 'Siedlungsgenossenschaft', 'Musterhausen-Beispielstadt'] as $word) {
                 $this->assertTrue(str_contains($texts, SimplePdf::encode($word)), $template . ': Name vollständig (ggf. umbrochen) ' . $word);
             }
-            $this->assertSame(36, substr_count($texts, 'ART-1234567890-ABCDEFGH-'), $template . ': Artikelnummer je Position vollständig (ggf. am Bindestrich umbrochen).');
+            // RC-071: Artikelnummer begrenzt breit, vollständig und an Segmentgrenzen getrennt (kein Einzelzeichen-Rest).
+            $this->assertSame(36, substr_count($output, '(ART-1234567890-) Tj'), $template . ': erste Zeile der Artikelnummer bis zur Segmentgrenze.');
+            $this->assertSame(36, substr_count($output, '(ABCDEFGH-XYZ) Tj'), $template . ': zweite Zeile mit dem vollständigen Rest.');
+            $this->assertSame(0, preg_match('/\((?:[^()\\\\]|\\\\.){1,2}\) Tj/', (string) preg_replace('/\((?:\d+(?:\.\d+)*|–|-)\) Tj/', '', $output)), $template . ': kein ein- oder zweistelliger Zeilenrest.');
             preg_match_all('/\/F\d+ ([0-9.]+) Tf/', $output, $sizes);
             $this->assertTrue(min(array_map('floatval', $sizes[1])) >= 7.0, $template . ': keine Schrift unter 7 pt.');
         }

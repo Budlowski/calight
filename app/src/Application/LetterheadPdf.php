@@ -1446,7 +1446,17 @@ final class LetterheadPdf
             foreach ($rows as $row) {
                 $value = (string) ($row['cells'][$index] ?? '');
                 if ($value !== '' && !($index === 0 && $this->isTitleRow($row))) {
-                    $needed = max($needed, $this->pdf->measure($value, $this->font, (bool) ($row['bold'] ?? false) || ($column['strong'] ?? false)));
+                    $strongCell = (bool) ($row['bold'] ?? false) || ($column['strong'] ?? false);
+                    $full = $this->pdf->measure($value, $this->font, $strongCell);
+                    // RC-071: Segmentierte Kennungen (Artikelnummern mit Binde-, Schräg- oder Unterstrich zwischen
+                    // Buchstaben/Ziffern) beanspruchen höchstens 20 % der Breite, mindestens ihr längstes Segment;
+                    // sie brechen an den Trennstellen um. Beträge, Mengen und Daten sind nicht betroffen.
+                    if (preg_match('/[\p{L}\d][-\/_][\p{L}\d]/u', $value) === 1 && preg_match('/\p{L}/u', $value) === 1) {
+                        $segments = preg_split('/(?<=[-\/_])/u', $value) ?: [$value];
+                        $longest = max(array_map(fn (string $segment): float => $this->pdf->measure($segment, $this->font, $strongCell), $segments));
+                        $full = max($longest, min($full, $this->width() * .2));
+                    }
+                    $needed = max($needed, $full);
                 }
             }
             $extra = $needed + $this->padding($index, $count) + .5 - $column['width'];
@@ -1726,10 +1736,17 @@ final class LetterheadPdf
                     }
                     // RC-064: bevorzugt nach dem letzten passenden Binde- oder Schrägstrich trennen
                     // (Doppelnamen, Artikelnummern), statt einzelne Buchstaben abzuschneiden.
+                    // Kein Rest unter drei Zeichen allein in der nächsten Zeile (RC-071), sonst die letzte Trennstelle.
                     $head = mb_substr($word, 0, $cut);
-                    $break = max((int) mb_strrpos($head, '-'), (int) mb_strrpos($head, '/'));
-                    if ($break >= 2 && $break + 1 < mb_strlen($word)) {
-                        $cut = $break + 1;
+                    $breaks = [];
+                    foreach (preg_split('//u', $head, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $position => $char) {
+                        if ($position >= 2 && in_array($char, ['-', '/', '_'], true) && $position + 1 < mb_strlen($word)) {
+                            $breaks[] = $position + 1;
+                        }
+                    }
+                    $good = array_values(array_filter($breaks, static fn (int $at): bool => mb_strlen($word) - $at >= 3));
+                    if ($good !== [] || $breaks !== []) {
+                        $cut = $good !== [] ? end($good) : end($breaks);
                     }
                     $lines[] = mb_substr($word, 0, $cut);
                     $word = mb_substr($word, $cut);
