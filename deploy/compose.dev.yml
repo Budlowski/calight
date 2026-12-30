@@ -1,0 +1,61 @@
+# Calight – Entwicklung (Compose-Projekt „calight-dev“, docs/dev-migration.md).
+#
+# Ablage auf OMV: im OMV-Compose-Plugin als Projekt „calight-dev“ (<DOCKER>/COMPOSE/calight-dev/),
+# Werte aus dev.env.example als .env. Daten bleiben im bisherigen Aufbau des Entwicklungsordners
+# <DOCKER>/APPDATA/calight-dev/ (zugleich Git-Arbeitskopie): app (Quellcode, live eingebunden),
+# database, offers, documents, backups. Der Schlüssel bleibt im bisherigen Verzeichnis (CALIGHT_DEV_SECRETS).
+#
+# Image calight:dev wird mit „sh deploy/build-image.sh --dev <Arbeitskopie>“ lokal gebaut; pull_policy never.
+services:
+  calight-dev:
+    image: calight:dev
+    pull_policy: never
+    container_name: calight-dev
+    restart: unless-stopped
+    ports:
+      - "${CALIGHT_DEV_PORT:-8085}:80"
+    working_dir: /var/www/app
+    environment:
+      TZ: Europe/Berlin
+      APP_DATABASE_PATH: /var/www/data/database/app.sqlite
+      APP_OFFERS_PATH: /var/www/data/offers
+      APP_DOCUMENTS_PATH: /var/www/data/documents
+      APP_BACKUPS_PATH: /var/www/data/backups
+      APP_SESSION_NAME: calight_dev
+      APP_SECURE_COOKIES: "0"
+      APP_TIMEZONE: Europe/Berlin
+      APP_SECRET_KEY_FILE: /run/secrets/calight/calight.key
+      APP_DAV_PORTS: "80,443,5232,8443"
+      CALIGHT_REQUIRED_MOUNTS: /var/www/app /var/www/data/database /var/www/data/offers /var/www/data/documents /var/www/data/backups /run/secrets/calight
+    volumes:
+      - type: bind
+        source: ${CALIGHT_DEV_BASE:?CALIGHT_DEV_BASE fehlt}/app
+        target: /var/www/app
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CALIGHT_DEV_BASE}/database
+        target: /var/www/data/database
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CALIGHT_DEV_BASE}/offers
+        target: /var/www/data/offers
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CALIGHT_DEV_BASE}/documents
+        target: /var/www/data/documents
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CALIGHT_DEV_BASE}/backups
+        target: /var/www/data/backups
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CALIGHT_DEV_SECRETS:?CALIGHT_DEV_SECRETS fehlt}
+        target: /run/secrets/calight
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,17 +1,43 @@
-# Calight – temporäre Instanz für Wiederherstellungsproben (docs/backup.md Abschnitt 9).
-# Nutzt dasselbe Produktions-Image, nur 127.0.0.1, leere eigene Daten. Nach der Probe: down und Ordner löschen.
+# Calight – Wiederherstellungsprobe (Compose-Projekt „calight-restore“, docs/backup.md Abschnitt 9).
+#
+# Dritte, vollständig getrennte Instanz: eigenes leeres Datenverzeichnis, eigener Sitzungsname, nur
+# 127.0.0.1:8095 (Zugriff per SSH-Tunnel). Die zu prüfende Sicherung wird NUR LESEND unter
+# /restore-source eingebunden; es gibt keinen Mount auf Produktionsdaten. Nach der Probe: Projekt
+# stoppen, entfernen und das Probenverzeichnis löschen.
 services:
-  calight-restore-probe:
-    image: ${CALIGHT_IMAGE:?}
+  calight-restore:
+    image: ${CALIGHT_IMAGE:?CALIGHT_IMAGE fehlt, z. B. calight:1.0.0}
     pull_policy: never
-    container_name: calight-restore-probe
+    container_name: calight-restore
+    restart: "no"
     ports:
       - "127.0.0.1:8095:80"
     environment:
-      APP_SESSION_NAME: calight_restore_probe
+      TZ: Europe/Berlin
+      APP_DATABASE_PATH: /var/www/data/database/app.sqlite
+      APP_OFFERS_PATH: /var/www/data/offers
+      APP_DOCUMENTS_PATH: /var/www/data/documents
+      APP_BACKUPS_PATH: /var/www/data/backups
+      APP_SESSION_NAME: calight_restore
+      APP_SECURE_COOKIES: "0"
       APP_TIMEZONE: Europe/Berlin
-      # Nur bei Probe mit Schlüssel: APP_SECRET_KEY_FILE: /run/secrets/calight/calight.key
+      # Kein CardDAV-Abgleich aus der Probe: ohne Schlüssel bleiben gespeicherte Zugangsdaten unlesbar.
+      # Nur für eine Probe MIT Schlüssel die beiden auskommentierten Zeilen unten aktivieren.
+      # APP_SECRET_KEY_FILE: /run/secrets/calight/calight.key
+      CALIGHT_REQUIRED_MOUNTS: /var/www/data /restore-source
     volumes:
-      - ${PROBE_DIR:?}/data:/var/www/data
-      - ${PROBE_DIR}/backups:/var/www/data/backups
-      # - ${CALIGHT_APPDATA}/secrets:/run/secrets/calight:ro
+      - type: bind
+        source: ${CALIGHT_RESTORE_DIR:?CALIGHT_RESTORE_DIR fehlt}/data
+        target: /var/www/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CALIGHT_RESTORE_SOURCE:?CALIGHT_RESTORE_SOURCE fehlt}
+        target: /restore-source
+        read_only: true
+        bind:
+          create_host_path: false
+      # - type: bind
+      #   source: ${CALIGHT_RESTORE_SECRETS}
+      #   target: /run/secrets/calight
+      #   read_only: true
