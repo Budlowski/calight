@@ -9,6 +9,10 @@
 # Kein Bezug aus Docker Hub für Calight-Images; Basisimages werden nur geladen, wenn sie lokal fehlen.
 set -eu
 
+# OMV hat bewusst kein Git: Version und Commit stammen aus RELEASE bzw. „working-tree“; buildx soll keine
+# Git-Informationen suchen (sonst Warnung „git was not found“).
+export BUILDX_GIT_INFO=0
+
 # Exakter Abgleich des Build-Kontexts mit SHA256SUMS (im aktuellen Verzeichnis):
 # - nur reguläre Dateien und Verzeichnisse; symbolische Links, Geräte, FIFOs usw. führen zum Abbruch;
 # - SHA256SUMS hat ausschließlich Zeilen „<64 Hex>  <relativer Pfad>“ ohne absolute Pfade, „..“-Bestandteile,

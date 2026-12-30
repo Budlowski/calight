@@ -37,7 +37,7 @@ COPY app/ ./
 RUN composer dump-autoload --no-dev --classmap-authoritative --no-interaction \
     && composer check-platform-reqs --no-dev \
     && rm -rf /tmp/composer \
-    && php -r 'require "vendor/autoload.php"; exit(class_exists(App\\Application\\Bootstrap::class) && class_exists(Sabre\\VObject\\Reader::class) && class_exists(Brick\\Math\\BigDecimal::class) ? 0 : 1);'
+    && php -r 'require "vendor/autoload.php"; exit(class_exists(App\Application\Bootstrap::class) && class_exists(Sabre\VObject\Reader::class) && class_exists(Brick\Math\BigDecimal::class) ? 0 : 1);'
 RUN mkdir -p /var/www/data/database /var/www/data/offers /var/www/data/documents /var/www/data/backups /var/www/data/sessions \
     && chown -R www-data:www-data /var/www/data /var/www/app/var \
     && chmod 700 /var/www/data/backups /var/www/data/sessions
