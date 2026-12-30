@@ -1,17 +1,22 @@
 # Calight – Wiederherstellungsprobe (Compose-Projekt „calight-restore“, docs/backup.md Abschnitt 9).
 #
-# Dritte, vollständig getrennte Instanz: eigenes leeres Datenverzeichnis, eigener Sitzungsname, nur
-# 127.0.0.1:8095 (Zugriff per SSH-Tunnel). Die zu prüfende Sicherung wird NUR LESEND unter
-# /restore-source eingebunden; es gibt keinen Mount auf Produktionsdaten. Nach der Probe: Projekt
-# stoppen, entfernen und das Probenverzeichnis löschen.
+# Dritte, vollständig getrennte Instanz: eigenes leeres Datenverzeichnis, eigener Sitzungsname. Die zu
+# prüfende Sicherung wird NUR LESEND unter /restore-source eingebunden; es gibt keinen Mount auf
+# Produktionsdaten. Nach der Probe: Projekt stoppen, entfernen und das Probenverzeichnis löschen.
+#
+# Netzwerkisolierung: Die Instanz „calight-restore“ hängt ausschließlich im internen Netz „probe“
+# (internal: true) – ohne Weg nach außen, ohne DNS für fremde Namen. Wiederhergestellte Konfigurationen
+# (CardDAV-Server, sonstige Adressen) können so kein externes System erreichen. Erreichbar ist sie nur
+# über den Dienst „gateway“: dasselbe Image als reiner Apache-Weiterleiter, veröffentlicht ausschließlich
+# auf 127.0.0.1:8095 (Zugriff per SSH-Tunnel). Keine zusätzlichen Images.
 services:
   calight-restore:
     image: ${CALIGHT_IMAGE:?CALIGHT_IMAGE fehlt, z. B. calight:1.0.0}
     pull_policy: never
     container_name: calight-restore
     restart: "no"
-    ports:
-      - "127.0.0.1:8095:80"
+    networks:
+      - probe
     environment:
       TZ: Europe/Berlin
       APP_DATABASE_PATH: /var/www/data/database/app.sqlite
@@ -21,10 +26,12 @@ services:
       APP_SESSION_NAME: calight_restore
       APP_SECURE_COOKIES: "0"
       APP_TIMEZONE: Europe/Berlin
-      # Kein CardDAV-Abgleich aus der Probe: ohne Schlüssel bleiben gespeicherte Zugangsdaten unlesbar.
-      # Nur für eine Probe MIT Schlüssel die beiden auskommentierten Zeilen unten aktivieren.
+      # Standard: Probe OHNE Schlüssel (backup:restore … --allow-missing-key); gespeicherte Zugangsdaten
+      # bleiben unlesbar. Für eine Probe MIT Schlüssel: die nächste Zeile und den Secrets-Mount unten
+      # aktivieren und CALIGHT_REQUIRED_MOUNTS durch die auskommentierte Variante ersetzen.
       # APP_SECRET_KEY_FILE: /run/secrets/calight/calight.key
       CALIGHT_REQUIRED_MOUNTS: /var/www/data /restore-source
+      # CALIGHT_REQUIRED_MOUNTS: /var/www/data /restore-source /run/secrets/calight
     volumes:
       - type: bind
         source: ${CALIGHT_RESTORE_DIR:?CALIGHT_RESTORE_DIR fehlt}/data
@@ -38,6 +45,34 @@ services:
         bind:
           create_host_path: false
       # - type: bind
-      #   source: ${CALIGHT_RESTORE_SECRETS}
+      #   source: ${CALIGHT_RESTORE_SECRETS:?CALIGHT_RESTORE_SECRETS fehlt}
       #   target: /run/secrets/calight
       #   read_only: true
+      #   bind:
+      #     create_host_path: false
+
+  gateway:
+    image: ${CALIGHT_IMAGE}
+    pull_policy: never
+    container_name: calight-restore-gateway
+    restart: "no"
+    depends_on:
+      - calight-restore
+    networks:
+      - probe
+      - access
+    ports:
+      - "127.0.0.1:8095:80"
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -eu
+        a2enmod -q proxy proxy_http >/dev/null
+        printf '%s\n' '<VirtualHost *:80>' '  ProxyPreserveHost On' '  ProxyPass / http://calight-restore/' \
+          '  ProxyPassReverse / http://calight-restore/' '</VirtualHost>' > /etc/apache2/sites-available/000-default.conf
+        exec docker-php-entrypoint apache2-foreground
+
+networks:
+  probe:
+    internal: true
+  access: {}

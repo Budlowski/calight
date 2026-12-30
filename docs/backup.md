@@ -187,6 +187,7 @@ Ziel: Nachweis, dass eine echte Sicherung auf einer getrennten Instanz vollstän
 - Produktions- und Entwicklungsinstanz bleiben unberührt; es gibt keinen Mount auf deren Daten.
 - Die zu prüfende Sicherung wird nur lesend eingebunden (`/restore-source`).
 - Die Probe hat ein eigenes leeres Datenverzeichnis, den Sitzungsnamen `calight_restore` und ist nur über `127.0.0.1:8095` (SSH-Tunnel) erreichbar.
+- **Netzwerkisolierung:** `calight-restore` hängt nur in einem internen Docker-Netz (`internal: true`) ohne Weg nach außen; wiederhergestellte Konfigurationen (z. B. CardDAV-Server) erreichen kein externes System. Den Zugriff vermittelt der Dienst `gateway` (Container `calight-restore-gateway`, dasselbe Image als reiner Apache-Weiterleiter) ausschließlich auf `127.0.0.1:8095`.
 - Das Probenverzeichnis liegt in keinem Ordner, der extern synchronisiert oder gesichert wird; es wird nach der Probe gelöscht.
 - Vorlage: `deploy/compose.restore-probe.yml` mit `deploy/restore-probe.env.example`. Image ist das Produktions-Image der zu prüfenden Version.
 
@@ -211,7 +212,7 @@ chown -R 33:33 $D/APPDATA/calight-restore && chmod -R 0700 $D/APPDATA/calight-re
    CALIGHT_RESTORE_DIR=/srv/dev-disk-by-uuid-<UUID>/DOCKER/APPDATA/calight-restore
    CALIGHT_RESTORE_SOURCE=/srv/dev-disk-by-uuid-<UUID>/DOCKER/APPDATA/calight/backups/full/<NAME>
    ```
-   Speichern, **Up**. Sind CardDAV-Zugangsdaten gesichert und sollen mitgeprüft werden, die Schlüsselzeilen der Vorlage aktivieren; sonst `--allow-missing-key` verwenden.
+   Speichern, **Up**. Standard ist eine Probe ohne Schlüssel (`backup:restore … --allow-missing-key`). Für eine Probe mit Schlüssel in der Vorlage `APP_SECRET_KEY_FILE`, den Secrets-Mount (mit `create_host_path: false`) und die erweiterte Zeile `CALIGHT_REQUIRED_MOUNTS` aktivieren und `CALIGHT_RESTORE_SECRETS` setzen; fehlt das Schlüsselverzeichnis dann, startet die Probe nicht.
 
 ```bash
 # 4. Wiederherstellen und prüfen
@@ -229,7 +230,7 @@ $P php bin/console storage:check
 $P php bin/console backup:restore /restore-source;  echo "Exitcode: $?"
 ```
 
-7. Aufräumen: Projekt **calight-restore** im OMV-Compose-Plugin stoppen und löschen, dann `rm -rf $D/APPDATA/calight-restore`.
+7. Aufräumen: Projekt **calight-restore** (beide Container und beide Netze) im OMV-Compose-Plugin stoppen und löschen, dann `rm -rf $D/APPDATA/calight-restore`.
 
 Erwartung: Exitcode 0 in Schritt 4 (bzw. 1 nur mit erklärtem Hinweis), `db:verify` ohne Fehler, `documents:verify` mit allen Dokumenten bestätigt, Exitcode 5 in Schritt 6.
 
