@@ -18,9 +18,12 @@ Neue Einträge zunächst unter „Unveröffentlicht“ sammeln und beim Release 
 - Compose-Vorlagen `calight-dev`, `calight`, `calight-restore`; zweistufiger Release-Build ohne Git auf OMV.
 
 ### Geändert
+- Empfohlene lokale Aufbewahrung 7 tägliche Sicherungen (`APP_BACKUP_KEEP=7`); Langzeit über OMV-BorgBackup.
 - Grundmigration `0001_initial` ersetzt die Entwicklungsmigrationen `0001`–`0085`; Folgemigration `0002_cleanup`.
 - PHP-Produktionseinstellungen (Fehlerprotokoll, Sitzungen im Datenvolume, 10 Stunden Leerlauf).
 
 ### Behoben
 - Gleichzeitige erste Zugriffe auf eine neue Datenbank („database is locked“).
 - `secrets:status` bei noch nicht eingerichteter Datenbank.
+- Belegdaten (Leistungsnachweis, Belegliste, Prüfung des Rechnungsdatums, Abschlussgrenze) in Ortszeit statt aus dem
+  UTC-Zeitstempel; Nummernkreis-Vorschau zum Jahres-/Monatswechsel in der Installationszeitzone (OPS-014).

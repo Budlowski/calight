@@ -68,6 +68,7 @@ Ist die Datenbank länger als 30 Sekunden durch einen Schreibvorgang belegt, bri
 ```bash
 $C php bin/console backup:create [--keep=<Anzahl>] [--reason=<Anlass>]
 $C php bin/console backup:list
+$C php bin/console backup:release <Sicherungsname>
 $C php bin/console backup:verify <Sicherungsverzeichnis>
 $C php bin/console backup:restore <Sicherungsverzeichnis> [--allow-missing-key]
 ```
@@ -108,11 +109,13 @@ sudo mkdir -p /srv/calight/backups
 sudo chown 33:33 /srv/calight/backups && sudo chmod 700 /srv/calight/backups   # www-data im Image = UID 33
 ```
 
-**Geplanter Task:** In OMV unter *System → Geplante Aufgaben* täglich, z. B. um 02:15, als Benutzer `root`:
+**Geplanter Task:** In OMV unter *System → Geplante Aufgaben* täglich um 02:00, als Benutzer `root` (Produktion: Container `calight`):
 
 ```bash
-docker exec -u www-data -w /var/www/app calight-dev php bin/console backup:create --reason=scheduled --keep=14
+docker exec -u www-data -w /var/www/app calight-dev php bin/console backup:create --reason=scheduled --keep=7
 ```
+
+Calight plant selbst nichts: kein interner Scheduler, keine Cron-Einträge im Image.
 
 Mit aktivierter E-Mail-Benachrichtigung meldet OMV jede Ausgabe und jeden Fehler. Ein Exitcode ungleich 0 bedeutet: Die Sicherung nicht als erfolgreich betrachten und die Meldung lesen.
 
@@ -129,13 +132,19 @@ Calight löscht **nie** ohne ausdrückliche Konfiguration. Aufbewahrung über `-
 - Gelöscht werden nur Verzeichnisse mit dem Namensmuster `calight-backup-…` und gültigem Manifest.
 - Fremde Dateien und Sicherungen der Datenbereinigung bleiben unberührt.
 
-Empfehlung:
+**Geschützte Update-Sicherungen (BAK-002):**
+- Der Anlass steht im Manifest (`reason`). Sicherungen mit einem Anlass, der mit `vor-` beginnt (`vor-migration` von `migrate`, manuell z. B. `vor-update-1.1.0`), sind **geschützt**.
+- Geschützte Sicherungen zählen bei `--keep` nicht mit und werden nie gelöscht.
+- Nach einem erfolgreich geprüften Update gibt `backup:release <Name>` die Sicherung frei: Calight legt daneben die Markierung `<Name>.released` an, die Sicherung selbst bleibt unverändert und fällt ab dann unter die reguläre Aufbewahrung. Andere Anlässe werden abgelehnt.
+- `backup:list` zeigt Version, Anlass und `[geschuetzt]`.
+
+Aufbewahrung im Betrieb (Einzelheiten `production.md` Abschnitt 6):
 
 | Ebene | Was | Aufbewahrung |
 |---|---|---|
-| lokal (OMV, `/srv/calight/backups`) | täglich `backup:create --keep=14` | 14 Tage |
-| zweiter Datenträger im OMV | täglich rsync/Rsnapshot-Job von `/srv/calight/backups` | 8 Wochen, 12 Monate (Rsnapshot) |
-| außerhalb des Servers | wöchentlich verschlüsselt auf USB-Platte (wechselnd) oder entferntes NAS | mind. 4 Stände |
+| lokal (OMV, Sicherungsverzeichnis) | täglich 02:00 `backup:create --keep=7` | 7 tägliche Sicherungen, dazu geschützte Update-Sicherungen bis zur Freigabe |
+| zweite physische Platte im OMV | täglich 03:30 BorgBackup über `DOCKER/APPDATA` und `DOCKER/COMPOSE` (verschlüsseltes Repository) | langfristig, über die Borg-Aufbewahrung |
+| außerhalb des Servers (empfohlen) | Kopie des Borg-Repositorys oder einzelner Sicherungen auf wechselnde USB-Platte oder entferntes NAS | mind. 4 Stände |
 
 Die Sicherung ist ein gewöhnliches Verzeichnis. Für die Übertragung genügt `rsync -a` oder `tar`.
 

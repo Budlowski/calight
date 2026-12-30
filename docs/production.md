@@ -145,8 +145,18 @@ docker inspect --format '{{.State.Health.Status}}' calight      # healthy
 
 ## 6. Laufender Betrieb
 
-- **Sicherung täglich** als geplante Aufgabe in OMV: `docker exec -u www-data -w /var/www/app calight php bin/console backup:create --reason=scheduled`; `backup:verify` wöchentlich (`docs/backup.md` Abschnitte 5 und 6). `APP_BACKUP_KEEP=14`.
-- **Außerhalb der Gesamtsicherung sichern:** `COMPOSE/calight/compose.yml`, `.env`, Schlüsseldatei.
+- **Sicherungsplan** (zeitliche Steuerung ausschließlich in OMV; Calight hat keinen eigenen Scheduler und keine Cron-Einträge):
+
+  | Zeit | Was | Aufbewahrung |
+  |---|---|---|
+  | täglich 02:00 | OMV-Aufgabe: `docker exec -u www-data -w /var/www/app calight php bin/console backup:create --reason=scheduled --keep=7` (konsistente Gesamtsicherung) | 7 tägliche Sicherungen lokal |
+  | täglich 03:30 | OMV-BorgBackup auf eine zweite physische Platte: gesamtes `DOCKER/APPDATA` und `DOCKER/COMPOSE` | langfristig, über die Borg-Aufbewahrung |
+  | wöchentlich | `backup:verify` der neuesten Sicherung (`docs/backup.md` Abschnitt 5) | – |
+
+  - `APP_BACKUP_KEEP=7`. Update-Sicherungen (Anlass `vor-…`) zählen nicht mit und werden von `--keep` nie gelöscht, bis sie nach einem erfolgreichen Update freigegeben sind (Abschnitt 7).
+  - Borg erfasst damit die Calight-Sicherungen, die Datenablage, den Produktionsschlüssel (`APPDATA/calight/secrets`) und die Compose-Konfiguration (`COMPOSE/calight/compose.yml`, `.env`). Calight hat keine eigene Borg-Anbindung.
+  - Weil Schlüssel und Daten im selben Borg-Repository liegen, muss das Repository **verschlüsselt** sein (`repokey`/`keyfile`). Die Borg-Passphrase und ggf. die Borg-Schlüsseldatei getrennt vom Server aufbewahren.
+  - Die Borg-Sicherung startet nach der Calight-Sicherung; sie erfasst damit immer eine abgeschlossene Gesamtsicherung, nie eine halb geschriebene Live-Datenbank als einzigen Stand.
 - **Wiederherstellungsprobe** vierteljährlich und nach größeren Updates (`docs/backup.md` Abschnitt 9).
 - **Protokoll:** `docker logs calight`.
 
@@ -158,16 +168,34 @@ sh deploy/export-release.sh v1.1.0
 # OMV
 sh $A/calight-build/1.1.0/deploy/build-image.sh
 C="docker exec -u www-data -w /var/www/app calight"
-$C php bin/console backup:create --reason=vor-update-1.1.0
 # OMV-Compose-Plugin: in der .env CALIGHT_IMAGE=calight:1.1.0, Projekt neu starten (Wartungsseite bis migrate)
-$C php bin/console migrate
+$C php bin/console version
+$C php bin/console migrate          # sichert bei offenen Migrationen vorher automatisch (BAK-002)
 $C php bin/console db:verify
 $C php bin/console documents:verify
+# erst nach erfolgreicher fachlicher Prüfung: Update-Sicherung zur regulären Aufbewahrung freigeben
+$C php bin/console backup:list
+$C php bin/console backup:release <calight-backup-…>
 ```
+
+**Automatische Sicherung vor Migrationen (BAK-002):**
+- `migrate` erstellt bei einer bestehenden Installation mit offenen Migrationen zuerst eine Gesamtsicherung mit Anlass `vor-migration` (Programmversion und letzter Migrationsstand im Manifest).
+- Schlägt die Sicherung fehl, wird **nicht** migriert (Exitcode der Sicherung, Meldung „Es wurde NICHT migriert“).
+- Keine Sicherung bei einer neuen Installation und wenn nichts offen ist („Keine offenen Migrationen“).
+- Eine Sperre verhindert parallele `migrate`-Läufe (Exitcode 4). Die Sicherung nutzt die Schreibsperre der Gesamtsicherung, gleichzeitige Schreibzugriffe warten.
+- Jede Migration läuft in einer eigenen Transaktion; eine fehlerhafte Migration wird zurückgerollt, die Wartungsseite bleibt aktiv.
+- Die Update-Sicherung ist geschützt, bis sie mit `backup:release` freigegeben wird. Eine zusätzliche manuelle Sicherung vor dem Update ist nicht mehr nötig, aber möglich (`--reason=vor-update-1.1.0`, ebenfalls geschützt).
+
+**Versionen (OPS-005):**
+- Einzige Versionsquelle ist das Git-Tag (`v1.1.0` stabil, `v1.1.0-rc.1` Release Candidate). `export-release.sh` akzeptiert nur diese Formen, verlangt einen Abschnitt `## [1.1.0]` in `CHANGELOG.md` und schreibt `VERSION` und `CHANNEL` in `RELEASE`; daraus setzt `build-image.sh` `APP_VERSION` und die OCI-Labels.
+- Exporte eines Commits erhalten `git-<sha>` (Probebuild), das Entwicklungsimage `dev`.
+- Anzeige: Benutzermenü (Büro und mobil), `bin/console version`, Manifest jeder Sicherung, `backup:list`.
+- Ablauf: `CHANGELOG.md` ergänzen und committen, Tag setzen, exportieren, bauen.
 
 **Rückweg:**
 - **Ohne neue Migration:** vorheriges Image in die `.env` eintragen und neu starten.
-- **Nach Migrationen:** Ältere Versionen lehnen neuere Datenbanken ab. Dann: altes Image eintragen, `data/` umbenennen (nicht löschen), leeres `data/` anlegen (33:33), `backup:restore` der Sicherung „vor-update“ (`docs/backup.md` Abschnitt 8).
+- **Fehlgeschlagene Migration:** Die betroffene Migration ist zurückgerollt, frühere Migrationen desselben Laufs bleiben angewendet. Altes Image eintragen und wie im nächsten Punkt aus der Sicherung `vor-migration` wiederherstellen.
+- **Nach Migrationen:** Ältere Versionen lehnen neuere Datenbanken ab. Dann: altes Image eintragen, `data/` umbenennen (nicht löschen), leeres `data/` anlegen (33:33), `backup:restore` der Sicherung `vor-migration` (`docs/backup.md` Abschnitt 8). Diesen Ablauf deckt `MigrationUpdateTest` ab (fehlerhafte Migration, Rücksicherung in eine neue Installation, identische Tabelleninhalte).
 
 Veröffentlichte Migrationen sind unveränderlich; jede Schemaänderung kommt als neue Migration.
 
@@ -191,6 +219,6 @@ Am Programm und an der Verzeichnisstruktur ist dafür nichts zu ändern.
 
 ## 10. Offene Punkte
 
-- Zweite Sicherungskopie auf einen anderen Datenträger (OMV, Betreiber).
+- Einrichtung der OMV-Aufgaben (02:00 Calight, 03:30 Borg) bei der Produktionseinrichtung; Borg-Repository verschlüsselt.
 - HTTPS über Caddy (Abschnitt 9).
 - Ausnahmslos lokale Images: ein Verlust des Docker-Speichers erfordert einen Neubau aus dem Export bzw. Tag.
