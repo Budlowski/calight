@@ -209,7 +209,7 @@ final class MeasurementTest extends TestCase
             $this->assertTrue(str_contains($pdf, (string) $done['measurementNumber']) && !str_contains($pdf, 'ENTWURF'));
             $this->assertTrue(str_contains($pdf, 'NYM-J 3x1,5') && str_contains($pdf, 'Steckdose'), 'Positionen aus Auftragsgrundlage und Nachtrag.');
             $this->assertTrue(str_contains($pdf, '(30) Tj') && str_contains($pdf, '(75) Tj') && str_contains($pdf, '(105) Tj'), 'Bisher, dieses Aufmaß und Gesamt.');
-            $this->assertTrue(str_contains($pdf, 'Mehrmenge +5 m \\(best'), 'Mehrmengen werden ausgewiesen.');
+            $this->assertTrue(str_contains($pdf, "Mehrmenge +5\xA0m \\(best"), 'Mehrmengen werden ausgewiesen (Zahl und Einheit geschützt verbunden).');
             $this->assertTrue(!str_contains($pdf, 'Abzweigdose'), 'Nur Positionen mit Menge in diesem Aufmaß.');
             $this->assertSame($pdf, $pdfService->pdf($done['id'], $office)['pdf'], 'Abgeschlossene Aufmaße werden archiviert und unverändert erneut ausgeliefert.');
             $this->assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM generated_documents WHERE document_type = 'measurement'")->fetchColumn());

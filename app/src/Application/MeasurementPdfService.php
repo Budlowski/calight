@@ -153,10 +153,10 @@ final readonly class MeasurementPdfService
         $pdf = new LetterheadPdf($this->settings->get(), $watermark, $priced ? 'measurement_priced' : 'measurement_proof', $layout);
         $label = ($measurement['correctionOfId'] ? 'Korrekturaufmaß' : 'Aufmaß') . ($priced ? ' (bewertet)' : 'nachweis');
         $pdf->begin($label, (string) $measurement['title'], $this->recipient((string) $measurement['customerName'], $context), [
-            ['Aufmaßnummer', (string) ($measurement['measurementNumber'] ?? 'Entwurf')],
+            ['Aufmaß-Nr.', (string) ($measurement['measurementNumber'] ?? 'Entwurf')],
             ['Aufmaßdatum', $this->date((string) $measurement['measurementDate'])],
             ['Leistungszeitraum', $this->period($measurement['serviceFrom'] ?? null, $measurement['serviceTo'] ?? null)],
-            ['Kundennummer', (string) ($context['customer_number'] ?? '')],
+            ['Kunden-Nr.', (string) ($context['customer_number'] ?? '')],
             ['Auftrag', (string) $measurement['orderNumber']],
             ['Objekt', (string) ($context['object_number'] ?? '')],
             ['Angebot', (string) ($context['source_offer_number'] ?? '')],
@@ -239,7 +239,7 @@ final readonly class MeasurementPdfService
             ['Auftrag', (string) $progress['orderNumber']],
             ['Objekt', (string) ($context['object_number'] ?? '')],
             ['Angebot', (string) ($progress['sourceOfferNumber'] ?? '')],
-            ['Kundennummer', (string) ($context['customer_number'] ?? '')],
+            ['Kunden-Nr.', (string) ($context['customer_number'] ?? '')],
             [$progress['until'] !== null && $last !== null ? 'Stand' : $standLabel, $progress['until'] !== null && $last !== null ? 'nach ' . $last['measurementNumber'] : $stand],
             ['Leistungszeitraum', $this->period($progress['period']['from'], $progress['period']['to'])],
         ]);

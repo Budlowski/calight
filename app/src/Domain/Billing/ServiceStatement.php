@@ -84,7 +84,7 @@ final class ServiceStatement
             ['Abrechnungsart', (string) $billing['kindLabel'] . ($variant === self::REMAINING ? ' (Restleistung)' : '')],
             ['Auftrag', (string) $order['number']],
             ['Objekt', trim((string) ($order['objectNumber'] ?? ''))],
-            ['Kundennummer', (string) (($recipient['number'] ?? '') !== '' ? $recipient['number'] : $order['customerNumber'])],
+            ['Kunden-Nr.', (string) (($recipient['number'] ?? '') !== '' ? $recipient['number'] : $order['customerNumber'])],
             ['Leistungszeitraum', self::period($billing['periodFrom'] ?? null, $billing['periodTo'] ?? null)],
         ];
         if ($booked) {

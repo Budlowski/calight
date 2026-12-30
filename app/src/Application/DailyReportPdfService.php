@@ -70,7 +70,7 @@ final readonly class DailyReportPdfService
             array_values(array_filter([
                 ['Berichtsdatum', $date],
                 $revision !== null ? ['Revision', (string) $revision] : null,
-                ['Kundennummer', (string) ($report['customer_number'] ?? '')],
+                ['Kunden-Nr.', (string) ($report['customer_number'] ?? '')],
                 // Primär das Kostenziel (Auftrag ODER Kostenstelle), dann das Objekt.
                 $report['order_id'] !== null ? ['Auftrag', (string) $report['order_number']] : null,
                 ($report['cost_center_id'] ?? null) !== null ? ['Kostenstelle', (string) $report['cost_center_number']] : null,

@@ -159,7 +159,7 @@ final class DailyReportTest extends TestCase
 
             // PDF ohne Auftragsnummer, mit Objekt.
             $pdf = (new DailyReportPdfService($service, new DocumentSettingsRepository($pdo)))->pdf($report['id'], $tech)['pdf'];
-            $this->assertTrue(!str_contains($pdf, '(Auftrag) Tj') && str_contains($pdf, '(Objekt) Tj') && str_contains($pdf, '(Kundennummer) Tj'));
+            $this->assertTrue(!str_contains($pdf, '(Auftrag) Tj') && str_contains($pdf, '(Objekt) Tj') && str_contains($pdf, '(Kunden-Nr.) Tj'));
             $this->assertTrue(str_contains((new DailyReportPdfService($service, new DocumentSettingsRepository($pdo)))->pdf($withOrder['id'], $office)['pdf'], '(Auftrag) Tj'));
 
             // Materialanforderung ohne Auftrag: Kunde aus dem Bericht, kein Auftrag wird erzeugt.

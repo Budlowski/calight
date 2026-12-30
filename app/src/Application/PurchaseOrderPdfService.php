@@ -34,25 +34,27 @@ final readonly class PurchaseOrderPdfService
         }
         $revision = (int) $order['revision'];
         $pdf = new LetterheadPdf($this->settings->get(), $preview ? 'ENTWURF' : null, 'purchase_order', $layout);
+        // RC-059: Die Bestellnummer steht im Informationsblock; als Betreff dient die Bezeichnung der Bestellung.
+        $subject = trim((string) $order['title']);
+        if ($revision > 1) {
+            $subject = trim($subject . ' · Fassung ' . $revision . ' (ersetzt frühere Fassungen)', ' ·');
+        }
         $pdf->begin(
             'Bestellung',
-            'Nr. ' . $order['order_number'] . ($revision > 1 ? ' · Fassung ' . $revision . ' (ersetzt frühere Fassungen)' : ''),
+            $subject,
             self::recipient($supplier),
             [
-                ['Bestellnummer', (string) $order['order_number']],
+                ['Bestell-Nr.', (string) $order['order_number']],
                 ['Bestelldatum', self::date((string) ($order['order_date'] ?? ''))],
                 // Eigene Kundennummer beim Lieferanten, damit er die Bestellung zuordnen kann.
-                ['Unsere Kundennr.', (string) ($supplier['customerNumber'] ?? '')],
-                ['Lieferantennummer', (string) ($supplier['number'] ?? '')],
-                ['Gewünschte Lieferung', self::date((string) ($order['expected_delivery_date'] ?? ''))],
+                ['Unsere Kunden-Nr.', (string) ($supplier['customerNumber'] ?? '')],
+                ['Lieferanten-Nr.', (string) ($supplier['number'] ?? '')],
+                ['Liefertermin', self::date((string) ($order['expected_delivery_date'] ?? ''))],
                 // Nur die Auftragsnummer (Phase 5.7.4); die Bezeichnung steht in Calight beim Auftrag.
                 ['Auftrag', ($order['order_id'] ?? null) !== null ? trim((string) ($order['job_number'] ?? '')) : ''],
             ],
         );
 
-        if (trim((string) $order['title']) !== '') {
-            $pdf->paragraph((string) $order['title'], null, true);
-        }
         $pdf->paragraph('Wir bestellen zu den vereinbarten Bedingungen wie folgt:');
 
         $priced = array_filter($items, static fn (array $item): bool => $item['unit_price'] !== null && $item['unit_price'] !== '');
@@ -74,20 +76,22 @@ final readonly class PurchaseOrderPdfService
         }
         $columns = $priced !== []
             ? [
-                ['label' => 'Pos.', 'width' => 28],
-                ['label' => 'Menge', 'width' => 52, 'align' => 'right', 'pad' => 10],
-                ['label' => 'Einheit', 'width' => 40],
-                ['label' => 'Artikel-Nr.', 'width' => 70, 'wrap' => 14],
-                ['label' => 'Bezeichnung', 'width' => 175, 'wrap' => 38],
-                ['label' => 'Einzelpreis', 'width' => 65, 'align' => 'right'],
-                ['label' => 'Gesamt', 'width' => 75, 'align' => 'right'],
+                // RC-059: kompakte Nummern-, Mengen- und Einheitenspalten; die Bezeichnung erhält den Rest. Einzeilige
+                // Spalten werden bei längeren Werten automatisch verbreitert (Artikelnummern bleiben vollständig).
+                ['label' => 'Pos.', 'width' => 26],
+                ['label' => 'Menge', 'width' => 40, 'align' => 'right'],
+                ['label' => 'Einheit', 'width' => 36],
+                ['label' => 'Artikel-Nr.', 'width' => 62],
+                ['label' => 'Bezeichnung', 'width' => 205, 'wrap' => 38],
+                ['label' => 'Einzelpreis', 'width' => 60, 'align' => 'right'],
+                ['label' => 'Gesamt', 'width' => 66, 'align' => 'right'],
             ]
             : [
-                ['label' => 'Pos.', 'width' => 28],
-                ['label' => 'Menge', 'width' => 60, 'align' => 'right', 'pad' => 10],
-                ['label' => 'Einheit', 'width' => 50],
-                ['label' => 'Artikel-Nr.', 'width' => 90, 'wrap' => 18],
-                ['label' => 'Bezeichnung', 'width' => 277, 'wrap' => 60],
+                ['label' => 'Pos.', 'width' => 26],
+                ['label' => 'Menge', 'width' => 44, 'align' => 'right'],
+                ['label' => 'Einheit', 'width' => 40],
+                ['label' => 'Artikel-Nr.', 'width' => 80],
+                ['label' => 'Bezeichnung', 'width' => 315, 'wrap' => 60],
             ];
         if ($priced !== [] && ($order['items_total'] ?? null) !== null) {
             $rows[] = ['cells' => ['', '', '', '', 'Summe netto', '', $numbers->money((string) $order['items_total'])], 'bold' => true];
@@ -103,7 +107,11 @@ final readonly class PurchaseOrderPdfService
             $pdf->section('Hinweise');
             $pdf->paragraph((string) $order['notes']);
         }
-        $pdf->paragraph('Bitte geben Sie bei Auftragsbestätigung, Lieferschein und Rechnung unsere Bestellnummer ' . $order['order_number'] . ' an.', null, false, '.35 .4 .45');
+        // Standardhinweis nur, wenn der individuelle Hinweis die Bestellnummer nicht bereits anspricht (RC-059).
+        $notes = (string) $order['notes'];
+        if (stripos($notes, 'Bestellnummer') === false && !str_contains($notes, (string) $order['order_number'])) {
+            $pdf->paragraph('Bitte geben Sie bei Auftragsbestätigung, Lieferschein und Rechnung unsere Bestellnummer ' . $order['order_number'] . ' an.', null, false, '.35 .4 .45');
+        }
         return $pdf->output();
     }
 

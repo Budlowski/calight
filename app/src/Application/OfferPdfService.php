@@ -81,7 +81,7 @@ final readonly class OfferPdfService
   $formattedDate=(new DateTimeImmutable((string)($offer['documentDate']??date('Y-m-d'))))->format('d.m.Y');
   $revision=(int)($offer['revision']??0);$documentIdentifier=(string)($offer['offerNumber']??'').($revision>0?' / Rev. '.$revision:'');
   $meta=($settings['showObjectInfo']??true)?[
-   ['Belegnummer',$isDraft&&$documentIdentifier===''?'folgt bei verbindlicher Ausgabe':$documentIdentifier],['Datum',$formattedDate],
+   [$changeOrder?'Nachtrags-Nr.':'Angebots-Nr.',$isDraft&&$documentIdentifier===''?'folgt bei verbindlicher Ausgabe':$documentIdentifier],['Datum',$formattedDate],
    // Phase 5.7.4: im Informationsblock nur Nummern; die Objektbezeichnung steht im Angabenblock darunter.
    ['Objekt',(string)($object['object_number']??'')],
   ]:[];
@@ -93,17 +93,25 @@ final readonly class OfferPdfService
 
   // Positionstabelle: Spalten in mm relativ zum Satzspiegel der Vorlage.
   $font=$pdf->fontSize();$left=$pdf->left();$right=$pdf->right();$mm=LetterheadPdf::MM;$muted=$pdf->mutedColor();$text=$pdf->textColor();
-  $numberWidth=15*$mm;$totalRight=$right;$priceRight=$right-24*$mm;$quantityRight=$right-49*$mm;$textLeft=$left+$numberWidth;$textRight=$quantityRight-26*$mm;
+  $numberWidth=15*$mm;$totalRight=$right;$priceRight=$right-24*$mm;$quantityRight=$right-49*$mm;$textLeft=$left+$numberWidth;
   $pitch=$font*1.28;
-  $tableHeader=function()use($pdf,$font,$left,$right,$textLeft,$quantityRight,$priceRight,$totalRight,$muted):void{
+  $hasSpecial=false;$rows=$this->rows($offer['nodes'],[],(bool)($settings['showEmptyTitles']??false));
+  // RC-054: Der Kurztext reicht bis an die tatsächlich breiteste Mengenangabe (statt pauschal 26 mm davor).
+  $quantityWidth=$pdf->pdf()->measure('Menge',$pdf->headerSize(),true);
+  foreach($rows as $row)if($row['kind']==='position')$quantityWidth=max($quantityWidth,$pdf->pdf()->measure($numbers->quantity($row['quantity']).' '.$row['unit'],$font));
+  $textRight=$quantityRight-$quantityWidth-5*$mm;
+  // Fortgesetzte Titel auf Folgeseiten kennzeichnen (RC-046): Stapel der offenen Titel.
+  $openTitles=[];$headerDrawn=false;
+  $tableHeader=function()use($pdf,$font,$left,$right,$textLeft,$quantityRight,$priceRight,$totalRight,$muted,&$openTitles,&$headerDrawn):void{
    $size=$pdf->headerSize();$y=$pdf->y();$p=$pdf->pdf();
    $p->text($left,$y,$size,'Pos.',true,$muted);$p->text($textLeft,$y,$size,'Bezeichnung',true,$muted);
    $p->textRight($quantityRight,$y,$size,'Menge',true,$muted);$p->textRight($priceRight,$y,$size,'EP netto',true,$muted);$p->textRight($totalRight,$y,$size,'Gesamt netto',true,$muted);
    $pdf->down(4);$p->rule($left,$pdf->y(),$right,$pdf->y(),.8,$pdf->accent());$pdf->down($font*.74+4.5);
+   if($headerDrawn&&$openTitles!==[]){$title=$openTitles[count($openTitles)-1];$p->text($left,$pdf->y(),$font,$title['number'],true,$muted);$p->text($textLeft+$title['depth'],$pdf->y(),$font,$title['text'].' (Fortsetzung)',true,$muted);$pdf->down($font*1.28+3);}
+   $headerDrawn=true;
   };
   $pdf->ensure(60);$pdf->down(6);$tableHeader();$pdf->repeatOnNewPage($tableHeader);
   $separator=function()use($pdf,$font,$pitch):void{$pdf->down($font*.28+3.4-$pitch);$pdf->separator();$pdf->down($font*.74+3.6);};
-  $hasSpecial=false;$rows=$this->rows($offer['nodes'],[],(bool)($settings['showEmptyTitles']??false));
 
   // Summenblock (unabhängig von der Ausgabe der Positionen berechnet).
   $tax=(new DocumentTaxCalculator())->calculate((string)($offer['calculation']['netTotal']??'0.00'),(string)($settings['taxMode']??'standard'),(string)($settings['vatRate']??'19.00'),(string)($settings['taxNote']??''));
@@ -155,6 +163,7 @@ final readonly class OfferPdfService
     $group-=10; // nach der Titelsumme genügt ihre eigene Höhe
     $pdf->ensure($group<=$keepLimit?$group:8+count($lines)*$size*1.25+count($description)*$pitch+($row['excluded']?$pitch:0)+($next!==null?$pitch*2+8:0));
     if($index>0)$pdf->down(8);
+    $openTitles=array_slice($openTitles,0,(int)$row['depth']);$openTitles[]=['number'=>$row['number'],'text'=>$row['text'],'depth'=>$depth];
     $p->text($left,$pdf->y(),$size,$row['number'],true,$color);
     foreach($lines as $line){$p->text($textLeft+$depth,$pdf->y(),$size,$line,true,$color);$pdf->down($size*1.25);}
     foreach($description as $line){$p->text($textLeft+$depth,$pdf->y(),$font-.5,$line,false,$muted);$pdf->down($pitch);}
@@ -182,10 +191,12 @@ final readonly class OfferPdfService
      foreach($calculated as $line){$p->textRight($labelRight,$pdf->y(),$font,$line,false,$muted);$pdf->down($pitch);}
      $pdf->down(2);
     }
-    $p->rule($quantityRight-10*$mm,$pdf->y()+$font+2.5,$totalRight,$pdf->y()+$font+2.5,.6,$muted);
+    // Keine zusätzliche Linie: Die Trennlinie unter der letzten Position grenzt die Titelsumme ab (RC-054).
+    array_pop($openTitles);
     $p->textRight($totalRight,$pdf->y(),$font,$numbers->money($row['total']),true,$text);
     foreach($sum as $position=>$line){if($position>0)$pdf->down($pitch);$p->textRight($labelRight,$pdf->y(),$font,$line,true,$text);}
-    $pdf->down($pitch+12);
+    // Nach der letzten Titelsumme genügt ein kleinerer Abstand bis zum Summenblock.
+    $pdf->down($pitch+($next===null?6:12));
     continue;
    }
    $hasSpecial=$hasSpecial||$row['special'];
@@ -220,13 +231,15 @@ final readonly class OfferPdfService
   if($hasSpecial){$pdf->down(4);$pdf->paragraph('Hinweis: Bedarfs- und Alternativinhalte sind nicht Bestandteil der Angebots- und Titelsummen.',$font,true,$muted);}
 
   if($showSummary){
-   $pdf->newPage();
-   $pdf->section('Titelübersicht',30);
+   // Keine erzwungene eigene Seite (RC-046/054): Übersicht und Summenblock bleiben möglichst zusammen.
+   $summaryColumns=[['label'=>'Titel','width'=>40],['label'=>'Bezeichnung','width'=>360,'wrap'=>75],['label'=>'Summe netto','width'=>105,'align'=>'right']];
+   $summaryTable=array_map(static fn(array $summary):array=>['cells'=>[$summary['number'],$summary['name'],$numbers->money($summary['total'])]],$summaryRows);
+   $pdf->section('Titelübersicht',$pdf->tableKeep($summaryColumns,$summaryTable)+$pdf->totalsHeight($totals)+6);
    $pdf->table([['label'=>'Titel','width'=>40],['label'=>'Bezeichnung','width'=>360,'wrap'=>75],['label'=>'Summe netto','width'=>105,'align'=>'right']],
     array_map(static fn(array $summary):array=>['cells'=>[$summary['number'],$summary['name'],$numbers->money($summary['total'])]],$summaryRows));
   }
 
-  $pdf->down(6);$pdf->totals($totals);
+  $pdf->down(2);$pdf->totals($totals);
   if($tax['note']!=='')$pdf->paragraph($tax['note'],$font,false,$muted);
 
   $validityLabel=$documentLabel.'sgültigkeit';
@@ -235,12 +248,16 @@ final readonly class OfferPdfService
   // keine doppelte Angabe, wenn der Text den Namen bereits enthält).
   $company=$this->company($settings);
   $signature=$company!==''&&preg_match('/(gr(ü|ue)(ß|ss)en?|gru(ß|ss))\W*$/iu',trim($terms['closingText']))===1&&!str_contains($terms['closingText'],$company)?$company:'';
-  $lineCount=array_sum(array_map(static fn(string $block):int=>count($pdf->lines($block,$right-$left,$font+1)),$blocks));
-  $blockHeight=$lineCount*($font+1)*1.34+count($blocks)*6+10;if($signature!=='')$blockHeight+=($font+1)*1.34+10;
-  // Bedingungen möglichst zusammenhalten, ohne übermäßige Leerflächen bei sehr langen Texten.
-  if($blocks!==[]&&$blockHeight<=$pdf->contentHeight()*.6)$pdf->ensure($blockHeight);
+  // RC-046: Schlussangaben absatzweise setzen (kurze Absätze ungeteilt); nur der letzte Absatz bleibt mit der
+  // Unterschrift zusammen. So entsteht keine Folgeseite, die nur aus vollständig verschobenen Bedingungen besteht.
+  $paragraphHeight=static fn(string $block):float=>count($pdf->lines($block,$right-$left,$font+1))*($font+1)*1.34+4;
   if($blocks!==[])$pdf->down(4);
-  foreach($blocks as $block)$pdf->paragraph($block);
+  foreach($blocks as $position=>$block){
+   $height=$paragraphHeight($block);
+   if($position===count($blocks)-1&&$signature!=='')$height+=($font+1)*1.34+10;
+   if($height<=$pdf->contentHeight()*.4)$pdf->ensure($height);
+   $pdf->paragraph($block);
+  }
   if($signature!==''){$pdf->down(4);$pdf->paragraph($signature,$font+1,true);}
   return $pdf->output();
  }

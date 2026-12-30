@@ -74,6 +74,8 @@ final class LetterheadPdf
     private bool $addressOverflow = false;
     /** Beginn des Inhalts auf Seite 1 (keine Abstände vor einer ersten Überschrift). */
     private float $contentStart = -1;
+    /** @var array<string,mixed>|null vorab gesetzte Fußzeile (RC-045) */
+    private ?array $footer = null;
     /** @var (callable():void)|null Wiederholter Tabellenkopf nach Seitenumbruch */
     private $repeatHeader = null;
 
@@ -219,7 +221,7 @@ final class LetterheadPdf
             }
             $lines = $this->lines($value, $this->width() - $labelWidth, $this->font);
             // Nur überlange Beschriftungen umbrechen (sonst bliebe ein Wort bei exakt passender Breite nicht ganz).
-            $labels = $this->pdf->measure($label, $this->font - 1, false) <= $labelColumn ? [$label] : ($this->lines($label, $labelColumn, $this->font - 1) ?: ['']);
+            $labels = $this->pdf->measure($label, $this->font - 1, false) <= $labelColumn ? [$label] : ($this->wordWrap($label, $labelColumn, $this->font - 1) ?: ['']);
             $count = max(count($lines), count($labels));
             $this->ensure($pitch * $count);
             for ($index = 0; $index < $count; $index++) {
@@ -517,8 +519,11 @@ final class LetterheadPdf
         }
         $this->y -= $maxHeight + 4;
         if ($caption !== '') {
-            $this->pdf->text($this->left, $this->y - 6, $this->font - 1, $this->clip($caption, $this->width(), $this->font - 1), false, self::MUTED);
-            $this->y -= 14;
+            foreach ($this->lines($caption, $this->width(), $this->font - 1) as $line) {
+                $this->pdf->text($this->left, $this->y - 6, $this->font - 1, $line, false, self::MUTED);
+                $this->y -= ($this->font - 1) * 1.3;
+            }
+            $this->y -= 14 - ($this->font - 1) * 1.3;
         }
         $this->y -= 6;
         return true;
@@ -569,7 +574,14 @@ final class LetterheadPdf
         $this->pdf->text($this->left, $lineY - 10, $this->font - 1, 'Unterschrift Kunde', false, self::MUTED);
         $this->pdf->text($nameX, $lineY - 10, $this->font - 1, 'Name in Druckbuchstaben, Datum', false, self::MUTED);
         if (($confirmation['name'] ?? '') !== '') {
-            $this->pdf->text($nameX, $lineY + 20, $this->font + 1.5, $this->clip((string) $confirmation['name'], $half, $this->font + 1.5, true), true, self::TEXT);
+            $name = (string) $confirmation['name'];
+            $nameSize = $this->font + 1.5;
+            while ($nameSize > $this->font - 1 && $this->pdf->measure($name, $nameSize, true) > $half) {
+                $nameSize -= .5;
+            }
+            foreach (array_reverse($this->lines($name, $half, $nameSize, true)) as $index => $line) {
+                $this->pdf->text($nameX, $lineY + 20 + $index * $nameSize * 1.15, $nameSize, $line, true, self::TEXT);
+            }
             if (($confirmation['date'] ?? '') !== '') {
                 $this->pdf->text($nameX, $lineY + 7, $this->font, (string) $confirmation['date'], false, self::TEXT);
             }
@@ -743,7 +755,10 @@ final class LetterheadPdf
         // Dokumentart rechts im Kopf (5.7.4): Grundlinie auf der Unterkante von Logo bzw. Wortmarke, damit
         // etwa 3 mm über der Trennlinie; ohne Logo und ohne Kopf gilt die Mindesthöhe des Kopfbereichs.
         $labelSize = 14.5;
-        $label = $this->clip($documentLabel, 85 * self::MM, $labelSize, true);
+        while ($labelSize > 10 && $this->pdf->measure($documentLabel, $labelSize, true) > 85 * self::MM) {
+            $labelSize -= .5;
+        }
+        $label = $documentLabel;
         $this->pdf->textRight($this->right, $headerBottom, $labelSize, $label, true, $this->accent);
         $ruleY = $headerBottom - 3 * self::MM;
         $this->pdf->rule($this->left, $ruleY, $this->right, $ruleY, .5, self::RULE);
@@ -824,18 +839,17 @@ final class LetterheadPdf
             $size -= .5;
         }
         $lines = $this->lines($company, $maxWidth, $size, true);
-        $lines = array_slice($lines, 0, 2);
         $y = $topY - $size;
         foreach ($lines as $line) {
-            $line = $this->clip($line, $maxWidth, $size, true);
             $alignRight ? $this->pdf->textRight($anchorX, $y, $size, $line, true, $this->accent) : $this->pdf->text($anchorX, $y, $size, $line, true, $this->accent);
             $y -= $size * 1.15;
         }
         $owner = trim((string) ($this->settings['owner'] ?? ''));
         if ($tagline && $owner !== '' && $this->footerMode === 'full') {
-            $line = $this->clip($owner, $maxWidth, 7);
-            $alignRight ? $this->pdf->textRight($anchorX, $y - 1, 7, $line, false, self::MUTED) : $this->pdf->text($anchorX, $y - 1, 7, $line, false, self::MUTED);
-            $y -= 9;
+            foreach ($this->lines($owner, $maxWidth, 7) as $line) {
+                $alignRight ? $this->pdf->textRight($anchorX, $y - 1, 7, $line, false, self::MUTED) : $this->pdf->text($anchorX, $y - 1, 7, $line, false, self::MUTED);
+                $y -= 9;
+            }
         }
         return $y + $size * .15;
     }
@@ -868,10 +882,16 @@ final class LetterheadPdf
             while ($size > 6.0 && $this->pdf->measure($sender, $size) > $maxWidth) {
                 $size -= .25;
             }
-            $sender = $this->clip($sender, $maxWidth, $size);
-            $baseline = self::top(60.6);
-            $this->pdf->text($x, $baseline, $size, $sender, false, self::MUTED);
-            $this->pdf->rule($x, $baseline - 1.6, $x + $this->pdf->measure($sender, $size), $baseline - 1.6, .3, self::FAINT);
+            // RC-054: nie gekürzt; passt sie auch in 6 pt nicht, zwei Zeilen (Firma, Anschrift) in der Vermerkzone.
+            $lines = $this->pdf->measure($sender, $size) <= $maxWidth ? [$sender]
+                : [...$this->lines($this->company(), $maxWidth, $size), ...$this->lines(implode(' · ', array_filter([$this->street(), $this->city()])), $maxWidth, $size)];
+            $baseline = self::top(60.6) + (count($lines) - 1) * $size * 1.2;
+            foreach ($lines as $line) {
+                $this->pdf->text($x, $baseline, $size, $line, false, self::MUTED);
+                $baseline -= $size * 1.2;
+            }
+            $last = $lines[count($lines) - 1];
+            $this->pdf->rule($x, self::top(60.6) - 1.6, $x + $this->pdf->measure($last, $size), self::top(60.6) - 1.6, .3, self::FAINT);
         }
         if ($recipient === []) {
             return;
@@ -925,8 +945,15 @@ final class LetterheadPdf
         foreach ($meta as [$label]) {
             $labelWidth = max($labelWidth, $this->pdf->measure((string) $label, $labelSize));
         }
-        // Beschriftungen höchstens 40 % der Zone (längere brechen um).
-        $labelWidth = min($labelWidth, $available * .4);
+        // Beschriftungen höchstens 45 % der Zone, aber nie schmaler als ihr längstes Wort (RC-047: keine Trennung
+        // einfacher Feldbezeichnungen mitten im Wort; längere Beschriftungen brechen nur an Wortgrenzen um).
+        $longestWord = 0.0;
+        foreach ($meta as [$label]) {
+            foreach (preg_split('/ +/', (string) $label) ?: [] as $word) {
+                $longestWord = max($longestWord, $this->pdf->measure($word, $labelSize));
+            }
+        }
+        $labelWidth = max($longestWord, min($labelWidth, $available * .45));
         $valueMax = $available - $labelWidth - $gap;
         $valueWidth = 0.0;
         foreach ($meta as [, $value]) {
@@ -939,7 +966,7 @@ final class LetterheadPdf
         $y = $topBaseline;
         $last = $topBaseline;
         foreach ($meta as [$label, $value]) {
-            $labelLines = $this->lines((string) $label, $labelWidth + .5, $labelSize);
+            $labelLines = $this->wordWrap((string) $label, $labelWidth + .5, $labelSize);
             $valueLines = $this->lines((string) $value, $valueMax, $this->font);
             foreach ($labelLines as $index => $line) {
                 $this->pdf->text($x, $y - $index * $pitch, $labelSize, $line, false, self::MUTED);
@@ -954,122 +981,267 @@ final class LetterheadPdf
         return $last;
     }
 
-    /** Kompakter Kopf der Folgeseiten: Firmenname, Dokumentbezug und Empfänger, Trennlinie. */
+    /**
+     * Kompakter Kopf der Folgeseiten (RC-051): Firmenname links, Dokumentart mit Nummer und Empfänger rechts,
+     * Trennlinie. Nichts wird gekürzt: Lange Angaben brechen um; der Kopf wächst dann nach oben.
+     */
     private function decorateFollowPage(): void
     {
-        // Firmenname klein als Text (das Logo steht nur auf der ersten Seite; spart Druckfarbe).
-        $company = $this->company();
-        if (($this->settings['showHeader'] ?? true) && $company !== '') {
-            $this->pdf->text($this->left, self::top(12.5), $this->font, $this->clip($company, $this->width() * .4, $this->font, true), true, $this->accent);
-        }
+        $pitch = 3.5 * self::MM;
         $reference = trim($this->documentLabel . ($this->reference !== '' ? ' · ' . $this->reference : ''));
-        $width = $this->width() * .55;
-        $this->pdf->textRight($this->right, self::top(12.5), $this->font - .5, $this->clip($reference, $width, $this->font - .5, true), true, self::TEXT);
-        if ($this->recipientName !== '') {
-            $this->pdf->textRight($this->right, self::top(16), $this->font - 1, $this->clip($this->recipientName, $width, $this->font - 1), false, self::MUTED);
+        $rightMax = $this->width() * .6;
+        $right = [];
+        foreach ($this->lines($reference, $rightMax, $this->font - .5, true) as $line) {
+            $right[] = [$line, $this->font - .5, true, self::TEXT];
+        }
+        foreach ($this->recipientName !== '' ? $this->lines($this->recipientName, $rightMax, $this->font - 1) : [] as $line) {
+            $right[] = [$line, $this->font - 1, false, self::MUTED];
+        }
+        $rightWidth = 0.0;
+        foreach ($right as [$line, $size, $bold]) {
+            $rightWidth = max($rightWidth, $this->pdf->measure($line, $size, $bold));
+        }
+        $company = $this->company();
+        $left = ($this->settings['showHeader'] ?? true) && $company !== ''
+            ? $this->lines($company, max($this->width() * .3, $this->width() - $rightWidth - 8 * self::MM), $this->font, true)
+            : [];
+        $first = self::top(12.5 - max(0, max(count($left), count($right)) - 2) * 3.5);
+        foreach ($left as $index => $line) {
+            $this->pdf->text($this->left, $first - $index * $pitch, $this->font, $line, true, $this->accent);
+        }
+        foreach ($right as $index => [$line, $size, $bold, $color]) {
+            $this->pdf->textRight($this->right, $first - $index * $pitch, $size, $line, $bold, $color);
         }
         $this->pdf->rule($this->left, self::top(19.5), $this->right, self::top(19.5), .5, self::RULE);
     }
 
-    /** Vom Inhalt freizuhaltende Höhe am Seitenende (Fußzeile, Seitenzahl und Abstand). */
+    /** Vom Inhalt freizuhaltende Höhe am Seitenende (Fußzeile nach tatsächlichem Platzbedarf, Seitenzahl, Abstand). */
     private function footerHeight(): float
     {
         if (!($this->settings['showFooter'] ?? true)) {
             return 15 * self::MM;
         }
-        return $this->footerMode === 'full' ? 29 * self::MM : 19 * self::MM;
+        // RC-045: Die Fußzeile wird vorab vollständig gesetzt; ihre Höhe bestimmt den Satzspiegel.
+        return $this->footerLayout()['ruleY'] + ($this->footerMode === 'full' ? 6 : 5) * self::MM;
+    }
+
+    /**
+     * Fußzeile ohne Kürzungen (RC-044/045). „full“: vier Gruppen (Unternehmen, Kommunikation, Register und Steuer,
+     * Bank) nebeneinander, wenn sie in mindestens 7 pt passen, sonst als Raster mit zwei Gruppen je Zeile; einzelne
+     * Angaben brechen dort bei Bedarf um (IBAN an Vierergruppen). „contact“: eine Zeile, sonst zwei Zeilen
+     * (Unternehmen und Anschrift, Kommunikation). Die Seitenzahl erhält immer eigenen Platz.
+     *
+     * @return array{ruleY:float,size:float,pitch:float,blocks:list<array{x:float,y:float,lines:list<array{0:string,1:bool}>}>,pageY:float}
+     */
+    private function footerLayout(): array
+    {
+        if ($this->footer !== null) {
+            return $this->footer;
+        }
+        $s = $this->settings;
+        $width = $this->width();
+        $hasFooterText = trim((string) ($s['footerText'] ?? '')) !== '';
+        if ($this->footerMode === 'contact') {
+            $address = trim($this->street() . ', ' . $this->city(), ', ');
+            $first = array_values(array_filter([$this->company(), $address], static fn (string $value): bool => $value !== ''));
+            $second = array_values(array_filter([($s['phone'] ?? '') !== '' ? 'Tel. ' . $s['phone'] : '', trim((string) ($s['email'] ?? '')), trim((string) ($s['website'] ?? ''))], static fn (string $value): bool => $value !== ''));
+            $available = $width - $this->pdf->measure('Seite 99 von 99', self::FOOTER_SIZE) - 6 * self::MM;
+            $size = self::FOOTER_SIZE;
+            $joined = implode('  ·  ', [...$first, ...$second]);
+            $lines = [];
+            foreach ([self::FOOTER_SIZE, self::FOOTER_SIZE - .5] as $candidate) {
+                if ($this->pdf->measure($joined, $candidate) <= $available) {
+                    [$size, $lines] = [$candidate, [$joined]];
+                    break;
+                }
+            }
+            if ($lines === []) {
+                foreach ([implode('  ·  ', $first), implode('  ·  ', $second)] as $line) {
+                    array_push($lines, ...$this->lines($line, $available, $size));
+                }
+            }
+            $pitch = $size * 1.3;
+            $last = $hasFooterText ? 5.5 * self::MM + 9 : 9.5 * self::MM;
+            $ruleY = $last + (count($lines) - 1) * $pitch + 10;
+            return $this->footer = ['ruleY' => $ruleY, 'size' => $size, 'pitch' => $pitch, 'pageY' => $ruleY - 10,
+                'blocks' => [['x' => $this->left, 'y' => $ruleY - 10, 'lines' => array_map(static fn (string $line): array => [$line, false], array_values(array_filter($lines, static fn (string $line): bool => $line !== '')))]]];
+        }
+        $groups = array_values(array_filter(array_map(
+            static fn (array $lines): array => array_values(array_filter($lines, static fn ($value): bool => trim((string) $value) !== '')),
+            [
+                [$this->company(), $this->street(), $this->city()],
+                [($s['phone'] ?? '') !== '' ? 'Tel. ' . $s['phone'] : '', (string) ($s['email'] ?? ''), (string) ($s['website'] ?? '')],
+                [
+                    ($s['owner'] ?? '') !== '' ? 'Inhaber: ' . $s['owner'] : '', (string) ($s['commercialRegister'] ?? ''),
+                    ($s['taxNumber'] ?? '') !== '' ? 'St.-Nr. ' . $s['taxNumber'] : '', ($s['vatId'] ?? '') !== '' ? 'USt-IdNr. ' . $s['vatId'] : '',
+                ],
+                [(string) ($s['bankName'] ?? ''), ($s['iban'] ?? '') !== '' ? 'IBAN ' . self::ibanGroups((string) $s['iban']) : '', ($s['bic'] ?? '') !== '' ? 'BIC ' . $s['bic'] : ''],
+            ],
+        ), static fn (array $lines): bool => $lines !== []));
+        $gap = 4 * self::MM;
+        $blocks = [];
+        $size = self::FOOTER_SIZE;
+        $rows = [];
+        foreach ([self::FOOTER_SIZE, self::FOOTER_SIZE - .5] as $candidate) {
+            $natural = array_map(fn (array $lines): float => max(array_map(fn (string $line, int $index): float => $this->pdf->measure($line, $candidate, $index === 0 && $lines === $groups[0]), $lines, array_keys($lines))), $groups);
+            if ($groups !== [] && array_sum($natural) + $gap * (count($groups) - 1) <= $width) {
+                $size = $candidate;
+                // Eine Zeile: gleichmäßige Zwischenräume, oben bündig.
+                $spacing = count($groups) > 1 ? ($width - array_sum($natural)) / (count($groups) - 1) : 0;
+                $x = $this->left;
+                $row = [];
+                foreach ($groups as $index => $lines) {
+                    $row[] = ['x' => $x, 'lines' => array_map(static fn (string $line, int $lineIndex): array => [$line, $index === 0 && $lineIndex === 0], $lines, array_keys($lines))];
+                    $x += $natural[$index] + $spacing;
+                }
+                $rows = [$row];
+                break;
+            }
+        }
+        if ($rows === [] && $groups !== []) {
+            // Vier Spalten: Jede Spalte ist mindestens so breit wie ihre unteilbaren Angaben (Telefon, E-Mail, Website,
+            // IBAN, BIC, Steuernummern) und das längste Wort; der Rest wird nach Bedarf verteilt. Nur Firmierung,
+            // Anschrift, Inhaber, Register und Bankname brechen an Wortgrenzen um. Mehr als fünf Zeilen → Raster.
+            $size = self::FOOTER_SIZE - .5;
+            $unbreakable = static fn (string $line): bool => preg_match('/^(Tel\.|IBAN|BIC|St\.-Nr\.|USt-IdNr\.)|@|^www\.|^https?:/u', $line) === 1;
+            $minimum = [];
+            $natural = [];
+            foreach ($groups as $index => $lines) {
+                $minimum[$index] = 0.0;
+                $natural[$index] = 0.0;
+                foreach ($lines as $lineIndex => $line) {
+                    $bold = $index === 0 && $lineIndex === 0;
+                    $full = $this->pdf->measure((string) $line, $size, $bold);
+                    $natural[$index] = max($natural[$index], $full);
+                    // Die Bankverbindung (Bankname, IBAN, BIC) bleibt je Zeile zusammen.
+                    $keep = $unbreakable((string) $line) || preg_grep('/^(IBAN|BIC) /', $lines) !== [];
+                    $words = $keep ? [$full] : array_map(fn (string $word): float => $this->pdf->measure($word, $size, $bold), preg_split('/ +/', (string) $line) ?: ['']);
+                    $minimum[$index] = max($minimum[$index], ...$words);
+                }
+            }
+            $free = $width - $gap * (count($groups) - 1);
+            $widths = $minimum;
+            if (array_sum($minimum) <= $free) {
+                // Restplatz schrittweise an die jeweils höchste Spalte: so wenige Fußzeilenzeilen wie möglich.
+                $extra = $free - array_sum($minimum);
+                $count = function (int $index, float $columnWidth) use ($groups, $size): int {
+                    $total = 0;
+                    foreach ($groups[$index] as $lineIndex => $line) {
+                        $total += count($this->lines((string) $line, $columnWidth + .5, $size, $index === 0 && $lineIndex === 0));
+                    }
+                    return $total;
+                };
+                $step = 2.0;
+                while ($extra >= $step) {
+                    $heights = array_map(fn (int $index): int => $count($index, $widths[$index]), array_keys($widths));
+                    $tallest = array_keys($heights, max($heights), true);
+                    $grown = false;
+                    foreach ($tallest as $index) {
+                        if ($widths[$index] < $natural[$index]) {
+                            $widths[$index] += $step;
+                            $extra -= $step;
+                            $grown = true;
+                            break;
+                        }
+                    }
+                    if (!$grown) {
+                        break;
+                    }
+                }
+                foreach ($widths as $index => $value) {
+                    $widths[$index] = $value + $extra / count($widths);
+                }
+            }
+            $row = [];
+            $x = $this->left;
+            $tall = array_sum($minimum) <= $free ? 0 : PHP_INT_MAX;
+            foreach ($groups as $index => $lines) {
+                $wrapped = [];
+                foreach ($lines as $lineIndex => $line) {
+                    $bold = $index === 0 && $lineIndex === 0;
+                    foreach ($this->lines((string) $line, $widths[$index] + .5, $size, $bold) as $part) {
+                        $wrapped[] = [$part, $bold];
+                    }
+                }
+                $tall = max($tall, count($wrapped));
+                $row[] = ['x' => $x, 'lines' => $wrapped];
+                $x += $widths[$index] + $gap;
+            }
+            if ($tall <= 5) {
+                $rows = [$row];
+            }
+        }
+        if ($rows === [] && $groups !== []) {
+            // Raster mit zwei Gruppen je Zeile; Angaben brechen innerhalb ihrer Spalte um, nichts wird gekürzt.
+            $column = ($width - $gap) / 2;
+            foreach (array_chunk($groups, 2, true) as $pair) {
+                $row = [];
+                foreach (array_values($pair) as $position => $lines) {
+                    $wrapped = [];
+                    foreach ($lines as $lineIndex => $line) {
+                        $bold = $lines === $groups[0] && $lineIndex === 0;
+                        foreach ($this->lines((string) $line, $column, $size, $bold) as $part) {
+                            $wrapped[] = [$part, $bold];
+                        }
+                    }
+                    $row[] = ['x' => $this->left + $position * ($column + $gap), 'lines' => $wrapped];
+                }
+                $rows[] = $row;
+            }
+        }
+        $pitch = $size * 1.22;
+        $rowGap = 2.5 * self::MM;
+        $heights = array_map(static fn (array $row): int => max(array_map(static fn (array $block): int => count($block['lines']), $row)), $rows);
+        $span = $rows === [] ? 0 : (array_sum($heights) - count($rows)) * $pitch + (count($rows) - 1) * ($rowGap + $pitch);
+        $ruleY = ($hasFooterText ? 9.3 : 8.8) * self::MM + $span + 10;
+        $y = $ruleY - 10;
+        foreach ($rows as $index => $row) {
+            foreach ($row as $block) {
+                $blocks[] = ['x' => $block['x'], 'y' => $y, 'lines' => $block['lines']];
+            }
+            $y -= $heights[$index] * $pitch + $rowGap;
+        }
+        return $this->footer = ['ruleY' => $ruleY, 'size' => $size, 'pitch' => $pitch, 'pageY' => $ruleY + 6, 'blocks' => $blocks];
+    }
+
+    /** IBAN in lesbaren Vierergruppen (Umbruch nur an Gruppengrenzen). */
+    private static function ibanGroups(string $iban): string
+    {
+        $compact = (string) preg_replace('/\s+/', '', $iban);
+        return trim(chunk_split($compact, 4, ' '));
     }
 
     /** Fußzeile und Seitenzahl; wird bei der Ausgabe je Seite gezeichnet. */
     private function finishPage(int $page, int $total): void
     {
         $s = $this->settings;
-        $size = self::FOOTER_SIZE;
         $pageText = $total > 1 ? 'Seite ' . $page . ' von ' . $total : '';
         if (!($s['showFooter'] ?? true)) {
             if ($pageText !== '') {
-                $this->pdf->textRight($this->right, 9 * self::MM, $size, $pageText, false, self::MUTED);
+                $this->pdf->textRight($this->right, 9 * self::MM, self::FOOTER_SIZE, $pageText, false, self::MUTED);
             }
             return;
+        }
+        $layout = $this->footerLayout();
+        $this->pdf->rule($this->left, $layout['ruleY'], $this->right, $layout['ruleY'], .4, self::RULE);
+        if ($pageText !== '') {
+            $this->pdf->textRight($this->right, $layout['pageY'], self::FOOTER_SIZE, $pageText, false, self::MUTED);
+        }
+        foreach ($layout['blocks'] as $block) {
+            $y = $block['y'];
+            foreach ($block['lines'] as [$line, $bold]) {
+                $this->pdf->text($block['x'], $y, $layout['size'], $line, $bold, $bold ? self::TEXT : self::MUTED);
+                $y -= $layout['pitch'];
+            }
         }
         $footerText = trim((string) ($s['footerText'] ?? ''));
-        if ($this->footerMode === 'contact') {
-            // Technische Nachweise: nur Unternehmen und Kontakt in einer Zeile.
-            $ruleY = 14 * self::MM;
-            $this->pdf->rule($this->left, $ruleY, $this->right, $ruleY, .4, self::RULE);
-            $parts = array_values(array_filter([
-                $this->company(), trim($this->street() . ', ' . $this->city(), ', '),
-                ($s['phone'] ?? '') !== '' ? 'Tel. ' . $s['phone'] : '', (string) ($s['email'] ?? ''), (string) ($s['website'] ?? ''),
-            ], static fn ($value): bool => trim((string) $value) !== ''));
-            $available = $this->width() - ($pageText !== '' ? $this->pdf->measure($pageText, $size) + 12 : 0);
-            $text = implode('  ·  ', $parts);
-            $lineSize = $size;
-            while ($lineSize > 6.5 && $this->pdf->measure($text, $lineSize) > $available) {
-                $lineSize -= .25;
-            }
-            $this->pdf->text($this->left, $ruleY - 10, $lineSize, $this->clip($text, $available, $lineSize), false, self::MUTED);
-            if ($pageText !== '') {
-                $this->pdf->textRight($this->right, $ruleY - 10, $size, $pageText, false, self::MUTED);
-            }
-            if ($footerText !== '') {
-                $this->pdf->text($this->left, $ruleY - 20, $size - .5, $this->clip($footerText, $this->width(), $size - .5), false, self::FAINT);
-            }
-            return;
-        }
-        $ruleY = 22 * self::MM;
-        if ($pageText !== '') {
-            $this->pdf->textRight($this->right, $ruleY + 6, $size, $pageText, false, self::MUTED);
-        }
-        $this->pdf->rule($this->left, $ruleY, $this->right, $ruleY, .4, self::RULE);
-        $columns = [
-            [$this->company(), $this->street(), $this->city()],
-            [($s['phone'] ?? '') !== '' ? 'Tel. ' . $s['phone'] : '', (string) ($s['email'] ?? ''), (string) ($s['website'] ?? '')],
-            [
-                ($s['owner'] ?? '') !== '' ? 'Inhaber: ' . $s['owner'] : '', (string) ($s['commercialRegister'] ?? ''),
-                ($s['taxNumber'] ?? '') !== '' ? 'St.-Nr. ' . $s['taxNumber'] : '', ($s['vatId'] ?? '') !== '' ? 'USt-IdNr. ' . $s['vatId'] : '',
-            ],
-            [(string) ($s['bankName'] ?? ''), ($s['iban'] ?? '') !== '' ? 'IBAN ' . $s['iban'] : '', ($s['bic'] ?? '') !== '' ? 'BIC ' . $s['bic'] : ''],
-        ];
-        $columns = array_values(array_filter(array_map(
-            static fn (array $lines): array => array_slice(array_values(array_filter($lines, static fn ($value): bool => trim((string) $value) !== '')), 0, 4),
-            $columns,
-        ), static fn (array $lines): bool => $lines !== []));
-        if ($columns !== []) {
-            // Spalten nach tatsächlicher Textbreite: Angaben wie die IBAN bleiben vollständig. Reicht der
-            // Platz nicht, wird die Schrift bis 6,5 pt verkleinert und erst dann gekürzt.
-            $gap = 4 * self::MM;
-            do {
-                $natural = [];
-                foreach ($columns as $index => $lines) {
-                    $natural[$index] = max(array_map(fn (string $line, int $lineIndex): float => $this->pdf->measure($line, $size, $index === 0 && $lineIndex === 0), $lines, array_keys($lines)));
-                }
-                $needed = array_sum($natural) + $gap * (count($columns) - 1);
-                if ($needed <= $this->width() || $size <= 6.5) {
-                    break;
-                }
-                $size -= .25;
-            } while (true);
-            if ($needed > $this->width() && count($columns) > 1) {
-                // Vor dem Kürzen den Spaltenabstand bis 2,5 mm verringern.
-                $gap = max(2.5 * self::MM, ($this->width() - array_sum($natural)) / (count($columns) - 1));
-                $needed = array_sum($natural) + $gap * (count($columns) - 1);
-            }
-            $scale = $needed > $this->width() ? ($this->width() - $gap * (count($columns) - 1)) / array_sum($natural) : 1.0;
-            $spacing = count($columns) > 1 ? max($gap, ($this->width() - array_sum($natural) * $scale) / (count($columns) - 1)) : 0;
-            $x = $this->left;
-            foreach ($columns as $index => $lines) {
-                $width = $natural[$index] * $scale;
-                $y = $ruleY - 10;
-                foreach ($lines as $lineIndex => $line) {
-                    $bold = $index === 0 && $lineIndex === 0;
-                    $this->pdf->text($x, $y, $size, $this->clip((string) $line, $width + 1, $size, $bold), $bold, $bold ? self::TEXT : self::MUTED);
-                    $y -= $size * 1.22;
-                }
-                $x += $width + $spacing;
-            }
-        }
         if ($footerText !== '') {
-            $this->pdf->text($this->left, 5.5 * self::MM, self::FOOTER_SIZE - .5, $this->clip($footerText, $this->width(), self::FOOTER_SIZE - .5), false, self::FAINT);
+            // Zusätzlicher Fußzeilentext (z. B. Demo-Hinweis) unter der Fußzeile, bei Bedarf verkleinert, nie gekürzt.
+            $size = self::FOOTER_SIZE - .5;
+            while ($size > 6 && $this->pdf->measure($footerText, $size) > $this->width()) {
+                $size -= .25;
+            }
+            $this->pdf->text($this->left, 5.5 * self::MM, $size, $this->pdf->measure($footerText, $size) <= $this->width() ? $footerText : ($this->lines($footerText, $this->width(), $size)[0] ?? ''), false, self::FAINT);
         }
     }
 
@@ -1146,7 +1318,7 @@ final class LetterheadPdf
             $strong = $bold || ($index === $textColumn && ($row['strong'] ?? false)) || ($column['strong'] ?? false);
             $wrapped[$index] = isset($column['wrap'])
                 ? ($this->lines($value, $available, $this->font, $strong) ?: [''])
-                : [$this->clip($value, $available, $this->font, $strong)];
+                : ($this->pdf->measure($value, $this->font, $strong) <= $available ? [$value] : ($this->lines($value, $available, $this->font, $strong) ?: ['']));
             if ($index === $textColumn && trim((string) ($row['detail'] ?? '')) !== '') {
                 $detailFrom = count($wrapped[$index]);
                 array_push($wrapped[$index], ...$this->lines((string) $row['detail'], $available, $this->font - .5));
@@ -1170,9 +1342,7 @@ final class LetterheadPdf
             $available = $column['width'] - $this->padding($index, $count);
             $label = (string) $column['label'];
             $lines = $this->pdf->measure($label, $size, true) <= $available ? [$label] : self::wordLines($label, $available, $size, $this->pdf->font());
-            if (count($lines) > 2) {
-                $lines = [$lines[0], $this->clip(implode(' ', array_slice($lines, 1)), $available, $size, true)];
-            }
+
             $result[$index] = $lines ?: [''];
         }
         return $result;
@@ -1198,7 +1368,12 @@ final class LetterheadPdf
             $current = $candidate;
         }
         $lines[] = $current;
-        return array_map(static fn (string $line): string => self::fit($line, $width, $size, true, $font), $lines);
+        // Ein einzelnes überlanges Wort wird hart getrennt statt gekürzt (RC-044).
+        $result = [];
+        foreach ($lines as $line) {
+            array_push($result, ...($measure($line, $size, true) <= $width ? [$line] : self::wrapWidth($line, $width, $size, true, $font)));
+        }
+        return $result;
     }
 
     /**
@@ -1361,6 +1536,8 @@ final class LetterheadPdf
             }
             // Geschütztes Leerzeichen vor €, % und Einheiten wie „h“ nach Zahlen nicht trennen.
             $paragraph = (string) preg_replace('/(?<=\d) (?=[€%])/u', "\u{00A0}", $paragraph);
+            // RC-049: Zahl und technische Einheit (230 V, 16 A, 1,5 mm², 36 Stk.) nicht trennen.
+            $paragraph = (string) preg_replace('/(?<=\d) (?=(?:mA|kVA|kWh|kW|V|A|W|Hz|mm²|mm|cm|m²|m³|m|kg|g|h|min|TE|Stk\.?|St\.|°C|K|lfm|psch)(?=$|[\s,.;:)\/]))/u', "\u{00A0}", $paragraph);
             $current = '';
             foreach (preg_split('/ +/', $paragraph) ?: [] as $word) {
                 $candidate = $current === '' ? $word : $current . ' ' . $word;
@@ -1411,6 +1588,30 @@ final class LetterheadPdf
     public function lines(string $text, float $width, float $size, bool $bold = false): array
     {
         return self::wrapWidth($text, $width, $size, $bold, $this->pdf->font());
+    }
+
+    /**
+     * Umbruch nur an Leerzeichen (Beschriftungen): Ein Wort bleibt immer ganz, auch wenn es etwas übersteht.
+     *
+     * @return list<string>
+     */
+    public function wordWrap(string $text, float $width, float $size, bool $bold = false): array
+    {
+        $lines = [];
+        $current = '';
+        foreach (preg_split('/ +/', trim($text)) ?: [] as $word) {
+            $candidate = $current === '' ? $word : $current . ' ' . $word;
+            if ($current !== '' && $this->pdf->measure($candidate, $size, $bold) > $width) {
+                $lines[] = $current;
+                $current = $word;
+                continue;
+            }
+            $current = $candidate;
+        }
+        if ($current !== '') {
+            $lines[] = $current;
+        }
+        return $lines;
     }
 
     /** Kürzen in der Schrift dieses Dokuments (siehe fit()). */

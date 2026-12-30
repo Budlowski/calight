@@ -106,10 +106,10 @@ final readonly class WorkReportPdfService
             $report['orderId'] ? (string) $report['orderTitle'] : ($report['reportNumber'] ? '' : 'Entwurf, noch nicht eingereicht'),
             [(string) $report['customerName'], ...array_map('trim', explode(',', (string) ($report['customerAddress'] ?? '')))],
             [
-                ['Rapportnummer', (string) ($report['reportNumber'] ?? '')],
+                ['Rapport-Nr.', (string) ($report['reportNumber'] ?? '')],
                 ['Eingereicht am', $report['submittedAt'] ? self::localDate((string) $report['submittedAt']) : ''],
                 ['Leistungsdatum', $period],
-                ['Kundennummer', (string) ($report['customerNumber'] ?? '')],
+                ['Kunden-Nr.', (string) ($report['customerNumber'] ?? '')],
                 ['Auftrag', $report['orderId'] ? (string) $report['orderNumber'] : ''],
                 ['Objekt', (string) ($report['objectNumber'] ?? '')],
             ],

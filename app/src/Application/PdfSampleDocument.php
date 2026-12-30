@@ -147,8 +147,8 @@ final class PdfSampleDocument
             'documentKind' => 'invoice', 'kind' => $kind, 'label' => InvoiceDocument::LABELS[$kind], 'number' => $number, 'date' => $date,
             'title' => 'Elektro-Rohinstallation Kindertagesstätte', 'layout' => $template,
             'recipient' => ['type' => 'business', 'lines' => $recipient],
-            'meta' => [['Rechnungsnummer', $number], ['Rechnungsdatum', ServiceStatement::date($date)],
-                ['Leistungszeitraum', $final ? '11.12.2026 – 21.12.2026' : '01.12.2026 – 10.12.2026'], ['Kundennummer', 'K-1042'], ['Auftrag', 'AU202612001'], ['Objekt', self::OBJECT_NUMBER]],
+            'meta' => [['Rechnungs-Nr.', $number], ['Rechnungsdatum', ServiceStatement::date($date)],
+                ['Leistungszeitraum', $final ? '11.12.2026 – 21.12.2026' : '01.12.2026 – 10.12.2026'], ['Kunden-Nr.', 'K-1042'], ['Auftrag', 'AU202612001'], ['Objekt', self::OBJECT_NUMBER]],
             'facts' => [['Bezeichnung', 'Elektro-Rohinstallation Kindertagesstätte'], ['Auftrag', self::ORDER_TITLE], ['Objekt', self::OBJECT], ['Ausführungsort', self::SITE]],
             'intro' => (string) ($settings['invoiceIntroText'] ?? ''),
             'statement' => $model, 'leadSummary' => $lead, 'taxMode' => $mode, 'vatRate' => $rate, 'totals' => $totals,
@@ -179,7 +179,7 @@ final class PdfSampleDocument
             'title' => $label . ' zur Teilrechnung RE202612001 vom 11.12.2026', 'layout' => $template,
             'recipient' => ['type' => 'business', 'lines' => $recipient],
             'meta' => [['Nummer', 'RK202612001'], ['Datum', '18.12.2026'], ['Bezug', 'Teilrechnung RE202612001'], ['Rechnungsdatum', '11.12.2026'],
-                ['Leistungszeitraum', '01.12.2026 – 10.12.2026'], ['Kundennummer', 'K-1042']],
+                ['Leistungszeitraum', '01.12.2026 – 10.12.2026'], ['Kunden-Nr.', 'K-1042']],
             'facts' => [], 'intro' => '',
             'correction' => ['lines' => [($cancel ? 'Hiermit stornieren wir' : 'Hiermit korrigieren wir') . ' die Teilrechnung RE202612001 vom 11.12.2026.', 'Grund: ' . ($cancel ? 'Falscher Rechnungsempfänger' : 'Mängelabzug – Nacharbeiten Unterverteilung'),
                 'Ursprünglicher Betrag: 2.146,47 € netto, 2.554,30 € brutto.']],
@@ -304,8 +304,8 @@ final class PdfSampleDocument
     {
         $pdf = new LetterheadPdf($settings, 'MUSTER', $priced ? 'measurement_priced' : 'measurement_proof', $template);
         $pdf->begin($priced ? 'Aufmaß (bewertet)' : 'Aufmaßnachweis', '2. Teilaufmaß Erdgeschoss', $recipient, [
-            ['Aufmaßnummer', 'AM-2026-0107'], ['Aufmaßdatum', date('d.m.Y')], ['Leistungszeitraum', '02.11.2026 – 27.11.2026'],
-            ['Kundennummer', 'K-10042'], ['Auftrag', 'AU-2026-0031'], ['Objekt', self::OBJECT_NUMBER], ['Angebot', 'AG-2026-0815'],
+            ['Aufmaß-Nr.', 'AM-2026-0107'], ['Aufmaßdatum', date('d.m.Y')], ['Leistungszeitraum', '02.11.2026 – 27.11.2026'],
+            ['Kunden-Nr.', 'K-10042'], ['Auftrag', 'AU-2026-0031'], ['Objekt', self::OBJECT_NUMBER], ['Angebot', 'AG-2026-0815'],
         ]);
         $pdf->facts([['Auftrag', self::ORDER_TITLE], ['Objekt', self::OBJECT], ['Einsatzort', self::SITE]]);
         $pdf->paragraph('Nur Positionen mit Menge in diesem Aufmaß. „Bisher“: frühere abgeschlossene Aufmaße, „Gesamt“: einschließlich dieses Aufmaßes.', $pdf->fontSize() - .5, false, self::MUTED_TEXT);
@@ -367,7 +367,7 @@ final class PdfSampleDocument
     {
         $pdf = new LetterheadPdf($settings, 'MUSTER', 'measurement_summary', $template);
         $pdf->begin('Gesamtaufmaß (bewertet)', self::ORDER_TITLE, $recipient, [
-            ['Auftrag', 'AU-2026-0031'], ['Objekt', self::OBJECT_NUMBER], ['Angebot', 'AG-2026-0815'], ['Kundennummer', 'K-10042'], ['Stand', date('d.m.Y')], ['Leistungszeitraum', '05.10.2026 – 27.11.2026'],
+            ['Auftrag', 'AU-2026-0031'], ['Objekt', self::OBJECT_NUMBER], ['Angebot', 'AG-2026-0815'], ['Kunden-Nr.', 'K-10042'], ['Stand', date('d.m.Y')], ['Leistungszeitraum', '05.10.2026 – 27.11.2026'],
         ]);
         $pdf->facts([['Objekt', self::OBJECT], ['Einsatzort', self::SITE]]);
         $pdf->paragraph('Kumulierte Mengen aller einbezogenen abgeschlossenen Aufmaße einschließlich Korrekturaufmaßen. „Rest“ ist die noch nicht aufgemessene vereinbarte Menge, „Mehr“ die über die vereinbarte Menge hinaus aufgemessene Menge.', null, false, self::MUTED_TEXT);
@@ -432,7 +432,7 @@ final class PdfSampleDocument
         // Wie der echte Rapport (Phase 5.7.4): Nummern im Informationsblock, Auftragsbezeichnung als Projektüberschrift,
         // Objekt, Einsatzort und Ansprechpartner kompakt im Inhalt.
         $pdf->begin('Rapport – Leistungsnachweis', self::ORDER_TITLE, $recipient, [
-            ['Rapportnummer', 'RP-2026-0233'], ['Eingereicht am', date('d.m.Y')], ['Kundennummer', 'K-10042'], ['Auftrag', 'AU-2026-0031'], ['Objekt', self::OBJECT_NUMBER],
+            ['Rapport-Nr.', 'RP-2026-0233'], ['Eingereicht am', date('d.m.Y')], ['Kunden-Nr.', 'K-10042'], ['Auftrag', 'AU-2026-0031'], ['Objekt', self::OBJECT_NUMBER],
         ]);
         $pdf->facts([['Objekt', self::OBJECT], ['Einsatzort', 'Gruppenraum 1.04'], ['Ansprechpartner', 'Herr Max Beispiel']]);
         $pdf->section('Ausgeführte Arbeiten');

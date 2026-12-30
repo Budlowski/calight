@@ -465,10 +465,10 @@ final readonly class InvoiceService
         $period = $to !== null && $to !== $from ? ServiceStatement::period($from, $to) : ServiceStatement::date((string) $from);
         $order = $source['order'];
         $meta = [
-            ['Rechnungsnummer', $number],
+            ['Rechnungs-Nr.', $number],
             ['Rechnungsdatum', ServiceStatement::date($date)],
             [$to !== null && $to !== $from ? 'Leistungszeitraum' : 'Leistungsdatum', $period],
-            ['Kundennummer', (string) (($recipient['number'] ?? '') !== '' ? $recipient['number'] : $order['customerNumber'])],
+            ['Kunden-Nr.', (string) (($recipient['number'] ?? '') !== '' ? $recipient['number'] : $order['customerNumber'])],
             ['Auftrag', (string) $order['number']],
             ['Objekt', trim((string) ($order['objectNumber'] ?? ''))],
             ['Abrechnung', (string) $row['billing_number']],
@@ -770,7 +770,7 @@ final readonly class InvoiceService
             'meta' => array_values(array_filter([
                 ['Nummer', $number], ['Datum', ServiceStatement::date($date)], ['Bezug', $originLabel . ' ' . $origin['invoice_number']],
                 ['Rechnungsdatum', ServiceStatement::date((string) $origin['invoice_date'])], ['Leistungszeitraum', $period],
-                ['Kundennummer', (string) ($recipient['number'] ?? '')],
+                ['Kunden-Nr.', (string) ($recipient['number'] ?? '')],
             ], static fn (array $pair): bool => trim((string) $pair[1]) !== '')),
             'facts' => [],
             'intro' => '',
