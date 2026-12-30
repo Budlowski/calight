@@ -707,6 +707,21 @@ final class PdfLayoutTest extends TestCase
         }
     }
 
+    /** RC-068: Fehlen einem kurzen Absatz höchstens 4 pt, rückt er in den Blockabstand; bei mehr folgt eine neue Seite. */
+    public function testShortParagraphSqueezesOnlySlightly(): void
+    {
+        foreach ([[2.0, 1], [6.0, 2]] as [$missing, $pages]) {
+            $pdf = new LetterheadPdf(self::COMPANY, null, 'time_statement');
+            $pdf->begin('Stundennachweis', 'Test', ['Mitarbeiter'], [['Zeitraum', 'KW 1']]);
+            $pdf->paragraph('Vorheriger Block');
+            $size = $pdf->fontSize() - .5;
+            $need = 2 * $size * 1.34 + $size * .3;
+            $pdf->down($pdf->remaining() - $need + $missing);
+            $pdf->paragraph("Zeile eins\nZeile zwei\nZeile drei", $size);
+            $this->assertSame($pages, $pdf->pdf()->pageCount(), "Fehlende {$missing} pt.");
+        }
+    }
+
     /** RC-047: Einfache Feldbezeichnungen werden nie mitten im Wort getrennt (auch im schmalen Infoblock der klassischen Vorlage). */
     public function testMetaLabelsAreNeverSplitWithinAWord(): void
     {

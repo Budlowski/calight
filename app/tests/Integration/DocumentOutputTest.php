@@ -167,6 +167,27 @@ final class DocumentOutputTest extends TestCase
     }
 
     /** @param array<string,mixed> $target @param array<string,mixed> $actor @return array<string,mixed> */
+    /**
+     * RC-067: Die abgedruckte Prüfsumme ist der beim Einreichen gespeicherte Wert der Nachweisdaten. Vorlage und
+     * erneutes Rendern ändern weder den gedruckten noch den gespeicherten Wert.
+     */
+    public function testProofChecksumIsIndependentOfLayoutAndRendering(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['service' => $service, 'pdf' => $pdfService, 'office' => $office, 'technician' => $technician, 'customer' => $customer] = $env;
+            $draft = $service->create(['customerId' => $customer, 'workDate' => '2026-11-19'], $technician);
+            $draft = $this->saveProof($service, $draft, ['description' => 'Prüfsummentest', 'labor' => [['employeeId' => $env['anna'], 'hours' => '2']]], $technician);
+            $submitted = $service->submit($draft['id'], ['version' => $draft['version'], 'createOrder' => true], $technician);
+            $hash = (string) $submitted['submittedSha256'];
+            $this->assertSame(1, preg_match('/^[0-9a-f]{64}$/', $hash));
+            foreach (['classic', 'compact', 'classic'] as $layout) {
+                $pdf = $pdfService->pdf($submitted['id'], $office, $layout)['pdf'];
+                $this->assertTrue(str_contains($pdf, $hash), $layout . ': gespeicherte Prüfsumme gedruckt.');
+            }
+            $this->assertSame($hash, (string) $service->detail($submitted['id'], $office)['submittedSha256'], 'Rendern ändert die gespeicherte Prüfsumme nicht.');
+        });
+    }
+
     public function testWorkLocationAppearsInPdfAndSignPageWithSharedStatement(): void
     {
         $this->withEnvironment(function (array $env): void {

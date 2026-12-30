@@ -104,6 +104,23 @@ final class TimeApprovalTest extends TestCase
             $this->assertThrows(PDOException::class, fn () => $pdo->exec("UPDATE time_statements SET snapshot_json = '{}'"), 'Nachweis unveränderlich.');
             $this->assertThrows(PDOException::class, fn () => $pdo->exec('DELETE FROM time_statements'));
 
+            // RC-068: Auftrag/Kostenstelle nur mit Nummer; Folgeseiten ab Revision 2 mit Revision. Der Snapshot bleibt unverändert.
+            $data = json_decode($snapshot, true);
+            $data['revision'] = 2;
+            foreach ($data['days'] as &$day) {
+                foreach ($day['entries'] as &$item) {
+                    $item['target'] = 'AU-TEST-1 · Sehr lange Auftragsbezeichnung Werkhalle';
+                }
+                unset($item);
+                if ($day['entries'] !== []) {
+                    $day['entries'] = array_merge($day['entries'], array_fill(0, 30, $day['entries'][0]));
+                }
+            }
+            unset($day);
+            $rendered = (new \App\Application\TimeStatementPdf([]))->render($data);
+            $this->assertTrue(str_contains($rendered, '(AU-TEST-1) Tj') && !str_contains($rendered, 'Sehr lange Auftragsbezeichnung'), 'Nur die Auftragsnummer.');
+            $this->assertTrue(str_contains($rendered, 'Revision 2) Tj'), 'Folgeseite nennt die Revision.');
+
             // Wiederöffnen: Begründung Pflicht, nur Büro; der Nachweis wird ersetzt, die Datei bleibt.
             $this->assertThrows(AccessDeniedException::class, fn () => $approvals->reopen(['employeeId' => $employee, 'from' => '2026-10-06', 'to' => '2026-10-06', 'reason' => 'x'], $tech));
             $this->assertThrows(DocumentValidationException::class, fn () => $approvals->reopen(['employeeId' => $employee, 'from' => '2026-10-06', 'to' => '2026-10-06', 'reason' => ' '], $office));

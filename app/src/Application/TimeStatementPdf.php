@@ -27,6 +27,10 @@ final readonly class TimeStatementPdf
         $employee = $snapshot['employee'];
         $pdf = new LetterheadPdf($this->documentSettings, null, 'time_statement');
         $last = $snapshot['submissions'] !== [] ? $snapshot['submissions'][count($snapshot['submissions']) - 1] : [];
+        // RC-068: Folgeseiten nennen ab Revision 2 auch die Revision (Ausdrucke verschiedener Fassungen unterscheidbar).
+        if ((int) $snapshot['revision'] > 1) {
+            $pdf->reference(self::date($period['from']) . ' – ' . self::date($period['to']) . ' · Revision ' . (int) $snapshot['revision']);
+        }
         // RC-058: Zeitpunkt und Person getrennt (keine ungünstig umbrochenen Namen), Revision nur im Informationsblock.
         $pdf->begin(
             'Stundennachweis',
@@ -73,8 +77,8 @@ final readonly class TimeStatementPdf
                     self::hours($entry['netMinutes']),
                     $entry['travelMinutes'] > 0 ? self::hours($entry['travelMinutes']) : '',
                     self::origin($entry),
-                    // Auftragsnummer in der ersten Zeile, Bezeichnung vollständig darunter.
-                    preg_replace('/ · /u', "\n", (string) ($entry['target'] ?? '–'), 1),
+                    // Nur die Nummer von Auftrag bzw. Kostenstelle; die Bezeichnung steht im jeweiligen Vorgang.
+                    explode(' · ', (string) ($entry['target'] ?? '–'), 2)[0],
                 ]];
             }
             $sum = array_sum(array_column($day['entries'], 'netMinutes'));
@@ -88,8 +92,8 @@ final readonly class TimeStatementPdf
             ['label' => 'Pause', 'width' => 36, 'align' => 'right'],
             ['label' => 'Netto', 'width' => 40, 'align' => 'right'],
             ['label' => 'Reise', 'width' => 36, 'align' => 'right'],
-            ['label' => 'Herkunft / Tätigkeit', 'width' => 140, 'wrap' => 30],
-            ['label' => 'Auftrag / Kostenstelle', 'width' => 131, 'wrap' => 34],
+            ['label' => 'Herkunft / Tätigkeit', 'width' => 186, 'wrap' => 30],
+            ['label' => 'Auftrag / Kostenstelle', 'width' => 85, 'wrap' => 34],
         ];
         // Ohne Reisezeiten im Zeitraum entfällt die leere Reisespalte; ihr Platz geht an die Textspalten.
         if (!$hasTravel) {

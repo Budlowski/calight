@@ -45,6 +45,8 @@ final class LetterheadPdf
     private const SPACE_BLOCK = 8.0;
     /** Höchstens dieser Anteil einer Seite bleibt frei, um einen Block zusammenzuhalten (5.7.2.1). */
     private const KEEP_WASTE = .3;
+    /** Höchstens so viele Punkte darf ein kurzer Block in den vorangehenden Blockabstand rücken (RC-068). */
+    private const SQUEEZE_MAX = 4.0;
     /** Sicherheitsreserve dynamisch bemessener Beschriftungsspalten (Rundung, Unterschneidung), Punkt. */
     private const LABEL_RESERVE = 2.0;
 
@@ -199,7 +201,14 @@ final class LetterheadPdf
         // Unter der Grundlinie der letzten Zeile wird nur die Unterlänge benötigt, kein voller Zeilenabstand.
         $descent = $size * .3;
         if (count($lines) <= 4) {
-            $this->ensure((count($lines) - 1) * $pitch + $descent);
+            $need = (count($lines) - 1) * $pitch + $descent;
+            // RC-068: Fehlen nur wenige Punkte, rückt der Absatz kontrolliert in den Abstand zum vorherigen Block
+            // (jeder Block endet mit mindestens 4 pt Abstand), statt allein auf eine Folgeseite zu wandern.
+            $short = $need - ($this->y - $this->bottom);
+            if ($short > 0 && $short <= self::SQUEEZE_MAX && !$this->atPageTop()) {
+                $this->y += $short + .05;
+            }
+            $this->ensure($need);
         }
         foreach ($lines as $line) {
             $this->ensure($descent);
