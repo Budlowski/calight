@@ -108,6 +108,31 @@ final class NumberRangeManagementTest extends TestCase
         });
     }
 
+    public function testYearlyResetFollowsTheLocalYearAtNewYearsEve(): void
+    {
+        $this->withDatabase(function (PDO $pdo): void {
+            $repository = new NumberRangeRepository($pdo);
+            $range = $repository->range('work_report');
+            $range['prefix'] = 'RP';
+            $range['format'] = '{K}{JJJJ}{NR}';
+            $range['minimum_length'] = 3;
+            $range['next_counter'] = 57;
+            $range['reset_mode'] = 'yearly';
+            $range['counter_period'] = '2026';
+            $berlin = new \DateTimeZone('Europe/Berlin');
+            // 31.12.2026 23:30Z ist in Berlin bereits Neujahr 00:30 Uhr: neues Jahr, Zähler beginnt bei 1 (OPS-014).
+            $newYear = $repository->preview($range, (new DateTimeImmutable('2026-12-31T23:30:00Z'))->setTimezone($berlin));
+            $this->assertSame(['RP2027001', 1, '2027'], [$newYear['number'], $newYear['counter'], $newYear['period']]);
+            $lastEvening = $repository->preview($range, (new DateTimeImmutable('2026-12-31T22:59:00Z'))->setTimezone($berlin));
+            $this->assertSame(['RP2026057', 57, '2026'], [$lastEvening['number'], $lastEvening['counter'], $lastEvening['period']]);
+            $range['reset_mode'] = 'monthly';
+            $range['format'] = '{K}{JJJJ}{MM}{NR}';
+            $range['counter_period'] = '2026-06';
+            $july = $repository->preview($range, (new DateTimeImmutable('2026-06-30T22:30:00Z'))->setTimezone($berlin));
+            $this->assertSame(['2026-07', 1], [$july['period'], $july['counter']]);
+        });
+    }
+
     public function testConcurrentUpdateConflictsAndHistoryStoresBothConfigurations(): void
     {
         $this->withDatabase(function (PDO $pdo, array $admin): void {

@@ -11,7 +11,6 @@ use App\Infrastructure\Persistence\NumberRangeRepository;
 use App\Support\Clock;
 use App\Support\Uuid;
 use DateTimeImmutable;
-use DateTimeZone;
 use JsonException;
 use PDO;
 use Throwable;
@@ -204,7 +203,8 @@ final readonly class NumberRangeService
 
     private function now(): DateTimeImmutable
     {
-        return new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        // Perioden (Jahres-/Monatswechsel) gelten in der Zeitzone der Installation, wie bei der Vergabe.
+        return new DateTimeImmutable('now');
     }
 
     /** @param array<string,mixed> $value */

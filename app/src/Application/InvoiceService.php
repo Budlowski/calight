@@ -359,7 +359,7 @@ final readonly class InvoiceService
         if ($date > self::today()) {
             $errors[] = 'Das Rechnungsdatum darf nicht in der Zukunft liegen.';
         }
-        if ($row['prepared_at'] !== null && $date < substr((string) $row['prepared_at'], 0, 10)) {
+        if ($row['prepared_at'] !== null && $date < \App\Support\Clock::localDate((string) $row['prepared_at'])) {
             $errors[] = 'Das Rechnungsdatum darf nicht vor dem Vorbereiten der Abrechnung liegen.';
         }
         $from = self::dateInput($input['serviceFrom'] ?? '', 'Leistungsdatum', $errors);

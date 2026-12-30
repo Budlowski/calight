@@ -218,7 +218,7 @@ final readonly class ServiceStatementPdfService
         $billing = $source['billing'];
         $settings = $this->settings->get();
         $pattern = (string) ($settings['fileNamePattern'] ?? '{JJJJ}-{MM}-{TT}_{DOKUMENTTYP}_{DOKUMENTNUMMER}');
-        $date = new DateTimeImmutable($billing['preparedAt'] !== null ? substr((string) $billing['preparedAt'], 0, 10) : 'now');
+        $date = new DateTimeImmutable($billing['preparedAt'] !== null ? \App\Support\Clock::localDate((string) $billing['preparedAt']) : 'now');
         $type = 'Leistungsaufstellung' . match ($variant) {
             ServiceStatement::TOTAL => '_Gesamtleistung',
             ServiceStatement::REMAINING => '_Restleistung',

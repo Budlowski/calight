@@ -3180,9 +3180,9 @@ final readonly class BillingService
             $this->transaction(function () use ($id, $input, $actor, $kind, $external, $file, $now): void {
                 $order = $this->billings->orderState((string) ($input['orderId'] ?? '')) ?? throw new OrderValidationException(['Auftrag wurde nicht gefunden.']);
                 $afterClosure = $order['billing_closed_at'] !== null;
-                if ($afterClosure && $external['external_date'] > substr((string) $order['billing_closed_at'], 0, 10)) {
+                if ($afterClosure && $external['external_date'] > \App\Support\Clock::localDate((string) $order['billing_closed_at'])) {
                     throw new OrderValidationException(['Der Auftrag ist kaufmännisch abgeschlossen. Nachträglich erfasst werden können nur Rechnungen, die bis zum Abschluss ('
-                        . (new DateTimeImmutable((string) $order['billing_closed_at']))->format('d.m.Y') . ') entstanden sind. Für spätere Rechnungen die Abrechnung wieder öffnen lassen.']);
+                        . (new DateTimeImmutable(\App\Support\Clock::localDate((string) $order['billing_closed_at'])))->format('d.m.Y') . ') entstanden sind. Für spätere Rechnungen die Abrechnung wieder öffnen lassen.']);
                 }
                 [$from, $to] = $this->period($input);
                 [$recipientId, $addressKey] = $this->recipientInput($input, $this->defaultRecipientRow($order));
@@ -4687,7 +4687,7 @@ final readonly class BillingService
             'cancellationCount' => (int) ($row['cancellation_count'] ?? 0),
             'followCount' => (int) ($row['follow_count'] ?? 0),
             // Datumsangaben getrennt: externes Rechnungsdatum (nur erfasste Rechnungen), Vorbereitung, Anlage, Änderung.
-            'date' => $row['external_date'] ?? substr((string) ($row['prepared_at'] ?? $row['created_at']), 0, 10),
+            'date' => $row['external_date'] ?? \App\Support\Clock::localDate((string) ($row['prepared_at'] ?? $row['created_at'])),
             'preparedAt' => $row['prepared_at'],
             'createdAt' => $row['created_at'],
             'updatedAt' => $row['updated_at'],

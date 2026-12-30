@@ -76,7 +76,7 @@ final class ServiceStatement
         $order = $source['order'];
         $recipient = $source['recipient'] ?? null;
         $booked = $withInvoice && $billing['status'] === 'booked' && trim((string) ($billing['externalNumber'] ?? '')) !== '';
-        $date = $billing['preparedAt'] !== null ? substr((string) $billing['preparedAt'], 0, 10) : (new DateTimeImmutable())->format('Y-m-d');
+        $date = $billing['preparedAt'] !== null ? \App\Support\Clock::localDate((string) $billing['preparedAt']) : (new DateTimeImmutable())->format('Y-m-d');
         $variantLabel = $variant !== null ? self::VARIANT_LABELS[$variant] : null;
         $meta = [
             ['Abrechnung', (string) ($billing['number'] ?? '') !== '' ? (string) $billing['number'] : 'Entwurf'],
