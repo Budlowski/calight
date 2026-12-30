@@ -327,14 +327,14 @@ final class LetterheadPdf
             }
             $this->y -= ($rows - 1) * $size * 1.15 + 4;
             $this->pdf->rule($this->left, $this->y, $this->right, $this->y, .8, $this->accent);
-            $this->y -= $this->font * .74 + 4.5;
+            $this->y -= $this->font * .87 + 4.0;
         };
         $this->ensure(30 + $this->rowHeight($columns, $rows[0] ?? ['cells' => []], $pitch));
         $header();
         $this->repeatHeader = $header;
         // Zusammenhalten am Tabellenende: ab welcher Zeile welche Resthöhe mit auf die Seite muss.
         // Nach der eigenen Zeilenhöhe folgen noch Trennlinie, Zeilenabstand und Blockabstand der Tabelle.
-        $after = $size * .72 + 3.5 + self::SPACE_BLOCK - 4;
+        $after = $size * .85 + 3.9 + self::SPACE_BLOCK - 4;
         $keepFrom = count($rows) - 1;
         $keepRest = $keepLastWith + $after;
         if ($keepLastWith > 0 && count($rows) > 1 && ($rows[$keepFrom]['bold'] ?? false)) {
@@ -353,13 +353,13 @@ final class LetterheadPdf
                     $group += $this->rowAdvance($columns, $rows[$following], $pitch, $following === 0);
                 }
                 // Nach der letzten Zeile genügt ihre eigene Höhe (kein Abstand zur nächsten Zeile).
-                $group -= $size * .72 + 3.5;
+                $group -= $size * .85 + 3.9;
                 // Nur verschieben, wenn dabei wenig Platz frei bliebe; sonst die Gruppe hier beginnen und
                 // den Titel wenigstens mit der folgenden Zeile zusammenhalten (5.7.2.1).
                 if ($group <= $keepLimit && ($this->fits($group) || $this->remaining() <= $this->contentHeight() * self::KEEP_WASTE)) {
                     $this->ensure($group);
                 } elseif (isset($rows[$rowIndex + 1])) {
-                    $this->ensure($this->rowAdvance($columns, $row, $pitch, $rowIndex === 0) + $this->rowAdvance($columns, $rows[$rowIndex + 1], $pitch, false) - ($size * .72 + 3.5));
+                    $this->ensure($this->rowAdvance($columns, $row, $pitch, $rowIndex === 0) + $this->rowAdvance($columns, $rows[$rowIndex + 1], $pitch, false) - ($size * .85 + 3.9));
                 }
             }
             $detailFrom = null;
@@ -370,7 +370,7 @@ final class LetterheadPdf
             $color = ($row['muted'] ?? false) ? self::MUTED : self::TEXT;
             $lead = $bold && $rowIndex > 0 ? 2.0 : 0.0;
             $gap = $detailFrom !== null ? 2.5 : 0.0;
-            $height = $lead + $gap + ($lines - 1) * $pitch + $size * .3 + 3.5;
+            $height = $lead + $gap + ($lines - 1) * $pitch + $size * .15 + 4.1;
             if ($height <= $this->contentHeight() - 30) {
                 $rest = $rowIndex === $keepFrom ? $keepRest : ($rowIndex > $keepFrom ? $keepLastWith + $after : 0.0);
                 $tail = $keepLastWith > 0 && $height + $rest <= $this->contentHeight() - 30 ? $rest : 0.0;
@@ -392,15 +392,15 @@ final class LetterheadPdf
                     if ($line === $detailFrom) {
                         $this->y -= $gap;
                     }
-                    $this->ensure($size * .3 + 3.5);
+                    $this->ensure($size * .15 + 4.1);
                     $last = $this->y;
                     $this->drawRowLine($columns, $wrapped, $line, $bold, $color, $size, $indent, $row, $detailFrom);
                     $this->y -= $pitch;
                 }
             }
-            $ruleY = $last - ($size * .28 + 3.4);
+            $ruleY = $last - ($size * .15 + 4.0);
             $this->pdf->rule($this->left, $ruleY, $this->right, $ruleY, .35, self::RULE);
-            $this->y = $ruleY - ($size * .74 + 3.6);
+            $this->y = $ruleY - ($size * .87 + 4.0);
         }
         $this->repeatHeader = null;
         $this->y -= self::SPACE_BLOCK - 4;
@@ -457,7 +457,7 @@ final class LetterheadPdf
             $this->y += self::SPACE_BLOCK - 4;
         }
         $this->ensure($this->sumLineHeight());
-        $ruleY = $this->y + $this->font * .74 + 3.6;
+        $ruleY = $this->y + $this->font * .87 + 4.0;
         $this->pdf->rule($this->left, $ruleY, $this->right, $ruleY, .7, self::MUTED);
         $this->y -= 3;
         $valueWidth = $this->pdf->measure($value, $size, true);
@@ -517,7 +517,7 @@ final class LetterheadPdf
         [$columns, $rows] = $this->withoutEmptyOptional($columns, $rows);
         $columns = $this->scaleColumns($columns, $rows);
         $pitch = $this->font * 1.28;
-        $height = $this->headerSize() + 4 + $this->font * .74 + 4.5 - ($this->font * .72 + 3.5)
+        $height = $this->headerSize() + 4 + $this->font * .87 + 4.0 - ($this->font * .85 + 3.0)
             + (max(array_map('count', $this->headerLines($columns))) - 1) * $this->headerSize() * 1.15;
         $start = null;
         foreach ($rows as $index => $row) {
@@ -1537,7 +1537,7 @@ final class LetterheadPdf
         $detailFrom = null;
         $lines = $row['cells'] === [] ? 1 : max(array_map('count', $this->wrapRow($columns, $row, $detailFrom)));
         $lead = ($row['bold'] ?? false) && !$first ? 2.0 : 0.0;
-        return $lead + ($detailFrom !== null ? 2.5 : 0) + ($lines - 1) * $pitch + $this->font * 1.02 + 7;
+        return $lead + ($detailFrom !== null ? 2.5 : 0) + ($lines - 1) * $pitch + $this->font * 1.02 + 8;
     }
 
     /**

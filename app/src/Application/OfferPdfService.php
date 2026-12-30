@@ -106,12 +106,12 @@ final readonly class OfferPdfService
    $size=$pdf->headerSize();$y=$pdf->y();$p=$pdf->pdf();
    $p->text($left,$y,$size,'Pos.',true,$muted);$p->text($textLeft,$y,$size,'Bezeichnung',true,$muted);
    $p->textRight($quantityRight,$y,$size,'Menge',true,$muted);$p->textRight($priceRight,$y,$size,'EP netto',true,$muted);$p->textRight($totalRight,$y,$size,'Gesamt netto',true,$muted);
-   $pdf->down(4);$p->rule($left,$pdf->y(),$right,$pdf->y(),.8,$pdf->accent());$pdf->down($font*.74+4.5);
+   $pdf->down(4);$p->rule($left,$pdf->y(),$right,$pdf->y(),.8,$pdf->accent());$pdf->down($font*.87+4.0);
    if($headerDrawn&&$openTitles!==[]){$title=$openTitles[count($openTitles)-1];$p->text($left,$pdf->y(),$font,$title['number'],true,$muted);$p->text($textLeft+$title['depth'],$pdf->y(),$font,$title['text'].' (Fortsetzung)',true,$muted);$pdf->down($font*1.28+3);}
    $headerDrawn=true;
   };
   $pdf->ensure(60);$pdf->down(6);$tableHeader();$pdf->repeatOnNewPage($tableHeader);
-  $separator=function()use($pdf,$font,$pitch):void{$pdf->down($font*.28+3.4-$pitch);$pdf->separator();$pdf->down($font*.74+3.6);};
+  $separator=function()use($pdf,$font,$pitch):void{$pdf->down($font*.15+4.0-$pitch);$pdf->separator();$pdf->down($font*.87+4.0);};
 
   // Summenblock (unabhängig von der Ausgabe der Positionen berechnet).
   $tax=(new DocumentTaxCalculator())->calculate((string)($offer['calculation']['netTotal']??'0.00'),(string)($settings['taxMode']??'standard'),(string)($settings['vatRate']??'19.00'),(string)($settings['taxNote']??''));
@@ -138,7 +138,7 @@ final readonly class OfferPdfService
   foreach($rows as $index=>$row){
    $depth=min((int)($row['depth']??0),3)*7;$width=$totalRight-$textLeft-$depth;
    $heights[$index]=match($row['kind']){
-    'title'=>8+count($pdf->lines($row['text'],$width,$font+1,true))*($font+1)*1.25+count($pdf->lines($row['description'],$width,$font-.5))*$pitch+($row['excluded']?$pitch:0)+3,
+    'title'=>8+count($pdf->lines($row['text'],$width,$font+1,true))*($font+1)*1.25+count($pdf->lines($row['description'],$width,$font-.5))*$pitch+($row['excluded']?$pitch:0)+$font*1.02+8-$pitch,
     'text'=>8+(count($pdf->lines($row['title'],$width,$font+.5,true))+count($pdf->lines($row['text'],$width,$font)))*$pitch,
     'subtotal'=>($row['calculatedTotal']!==$row['total']?$pitch+2:0)+$pitch+12,
     default=>(count($pdf->lines($row['text'],$textRight-$textLeft-$depth,$font,true))+count($pdf->lines($row['longText'],$width,$font-.5))+count($pdf->lines($row['trailingText'],$width,$font-.5))-1)*$pitch+($row['longText']!==''||$row['trailingText']!==''?2.5:0)+$font*1.02+7,
@@ -168,7 +168,8 @@ final readonly class OfferPdfService
     foreach($lines as $line){$p->text($textLeft+$depth,$pdf->y(),$size,$line,true,$color);$pdf->down($size*1.25);}
     foreach($description as $line){$p->text($textLeft+$depth,$pdf->y(),$font-.5,$line,false,$muted);$pdf->down($pitch);}
     if($row['excluded']){$p->text($textLeft+$depth,$pdf->y(),$font-.5,'Nicht in Angebotssumme enthalten',true,$muted);$pdf->down($pitch);}
-    $pdf->down(3);
+    // Gleiche Trennlinie wie unter einer Position.
+    $separator();
     continue;
    }
    if($row['kind']==='text'){
