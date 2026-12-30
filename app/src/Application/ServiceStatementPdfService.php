@@ -148,7 +148,10 @@ final readonly class ServiceStatementPdfService
         // Phase 5.7.4: Nur eine abschließende Nettosumme → Summenzeile direkt unter der letzten Tabelle;
         // mit Nachlässen, früheren Rechnungen oder Abschlägen bleibt die ausführliche Zusammenfassung.
         $simple = $model['sections'] !== [] && count($summary) === 1 && $summary[0][2] === 'total';
-        self::renderSections($pdf, $model, $simple ? $pdf->sumLineHeight() : 0.0);
+        // RC-069: Passen die Nachweise nicht mehr hinter die Summe, wandern Summe und letzte Zeile mit ihnen auf die
+        // Folgeseite (keine Überschrift mit einer einzelnen Referenz allein auf einer sonst leeren Seite).
+        $evidenceKeep = $model['evidence'] !== [] ? $pdf->sectionHeight() + min(count($model['evidence']), 3) * $pdf->fontSize() * 1.36 : 0.0;
+        self::renderSections($pdf, $model, $simple ? $pdf->sumLineHeight() + $evidenceKeep : 0.0);
         if ($simple) {
             $pdf->sumLine($summary[0][0], $summary[0][1]);
         } else {

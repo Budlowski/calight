@@ -484,6 +484,12 @@ final class LetterheadPdf
         $this->y -= $size * 1.2;
     }
 
+    /** Höhe einer Abschnittsüberschrift einschließlich Abstand davor und danach (für Zusammenhalte-Reserven). */
+    public function sectionHeight(): float
+    {
+        return self::SPACE_SECTION_BEFORE + $this->font + 2.5 + self::SPACE_SECTION_AFTER;
+    }
+
     public function sumLineHeight(): float
     {
         return ($this->font + 2.5) * 1.5 + 6;
@@ -730,7 +736,8 @@ final class LetterheadPdf
     /** Sorgt für ausreichend Platz; sonst neue Seite mit Folgekopf, Fuß und ggf. wiederholtem Tabellenkopf. */
     public function ensure(float $height): void
     {
-        if ($this->y - $height >= $this->bottom) {
+        // Oben auf einer Seite bringt ein Umbruch keinen Platz: kein leeres Blatt bei Blöcken über Seitenhöhe (RC-070).
+        if ($this->y - $height >= $this->bottom || $this->atPageTop()) {
             return;
         }
         $this->newPage();
@@ -1570,7 +1577,9 @@ final class LetterheadPdf
     /** @param array<string,mixed> $row Titelzeile: fett mit Nummer in der ersten Spalte (Summenzeilen haben keine). */
     private function isTitleRow(array $row): bool
     {
-        return ($row['bold'] ?? false) && trim((string) ($row['cells'][0] ?? '')) !== '' && trim((string) ($row['cells'][1] ?? '')) !== '' && count(array_filter($row['cells'], static fn ($cell): bool => trim((string) $cell) !== '')) === 2;
+        // Titelzeile: fett, Nummer in der ersten Spalte und genau ein weiterer Text – auch wenn die Textspalte nicht die
+        // zweite ist (z. B. Artikelnummer davor, RC-070).
+        return ($row['bold'] ?? false) && trim((string) ($row['cells'][0] ?? '')) !== '' && count(array_filter($row['cells'] ?? [], static fn ($cell): bool => trim((string) $cell) !== '')) === 2;
     }
 
     /**

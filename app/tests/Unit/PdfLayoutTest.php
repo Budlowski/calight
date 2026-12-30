@@ -722,6 +722,47 @@ final class PdfLayoutTest extends TestCase
         }
     }
 
+    /**
+     * RC-070: Kein Titel allein am Seitenende – auch wenn die Textspalte nicht die zweite ist, bei verschachtelten
+     * Titeln und bei einer ersten Position, die höher als eine Seite ist (kein leeres Blatt, keine Endlosschleife).
+     */
+    public function testTitlesNeverStandAloneAtPageEnd(): void
+    {
+        $columns = [['label' => 'Pos.', 'width' => 40], ['label' => 'Art.-Nr.', 'width' => 70], ['label' => 'Leistung', 'width' => 250, 'wrap' => 1],
+            ['label' => 'Menge', 'width' => 50, 'align' => 'right'], ['label' => 'Gesamt', 'width' => 90, 'align' => 'right']];
+        $detail = str_repeat('Kabel verlegen und anschließen. ', 8);
+        $rows = [
+            ['cells' => ['1', '', 'Titel Eins', '', ''], 'bold' => true],
+            ['cells' => ['1.1', '', 'Untertitel Eins', '', ''], 'bold' => true, 'indent' => 1],
+            ['cells' => ['1.1.01', 'ART-1', 'Leistung Erste', '1 Stk', '10,00 €'], 'detail' => $detail],
+            ['cells' => ['1.1.02', 'ART-2', 'Leistung Zweite', '1 Stk', '10,00 €'], 'detail' => $detail],
+            ['cells' => ['2', '', 'Titel Zwei', '', ''], 'bold' => true],
+            ['cells' => ['2.01', 'ART-3', 'Leistung Riesig', '1 Stk', '10,00 €'], 'detail' => str_repeat($detail, 14)],
+        ];
+        foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+            for ($filler = 0; $filler <= 60; $filler += 2) {
+                $pdf = new LetterheadPdf(self::COMPANY, null, 'offer', $template);
+                $pdf->begin('Angebot', 'Test', ['Kunde'], [['Angebots-Nr.', 'AG-1']]);
+                for ($line = 0; $line < $filler; $line++) {
+                    $pdf->paragraph('Füllzeile ' . $line);
+                }
+                $pdf->table($columns, $rows);
+                $output = $pdf->output();
+                $marker = '(' . SimplePdf::encode('Angebot · AG-1') . ') Tj';
+                $page = static function (string $text) use ($output, $marker): int {
+                    $at = strpos($output, $text);
+                    return 1 + substr_count(substr($output, 0, (int) $at), $marker);
+                };
+                $label = $template . ' ' . $filler;
+                $this->assertSame($page('(Titel Eins) Tj'), $page('(Untertitel Eins) Tj'), $label . ': Titel mit Untertitel.');
+                $this->assertSame($page('(Untertitel Eins) Tj'), $page('(Leistung Erste) Tj'), $label . ': Untertitel mit erster Position.');
+                $this->assertSame($page('(Titel Zwei) Tj'), $page('(Leistung Riesig) Tj'), $label . ': Titel mit überhoher erster Position.');
+                $this->assertSame($pdf->pdf()->pageCount(), substr_count($output, $marker) + 1, $label . ': jede Folgeseite mit Kopf, kein leeres Blatt.');
+                $this->assertTrue($pdf->pdf()->pageCount() < 12, $label . ': endliche Seitenzahl.');
+            }
+        }
+    }
+
     /** RC-047: Einfache Feldbezeichnungen werden nie mitten im Wort getrennt (auch im schmalen Infoblock der klassischen Vorlage). */
     public function testMetaLabelsAreNeverSplitWithinAWord(): void
     {
