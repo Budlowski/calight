@@ -1004,3 +1004,10 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 - `.dockerignore` als Positivliste (`Dockerfile`, `docker/`, `app/`).
 - PHP-8.4-Kompatibilität: keine erst ab 8.5 verfügbaren Sprachmittel; `Pdo\Sqlite::setAuthorizer` nur hinter `method_exists` im Messskript.
 - `composer.json`: `ext-sodium`, `ext-gd` in `require-dev` und `suggest` (Betrieb optional); `composer check-platform-reqs` hatte `sodium` zuvor nicht beanstandet, weil es nirgends deklariert war.
+
+**OMV-Prüfung des Images `calight:dev` (30.12.2026):**
+- Build ohne Git auf OMV erfolgreich (Kontext rund 90 kB). Zwei Fehler beim ersten Bau behoben: fehlendes `unzip` sowie der Ladetest im Dockerfile (Shell-Quoting).
+- `bin/check.sh` im Image (`--network none`, www-data): PHP 8.4.27, SQLite 3.46.1, alle Erweiterungen, 548 Tests, 0 Fehler. Der Test für gleichzeitige erste Verbindungen kam erst danach dazu; lokal laufen 549 Tests.
+- Eigenständiger Start ohne Quellcode-Mount: `/health` liefert vor `migrate` 503 als JSON und danach 200; Login 200; der Status wechselt auf „healthy“; Pflicht-Mount-Prüfung mit Exitcode 64; `apache2ctl -t` ohne Warnung.
+- Befund und Korrektur: Gleichzeitige erste Zugriffe auf eine neue Datenbank (Healthcheck und Anfrage) scheiterten mit „database is locked“; die WAL-Umschaltung wird jetzt kurz wiederholt (`ConnectionFactory`, Test in `HealthCheckTest`).
+- Offen: Umstellung auf `calight-dev`, Ersteinrichtung `calight`, Wiederherstellungsprobe.
