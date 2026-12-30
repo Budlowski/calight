@@ -8,9 +8,13 @@ Führe keine parallelen oder abweichenden Projektregeln, Berechnungsmodelle, Ber
 
 ## Lokale Entwicklungsumgebung (Manjaro)
 
-- PHP CLI 8.5 und Composer sind lokal installiert (`composer check-platform-reqs` erfüllt). PHP direkt über die Bash ausführen; keine JavaScript-basierten PHP-Ersatzparser verwenden.
-- Syntaxprüfung: `php -l <Datei>` (auch `app/bin/console`).
-- Vollständige Test-Suite eigenständig ausführen: `cd app && php tests/run.php`. Tests verwenden ausschließlich isolierte, temporäre Datenbanken und Verzeichnisse; keine produktiven Datenbanken, Datenverzeichnisse (`database/`, `offers/`, `documents/`, `backups/`) oder Konfigurationen verändern.
-- Ohne die Erweiterung `sodium` schlagen lokal die CardDAV-/Schlüsseltests fehl („Die PHP-Erweiterung sodium fehlt“); das ist ein Umgebungsbefund, kein Codefehler. Maßgeblich bleibt zusätzlich die Prüfung im Container (`app/bin/check.sh`).
-- Versionsunterschied beachten: lokal PHP 8.5, im Image `php:8.4.27-apache` (siehe `Dockerfile`). Keine Sprachmittel verwenden, die erst ab PHP 8.5 verfügbar sind; Deprecations unter 8.5 melden.
-- Weitere Werkzeuge: Git, `bun` (JavaScript-Tests, `tools/check-local.sh`), `sqlite3`, `python3`. Kein Docker auf Manjaro; Docker/Compose nur auf OMV.
+Übereinstimmend mit `AGENTS.md` Abschnitt 9 und `docs/quality.md`:
+
+- PHP CLI 8.5 (mit `sodium` und `gd`) und Composer sind lokal installiert; `composer check-platform-reqs` ist erfüllt. PHP direkt über die Bash ausführen; keine JavaScript-basierten PHP-Ersatzparser verwenden.
+- Syntaxprüfung mit `php -l` (auch `app/bin/console`).
+- Nach relevanten Änderungen die vollständige Testsuite eigenständig ausführen: `cd app && php tests/run.php`, dazu `sh tools/check-local.sh`. Stand 30.12.2026: 548 Tests, 0 Fehler.
+- Ausschließlich isolierte temporäre Testdaten (`sys_get_temp_dir()`, lokal `/tmp`). Keine bestehenden Anwendungsdaten, Datenbanken, Sicherungen, Schlüssel oder Konfigurationen verändern.
+- Keine eigenständigen Systeminstallationen (Pakete, PHP-Erweiterungen); fehlende Werkzeuge melden.
+- PHP-8.4-Kompatibilität sicherstellen: Das Image nutzt `php:8.4.27-apache` (`Dockerfile`). Keine erst ab PHP 8.5 verfügbaren Sprachmittel ohne Laufzeitprüfung.
+- Der Docker-Container (`app/bin/check.sh` auf OMV) bleibt der maßgebliche Prüfstand für die Release-Abnahme.
+- Weitere Werkzeuge: Git, `bun`, `sqlite3`, `python3`. Kein Docker auf Manjaro; Docker/Compose nur auf OMV.

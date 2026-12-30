@@ -4,27 +4,39 @@ Calight wird in zwei Umgebungen geprüft, die sich den Quellcode über eine SMB-
 
 | Umgebung | Vorhanden | Prüft |
 |---|---|---|
-| Entwicklungsrechner (Manjaro) | Git, Quellcode, `bun` | Leerzeichenfehler, JavaScript-Syntax, JavaScript-Tests, Shell-Skripte, JSON |
-| OMV (Docker) | Container mit PHP 8.4, Composer | PHP-Erweiterungen, PHP-Syntax (einschließlich `bin/console`), `composer validate`, PHP-Tests |
+| Entwicklungsrechner (Manjaro) | Git, PHP CLI 8.5 mit `sodium` und `gd`, Composer, `bun` | PHP-Syntax, vollständige PHP-Testsuite, Leerzeichenfehler, JavaScript-Syntax und -Tests, Shell-Skripte, Kontextprüfung des Release-Builds, JSON |
+| OMV (Docker) | Container mit PHP 8.4, Composer | maßgebliche Abnahme: PHP-Erweiterungen, PHP-Syntax unter 8.4, `composer validate`, PHP-Tests |
 
-Auf dem Entwicklungsrechner gibt es kein PHP und kein Docker, auf OMV kein Git. Es gibt keinen JavaScript-Bundler und
-keine zusätzlichen Abhängigkeiten. `bun` dient nur als Laufzeit für Syntaxprüfung und Tests der unveränderten Assets.
+Auf dem Entwicklungsrechner gibt es kein Docker, auf OMV kein Git. Es gibt keinen JavaScript-Bundler und keine zusätzlichen
+Abhängigkeiten. `bun` dient nur als Laufzeit für Syntaxprüfung und Tests der unveränderten Assets.
 
 ## 1. Entwicklungsrechner
 
 ```sh
+cd app && for f in $(git ls-files '*.php') bin/console; do php -l "$f" >/dev/null || echo "$f"; done
+cd app && php tests/run.php          # Stand 30.12.2026: 548 Tests, 0 Fehler (PHP 8.5.13, SQLite 3.55)
+composer check-platform-reqs          # in app/, einschließlich require-dev (ext-gd, ext-sodium)
 sh tools/check-local.sh
 ```
 
-Das Skript prüft:
+Die PHP-Tests arbeiten ausschließlich mit temporären Datenbanken und Verzeichnissen unter `sys_get_temp_dir()` (lokal `/tmp`,
+außerhalb der SMB-Freigabe); die Datenordner der Arbeitskopie (`database/`, `offers/`, `documents/`, `backups/`) werden weder
+gelesen noch verändert. Lokal läuft PHP 8.5, im Image PHP 8.4: Code muss mit PHP 8.4 kompatibel bleiben (AGENTS.md
+Abschnitt 9); maßgeblich für die Release-Abnahme ist der Container.
+
+`tools/check-local.sh` prüft:
 
 - `git diff --check` für den Arbeitsbaum und den gesamten eingecheckten Stand;
 - die Syntax aller Dateien unter `app/public/assets/*.js` mit `bun build --no-bundle`, ohne Ausgabe;
 - alle Tests unter `app/tests/js/*.test.js`;
-- die Syntax der Shell-Skripte;
+- die Syntax der Shell-Skripte und mit `tools/test-build-image.sh` die Kontextprüfung von `deploy/build-image.sh`;
 - `composer.json` und `composer.lock` auf gültiges JSON.
 
 Es ändert keine Dateien.
+
+**Composer-Plattformanforderungen:** `ext-sodium` und `ext-gd` stehen in `require-dev` (die Testsuite braucht sie) und unter
+`suggest`. Im Betrieb sind sie optional: Ohne `sodium` ist nur CardDAV nicht nutzbar (`secrets:status` meldet `no_sodium`),
+ohne `gd` werden Bilder nicht verarbeitet. Das Image enthält beide. `composer install --no-dev` im Image prüft sie bewusst nicht.
 
 ## 2. OMV
 
@@ -54,6 +66,6 @@ ersetzt die Prüfung auf OMV nicht, solange nicht gepusht wird.
 
 ## 4. Reihenfolge vor einem Commit bzw. einer Abnahme
 
-1. Manjaro: `sh tools/check-local.sh`.
-2. OMV: `sh bin/check.sh` im Container.
+1. Manjaro: `php -l`, `php tests/run.php` und `sh tools/check-local.sh`.
+2. OMV (Abnahme): `sh bin/check.sh` im Container.
 3. Bei Änderungen an Migrationen zusätzlich die Schritte aus [migrations.md](migrations.md).

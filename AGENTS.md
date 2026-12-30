@@ -551,23 +551,25 @@ Im Bestand existieren einige sehr kompakte Einzeiler, besonders in jüngeren PHP
 - `app/tests/Integration` prüft Migrationen, Persistenz, Stammdaten, Kontakte/CardDAV, Objekte, Angebotsabgabe/-revision, Aufträge, Nachträge, Rechte/Sperren, Berichte, Aufmaße, Rapporte, Zeiterfassung, Bestellungen, Dokumente, Module, das mobile Frontend und die Übersicht (`DashboardTest`).
 - `app/tests/js` enthält eigenständige JavaScript-Tests ohne Testframework; ausgeführt werden sie mit `bun` (kein Bundler, keine Abhängigkeiten).
 - Composer-Script `test` ruft `php tests/run.php` auf.
-- Prüfskripte ([docs/quality.md](docs/quality.md)): `tools/check-local.sh` auf dem Entwicklungsrechner (Git, JavaScript; kein PHP, kein Docker) und `app/bin/check.sh` im Container auf OMV (PHP-Erweiterungen einschließlich `gd`/`sodium`, PHP-Syntax einschließlich `bin/console`, Composer, PHP-Tests). GitHub Actions (`Quality`) führt beide aus, validiert Compose und baut das Image.
+- Prüfskripte ([docs/quality.md](docs/quality.md)): `tools/check-local.sh` auf dem Entwicklungsrechner (Git, JavaScript, Shell-Skripte; kein Docker), lokal `php -l` und `php tests/run.php` mit PHP 8.5, und `app/bin/check.sh` im Container auf OMV (PHP-Erweiterungen einschließlich `gd`/`sodium`, PHP-Syntax einschließlich `bin/console`, Composer, PHP-Tests). GitHub Actions (`Quality`) führt beide aus, validiert Compose und baut das Image.
 
 ### Verbindliche Agentenregel
 
-**Entwicklungsagenten dürfen PHP-Unit- und PHP-Integrationstests in diesem Projekt nicht eigenständig ausführen.** Das gilt auch für `composer test`, `php app/tests/run.php` und indirekte Befehle, die diesen Läufer starten. Der Projektinhaber führt sie in seiner Entwicklungsumgebung aus.
+Für alle Entwicklungsagenten (übereinstimmend mit `CLAUDE.md`):
 
-Agenten SOLLEN relevante PHP-Tests erstellen oder aktualisieren, sofern eine Fachänderung dies erfordert, aber sie als **nicht ausgeführt** melden.
+- Lokale PHP-Syntaxprüfungen (`php -l`) und automatisierte Tests eigenständig durchführen.
+- Nach relevanten Änderungen die vollständige Testsuite ausführen: `cd app && php tests/run.php` (bzw. `composer test`) und `sh tools/check-local.sh`.
+- Ausschließlich isolierte temporäre Testdaten verwenden (Testläufer: temporäre Datenbanken und Verzeichnisse unter `sys_get_temp_dir()`). Keine bestehenden Anwendungsdaten, Datenbanken, Sicherungen, Schlüssel oder Konfigurationen verändern.
+- Keine eigenständigen Systeminstallationen durchführen (keine Pakete, PHP-Erweiterungen oder Laufzeiten installieren oder aktivieren). Fehlt ein Werkzeug, dies melden.
+- PHP-8.4-Kompatibilität sicherstellen: lokal läuft PHP 8.5, das Image `php:8.4.27-apache`. Keine Sprachmittel, Funktionen oder Klassen nutzen, die erst ab PHP 8.5 existieren (z. B. Pipe-Operator `|>`, `array_first`/`array_last`, `clone` mit Eigenschaftsliste, `#[\NoDiscard]`, `Uri\`-Klassen, `Pdo\Sqlite::setAuthorizer`), außer hinter einer Laufzeitprüfung (`method_exists`/`function_exists`).
+- Der Docker-Container bleibt der maßgebliche Prüfstand für die Release-Abnahme: `app/bin/check.sh` in der Entwicklungsinstanz auf OMV (PHP 8.4), ausgeführt durch den Projektinhaber.
 
-Zulässig, sofern Werkzeuge vorhanden und die Aufgabe nichts anderes sagt:
+Agenten SOLLEN relevante PHP-Tests erstellen oder aktualisieren, sofern eine Änderung dies erfordert, und das tatsächliche Ergebnis des Laufs melden.
 
 ```bash
-sh tools/check-local.sh    # git diff --check, JavaScript-Syntax und -Tests (bun), Shell-Skripte, JSON
+cd app && php tests/run.php   # vollständige PHP-Testsuite (lokal, temporäre Daten)
+sh tools/check-local.sh       # git diff --check, JavaScript-Syntax und -Tests (bun), Shell-Skripte, Kontextprüfung build-image.sh, JSON
 ```
-
-`app/bin/check.sh` startet die PHP-Tests und ist deshalb dem Projektinhaber auf OMV vorbehalten.
-
-Eine PHP-Syntaxprüfung mit `php -l` ist eine statische Prüfung, kein PHP-Test, und darf grundsätzlich ausgeführt werden. Bei einer reinen Dokumentationsaufgabe ist sie unnötig.
 
 Keine erfolgreichen Browser-, PHP-, Docker- oder Datenbankprüfungen behaupten, wenn sie nicht tatsächlich liefen. Nicht verfügbare Werkzeuge, ausgelassene PHP-Tests und noch manuell zu prüfende Abläufe im Abschlussbericht nennen.
 
@@ -597,7 +599,7 @@ Keine erfolgreichen Browser-, PHP-, Docker- oder Datenbankprüfungen behaupten, 
 ### Abschluss
 
 - `git diff` und `git diff --check` prüfen.
-- Zulässige Prüfungen ausführen; PHP-Tests ausdrücklich dem Besitzer überlassen.
+- `php -l`, die vollständige PHP-Testsuite und `tools/check-local.sh` ausführen; die Container-Abnahme (`app/bin/check.sh`) bleibt dem Besitzer auf OMV vorbehalten.
 - Kleine, logisch abgegrenzte lokale Commits bevorzugen.
 - Nur committen, wenn der Auftrag dies verlangt oder die laufende Aufgabenvereinbarung es ausdrücklich vorsieht.
 - **Niemals eigenständig pushen.** Ein Push ist nur nach ausdrücklicher aktueller Anweisung zulässig.
@@ -610,8 +612,8 @@ Empfohlener Ablauf größerer Aufgaben:
 3. Wiederverwendbare Komponenten identifizieren.
 4. Datenmodelländerungen zuerst migrationssicher planen.
 5. Backendregeln und danach UI implementieren.
-6. Relevante Tests ergänzen, aber PHP-Tests nicht ausführen.
-7. Zulässige statische/JS-Prüfungen durchführen.
+6. Relevante Tests ergänzen und die vollständige PHP-Testsuite lokal ausführen.
+7. Statische und JS-Prüfungen durchführen (`php -l`, `tools/check-local.sh`).
 8. Diffs, Datenlecks, Rechte und Kompatibilität kontrollieren.
 9. Lokal committen, falls beauftragt.
 10. Ehrlich und knapp berichten.
@@ -647,7 +649,7 @@ Empfohlener Ablauf größerer Aufgaben:
 - Rote Löschaktion auf dunkelblauem Primärbutton darstellen.
 - Große Formulare dauerhaft auf Übersichtsseiten anzeigen.
 - Externe Laufzeitassets/CDNs oder unnötige Abhängigkeiten einführen.
-- Produktionsmigrationen oder PHP-Tests eigenständig ausführen.
+- Produktionsmigrationen eigenständig ausführen oder PHP-Tests gegen bestehende Anwendungsdaten laufen lassen.
 - Testresultate, Browserprüfung oder visuelle Qualität behaupten, ohne sie geprüft zu haben.
 
 ## 13. Pflege dieser Datei

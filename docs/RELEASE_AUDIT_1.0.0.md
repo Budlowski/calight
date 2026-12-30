@@ -996,3 +996,11 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 | Leere Installation | Pflicht-Mounts mit `create_host_path: false` und Prüfung im Entrypoint: fehlende Hostverzeichnisse verhindern den Start statt einer stillen leeren Installation. Keine automatische Migration. |
 
 **Offen nach 5.9.5b:** OMV-Prüfung (Tests, Image-Bau, Umstellung `calight-dev`, Ersteinrichtung `calight`, Wiederherstellungsprobe), HTTPS über Caddy, Versionsanzeige und CHANGELOG (OPS-005), zweite Sicherungskopie.
+
+**Nachprüfung vor der Umstellung (30.12.2026):**
+- Lokale PHP-Testsuite (PHP 8.5.13, SQLite 3.55, mit `sodium`): 548 Tests, 0 Fehler; `php -l` ohne Befund; keine Deprecation-Meldungen. Ohne `sodium` scheiterten zuvor 21 CardDAV-/Schlüsseltests umgebungsbedingt.
+- `build-image.sh`: exakter Abgleich von Dateiliste und `SHA256SUMS` statt Teilzeichenkettensuche (`app/example` neben `app/example.php` wurde zuvor akzeptiert), Ablehnung symbolischer Links, Sonderdateien, Doppel- und `..`-Einträge sowie weiterer `SHA256SUMS`; Regressionstest `tools/test-build-image.sh`.
+- `calight-restore`: internes Netz ohne Weg nach außen, Zugang nur über Weiterleiter auf `127.0.0.1:8095`; optionaler Secrets-Mount mit `create_host_path: false` und Pflicht-Mount-Variante.
+- `.dockerignore` als Positivliste (`Dockerfile`, `docker/`, `app/`).
+- PHP-8.4-Kompatibilität: keine erst ab 8.5 verfügbaren Sprachmittel; `Pdo\Sqlite::setAuthorizer` nur hinter `method_exists` im Messskript.
+- `composer.json`: `ext-sodium`, `ext-gd` in `require-dev` und `suggest` (Betrieb optional); `composer check-platform-reqs` hatte `sodium` zuvor nicht beanstandet, weil es nirgends deklariert war.
