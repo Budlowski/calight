@@ -73,12 +73,30 @@ final class Session
         }
     }
 
+    /**
+     * Abmeldung: Sitzungsdaten leeren, Sitzung serverseitig zerstören und das Sitzungscookie im Browser löschen.
+     *
+     * Bei HTTP-Anfragen ist die Sitzung immer aktiv (index.php startet sie vor der Anwendung), die Header sind noch
+     * nicht gesendet. Ohne aktive Sitzung – Konsole, Tests – gibt es weder eine serverseitige Sitzung noch ein
+     * Cookie dieser Anfrage; dann werden nur die Daten geleert. Das Löschcookie trägt dieselben Attribute wie das
+     * Sitzungscookie (einschließlich SameSite), damit der Browser es sicher ersetzt.
+     */
     public static function logout(): void
     {
         $_SESSION = [];
-        if (ini_get('session.use_cookies')) {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            return;
+        }
+        if (ini_get('session.use_cookies') && !headers_sent()) {
             $parameters = session_get_cookie_params();
-            setcookie(session_name(), '', time() - 42000, $parameters['path'], $parameters['domain'], $parameters['secure'], $parameters['httponly']);
+            setcookie(session_name(), '', [
+                'expires' => time() - 42000,
+                'path' => $parameters['path'],
+                'domain' => $parameters['domain'],
+                'secure' => $parameters['secure'],
+                'httponly' => $parameters['httponly'],
+                'samesite' => $parameters['samesite'],
+            ]);
         }
         session_destroy();
     }

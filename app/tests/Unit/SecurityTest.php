@@ -45,4 +45,45 @@ final class SecurityTest extends TestCase
         $this->assertTrue(!isset($filtered['nodes'][0]['components'][0]['costPrice']));
         $this->assertSame('10.00',$filtered['nodes'][0]['components'][0]['salesPrice']);
     }
+
+    public function testLogoutWithoutActiveSessionOnlyClearsDataWithoutWarnings(): void
+    {
+        // Konsole/Tests: keine gestartete Sitzung, Ausgabe bereits gesendet.
+        $this->assertSame(PHP_SESSION_NONE, session_status());
+        $_SESSION = ['user' => ['id' => 'u1', 'role' => 'technician'], 'csrf_token' => 'token'];
+        \App\Http\Session::logout();
+        $this->assertSame([], $_SESSION);
+        $this->assertSame(null, \App\Http\Session::user());
+        $this->assertSame(PHP_SESSION_NONE, session_status());
+    }
+
+    public function testLogoutDestroysAnActiveSessionOnTheServer(): void
+    {
+        // Wie eine HTTP-Anfrage: Sitzung vor jeder Ausgabe gestartet (eigener Prozess, eigenes Sitzungsverzeichnis).
+        $directory = sys_get_temp_dir() . '/calight-session-' . bin2hex(random_bytes(6));
+        mkdir($directory, 0700);
+        $code = 'require $argv[1]; ini_set("session.save_path", $argv[2]); ini_set("session.use_strict_mode", "1");'
+            . 'set_error_handler(static function (int $l, string $m): bool { fwrite(STDERR, $m); return true; });'
+            . 'App\\Http\\Session::start("calight_test", true); $_SESSION["user"] = ["id" => "u1"];'
+            . '$id = session_id(); $file = $argv[2] . "/sess_" . $id;'
+            . '$before = is_file($file); App\\Http\\Session::logout(); clearstatcache();'
+            . 'echo json_encode(["before" => $before, "after" => is_file($file), "status" => session_status(), "data" => $_SESSION]);';
+        try {
+            $pipes = [];
+            $process = proc_open([PHP_BINARY, '-r', $code, dirname(__DIR__, 2) . '/vendor/autoload.php', $directory], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+            $output = stream_get_contents($pipes[1]);
+            $errors = stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            proc_close($process);
+            $this->assertSame('', $errors, 'Keine PHP-Meldungen bei der Abmeldung einer aktiven Sitzung.');
+            $this->assertSame(['before' => true, 'after' => false, 'status' => PHP_SESSION_NONE, 'data' => []], json_decode($output, true),
+                'Sitzungsdatei serverseitig gelöscht, Sitzung beendet, Daten leer.');
+        } finally {
+            foreach (glob($directory . '/*') ?: [] as $file) {
+                unlink($file);
+            }
+            rmdir($directory);
+        }
+    }
 }
