@@ -130,29 +130,75 @@ final readonly class BusinessRoleService
         return $id;
     }
 
-    /** Kaufmännische Angaben der Kundenrolle (Nummer bleibt nach der Vergabe unveränderlich). */
-    public function updateCustomerRole(string $id, string $vatId, string $notes, ?string $userId): void
+    /**
+     * Kaufmännische Angaben der Kundenrolle. Eine fehlende Nummer wird einmalig vergeben; mit $number
+     * (nicht null) wird die Kundennummer geändert (RC-008, siehe changeNumber).
+     */
+    public function updateCustomerRole(string $id, string $vatId, string $notes, ?string $userId, ?string $number = null): void
     {
         $role = $this->roles->customer($id) ?? throw new ContactConflictException('Kunde wurde nicht gefunden.');
         $now = Clock::now();
         $this->roles->updateCustomer($id, trim($vatId), trim($notes), $now);
-        if ($role['customer_number'] === null) {
-            $this->roles->setCustomerNumber($id, $this->number('customer', $id, null), $now);
-        }
+        $this->changeNumber('customer', $role, (string) ($role['customer_number'] ?? ''), $number, $userId);
         $this->contacts->event((string) $role['contact_id'], 'role_changed', ['role' => 'customer', 'role_id' => $id], $userId);
     }
 
-    /** Kaufmännische Angaben der Lieferantenrolle; fehlende Nummer wird einmalig vergeben. */
-    public function updateSupplierRole(string $id, string $customerNumber, string $orderRecipient, ?string $userId): void
+    /** Kaufmännische Angaben der Lieferantenrolle; fehlende Nummer wird einmalig vergeben, $number ändert sie. */
+    public function updateSupplierRole(string $id, string $customerNumber, string $orderRecipient, ?string $userId, ?string $number = null): void
     {
         $role = $this->roles->supplier($id) ?? throw new ContactConflictException('Lieferant wurde nicht gefunden.');
         $now = Clock::now();
-        $number = trim((string) ($role['supplier_number'] ?? ''));
-        $this->roles->updateSupplier($id, $number === '' ? null : $number, trim($customerNumber), trim($orderRecipient), null, $now);
-        if ($number === '') {
-            $this->roles->setSupplierNumber($id, $this->number('supplier', $id, null), $now);
-        }
+        $current = trim((string) ($role['supplier_number'] ?? ''));
+        $this->roles->updateSupplier($id, $current === '' ? null : $current, trim($customerNumber), trim($orderRecipient), null, $now);
+        $this->changeNumber('supplier', $role, $current, $number, $userId);
         $this->contacts->event((string) $role['contact_id'], 'role_changed', ['role' => 'supplier', 'role_id' => $id], $userId);
+    }
+
+    /**
+     * Nummer einer bestehenden Rolle ändern (RC-008): Calight wird neben einer Buchhaltungssoftware
+     * geführt, deren Kunden- und Lieferantennummern übereinstimmen sollen. Interne ID und Verknüpfungen
+     * bleiben; abgegebene Angebote, festgeschriebene Dokumente und Rechnungen behalten ihren Stand
+     * (Snapshots), neue Vorgänge verwenden die neue Nummer. Die bisherige Nummer bleibt reserviert und
+     * wird nie erneut vergeben. Die Änderung wird mit alter und neuer Nummer protokolliert. Die Nummer
+     * ist eine lokale kaufmännische Angabe und gelangt nie in die vCard.
+     *
+     * @param array<string,mixed> $role
+     */
+    private function changeNumber(string $type, array $role, string $current, ?string $requested, ?string $userId): void
+    {
+        $id = (string) $role['id'];
+        $requested = $requested === null ? null : trim($requested);
+        if ($requested === null || $requested === '') {
+            if ($current === '') {
+                $this->roles->changeNumber($type, $id, $this->number($type, $id, null), Clock::now());
+            }
+            return;
+        }
+        if ($requested === $current) {
+            return;
+        }
+        $label = $type === 'customer' ? 'Kundennummer' : 'Lieferantennummer';
+        if (mb_strlen($requested) > 100) {
+            throw new ContactValidationException(["Die {$label} ist zu lang."]);
+        }
+        $ranges = $this->numberRanges ?? throw new \LogicException('Nummernkreise sind nicht verfügbar.');
+        if ($ranges->isTaken($type, $requested, $type, $id)) {
+            throw new ContactValidationException([self::takenMessage($label, $requested)]);
+        }
+        try {
+            $ranges->replaceWithManual($type, $type, $id, Uuid::v4(), $requested, new DateTimeImmutable());
+        } catch (\RuntimeException $exception) {
+            throw new ContactValidationException([$exception->getMessage()]);
+        }
+        $this->roles->changeNumber($type, $id, $requested, Clock::now());
+        // Ereignisart „role_changed“ (CHECK der Grundmigration) mit alter und neuer Nummer.
+        $this->contacts->event((string) $role['contact_id'], 'role_changed',
+            ['role' => $type, 'role_id' => $id, 'number_from' => $current === '' ? null : $current, 'number_to' => $requested], $userId);
+    }
+
+    private static function takenMessage(string $label, string $number): string
+    {
+        return "Die {$label} „{$number}“ ist bereits vergeben oder war bereits vergeben. Vergebene Nummern werden nicht erneut verwendet. Bitte eine andere Nummer wählen.";
     }
 
     /**
@@ -251,6 +297,9 @@ final readonly class BusinessRoleService
         $manual = trim((string) $manual);
         if (mb_strlen($manual) > 100) {
             throw new ContactValidationException(['Die Nummer ist zu lang.']);
+        }
+        if ($manual !== '' && $ranges->isTaken($range, $manual, $range, $roleId)) {
+            throw new ContactValidationException([self::takenMessage($range === 'customer' ? 'Kundennummer' : 'Lieferantennummer', $manual)]);
         }
         $now = new DateTimeImmutable();
         return $manual === ''

@@ -68,6 +68,48 @@ final readonly class NumberRangeRepository
         }
     }
 
+    /**
+     * Prüft, ob eine Nummer im Nummernkreis bereits vergeben oder früher vergeben war (auch an einen
+     * anderen Datensatz derselben Tabelle). Die eigene aktuelle Vergabe des Datensatzes zählt nicht.
+     */
+    public function isTaken(string $rangeCode, string $number, string $entityType, ?string $entityId): bool
+    {
+        $range = $this->range($rangeCode);
+        $statement = $this->pdo->prepare('SELECT EXISTS(SELECT 1 FROM assigned_numbers WHERE number_range_id = :range_id
+            AND business_number = :number COLLATE NOCASE AND NOT (entity_type = :type AND entity_id = :id))');
+        $statement->execute(['range_id' => $range['id'], 'number' => $number, 'type' => $entityType, 'id' => (string) $entityId]);
+        if ((bool) $statement->fetchColumn()) return true;
+        $source = $this->entitySource($rangeCode);
+        if ($source === null) return false;
+        [$table, $column] = explode(' ', $source, 2);
+        $entity = $this->pdo->prepare(sprintf('SELECT EXISTS(SELECT 1 FROM %s WHERE %s = :number COLLATE NOCASE AND id <> :id)', $table, $column));
+        $entity->execute(['number' => $number, 'id' => (string) $entityId]);
+        return (bool) $entity->fetchColumn();
+    }
+
+    /**
+     * Ändert die Nummer eines Datensatzes auf eine manuelle Nummer (RC-008, Kunden- und Lieferantennummern).
+     * Die bisherige Vergabe bleibt als frühere Vergabe (entity_type „<typ>:former“) reserviert und wird nie
+     * erneut vergeben; der automatische Zähler bleibt unverändert. Läuft in der Transaktion des Aufrufers.
+     */
+    public function replaceWithManual(string $rangeCode, string $entityType, string $entityId, string $assignmentId, string $number, DateTimeImmutable $now): void
+    {
+        $range = $this->range($rangeCode);
+        if (!(bool) $range['manual_numbers_allowed']) throw new RuntimeException('Manuelle Nummern sind in diesem Nummernkreis nicht erlaubt.');
+        $existing = $this->assignment($entityType, $entityId);
+        if ($existing !== null && strcasecmp((string) $existing['business_number'], $number) === 0) {
+            // Nur die Schreibweise ändert sich: dieselbe Reservierung.
+            $this->pdo->prepare('UPDATE assigned_numbers SET business_number = :number WHERE id = :id')
+                ->execute(['number' => $number, 'id' => $existing['id']]);
+            return;
+        }
+        if ($existing !== null) {
+            $this->pdo->prepare("UPDATE assigned_numbers SET entity_type = entity_type || ':former', entity_id = entity_id || ':' || id WHERE id = :id")
+                ->execute(['id' => $existing['id']]);
+        }
+        $this->insertAssignment($assignmentId, $range, $number, $entityType, $entityId, null, true, $now);
+    }
+
     /** @return array<string,mixed> */
     public function range(string $code): array
     {
@@ -140,6 +182,7 @@ final readonly class NumberRangeRepository
     {
         return match ($rangeCode) {
             'customer' => 'customers customer_number',
+            'supplier' => 'suppliers supplier_number',
             'object' => 'objects object_number',
             'service_template' => 'service_templates article_number',
             'offer' => 'offers offer_number',

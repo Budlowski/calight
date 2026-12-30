@@ -136,6 +136,71 @@ final class ContactManagementTest extends TestCase
         });
     }
 
+    /** RC-008: Kunden- und Lieferantennummern nachträglich ändern (Abgleich mit der Buchhaltungssoftware). */
+    public function testCustomerAndSupplierNumbersCanBeChangedWithoutReuseOrCollision(): void
+    {
+        $this->with(function (PDO $pdo, ContactManagementService $contacts): void {
+            $first = $contacts->create(['card' => ['kind' => 'org', 'organization' => 'Erste GmbH']], self::OFFICE);
+            $second = $contacts->create(['card' => ['kind' => 'org', 'organization' => 'Zweite GmbH']], self::OFFICE);
+            $contacts->role($first, 'customer', 'assign', [], self::OFFICE);
+            $contacts->role($second, 'customer', 'assign', ['customer_number' => '10001'], self::OFFICE);
+            $role = $contacts->detail($first, self::OFFICE)['customer'];
+            $old = (string) $role['number'];
+
+            // Änderung im Dialog „Kundenrolle bearbeiten“: gleiche Rollen-ID, neue Nummer, Protokoll mit alt/neu.
+            $contacts->role($first, 'customer', 'update', ['customer_number' => ' 20001 ', 'vat_id' => '', 'notes' => ''], self::OFFICE);
+            $changed = $contacts->detail($first, self::OFFICE)['customer'];
+            $this->assertSame([$role['id'], '20001'], [$changed['id'], $changed['number']]);
+            $events = array_values(array_filter($contacts->events($first, self::OFFICE), static fn (array $event): bool => isset($event['details']['number_to'])));
+            $this->assertSame(1, count($events), 'Nummernänderung wird protokolliert.');
+            $this->assertSame([$old, '20001'], [$events[0]['details']['number_from'] ?? null, $events[0]['details']['number_to'] ?? null]);
+            $vcard = (string) $pdo->query('SELECT vcard FROM contacts WHERE id = ' . $pdo->quote($first))->fetchColumn();
+            $this->assertTrue(!str_contains($vcard, '20001'), 'Die Kundennummer gelangt nicht in die vCard.');
+
+            // Belegte, früher vergebene und abweichend geschriebene Nummern werden verständlich abgelehnt.
+            foreach ([[$first, '10001'], [$second, $old], [$second, strtolower($old)]] as [$target, $taken]) {
+                try {
+                    $contacts->role($target, 'customer', 'update', ['customer_number' => $taken, 'vat_id' => '', 'notes' => ''], self::OFFICE);
+                    $this->assertTrue(false, 'Nummer ' . $taken . ' hätte abgelehnt werden müssen.');
+                } catch (ContactValidationException $exception) {
+                    $this->assertTrue(str_contains($exception->errors[0], 'bereits vergeben'), $exception->errors[0]);
+                }
+            }
+            $this->assertSame('10001', (string) $contacts->detail($second, self::OFFICE)['customer']['number'], 'Abgelehnte Änderung lässt alles unverändert.');
+            // Mitgesendete leere Nummer und unveränderte Nummer ändern nichts.
+            $contacts->role($first, 'customer', 'update', ['customer_number' => '', 'vat_id' => 'DE1', 'notes' => ''], self::OFFICE);
+            $contacts->role($first, 'customer', 'update', ['customer_number' => '20001', 'vat_id' => 'DE1', 'notes' => ''], self::OFFICE);
+            $this->assertSame('20001', (string) $contacts->detail($first, self::OFFICE)['customer']['number']);
+            $this->assertSame(1, count(array_filter($contacts->events($first, self::OFFICE), static fn (array $event): bool => isset($event['details']['number_to']))));
+
+            // Automatische Vergabe überspringt manuelle und frühere Nummern; der Zähler bleibt unverändert.
+            $ranges = new NumberRangeRepository($pdo);
+            $counter = (int) $ranges->range('customer')['next_counter'];
+            $next = $ranges->preview($ranges->range('customer'), new \DateTimeImmutable())['number'];
+            $contacts->role($second, 'customer', 'update', ['customer_number' => $next, 'vat_id' => '', 'notes' => ''], self::OFFICE);
+            $this->assertSame($counter, (int) $ranges->range('customer')['next_counter'], 'Manuelle Nummer verändert den Zähler nicht.');
+            $third = $contacts->create(['card' => ['kind' => 'org', 'organization' => 'Dritte GmbH']], self::OFFICE);
+            $contacts->role($third, 'customer', 'assign', [], self::OFFICE);
+            $numbers = array_map(static fn (string $id): string => (string) $contacts->detail($id, self::OFFICE)['customer']['number'], [$first, $second, $third]);
+            $this->assertSame(3, count(array_unique(array_map('strtolower', $numbers))), 'Keine Kollision: ' . implode(', ', $numbers));
+            $this->assertTrue(!in_array(strtolower($numbers[2]), [strtolower($old), '10001'], true), 'Frühere Nummern werden nicht erneut vergeben.');
+
+            // Lieferantennummer: dieselben Regeln; „Unsere Kundennummer beim Lieferanten“ bleibt getrennt.
+            $contacts->role($first, 'supplier', 'assign', [], self::OFFICE);
+            $contacts->role($second, 'supplier', 'assign', ['supplier_number' => 'L-77'], self::OFFICE);
+            $contacts->role($first, 'supplier', 'update', ['supplier_number' => '70001', 'customer_number' => 'KD-9', 'order_recipient' => ''], self::OFFICE);
+            $supplier = $contacts->detail($first, self::OFFICE)['supplier'];
+            $this->assertSame(['70001', 'KD-9'], [$supplier['number'], $supplier['customerNumber']]);
+            $this->assertThrows(ContactValidationException::class, fn () => $contacts->role($first, 'supplier', 'update', ['supplier_number' => 'l-77', 'customer_number' => '', 'order_recipient' => ''], self::OFFICE));
+            // Ohne Feld (ältere Oberfläche) bleibt die Nummer unverändert.
+            $contacts->role($first, 'supplier', 'update', ['customer_number' => 'KD-9', 'order_recipient' => ''], self::OFFICE);
+            $this->assertSame('70001', (string) $contacts->detail($first, self::OFFICE)['supplier']['number']);
+
+            // Rollenrechte: Monteure ändern keine Nummern.
+            $this->assertThrows(AccessDeniedException::class, fn () => $contacts->role($first, 'customer', 'update', ['customer_number' => '99999'], self::TECHNICIAN));
+        });
+    }
+
     public function testRoleExtrasStayLocalAndPersonProcesses(): void
     {
         $this->with(function (PDO $pdo, ContactManagementService $contacts): void {

@@ -660,7 +660,10 @@ final class SystemPurgePlanner
             $blocking = null;
             $minimum = null;
             foreach ($rows as $row) {
-                $table = self::NUMBER_ENTITIES[(string) $row['entity_type']] ?? null;
+                // Frühere Vergaben geänderter Nummern (RC-008): „<typ>:former“ mit „<datensatz>:<vergabe>“.
+                [$entityType] = explode(':', (string) $row['entity_type'], 2);
+                [$row['entity_id']] = explode(':', (string) $row['entity_id'], 2);
+                $table = self::NUMBER_ENTITIES[$entityType] ?? null;
                 if ($table === null) {
                     $blocking = 'unbekannte Zuordnung';
                     break;

@@ -117,6 +117,15 @@ final readonly class BusinessRoleRepository
             ['number' => $number, 'updated_at' => $updatedAt, 'id' => $id]);
     }
 
+    /** Nummernänderung einer bestehenden Rolle (RC-008); interne ID und alle Verknüpfungen bleiben. */
+    public function changeNumber(string $type, string $id, string $number, string $updatedAt): void
+    {
+        $sql = $type === 'customer'
+            ? 'UPDATE customers SET customer_number = :number, updated_at = :updated_at WHERE id = :id'
+            : 'UPDATE suppliers SET supplier_number = :number, updated_at = :updated_at WHERE id = :id';
+        $this->execute($sql, ['number' => $number, 'updated_at' => $updatedAt, 'id' => $id]);
+    }
+
     /** Aktive Stammartikel, die diesem Lieferanten zugeordnet sind (Rollenende blockiert). */
     public function supplierHasActiveItems(string $id): bool
     {

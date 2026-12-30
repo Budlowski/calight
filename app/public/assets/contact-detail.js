@@ -64,18 +64,25 @@
     supplier: { label: "Lieferant", role: "Lieferantenrolle" },
   };
 
+  // RC-008: Nummer an die Buchhaltungssoftware angleichen; frühere Dokumente behalten ihren Stand.
+  const NUMBER_HINT = "Änderbar, z. B. zum Abgleich mit der Buchhaltungssoftware. Bereits abgegebene und festgeschriebene Dokumente behalten die bisherige Nummer; die bisherige Nummer wird nicht erneut vergeben.";
+
   function roleForm(type, action) {
     const role = contact[type] || {};
     if (type === "customer") {
       return dialogForm(`
-        ${action === "assign" ? field("Kundennummer", '<input name="customer_number" maxlength="100" autocomplete="off">', "Leer lassen: Die Nummer wird aus dem Nummernkreis vergeben.") : ""}
+        ${action === "assign"
+          ? field("Kundennummer", '<input name="customer_number" maxlength="100" autocomplete="off">', "Leer lassen: Die Nummer wird aus dem Nummernkreis vergeben.")
+          : field("Kundennummer", `<input name="customer_number" maxlength="100" autocomplete="off" value="${esc(role.number || "")}">`, NUMBER_HINT)}
         ${field("Umsatzsteuer-ID", `<input name="vat_id" maxlength="50" value="${esc(role.vatId || "")}">`)}
         ${field("Rechnungs-E-Mail", `<input name="invoice_email" type="email" maxlength="200" value="${esc(role.invoiceEmail || "")}">`)}
         ${field("Unsere Lieferantennummer beim Kunden", `<input name="our_supplier_number" maxlength="100" value="${esc(role.ourSupplierNumber || "")}">`)}
         ${field("Interne Notiz", `<textarea name="notes" rows="3" maxlength="5000">${esc(role.notes || "")}</textarea>`, "Nur in Calight, nicht in der vCard.")}`);
     }
     return dialogForm(`
-      ${action === "assign" ? field("Lieferantennummer", '<input name="supplier_number" maxlength="100" autocomplete="off">', "Leer lassen: Die Nummer wird aus dem Nummernkreis vergeben.") : ""}
+      ${action === "assign"
+        ? field("Lieferantennummer", '<input name="supplier_number" maxlength="100" autocomplete="off">', "Leer lassen: Die Nummer wird aus dem Nummernkreis vergeben.")
+        : field("Lieferantennummer", `<input name="supplier_number" maxlength="100" autocomplete="off" value="${esc(role.number || "")}">`, NUMBER_HINT)}
       ${field("Unsere Kundennummer beim Lieferanten", `<input name="customer_number" maxlength="100" value="${esc(role.customerNumber || "")}">`)}
       ${field("Bestell-E-Mail", `<input name="order_email" type="email" maxlength="200" value="${esc(role.orderEmail || "")}">`)}
       ${field("Bestell-Empfängerzusatz", `<input name="order_recipient" maxlength="200" value="${esc(role.orderRecipient || "")}">`, "Erscheint in Bestellungen unter dem Lieferantennamen.")}
