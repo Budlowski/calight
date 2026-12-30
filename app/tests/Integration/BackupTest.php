@@ -354,7 +354,7 @@ final class BackupTest extends TestCase
             $this->assertSame(false, $result['legacyBaseline']);
             $restored = ConnectionFactory::create($target->databasePath);
             $sourceRows = self::tableRows($source['pdo']);
-            $this->assertSame(['0002_cleanup'], (new Migrator($restored, $newerMigrations))->migrate(), 'Ältere Sicherung lässt sich nachmigrieren.');
+            $this->assertSame(['0002_cleanup', '0003_time_entries_dst'], (new Migrator($restored, $newerMigrations))->migrate(), 'Ältere Sicherung lässt sich nachmigrieren.');
             $restoredRows = self::tableRows($restored);
             $this->assertSame(self::projectedRows($sourceRows, $restoredRows, $restored), self::projectedRows($restoredRows, $restoredRows, $restored), 'Geschäftsdaten unverändert.');
             $this->assertSame([], (new BackupVerifier($newerMigrations))->verify((new FullBackup($restored, $target, $newerMigrations))->create()['path'])['errors'], 'Sicherung nach 0002 prüfbar.');
@@ -415,8 +415,8 @@ final class BackupTest extends TestCase
             (new BaselineAdoption($restored, self::MIGRATIONS))->adopt();
             $this->assertSame(BackupFiles::contentHash($source['pdo'], ['schema_migrations']), BackupFiles::contentHash($restored, ['schema_migrations']), 'Übernahme ändert keine Daten.');
             $sourceRows = self::tableRows($source['pdo']);
-            $this->assertSame(['0002_cleanup'], (new Migrator($restored, self::MIGRATIONS))->migrate());
-            $this->assertSame([LegacyMigrations::BASELINE, '0002_cleanup'], FullBackup::migrations($restored));
+            $this->assertSame(['0002_cleanup', '0003_time_entries_dst'], (new Migrator($restored, self::MIGRATIONS))->migrate());
+            $this->assertSame([LegacyMigrations::BASELINE, '0002_cleanup', '0003_time_entries_dst'], FullBackup::migrations($restored));
             $restoredRows = self::tableRows($restored);
             $this->assertSame(self::projectedRows($sourceRows, $restoredRows, $restored), self::projectedRows($restoredRows, $restoredRows, $restored), 'Geschäftsdaten nach 0002 unverändert.');
             $this->assertSame(null, MaintenanceGate::response($restored, '/'), 'Nach Übernahme und Migration: keine Startsperre.');

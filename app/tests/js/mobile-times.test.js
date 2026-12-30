@@ -29,6 +29,8 @@ assert(T.previewNet("07:00", "16:00", "30") === 510, "net preview");
 assert(T.previewNet("22:00", "06:00", "") === 480, "overnight preview");
 assert(T.previewNet("08:00", "08:00", "0") === null && T.previewNet("08:00", "", "0") === null, "incomplete preview");
 assert(T.previewNet("08:00", "08:30", "30") === null, "break consumes block");
+assert(T.previewNet("22:00", "06:00", "0", "2026-10-24") === 540 && T.previewNet("22:00", "06:00", "0", "2026-03-28") === 420, "DST preview");
+assert(T.previewNet("02:30", "05:00", "0", "2026-03-29") === null, "nonexistent time preview");
 assert(T.decimalInput(" 42,5 ") === "42.5", "decimal input");
 
 // Hinweise je Tag

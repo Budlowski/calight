@@ -120,6 +120,41 @@ final class TimeTrackingTest extends TestCase
         });
     }
 
+    public function testTimedBlocksCountTheElapsedTimeAcrossDaylightSavingChanges(): void
+    {
+        $previous = date_default_timezone_get();
+        date_default_timezone_set('Europe/Berlin');
+        try {
+            $this->withEnvironment(function (array $env): void {
+                ['service' => $service, 'tech' => $tech, 'pdo' => $pdo] = $env;
+                $net = fn (string $date, string $start, string $end, string $break = '0'): int => (int) $service->createEntry(['date' => $date, 'start' => $start, 'end' => $end, 'breakMinutes' => $break], $tech)['entries'][0]['netMinutes'];
+                // Nachtschicht 22:00–06:00 (OPS-014): Winterzeitumstellung 9 h, Sommerzeitumstellung 7 h, sonst 8 h; abzüglich Pause.
+                $this->assertSame(540 - 30, $net('2026-10-24', '22:00', '06:00', '30'));
+                $this->assertSame(420 - 30, $net('2026-03-28', '22:00', '06:00', '30'));
+                $this->assertSame(480, $net('2026-07-04', '22:00', '06:00'));
+                // Am Tag der Umstellung selbst.
+                $this->assertSame(240, $net('2026-10-25', '08:00', '12:00'), 'Nach der Umstellung normal.');
+                $this->assertSame(60, $net('2027-03-28', '01:30', '03:30'), '01:30–03:30 am Umstellungstag 28.03.2027 sind real eine Stunde.');
+                // Mehrdeutige Uhrzeit (zweimal 02:30 Uhr): erstes Auftreten, also noch Sommerzeit.
+                $this->assertSame(210, $net('2025-10-25', '23:00', '02:30'), '23:00 bis zum ersten 02:30 Uhr (26.10.2025, noch Sommerzeit) = 3,5 h.');
+                $this->assertSame(210, $net('2025-10-26', '02:30', '05:00'), 'Vom ersten 02:30 Uhr bis 05:00 Uhr Winterzeit = 3,5 h.');
+                // Nicht existierende Uhrzeit wird abgelehnt.
+                $this->assertThrows(DocumentValidationException::class, fn () => $service->createEntry(['date' => '2026-03-29', 'start' => '02:30', 'end' => '05:00'], $tech));
+                $this->assertThrows(DocumentValidationException::class, fn () => $service->createEntry(['date' => '2027-03-27', 'start' => '22:00', 'end' => '02:15'], $tech), 'Ende 02:15 am 28.03.2027 gibt es nicht.');
+                // Überschneidung auf der realen Zeitachse: Folgeblock ab 05:00 überschneidet die 9-h-Schicht bis 06:00.
+                $this->assertThrows(DocumentValidationException::class, fn () => $service->createEntry(['date' => '2026-10-25', 'start' => '05:00', 'end' => '07:00'], $tech));
+                $this->assertSame(60, $net('2026-10-25', '06:00', '07:00'), 'Direkt anschließender Block.');
+                // Aufteilung auf Kalendertage: 22:00–24:00 am Vortag, Rest (mit zusätzlicher Stunde) am Umstellungstag.
+                $entry = $pdo->query("SELECT * FROM time_entries WHERE work_date = '2026-10-24'")->fetch();
+                $split = TimeTrackingService::split($entry);
+                // Brutto 540 min: 120 am Vortag, 420 am Umstellungstag; Pause anteilig (30 · 420/540 ≈ 23).
+                $this->assertSame([113, 397], [$split[0]['net'], $split[1]['net']]);
+            });
+        } finally {
+            date_default_timezone_set($previous);
+        }
+    }
+
     public function testDetailsKilometersAndExpenses(): void
     {
         $this->withEnvironment(function (array $env): void {

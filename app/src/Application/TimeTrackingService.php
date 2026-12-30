@@ -436,8 +436,11 @@ final readonly class TimeTrackingService
         if (($entry['start_time'] ?? null) === null) {
             return [['net' => $net, 'travel' => $travel], ['net' => 0, 'travel' => 0]];
         }
-        $start = self::minutes((string) $entry['start_time']);
-        $firstGross = min($gross, 1440 - $start);
+        $workDate = $entry['work_date'] ?? $entry['date'] ?? null;
+        $untilMidnight = is_string($workDate)
+            ? self::elapsedMinutes($workDate, (string) $entry['start_time'], '00:00', true)
+            : 1440 - self::minutes((string) $entry['start_time']);
+        $firstGross = min($gross, $untilMidnight);
         if (!(bool) $entry['ends_next_day'] || $firstGross >= $gross) {
             return [['net' => $net, 'travel' => $travel], ['net' => 0, 'travel' => 0]];
         }
@@ -867,7 +870,15 @@ final readonly class TimeTrackingService
         $startMinutes = self::minutes($start);
         $endMinutes = self::minutes($end);
         $nextDay = $endMinutes <= $startMinutes;
-        $span = ($nextDay ? $endMinutes + 1440 : $endMinutes) - $startMinutes;
+        // Tatsächlich verstrichene Zeit in der Zeitzone der Installation (Sommer-/Winterzeit, OPS-014).
+        $endDate = $nextDay ? (new DateTimeImmutable($date))->modify('+1 day')->format('Y-m-d') : $date;
+        foreach ([[$date, $start, 'Beginn'], [$endDate, $end, 'Ende']] as [$day, $time, $label]) {
+            if (self::localMoment($day, $time) === null) {
+                throw new DocumentValidationException([sprintf('%s: Die Uhrzeit %s gibt es am %s wegen der Umstellung auf Sommerzeit nicht (02:00 wird 03:00 Uhr).',
+                    $label, $time, (new DateTimeImmutable($day))->format('d.m.Y'))]);
+            }
+        }
+        $span = self::elapsedMinutes($date, $start, $end, $nextDay);
         $rawBreak = trim((string) ($input['breakMinutes'] ?? ''));
         $break = $rawBreak === '' ? 0 : filter_var($rawBreak, FILTER_VALIDATE_INT);
         if ($break === false || $break < 0) {
@@ -918,15 +929,18 @@ final readonly class TimeTrackingService
     private function assertNoOverlap(string $employeeId, string $date, int $start, int $span, ?string $ignoreId): void
     {
         $day = new DateTimeImmutable($date);
+        $ownStart = self::localMoment($date, sprintf('%02d:%02d', intdiv($start, 60), $start % 60));
         $neighbours = $this->times->entries($employeeId, $day->modify('-1 day')->format('Y-m-d'), $day->modify('+1 day')->format('Y-m-d'));
         foreach ($neighbours as $other) {
             if ($other['id'] === $ignoreId || $other['start_time'] === null) {
                 continue;
             }
-            $offset = (int) (new DateTimeImmutable((string) $other['work_date']))->diff($day)->format('%r%a') * -1440;
-            $otherStart = $offset + self::minutes((string) $other['start_time']);
+            // Vergleich auf der realen Zeitachse: Brutto (Netto + Pause) entspricht der verstrichenen Zeit.
+            $otherMoment = self::localMoment((string) $other['work_date'], (string) $other['start_time']);
+            if ($ownStart === null || $otherMoment === null) continue;
+            $otherStart = intdiv($otherMoment->getTimestamp() - $ownStart->getTimestamp(), 60);
             $otherEnd = $otherStart + (int) $other['net_minutes'] + (int) $other['break_minutes'];
-            if ($start < $otherEnd && $otherStart < $start + $span) {
+            if (0 < $otherEnd && $otherStart < $span) {
                 throw new DocumentValidationException([sprintf('Der Zeitblock überschneidet sich mit %s–%s am %s (%s).', $other['start_time'], $other['end_time'],
                     (new DateTimeImmutable((string) $other['work_date']))->format('d.m.Y'), self::SOURCE_KINDS[$other['source_kind']] ?? '')]);
             }
@@ -1256,6 +1270,34 @@ final readonly class TimeTrackingService
             throw new DocumentValidationException([$label . ': bitte eine Uhrzeit im Format HH:MM angeben.']);
         }
         return $value;
+    }
+
+    /**
+     * Tatsächlich verstrichene Minuten von Beginn bis Ende in der Zeitzone der Installation (APP_TIMEZONE,
+     * Standard Europe/Berlin). Nachtschicht 22:00–06:00 in der Nacht der Umstellung auf Sommerzeit = 7 h, auf
+     * Winterzeit = 9 h. Mehrdeutige Uhrzeiten (02:00–02:59 bei der Umstellung auf Winterzeit) gelten als ihr erstes
+     * Auftreten (noch Sommerzeit); nicht existierende Uhrzeiten werden bei der Erfassung abgelehnt.
+     */
+    public static function elapsedMinutes(string $date, string $start, string $end, bool $nextDay): int
+    {
+        $endDate = $nextDay ? (new DateTimeImmutable($date))->modify('+1 day')->format('Y-m-d') : $date;
+        $from = self::localMoment($date, $start);
+        $to = self::localMoment($endDate, $end);
+        if ($from === null || $to === null) {
+            // Nur bei Altdaten mit nicht existierender Uhrzeit: Wanduhrdauer.
+            return ($nextDay ? self::minutes($end) + 1440 : self::minutes($end)) - self::minutes($start);
+        }
+        return intdiv($to->getTimestamp() - $from->getTimestamp(), 60);
+    }
+
+    /** Zeitpunkt einer Ortszeit; null, wenn es die Uhrzeit wegen der Zeitumstellung nicht gibt; mehrdeutig = erstes Auftreten. */
+    public static function localMoment(string $date, string $time): ?DateTimeImmutable
+    {
+        $zone = new \DateTimeZone(date_default_timezone_get());
+        $moment = new DateTimeImmutable($date . ' ' . substr($time, 0, 5), $zone);
+        if ($moment->format('Y-m-d H:i') !== $date . ' ' . substr($time, 0, 5)) return null;
+        $earlier = $moment->setTimestamp($moment->getTimestamp() - 3600);
+        return $earlier->format('Y-m-d H:i') === $moment->format('Y-m-d H:i') ? $earlier : $moment;
     }
 
     private static function minutes(string $time): int

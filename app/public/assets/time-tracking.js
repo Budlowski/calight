@@ -64,11 +64,37 @@
    * Nettozeit aus Beginn, Ende und Pause (Ende ≤ Beginn = Folgetag). Bei vorgegebener Dauer
    * (Berichtsbuchung) muss die Nettozeit exakt passen. Ohne Uhrzeiten: null.
    */
-  const netFromTimes = (start, end, breakMinutes = 0, fixed = null) => {
+  /**
+   * Tatsächlich verstrichene Minuten zwischen zwei Ortszeiten in Europe/Berlin (Sommer-/Winterzeit, OPS-014) –
+   * wie die Serverberechnung: mehrdeutige Uhrzeit = erstes Auftreten, nicht existierende Uhrzeit = null.
+   * Ohne Datum oder ohne Intl: Wanduhrdauer. Nur Vorschau; maßgeblich ist der Server.
+   */
+  const berlinInstant = (date, time) => {
+    const wall = Date.parse(`${date}T${time}:00Z`);
+    if (Number.isNaN(wall)) return undefined;
+    const format = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const offset = (ms) => {
+      const part = Object.fromEntries(format.formatToParts(new Date(ms)).map((item) => [item.type, item.value]));
+      return Date.UTC(Number(part.year), Number(part.month) - 1, Number(part.day), Number(part.hour), Number(part.minute)) - ms;
+    };
+    const candidates = [...new Set([offset(wall - 43200000), offset(wall + 43200000)])].map((value) => wall - value).filter((ms) => ms + offset(ms) === wall);
+    return candidates.length ? Math.min(...candidates) : null;
+  };
+  const elapsedMinutes = (date, start, end, nextDay) => {
+    let wallSpan = (Number(end.slice(0, 2)) * 60 + Number(end.slice(3, 5))) - (Number(start.slice(0, 2)) * 60 + Number(start.slice(3, 5)));
+    if (nextDay) wallSpan += 1440;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "") || typeof Intl === "undefined") return wallSpan;
+    const endDate = nextDay ? new Date(Date.parse(`${date}T00:00:00Z`) + 86400000).toISOString().slice(0, 10) : date;
+    const from = berlinInstant(date, start);
+    const to = berlinInstant(endDate, end);
+    if (from === null || to === null) return null;
+    return from === undefined || to === undefined ? wallSpan : Math.round((to - from) / 60000);
+  };
+  const netFromTimes = (start, end, breakMinutes = 0, fixed = null, date = null) => {
     if (!start || !end || start === end) return null;
-    let span = toMinutes(end) - toMinutes(start);
-    const nextDay = span <= 0;
-    if (nextDay) span += 1440;
+    const nextDay = toMinutes(end) - toMinutes(start) <= 0;
+    const span = elapsedMinutes(date, start, end, nextDay);
+    if (span === null) return { net: 0, nextDay, valid: false, missingTime: true };
     const net = span - Number(breakMinutes || 0);
     return { net, nextDay, valid: net > 0 && (fixed === null || net === fixed) };
   };
@@ -171,7 +197,7 @@
   /** Fahrt als Zeile: Strecke · Zweck · Auftrag/Kostenstelle. */
   const tripLabel = (trip) => [trip.route, trip.purpose, trip.orderNumber || trip.costCenterNumber].filter(Boolean).join(" · ");
 
-  globalThis.CalightTimeTracking = Object.freeze({ issuesByDate, issueFlag, absenceDuration, absenceShort, absenceSummary, travelSummary, tripLabel, addDays, weekStart, monthRange, addMonths, hours, weekday, toMinutes, toTime, isoWeek, monthGrid, travelShort, netFromTimes, entryRow, lockFlag, lockBadge, issueList, statementList });
+  globalThis.CalightTimeTracking = Object.freeze({ issuesByDate, issueFlag, absenceDuration, absenceShort, absenceSummary, travelSummary, tripLabel, addDays, weekStart, monthRange, addMonths, hours, weekday, toMinutes, toTime, isoWeek, monthGrid, travelShort, netFromTimes, elapsedMinutes, entryRow, lockFlag, lockBadge, issueList, statementList });
 
   const root = document.querySelector("#time-tracking-app");
   if (!root) return;
@@ -589,7 +615,7 @@
     });
     const net = () => {
       if (kind !== "work") return;
-      const result = netFromTimes(form.elements.start.value, form.elements.end.value, form.elements.breakMinutes.value, fixed);
+      const result = netFromTimes(form.elements.start.value, form.elements.end.value, form.elements.breakMinutes.value, fixed, state.date);
       const travel = Number(form.elements.travelMinutes.value || 0);
       const durationField = form.querySelector("[data-duration-field]");
       if (durationField) durationField.hidden = Boolean(form.elements.start.value || form.elements.end.value);
@@ -597,7 +623,7 @@
       form.querySelector("[data-net]").textContent = !result && Number.isNaN(base)
         ? ""
         : result && result.net <= 0
-          ? "Nettozeit: –"
+          ? (result.missingTime ? "Diese Uhrzeit gibt es wegen der Umstellung auf Sommerzeit nicht." : "Nettozeit: –")
           : `Nettozeit ${hours(base)} · davon Reisezeit ${hours(Math.max(0, travel))} · übrige Arbeitszeit ${travel <= base ? hours(base - Math.max(0, travel)) : "–"}${result?.nextDay ? " (endet am Folgetag)" : ""}${travel > base ? " – Reisezeit größer als Nettozeit" : ""}${result && fixed !== null && result.net !== fixed ? ` – passt nicht zu ${hours(fixed)} laut Bericht` : ""}`;
     };
     form.addEventListener("input", net);

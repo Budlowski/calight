@@ -128,6 +128,31 @@ final class TimeApprovalTest extends TestCase
         });
     }
 
+    public function testDaylightSavingBlocksAndEarlierWallClockBookingsPassTheApprovalCheck(): void
+    {
+        $previous = date_default_timezone_get();
+        date_default_timezone_set('Europe/Berlin');
+        try {
+            $this->withEnvironment(function (array $env): void {
+                ['service' => $service, 'approvals' => $approvals, 'tech' => $tech, 'pdo' => $pdo, 'order' => $order] = $env;
+                // Neue Buchung nach OPS-014: 9 h in der Nacht der Winterzeitumstellung.
+                $night = $service->createEntry(['date' => '2026-10-24', 'start' => '22:00', 'end' => '06:00', 'activity' => 'work', 'orderId' => $order], $tech)['entries'][0];
+                $this->assertSame(540, $night['netMinutes']);
+                // Vor OPS-014 nach Wanduhr gespeicherte Buchung in der Nacht der Sommerzeitumstellung (8 h statt 7 h) bleibt unverändert gültig.
+                $legacy = $service->createEntry(['date' => '2026-03-28', 'start' => '22:00', 'end' => '06:00', 'activity' => 'work', 'orderId' => $order], $tech)['entries'][0];
+                $this->assertSame(420, $legacy['netMinutes']);
+                $pdo->prepare('UPDATE time_entries SET net_minutes = 480 WHERE id = :id')->execute(['id' => $legacy['id']]);
+                foreach (['2026-10-21', '2026-03-25'] as $day) {
+                    $codes = array_column($approvals->period(null, 'week', $day, $tech)['errors'], 'code');
+                    $this->assertTrue(!in_array('interval', $codes, true), $day . ': ' . implode(', ', $codes));
+                }
+                $this->assertSame(540, $approvals->period(null, 'week', '2026-10-21', $tech)['totals']['netMinutes'], 'Wochensumme mit beiden Kalendertagen der Schicht.');
+            });
+        } finally {
+            date_default_timezone_set($previous);
+        }
+    }
+
     public function testMonthFromWeeksMonthBoundariesAndRhythm(): void
     {
         $this->withEnvironment(function (array $env): void {

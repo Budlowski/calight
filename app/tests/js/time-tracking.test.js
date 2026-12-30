@@ -49,6 +49,14 @@ const night = netFromTimes("22:00", "02:00", 0, null);
 assert(night.nextDay && night.net === 240 && night.valid, "über Mitternacht");
 assert(netFromTimes("", "", 0, 360) === null, "ohne Uhrzeiten keine Berechnung");
 assert(!netFromTimes("08:00", "09:00", 60, null).valid, "Pause so lang wie der Block ist ungültig");
+// Zeitumstellung (OPS-014): tatsächlich verstrichene Zeit in Europe/Berlin, wie auf dem Server.
+assert(netFromTimes("22:00", "06:00", 30, null, "2026-10-24").net === 510, "Winterzeitumstellung: 9 h − Pause");
+assert(netFromTimes("22:00", "06:00", 30, null, "2026-03-28").net === 390, "Sommerzeitumstellung: 7 h − Pause");
+assert(netFromTimes("22:00", "06:00", 0, null, "2026-07-04").net === 480, "normale Nacht");
+assert(netFromTimes("22:00", "06:00", 0, 540, "2026-10-24").valid, "Berichtsdauer 9 h passt in der Umstellungsnacht");
+assert(netFromTimes("23:00", "02:30", 0, null, "2025-10-25").net === 210, "mehrdeutige Uhrzeit: erstes Auftreten");
+assert(netFromTimes("02:30", "05:00", 0, null, "2026-03-29").missingTime, "nicht existierende Uhrzeit");
+assert(netFromTimes("22:00", "06:00", 0, null).net === 480, "ohne Datum Wanduhr");
 // Stundenzettel-Zeile: Uhrzeit bzw. „Ohne Uhrzeit“, Beleg als Link, Herkunft, Stunden, passende Aktion.
 const { entryRow } = globalThis.CalightTimeTracking;
 const base = { id: "e1", start: null, end: null, hasTimes: false, timesMissing: false, endsNextDay: false, breakMinutes: 0, netMinutes: 300, travelMinutes: 0,

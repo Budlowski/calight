@@ -69,14 +69,41 @@
   /** Minuten als Eingabetext „7:30“ (leer bei null). */
   const durationText = (minutes) => (minutes === null || minutes === undefined ? "" : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`);
 
-  /** Nettovorschau aus Beginn, Ende und Pause (Ende ≤ Beginn: Folgetag) – nur Anzeige. */
-  function previewNet(start, end, breakMinutes) {
+  /**
+   * Tatsächlich verstrichene Minuten zwischen zwei Ortszeiten in Europe/Berlin (Sommer-/Winterzeit, OPS-014) –
+   * wie die Serverberechnung: mehrdeutige Uhrzeit = erstes Auftreten, nicht existierende Uhrzeit = null.
+   * Ohne Datum oder ohne Intl: Wanduhrdauer. Nur Vorschau; maßgeblich ist der Server.
+   */
+  const berlinInstant = (date, time) => {
+    const wall = Date.parse(`${date}T${time}:00Z`);
+    if (Number.isNaN(wall)) return undefined;
+    const format = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const offset = (ms) => {
+      const part = Object.fromEntries(format.formatToParts(new Date(ms)).map((item) => [item.type, item.value]));
+      return Date.UTC(Number(part.year), Number(part.month) - 1, Number(part.day), Number(part.hour), Number(part.minute)) - ms;
+    };
+    const candidates = [...new Set([offset(wall - 43200000), offset(wall + 43200000)])].map((value) => wall - value).filter((ms) => ms + offset(ms) === wall);
+    return candidates.length ? Math.min(...candidates) : null;
+  };
+  const elapsedMinutes = (date, start, end, nextDay) => {
+    let wallSpan = (Number(end.slice(0, 2)) * 60 + Number(end.slice(3, 5))) - (Number(start.slice(0, 2)) * 60 + Number(start.slice(3, 5)));
+    if (nextDay) wallSpan += 1440;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "") || typeof Intl === "undefined") return wallSpan;
+    const endDate = nextDay ? new Date(Date.parse(`${date}T00:00:00Z`) + 86400000).toISOString().slice(0, 10) : date;
+    const from = berlinInstant(date, start);
+    const to = berlinInstant(endDate, end);
+    if (from === null || to === null) return null;
+    return from === undefined || to === undefined ? wallSpan : Math.round((to - from) / 60000);
+  };
+
+  /** Nettovorschau aus Beginn, Ende und Pause (Ende ≤ Beginn: Folgetag), mit Datum in Europe/Berlin – nur Anzeige. */
+  function previewNet(start, end, breakMinutes, date = null) {
     const pattern = /^([01]\d|2[0-3]):([0-5]\d)$/;
     if (!pattern.test(start || "") || !pattern.test(end || "")) return null;
     const minutes = (value) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
-    let span = minutes(end) - minutes(start);
-    if (span === 0) return null;
-    if (span < 0) span += 1440;
+    if (minutes(end) === minutes(start)) return null;
+    const span = elapsedMinutes(date, start, end, minutes(end) < minutes(start));
+    if (span === null) return null;
     const pause = Number(breakMinutes) || 0;
     return span - pause > 0 ? span - pause : null;
   }
@@ -539,7 +566,7 @@
           const mode = sheetForm.elements.mode?.value || "times";
           sheetForm.querySelectorAll("[data-times-fields]").forEach((element) => { element.hidden = mode !== "times"; });
           sheetForm.querySelectorAll("[data-duration-fields]").forEach((element) => { element.hidden = mode === "times"; });
-          const net = previewNet(sheetForm.elements.start.value, sheetForm.elements.end.value, sheetForm.elements.breakMinutes.value);
+          const net = previewNet(sheetForm.elements.start.value, sheetForm.elements.end.value, sheetForm.elements.breakMinutes.value, sheetForm.elements.date?.value || entry?.date || state.date);
           sheetForm.querySelector("[data-net-preview]").textContent = net === null ? "" : `Netto ${formatMinutes(net)}`;
         };
         const container = sheetBody.firstElementChild;

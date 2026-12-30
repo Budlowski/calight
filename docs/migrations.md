@@ -289,3 +289,26 @@ $C php bin/console backup:verify /var/www/data/backups/full/calight-backup-20261
 5. Container starten und `db:verify` ausführen.
 
 Änderungen nach der Sicherung gehen dabei verloren.
+
+## 9. Folgemigration `0003_time_entries_dst` (Zeitumstellung, OPS-014)
+
+Zeitblöcke mit Beginn und Ende zählen seit 1.0.0-rc.1 die **tatsächlich verstrichene Zeit** in der Zeitzone der Installation (`APP_TIMEZONE`, Standard Europe/Berlin):
+
+| Nachtschicht 22:00–06:00 | Brutto |
+|---|---|
+| gewöhnliche Nacht | 8 h |
+| Nacht der Umstellung auf Sommerzeit (letzter Sonntag im März) | 7 h |
+| Nacht der Umstellung auf Winterzeit (letzter Sonntag im Oktober) | 9 h |
+
+Regeln (`TimeTrackingService::elapsedMinutes`, gleiche Vorschau in Büro und mobil):
+- Netto = verstrichene Zeit − Pause.
+- Nicht existierende Uhrzeiten (02:00–02:59 bei der Umstellung auf Sommerzeit) werden bei der Erfassung abgelehnt.
+- Mehrdeutige Uhrzeiten (02:00–02:59 bei der Umstellung auf Winterzeit) gelten als ihr **erstes** Auftreten (noch Sommerzeit).
+- Reine Dauerbuchungen (Tagesberichte und Rapporte ohne Uhrzeiten) bleiben unverändert; ergänzte Uhrzeiten müssen zur Berichtsdauer passen, gemessen an der verstrichenen Zeit.
+- Überschneidungen und die Aufteilung auf Kalendertage werden auf der realen Zeitachse berechnet.
+
+Die Grundmigration verlangte per Tabellenprüfung Netto + Pause = Wanduhrdauer. `0003_time_entries_dst` baut `time_entries` deshalb mit einer Prüfung neu auf, die zusätzlich genau ±60 Minuten zulässt; Daten, IDs, Fremdschlüssel, Indizes und Sperr-Trigger bleiben unverändert (`TimeEntriesDstMigrationTest`).
+
+**Bestand:** Bestehende Buchungen werden nicht neu berechnet. Vor der Änderung nach Wanduhr gespeicherte Blöcke in einer Umstellungsnacht bleiben gültig (die Freigabeprüfung akzeptiert beide Rechenweisen); festgeschriebene Zeiträume, Stundenzettel und Abrechnungen ändern sich nicht. Wer eine solche Altbuchung korrigieren will, bearbeitet sie in einem wieder geöffneten Zeitraum; beim Speichern gilt die neue Rechnung.
+
+**Update:** `migrate` sichert bestehende Installationen vor `0003` automatisch (Anlass `vor-migration`, BAK-002).

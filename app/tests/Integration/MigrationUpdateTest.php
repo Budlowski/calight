@@ -31,7 +31,7 @@ final class MigrationUpdateTest extends TestCase
             $config = $this->config($tmp . '/a');
             $pdo = ConnectionFactory::create($config->databasePath);
             $result = $this->update($pdo, $config, self::MIGRATIONS);
-            $this->assertSame(['0001_initial', '0002_cleanup'], $result['applied']);
+            $this->assertSame(['0001_initial', '0002_cleanup', '0003_time_entries_dst'], $result['applied']);
             $this->assertSame(null, $result['backup'], 'Neuinstallation: keine Sicherung.');
             $this->assertSame(true, $result['newInstallation']);
             $this->assertSame([], $this->backups($config));
@@ -49,7 +49,7 @@ final class MigrationUpdateTest extends TestCase
             $config = $this->config($tmp . '/a');
             $pdo = $this->existingInstallation($config);
             $result = $this->update($pdo, $config, self::MIGRATIONS, '1.0.0-rc.2');
-            $this->assertSame(['0002_cleanup'], $result['applied']);
+            $this->assertSame(['0002_cleanup', '0003_time_entries_dst'], $result['applied']);
             $this->assertTrue($result['backup'] !== null, 'Sicherung vor der Migration erstellt.');
             $manifest = json_decode((string) file_get_contents($result['backup']['path'] . '/manifest.json'), true);
             $this->assertSame('vor-migration', $manifest['reason']);
@@ -68,7 +68,7 @@ final class MigrationUpdateTest extends TestCase
             $pdo = $this->existingInstallation($config);
             file_put_contents($config->backupsPath, 'x');
             $this->assertThrows(BackupException::class, fn () => $this->update($pdo, $config, self::MIGRATIONS));
-            $this->assertSame(['0002_cleanup'], (new Migrator($pdo, self::MIGRATIONS))->pending(), 'Ohne Sicherung keine Migration.');
+            $this->assertSame(['0002_cleanup', '0003_time_entries_dst'], (new Migrator($pdo, self::MIGRATIONS))->pending(), 'Ohne Sicherung keine Migration.');
 
             // Parallel laufender Migrationslauf hält die Sperre.
             $config = $this->config($tmp . '/b');
@@ -78,7 +78,7 @@ final class MigrationUpdateTest extends TestCase
             try {
                 $this->assertThrows(MigrationBusyException::class, fn () => $this->update($pdo, $config, self::MIGRATIONS));
                 $this->assertSame([], $this->backups($config), 'Kein zweiter Lauf, keine Sicherung.');
-                $this->assertSame(['0002_cleanup'], (new Migrator($pdo, self::MIGRATIONS))->pending());
+                $this->assertSame(['0002_cleanup', '0003_time_entries_dst'], (new Migrator($pdo, self::MIGRATIONS))->pending());
             } finally {
                 flock($lock, LOCK_UN);
                 fclose($lock);
@@ -95,7 +95,7 @@ final class MigrationUpdateTest extends TestCase
             foreach (glob(self::MIGRATIONS . '/*.sql') ?: [] as $file) {
                 copy($file, $newVersion . '/' . basename($file));
             }
-            file_put_contents($newVersion . '/0003_broken.sql', "CREATE TABLE calight_update_probe (id INTEGER);\nINSERT INTO table_that_does_not_exist VALUES (1);\n");
+            file_put_contents($newVersion . '/0099_broken.sql', "CREATE TABLE calight_update_probe (id INTEGER);\nINSERT INTO table_that_does_not_exist VALUES (1);\n");
 
             $config = $this->config($tmp . '/a');
             $pdo = ConnectionFactory::create($config->databasePath);
@@ -104,7 +104,7 @@ final class MigrationUpdateTest extends TestCase
             $before = self::tableRows($pdo);
 
             $this->assertThrows(\Throwable::class, fn () => $this->update($pdo, $config, $newVersion, '1.1.0'));
-            $this->assertSame(['0003_broken'], (new Migrator($pdo, $newVersion))->pending(), 'Fehlgeschlagene Migration ist nicht eingetragen.');
+            $this->assertSame(['0099_broken'], (new Migrator($pdo, $newVersion))->pending(), 'Fehlgeschlagene Migration ist nicht eingetragen.');
             $this->assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE name = 'calight_update_probe'")->fetchColumn(), 'Teiländerungen zurückgerollt.');
             $this->assertSame($before, self::tableRows($pdo), 'Datenbestand unverändert.');
 
@@ -129,7 +129,7 @@ final class MigrationUpdateTest extends TestCase
             foreach (glob(self::MIGRATIONS . '/*.sql') ?: [] as $file) {
                 copy($file, $newVersion . '/' . basename($file));
             }
-            file_put_contents($newVersion . '/0003_probe.sql', "CREATE TABLE calight_update_probe (id INTEGER);\n");
+            file_put_contents($newVersion . '/0099_probe.sql', "CREATE TABLE calight_update_probe (id INTEGER);\n");
 
             $config = $this->config($tmp . '/a');
             $pdo = ConnectionFactory::create($config->databasePath);
@@ -138,12 +138,12 @@ final class MigrationUpdateTest extends TestCase
             $before = self::tableRows($pdo);
 
             $result = $this->update($pdo, $config, $newVersion, '1.1.0');
-            $this->assertSame(['0003_probe'], $result['applied']);
+            $this->assertSame(['0099_probe'], $result['applied']);
             $manifest = json_decode((string) file_get_contents($result['backup']['path'] . '/manifest.json'), true);
             // Das Manifest trägt die Version des Images, das die Sicherung erstellt hat …
             $this->assertSame('1.1.0', $manifest['application']['version']);
             // … die Datenbank darin aber den Migrationsstand vor dem Update. Maßgeblich für die Kompatibilität ist allein dieser.
-            $this->assertSame(false, in_array('0003_probe', $manifest['database']['migrations'], true));
+            $this->assertSame(false, in_array('0099_probe', $manifest['database']['migrations'], true));
             $this->assertSame([], (new BackupVerifier(self::MIGRATIONS))->verify($result['backup']['path'])['errors'], 'Vorheriges Image akzeptiert die Updatesicherung.');
 
             $target = $this->config($tmp . '/restored');

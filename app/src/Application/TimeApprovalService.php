@@ -472,8 +472,10 @@ final readonly class TimeApprovalService
                 $error($date, 'travel', 'Die Reisezeit ist größer als die Nettoarbeitszeit.');
             }
             if ($entry['start_time'] !== null) {
-                $span = ((int) $entry['ends_next_day'] * 1440 + self::minutes((string) $entry['end_time'])) - self::minutes((string) $entry['start_time']);
-                if ($span <= 0 || $span - (int) $entry['break_minutes'] !== $net) {
+                // Verstrichene Zeit (Sommer-/Winterzeit); vor OPS-014 gespeicherte Blöcke wurden nach Wanduhr berechnet und bleiben gültig.
+                $span = TimeTrackingService::elapsedMinutes($date, (string) $entry['start_time'], (string) $entry['end_time'], (bool) $entry['ends_next_day']);
+                $wallSpan = ((int) $entry['ends_next_day'] * 1440 + self::minutes((string) $entry['end_time'])) - self::minutes((string) $entry['start_time']);
+                if ($span <= 0 || !in_array($net, [$span - (int) $entry['break_minutes'], $wallSpan - (int) $entry['break_minutes']], true)) {
                     $error($date, 'interval', sprintf('Ende − Beginn − Pause (%s–%s) passt nicht zur Nettozeit.', $entry['start_time'], $entry['end_time']));
                 }
             } elseif (!$timesOptional) {

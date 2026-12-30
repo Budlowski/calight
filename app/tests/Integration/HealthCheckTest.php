@@ -24,17 +24,17 @@ final class HealthCheckTest extends TestCase
     public function testPendingMigrationsKeepTheMaintenanceGateClosedUntilMigrate(): void
     {
         $pdo = ConnectionFactory::create(':memory:');
-        $this->assertSame([LegacyMigrations::BASELINE, '0002_cleanup'], (new Migrator($pdo, self::MIGRATIONS))->pending(), 'Leere Datenbank: alles ausstehend.');
+        $this->assertSame([LegacyMigrations::BASELINE, '0002_cleanup', '0003_time_entries_dst'], (new Migrator($pdo, self::MIGRATIONS))->pending(), 'Leere Datenbank: alles ausstehend.');
         $this->assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE name = 'schema_migrations'")->fetchColumn(), 'pending() verändert nichts.');
 
         (new Migrator($pdo, self::baselineOnlyMigrations()))->migrate();
-        $this->assertSame(['0002_cleanup'], (new Migrator($pdo, self::MIGRATIONS))->pending());
+        $this->assertSame(['0002_cleanup', '0003_time_entries_dst'], (new Migrator($pdo, self::MIGRATIONS))->pending());
         $this->assertSame(null, MaintenanceGate::response($pdo, '/'), 'Ohne Migrationsverzeichnis zählt nur die Grundmigration.');
         $page = MaintenanceGate::response($pdo, '/', self::MIGRATIONS);
         $this->assertTrue($page !== null && $page->status === 503, 'Ausstehende Migration: Startsperre.');
         $api = MaintenanceGate::response($pdo, '/api/offers', self::MIGRATIONS);
         $this->assertTrue($api !== null && $api->status === 503);
-        $this->assertSame(['0002_cleanup'], (new Migrator($pdo, self::MIGRATIONS))->pending(), 'Startsperre migriert nicht selbst.');
+        $this->assertSame(['0002_cleanup', '0003_time_entries_dst'], (new Migrator($pdo, self::MIGRATIONS))->pending(), 'Startsperre migriert nicht selbst.');
 
         (new Migrator($pdo, self::MIGRATIONS))->migrate();
         $this->assertSame([], (new Migrator($pdo, self::MIGRATIONS))->pending());
