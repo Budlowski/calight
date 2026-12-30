@@ -1341,6 +1341,8 @@ final readonly class WorkReportService
             'supersededAt' => $row['superseded_at'] ?? null,
             'valid' => $row['status'] !== 'draft' && ($row['superseded_by_id'] ?? null) === null,
             'creatorName' => $row['creator_name'],
+            // RC-034: ausführende Mitarbeiter (aus den Arbeitszeiten) getrennt vom Ersteller.
+            'workerNames' => array_values(array_filter(explode(',', (string) ($row['worker_names'] ?? '')))),
             'createdByUserId' => $row['created_by_user_id'],
             'createdAt' => $row['created_at'],
             'submittedAt' => $row['submitted_at'],

@@ -15,6 +15,10 @@
   // RC-034/035: Abrechnungsstand (nur mit Preisrecht) getrennt vom Bewertungsstatus.
   const BILLING_LABELS = { billable: "Abrechenbar", partial: "Teilweise abgerechnet", billed: "Abgerechnet", not_billable: "Nicht abrechenbar" };
   const billingBadge = (report) => (report.billingState ? `<span class="status-badge status-report-billing-${esc(report.billingState)}" title="Abrechnungsstand">${BILLING_LABELS[report.billingState] || esc(report.billingState)}</span>` : "");
+  const workers = (report) => {
+    const names = report.workerNames || [];
+    return names.length <= 2 ? names.join(", ") : `${names.slice(0, 2).join(", ")} +${names.length - 2} weitere`;
+  };
   const orderLabel = (report) => (report.orderId ? `${report.orderNumber} · ${report.orderTitle}` : "Ohne Auftrag");
 
   /**
@@ -114,7 +118,7 @@
         <span class="muted">${report.orderId ? esc(report.orderNumber) : ""}${report.correctedNumber ? `${report.orderId ? " · " : ""}Korrektur zu ${esc(report.correctedNumber)}` : ""}</span>
       </div>
       <div class="overview-card-foot">
-        <span class="overview-card-dates"><span>${format.date(report.workDate)} · ${format.hours(report.totalHours)}</span><span>Erstellt von ${esc(report.creatorName)}</span></span>
+        <span class="overview-card-dates"><span>${format.date(report.workDate)} · ${format.hours(report.totalHours)}</span>${workers(report) ? `<span>Ausgeführt von ${esc(workers(report))}</span>` : ""}<span>Erstellt von ${esc(report.creatorName)}</span></span>
         ${canProcess && report.netTotal ? `<strong class="overview-card-amount">${format.money(report.netTotal)} <small>netto</small></strong>` : ""}
       </div>
       <div class="overview-card-state">${report.confirmationStatus === "confirmed" ? confirmationBadge(report) : report.status === "draft" ? "" : '<span class="overview-card-note">Bestätigung ausstehend</span>'}${billingBadge(report)}</div>
@@ -123,7 +127,7 @@
   const renderTable = (items, header) => `
     <thead><tr>
       ${header("number", "Nummer", "cell-number")}${header("order", "Auftrag", "cell-title")}${header("customer", "Kunde", "cell-partner")}
-      ${header("date", "Leistungsdatum", "cell-date is-long")}<th class="cell-count">Stunden</th><th class="cell-person">Erstellt von</th>
+      ${header("date", "Leistungsdatum", "cell-date is-long")}<th class="cell-count">Stunden</th><th class="cell-person">Ausgeführt von</th><th class="cell-person is-optional">Erstellt von</th>
       ${header("status", "Status", "cell-status")}<th class="cell-status" title="Bestätigung des Kunden">Bestätigung</th>${canProcess ? header("total", "Netto", "cell-money") : ""}
     </tr></thead>
     <tbody>${items.map((report) => `
@@ -133,7 +137,8 @@
         <td class="cell-partner" title="${esc(report.customerName)}">${esc(report.customerName)}</td>
         <td class="cell-date">${format.date(report.workDate)}</td>
         <td class="cell-count">${format.hours(report.totalHours)}</td>
-        <td class="cell-person" title="${esc(report.creatorName)}">${esc(report.creatorName)}</td>
+        <td class="cell-person" title="${esc((report.workerNames || []).join(", "))}">${workers(report) ? esc(workers(report)) : '<span class="muted">–</span>'}</td>
+        <td class="cell-person is-optional" title="${esc(report.creatorName)}">${esc(report.creatorName)}</td>
         <td class="cell-status">${statusBadge(report)}${report.billingState ? `<small>${esc(BILLING_LABELS[report.billingState] || "")}</small>` : ""}</td>
         <td class="cell-status">${confirmationCell(report)}</td>
         ${canProcess ? `<td class="cell-money">${report.netTotal ? format.money(report.netTotal) : "–"}</td>` : ""}

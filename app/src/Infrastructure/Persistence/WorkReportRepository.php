@@ -20,7 +20,8 @@ final readonly class WorkReportRepository
         u.display_name AS creator_name, su.display_name AS submitted_by_name, pu.display_name AS processed_by_name, au.display_name AS order_assigned_by_name,
         corrected.report_number AS corrected_number, superseding.report_number AS superseded_by_number,
         (SELECT COUNT(*) FROM work_reports later WHERE later.correction_of_id = w.id) AS correction_count,
-        (SELECT group_concat(l.hours, \'|\') FROM work_report_labor l WHERE l.report_id = w.id) AS hour_values';
+        (SELECT group_concat(l.hours, \'|\') FROM work_report_labor l WHERE l.report_id = w.id) AS hour_values,
+        (SELECT group_concat(DISTINCT l.worker_name) FROM work_report_labor l WHERE l.report_id = w.id AND l.worker_name <> \'\') AS worker_names';
     // Kunde direkt am Rapport; der Auftrag ist optional (eigenständige Rapporte).
     private const FROM = 'work_reports w JOIN customers c ON c.id = w.customer_id LEFT JOIN orders o ON o.id = w.order_id
         JOIN users u ON u.id = w.created_by_user_id LEFT JOIN users su ON su.id = w.submitted_by_user_id LEFT JOIN users au ON au.id = w.order_assigned_by_user_id
