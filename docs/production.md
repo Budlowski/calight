@@ -199,6 +199,26 @@ $C php bin/console backup:release <calight-backup-…>
 - **Fehlgeschlagene Migration:** Die betroffene Migration ist zurückgerollt, frühere Migrationen desselben Laufs bleiben angewendet. Altes Image eintragen und wie im nächsten Punkt aus der Sicherung `vor-migration` wiederherstellen.
 - **Nach Migrationen:** Ältere Versionen lehnen neuere Datenbanken ab. Dann: altes Image eintragen, `data/` umbenennen (nicht löschen), leeres `data/` anlegen (33:33), `backup:restore` der Sicherung `vor-migration` (`docs/backup.md` Abschnitt 8). Diesen Ablauf deckt `MigrationUpdateTest` ab (fehlerhafte Migration, Rücksicherung in eine neue Installation, identische Tabelleninhalte).
 
+**Update 1.0.0-rc.1 → 1.0.0-rc.2:**
+- rc.2 bringt **keine neue Migration** (letzter Stand `0003_time_entries_dst`). `migrate` meldet „Keine offenen Migrationen“ und erstellt deshalb **keine** automatische Sicherung.
+- Neue Betriebseinstellungen (Erinnerungen der Zeiterfassung) gelten ohne Eintrag mit ihrem Standardwert „an“; geänderte Kunden- und Lieferantennummern reservieren die frühere Nummer in der bestehenden Tabelle `assigned_numbers`. Beides ist mit rc.1 lesbar.
+- Daher vor dem Imagewechsel **manuell sichern** (geschützt bis `backup:release`):
+
+```bash
+C="docker exec -u www-data -w /var/www/app calight"
+$C php bin/console backup:create --reason=vor-update-1.0.0-rc.2
+$C php bin/console backup:list
+# .env: CALIGHT_IMAGE=calight:1.0.0-rc.2, Projekt neu starten
+$C php bin/console version
+$C php bin/console migrate            # erwartet: Keine offenen Migrationen
+$C php bin/console db:verify
+$C php bin/console documents:verify
+$C php bin/console secrets:status
+```
+
+- Schlüsselverzeichnis und ein eingebundenes CA-Zertifikat (z. B. `/run/secrets/calight/caddy-root.crt`, [carddav.md](carddav.md)) liegen außerhalb des Images und bleiben beim Imagewechsel unverändert; sie sind nicht Teil von `backup:create`.
+- Rückweg: `CALIGHT_IMAGE=calight:1.0.0-rc.1` eintragen und neu starten (kein Schemawechsel). Nach rc.2 geänderte Kunden-/Lieferantennummern bleiben bestehen; die Datenbereinigung in rc.1 zeigt reservierte frühere Nummern lediglich als unbekannte Zuordnung.
+
 Veröffentlichte Migrationen sind unveränderlich; jede Schemaänderung kommt als neue Migration.
 
 ## 8. Netz, HTTP und Firewall

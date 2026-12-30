@@ -9,6 +9,27 @@ Neue Einträge zunächst unter „Unveröffentlicht“ sammeln und beim Release 
 
 ## [Unveröffentlicht]
 
+Praxisabnahme von 1.0.0-rc.1 (Vorbereitung 1.0.0-rc.2). Keine neue Migration; Update von rc.1 ohne Datenänderung
+(manuelle Sicherung vor dem Imagewechsel, `docs/production.md` Abschnitt 7).
+
+### Hinzugefügt
+- Übersicht: Einrichtungs-Checkliste für Administratoren (Unternehmensdaten, Finanzen, Dokumente, Nummernkreise, Mitarbeiter, Kostensätze, Kontaktbuch), aus dem Datenbestand erkannt, ausblendbar, entfällt nach vollständiger Einrichtung (RC-001).
+- Betriebseinstellungen „An fehlende Arbeitszeiterfassung erinnern“ und „An ausstehende Zeiteinreichungen erinnern“ (Standard an, unabhängig von den Arbeitszeitwarnungen) (RC-012).
+- Kontakte: Kunden- und Lieferantennummer im Dialog „Rolle bearbeiten“ änderbar; Eindeutigkeitsprüfung, frühere Nummer bleibt reserviert, Protokoll mit alter und neuer Nummer (RC-008).
+- Aufträge: Abrechnungsstatus je bewertetem Rapport im Reiter „Ausführung“; Abrechnungsreiter mit „Bewertete Rapporte“ und „Noch abrechenbar“ (RC-010, RC-011).
+- Dokumentation: CardDAV mit eigener Zertifizierungsstelle (Caddy `tls internal`) (RC-005); Update rc.1 → rc.2.
+
+### Geändert
+- Mitarbeiterverwaltung sieht bei fehlender Mitarbeiterzuordnung einen Link zur Zuordnung statt „Bitte im Büro melden“ (RC-002).
+- Begrüßung meldet keine Entwarnung, solange Hinweise angezeigt werden (RC-003).
+- Fehlende Arbeitszeit wird erst ab Anlage des Mitarbeiters gemeldet (RC-004).
+- CardDAV-Verbindungsdialog: Hinweise je nach Lage (lokales Netz mit https ohne Klartextwarnung, Warnung bei http oder abgeschalteter Zertifikatsprüfung) (RC-006).
+- Offene Regieaufträge lassen sich direkt abschließen; Hinweis „Regiearbeiten vollständig abgerechnet“; „Auftrag löschen“ nur noch ohne Folgedaten sichtbar (RC-009).
+
+### Behoben
+- Rechnungs-PDF-Zeile in der Abrechnung: Schaltfläche „Herunterladen“ nicht mehr verschoben.
+- Leistungsbewertung im Rapport: Anordnung der Abrechnungsart.
+
 ## [1.0.0-rc.1] – Release Candidate
 
 Erste Vorabversion von Calight 1.0.0 für die Praxisabnahme in einer getrennten, leeren Instanz. Umfang: Angebote mit

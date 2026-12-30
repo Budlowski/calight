@@ -1128,3 +1128,34 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 - Fortsetzungen am Folgetag enthalten serverseitig die Anzeigeangaben der ganzen Buchung (nicht bearbeitbar über den Folgetag).
 - Sichtprüfung im echten Browser (Chromium headless) mit den echten Vorlagen, CSS und JS und API-Antworten aus einer temporären Testdatenbank bei 360, 390, 430 und 900 px (maximale Breite 760 px); keine Prüfung auf einem Mobilgerät.
 - Tests: `tests/js/mobile-times.test.js` (Fortsetzung, Start–Ende, ohne Uhrzeit, Zeitumstellung, Zeitraumwechsel), `TimeTrackingTest::testBlocksAcrossMidnightCarryTheShareOfEachCalendarDay`.
+
+## 25. Praxisabnahme 1.0.0-rc.1 und Vorbereitung 1.0.0-rc.2 (Stand 30.12.2026, lokal geprüft)
+
+**Praxisabnahme RC1 (Betreiber):** Die RC1-Installation wurde mit echten Unternehmensdaten eingerichtet (Unternehmensdaten, Nummernkreise, Mitarbeiter, Kontakte) und ist in Benutzung; sie wird später auf rc.2 aktualisiert. CardDAV mit Radicale hinter Caddy und interner Zertifizierungsstelle wurde erfolgreich angebunden (Zertifikatsprüfung eingeschaltet, eigenes CA-Zertifikat; Anleitung in [carddav.md](carddav.md)).
+
+**Umsetzung der Befunde:**
+
+| ID | Befund | Umsetzung |
+|---|---|---|
+| RC-001 | Einrichtung ohne Orientierung | Einrichtungs-Checkliste auf der Übersicht (nur mit Nummernkreis- und Einstellungsrecht), aus dem Datenbestand, ausblendbar (browserlokal) |
+| RC-002 | „Bitte im Büro melden“ für Administratoren | Hinweis mit Link zur Mitarbeiterzuordnung bei `employees.manage` |
+| RC-003 | Entwarnung trotz Hinweisen | Begrüßung zählt angezeigte Hinweise |
+| RC-004 | Fehlzeiten vor Anlage des Mitarbeiters | `empty_day` erst ab dem Anlagedatum |
+| RC-005 | Eigene CA undokumentiert | [carddav.md](carddav.md) „Eigene Zertifizierungsstelle“ |
+| RC-006 | Klartextwarnung bei https im LAN | Hinweise je nach Adresse und Zertifikatsprüfung |
+| RC-007 | Standardkontaktbuch | Bereits vorhanden (`ContactBookService::makeDefault`) |
+| RC-008 | Kunden-/Lieferantennummer nicht änderbar | Änderbar mit Eindeutigkeitsprüfung; frühere Nummern bleiben in `assigned_numbers` reserviert (`entity_type` mit Suffix `:former`) und werden nie neu vergeben; Protokoll als `role_changed` mit alter und neuer Nummer; vCard unverändert |
+| RC-009 | Regieauftrag nicht abschließbar, ungültige Löschaktion | `OrderWorkRules::forwardTargets` (Regie direkt nach „Abgeschlossen“), Abschlussprüfung unverändert; Löschen nur ohne Folgedaten sichtbar |
+| RC-010 | Kennzahlen im Abrechnungsreiter | „Bewertete Rapporte“, „Noch abrechenbar“ aus `BillingService::orderOverview` |
+| RC-011 | Abrechnungsstand im Reiter „Ausführung“ | Badge aus `WorkReportBillingState` (nur mit Abrechnungs- und Preisrecht) |
+| RC-012 | Erinnerungen nicht abschaltbar | Zwei eigene Betriebseinstellungen; Arbeitszeitmodelle je Mitarbeiter in der Roadmap vorgemerkt |
+
+**Migration und Update:** keine neue Migration. Neue Einstellungsschlüssel fallen ohne Eintrag auf den Standard zurück; rc.1 ignoriert sie. Reservierte frühere Nummern sind für rc.1 unschädlich. Da `migrate` ohne offene Migration nicht sichert, ist vor dem Imagewechsel eine manuelle, geschützte Sicherung vorgeschrieben ([production.md](production.md) Abschnitt 7). Rückweg: Image rc.1 eintragen.
+
+**Offene Punkte und Festlegungen:**
+- Nummerntausch zwischen zwei Kunden ist wegen der dauerhaften Reservierung nicht möglich (bewusst streng; Entscheidung des Betreibers offen).
+- „Ausstehende Zeiteinreichungen“ betrifft eingereichte, noch nicht festgeschriebene Zeiträume; eine Erinnerung für nicht eingereichte Wochen gibt es nicht (Roadmap).
+- Widerspruch in [carddav.md](carddav.md) „Erster Abgleich“: externe Bücher „nie beschreibbar“ gegenüber der Schreibunterstützung aus Phase 4.4.3; zu klären.
+- Begriffe: „Jetzt abrechenbar“ (Übersicht, Listen) und „Noch abrechenbar“ (Auftrag) bezeichnen denselben Wert.
+
+**Tests:** `ContactManagementTest::testCustomerAndSupplierNumbersCanBeChangedWithoutReuseOrCollision`, `DashboardTest::testSetupChecklistAndRoleSpecificHintsForAdministrators`, `TimeApprovalTest::testMissingTimeRemindersStartWithTheEmployeeAndCanBeDisabled`, `WorkReportBillingTest::testOpenRegieOrderWithBilledReportCanBeCompletedDirectlyButNotDeleted`, `OrderDetailPageTest`, JS-Tests `carddav-connections`, `admin`. OMV-Prüfung im Container offen.
