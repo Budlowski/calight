@@ -186,17 +186,19 @@ Calight verwendet derzeit **nicht mPDF**, sondern die im Projekt enthaltene PDF-
 
 ### Installation mit Docker
 
+Vorlagen liegen unter `deploy/` (Compose-Projekte `calight-dev`, `calight`, `calight-restore` mit `.env`-Beispielen); Image-Bau, Ersteinrichtung und Betrieb beschreibt [production.md](production.md). Kurzform für eine neue Installation:
+
 ```bash
-cp .env.example .env
-docker compose build
-docker compose up -d
-docker compose exec calight php bin/console migrate
-docker compose exec calight php bin/console user:create admin "Administrator"
+sh deploy/export-release.sh v1.0.0              # Manjaro: Build-Kontext exportieren
+sh <Kontext>/deploy/build-image.sh               # OMV: Image calight:1.0.0 bauen
+# Compose-Projekt „calight“ aus deploy/compose.prod.yml und deploy/prod.env.example anlegen und starten, dann:
+docker exec -u www-data -w /var/www/app calight php bin/console migrate
+docker exec -u www-data -w /var/www/app calight php bin/console user:create admin "Administrator"
 ```
 
-Die Anwendung ist anschließend standardmäßig unter `http://localhost:8085` erreichbar. Anwendungsdaten liegen im benannten Docker-Volume `calight-data`. Vor Updates und täglich per OMV-Zeitplan erstellt `php bin/console backup:create` eine geprüfte Gesamtsicherung; Prüfung, Wiederherstellung und Aufbewahrung beschreibt [backup.md](backup.md). Den Produktionsbetrieb (versioniertes Image, Container `calight`, Port 85, Verzeichnisse unter OMV `COMPOSE`/`APPDATA`, zweistufiger Release-Build, Healthcheck `/health`) beschreibt [production.md](production.md), die Umstellung der Entwicklungsinstanz `kalkulationssoftware` auf `calight-dev` [dev-migration.md](dev-migration.md); danach heißt der Entwicklungscontainer in allen Befehlen `calight-dev`. Wer stattdessen ein Host-Verzeichnis einbindet, muss es **außerhalb des Projektordners** anlegen; Aufbau, Prüfung (`php bin/console storage:check`) und Umzug beschreibt [storage.md](storage.md). Regeln für eine einheitliche Oberfläche stehen in [ui-guidelines.md](ui-guidelines.md). Die optionale CardDAV-Anbindung (Schlüsseldatei, Compose-Ergänzung, erste Verbindung mit Radicale) (einschließlich erstem Abgleich und optionalem Zeitplan `contacts:sync`) beschreibt [carddav.md](carddav.md).
+Vor Updates und täglich per OMV-Zeitplan erstellt `php bin/console backup:create` eine geprüfte Gesamtsicherung; Prüfung, Wiederherstellung und Aufbewahrung beschreibt [backup.md](backup.md). Den Produktionsbetrieb (versioniertes Image, Container `calight`, Port 85, Verzeichnisse unter OMV `COMPOSE`/`APPDATA`, zweistufiger Release-Build, Healthcheck `/health`) beschreibt [production.md](production.md), die Umstellung der Entwicklungsinstanz `kalkulationssoftware` auf `calight-dev` [dev-migration.md](dev-migration.md); danach heißt der Entwicklungscontainer in allen Befehlen `calight-dev`. Wer stattdessen ein Host-Verzeichnis einbindet, muss es **außerhalb des Projektordners** anlegen; Aufbau, Prüfung (`php bin/console storage:check`) und Umzug beschreibt [storage.md](storage.md). Regeln für eine einheitliche Oberfläche stehen in [ui-guidelines.md](ui-guidelines.md). Die optionale CardDAV-Anbindung (Schlüsseldatei, Compose-Ergänzung, erste Verbindung mit Radicale) (einschließlich erstem Abgleich und optionalem Zeitplan `contacts:sync`) beschreibt [carddav.md](carddav.md).
 
-Für den Betrieb hinter HTTPS muss `APP_SECURE_COOKIES=1` in der lokalen, von Git ignorierten `.env` gesetzt werden. Dort kann bei Bedarf auch der Host-Port über `CALIGHT_PORT` geändert werden. Zugangsdaten gehören nicht in Compose-Dateien oder das Git-Repository.
+Für den Betrieb hinter HTTPS muss `APP_SECURE_COOKIES=1` in der `.env` des Compose-Projekts gesetzt werden. Dort wird auch der Host-Port über `CALIGHT_PORT` festgelegt. Zugangsdaten gehören nicht in Compose-Dateien oder das Git-Repository.
 
 Das mobile Monteurs-Frontend ist unter `/mobile/` erreichbar und lässt sich als App installieren (PWA; der Service Worker setzt HTTPS voraus). Optional kann es über einen eigenen Hostnamen angeboten werden: `APP_MOBILE_HOST=m.calight.example.de` in der `.env` setzen und den Hostnamen im Reverse Proxy auf dieselbe Calight-Instanz leiten. Auf diesem Host führt der Einstieg nach der Anmeldung immer zur mobilen Oberfläche; Rechte und Daten bleiben identisch. Die Sitzung gilt je Hostname, eine erneute Anmeldung ist dort also nötig.
 

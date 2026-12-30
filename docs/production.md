@@ -12,7 +12,6 @@ Vorlagen im Repository:
 | `deploy/compose.restore-probe.yml`, `deploy/restore-probe.env.example` | Compose-Projekt `calight-restore` |
 | `deploy/export-release.sh` | Release-Build Stufe A auf Manjaro (Git) |
 | `deploy/build-image.sh` | Release-Build Stufe B auf OMV (Docker, ohne Git) |
-| `compose.yml` (Wurzel) | allgemeines Beispiel mit benanntem Volume, nicht für OMV |
 
 Die Vorlagen enthalten keine systemeigenen Pfade (keine OMV-UUID), keine Zugangsdaten und kein `latest`.
 

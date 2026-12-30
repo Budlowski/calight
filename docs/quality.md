@@ -60,7 +60,7 @@ verändert. Einzelner Testlauf wie bisher: `php tests/run.php`.
 
 ## 3. CI
 
-`.github/workflows/quality.yml` führt nach einem Push dieselben Skripte aus. Zusätzlich prüft sie `docker compose config`
+`.github/workflows/quality.yml` führt nach einem Push dieselben Skripte aus. Zusätzlich prüft sie die drei Compose-Vorlagen unter `deploy/` mit `docker compose config`
 und baut das Image. PHP läuft dort mit denselben Erweiterungen wie im Image, einschließlich `gd` und `sodium`. Die CI
 ersetzt die Prüfung auf OMV nicht, solange nicht gepusht wird.
 

@@ -29,7 +29,10 @@ jobs:
         run: sh tools/check-local.sh
       - name: PHP-Prüfungen und -Tests
         run: sh app/bin/check.sh
-      - name: Docker-Konfiguration prüfen
-        run: docker compose config --quiet
+      - name: Compose-Vorlagen prüfen
+        run: |
+          docker compose -f deploy/compose.dev.yml --env-file deploy/dev.env.example config --quiet
+          docker compose -f deploy/compose.prod.yml --env-file deploy/prod.env.example config --quiet
+          docker compose -f deploy/compose.restore-probe.yml --env-file deploy/restore-probe.env.example config --quiet
       - name: Docker-Image bauen
         run: docker build --tag calight-ci .

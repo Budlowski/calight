@@ -99,8 +99,8 @@ Geprüft werden:
 
 ```yaml
     volumes:
-      - calight-data:/var/www/data
-      - /srv/calight/backups:/var/www/data/backups
+      - <APPDATA>/calight/data:/var/www/data
+      - <APPDATA>/calight/backups:/var/www/data/backups
 ```
 
 ```bash
@@ -124,7 +124,7 @@ docker exec -u www-data -w /var/www/app kalkulationssoftware sh -c 'php bin/cons
 
 ## 6. Aufbewahrung
 
-Calight löscht **nie** ohne ausdrückliche Konfiguration. Aufbewahrung über `--keep=<n>` oder `APP_BACKUP_KEEP=<n>` in `compose.yml`:
+Calight löscht **nie** ohne ausdrückliche Konfiguration. Aufbewahrung über `--keep=<n>` oder `APP_BACKUP_KEEP=<n>` in der `.env` des Compose-Projekts (`deploy/prod.env.example`):
 - Nach einer **erfolgreichen** Sicherung bleiben die neuesten `n` vollständigen Gesamtsicherungen erhalten, die neue eingeschlossen.
 - Gelöscht werden nur Verzeichnisse mit dem Namensmuster `calight-backup-…` und gültigem Manifest.
 - Fremde Dateien und Sicherungen der Datenbereinigung bleiben unberührt.

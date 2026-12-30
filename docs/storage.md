@@ -90,7 +90,7 @@ Beispiel mit einem neuen Datenverzeichnis `/srv/calight-data` (Pfad frei wählba
 
 ## Sicherungsverzeichnis persistent einbinden
 
-`APP_BACKUPS_PATH` (Standard `/var/www/data/backups`) muss persistent sein, sonst gehen Gesamt- und Bereinigungssicherungen beim Neuerstellen des Containers verloren. Mit dem Standard aus `compose.yml` (ein Volume für ganz `/var/www/data`) ist das gegeben. Wer – wie bei Einzel-Mounts für `database`, `documents`, `offers` – Unterverzeichnisse einzeln einbindet, ergänzt einen weiteren Mount, z. B.:
+`APP_BACKUPS_PATH` (Standard `/var/www/data/backups`) muss persistent sein, sonst gehen Gesamt- und Bereinigungssicherungen beim Neuerstellen des Containers verloren. Mit den Vorlagen unter `deploy/` (Produktion: eigener Mount `backups/`) ist das gegeben. Wer – wie bei Einzel-Mounts für `database`, `documents`, `offers` – Unterverzeichnisse einzeln einbindet, ergänzt einen weiteren Mount, z. B.:
 
 ```yaml
     volumes:

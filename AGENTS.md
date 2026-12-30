@@ -95,8 +95,10 @@ React, Vue, Svelte, Angular, zusätzliche UI-Frameworks, ORMs, Microservices ode
 │   └── tests/                      # eigener PHP-Testläufer, Unit/Integration/JS
 ├── docs/                            # öffentliche und fachliche Dokumentation
 ├── .github/workflows/quality.yml    # CI
-├── Dockerfile
-└── compose.yml
+├── deploy/                          # Compose-Vorlagen (calight-dev, calight, calight-restore), Release-Build
+├── docker/                          # PHP-ini, Apache-Konfiguration, Entrypoint des Images
+├── tools/                           # lokale Prüfskripte
+└── Dockerfile
 ```
 
 Laufzeitdaten liegen außerhalb des Anwendungscodes in den über `Config` konfigurierten Verzeichnissen:
