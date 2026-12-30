@@ -132,7 +132,8 @@
     if (contact.status === "archived") throw new Error("Archivierte Kontakte erhalten keine neue Geschäftsrolle.");
     const ok = await CalightModal.confirm({
       title: `Als ${noun.one} führen?`,
-      content: `<p>${Calight.esc(contact.displayName)} wird ${role ? `wieder als ${noun.one} geführt (bisherige ${noun.numberLabel} bleibt).` : `als ${noun.one} geführt. Die ${noun.numberLabel} wird aus dem Nummernkreis vergeben.`}</p>`,
+      // Reiner Text (content wird als Text eingesetzt, nie als HTML).
+      content: `${contact.displayName} wird ${role ? `wieder als ${noun.one} geführt (bisherige ${noun.numberLabel} bleibt).` : `als ${noun.one} geführt. Die ${noun.numberLabel} wird aus dem Nummernkreis vergeben.`}`,
       confirmLabel: `Als ${noun.one} führen`,
     });
     if (!ok) return null;
@@ -626,5 +627,5 @@
     }
   }
 
-  globalThis.CalightPartnerPicker = Object.freeze({ attach, details, personDialog, contactSearch, partnerInfo, label, personLabel, addressLabel, quickCard, TYPES, takeNewIntent, preselect });
+  globalThis.CalightPartnerPicker = Object.freeze({ ensureRole, attach, details, personDialog, contactSearch, partnerInfo, label, personLabel, addressLabel, quickCard, TYPES, takeNewIntent, preselect });
 })();

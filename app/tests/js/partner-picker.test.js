@@ -43,3 +43,17 @@ same(takeNewIntent("?partner=r1"), null, "no intent without new=1");
 same(takeNewIntent(""), null, "no intent");
 
 console.log("partner-picker.test.js: ok");
+
+// Bestätigung „Als Kunde führen?“: reiner Text (keine HTML-Tags im Dialog), Namen unverändert (kein doppeltes Maskieren).
+{
+  const previous = { Calight: globalThis.Calight, CalightModal: globalThis.CalightModal };
+  let asked = null;
+  globalThis.Calight = { ...(globalThis.Calight || {}), api: async (path) => (path.endsWith("/customer") ? { customer: { id: "c1", number: "K-1", state: "active" }, displayName: "Müller & Söhne <GmbH>" } : { displayName: "Müller & Söhne <GmbH>", status: "active", customer: null }) };
+  globalThis.CalightModal = { confirm: async (options) => { asked = options; return true; } };
+  try {
+    await globalThis.CalightPartnerPicker.ensureRole("customer", "k1");
+  } catch { /* Folgeschritte brauchen weitere Daten; geprüft wird nur der Dialog. */ }
+  assert(asked && asked.html === undefined, "Bestätigung ohne HTML");
+  assert(!/<p>|<\/p>/.test(asked.content) && asked.content.startsWith("Müller & Söhne <GmbH> wird als Kunde geführt."), `Dialogtext: ${asked?.content}`);
+  Object.assign(globalThis, previous);
+}
