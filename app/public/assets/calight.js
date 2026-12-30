@@ -681,7 +681,7 @@
    * bleiben unberührt.
    */
   function markRequired(root = document) {
-    root.querySelectorAll?.("label:has(> :is(input, select, textarea):required)").forEach((label) => {
+    root.querySelectorAll?.("label:has(> :is(input, select, textarea):required:not([readonly]))").forEach((label) => {
       if (label.dataset.requiredMarked || label.closest("[data-no-required-marks]") || label.textContent.includes("*")) return;
       const control = label.querySelector(":scope > :is(input, select, textarea)");
       if (!control || ["checkbox", "radio", "hidden"].includes(control.type)) return;

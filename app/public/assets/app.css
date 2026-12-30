@@ -503,6 +503,24 @@ td { font-variant-numeric: tabular-nums; }
   display: none !important;
 }
 
+/* RC-028: Schreibgeschützter Stand als Dokumentansicht – keine Ziehpunkte, keine leere Aktionsspalte, Bezeichnung als Text. */
+.offer-readonly .offer-drag { display: none; }
+.offer-readonly .offer-row-drag { cursor: default; }
+.offer-readonly .offer-position-node > summary,
+.offer-readonly .offer-title-node > summary,
+.offer-readonly .offer-list-header { grid-template-columns: 70px 66px minmax(230px, 1fr) 230px 116px 108px 122px 0; }
+.offer-readonly .offer-list-header > :last-child { visibility: hidden; }
+.offer-readonly #offer-title[readonly] { min-height: 0; padding: 0; border-color: transparent; background: transparent; box-shadow: none; color: var(--text); font-size: var(--font-lg, 16px); font-weight: 700; }
+.offer-readonly .offer-document-controls { align-items: start; }
+/* Titel im Lesemodus: Bezeichnung und Art stehen bereits in der Zeile; nur eine vorhandene Beschreibung bleibt. */
+.offer-readonly .offer-title-edit-row > label:not(.offer-title-description) { display: none; }
+.offer-readonly .offer-title-edit-row:not(:has(.offer-title-description textarea:not(:placeholder-shown))) { display: none; }
+.offer-readonly .offer-title-description > span { display: none; }
+.offer-readonly textarea { resize: none; }
+.offer-readonly .offer-position-editor .offer-compact-details.is-empty,
+.offer-readonly .offer-template-panel { display: none; }
+.offer-readonly .offer-node-editor ::placeholder { color: transparent; }
+
 .offer-readonly input:disabled,
 .offer-readonly select:disabled,
 .offer-readonly textarea:disabled {
