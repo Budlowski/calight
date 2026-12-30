@@ -323,7 +323,20 @@ final readonly class WorkReportBillingRepository
      * Filterbedingung der Rapportliste nach Abrechnungsstand (vereinfachte SQL-Fassung derselben Regeln
      * wie WorkReportBillingState: abrechenbar, verbraucht, verfügbar).
      */
-    public static function listCondition(string $filter): ?string
+    /**
+     * RC-034: Abrechnungsstand je Rapport für die Übersicht (nur mit Preisrecht), mit denselben Bedingungen wie
+     * der Filter listCondition(): abrechenbar, teilweise abgerechnet, abgerechnet, nicht abrechenbar; sonst NULL
+     * (nicht bewertet, ohne Auftrag oder ersetzt).
+     */
+    public static function stateExpression(): string
+    {
+        [$open, $usedAny, $billableAny] = self::stateParts();
+        return "CASE WHEN w.status <> 'processed' THEN NULL WHEN NOT {$billableAny} THEN 'not_billable' WHEN NOT {$open} THEN 'billed'
+            WHEN {$usedAny} THEN 'partial' WHEN w.superseded_by_id IS NULL AND w.order_id IS NOT NULL THEN 'billable' ELSE NULL END";
+    }
+
+    /** @return array{0:string,1:string,2:string} offen, teilweise verbraucht, abrechenbar */
+    private static function stateParts(): array
     {
         $billable = "(CASE WHEN COALESCE(i.billing_mode, w.billing_mode) IN ('effort', 'flat') THEN CAST(COALESCE(i.billable_quantity, i.quantity) AS REAL) ELSE 0 END)";
         $used = "((SELECT COALESCE(SUM(CAST(l.quantity AS REAL)), 0) FROM billing_lines l JOIN billings b ON b.id = l.billing_id
@@ -335,6 +348,12 @@ final readonly class WorkReportBillingRepository
         $open = "EXISTS (SELECT 1 FROM work_report_billing_items i WHERE i.report_id = w.id AND {$billable} - {$used} > 0.0005)";
         $usedAny = "EXISTS (SELECT 1 FROM work_report_billing_items i WHERE i.report_id = w.id AND {$used} > 0.0005)";
         $billableAny = "EXISTS (SELECT 1 FROM work_report_billing_items i WHERE i.report_id = w.id AND {$billable} > 0)";
+        return [$open, $usedAny, $billableAny];
+    }
+
+    public static function listCondition(string $filter): ?string
+    {
+        [$open, $usedAny, $billableAny] = self::stateParts();
         return match ($filter) {
             'not_evaluated' => "w.status = 'submitted' AND w.superseded_by_id IS NULL",
             'open' => "w.status = 'processed' AND w.superseded_by_id IS NULL AND w.order_id IS NOT NULL AND {$open}",

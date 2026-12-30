@@ -12,6 +12,9 @@
   const confirmationCell = (report) => (report.confirmationStatus === "confirmed" ? confirmationBadge(report)
     : report.status === "draft" ? '<span class="muted" title="Bestätigung erst nach dem Einreichen möglich">–</span>'
       : '<span class="muted" title="Noch keine Bestätigung des Kunden">Ausstehend</span>');
+  // RC-034/035: Abrechnungsstand (nur mit Preisrecht) getrennt vom Bewertungsstatus.
+  const BILLING_LABELS = { billable: "Abrechenbar", partial: "Teilweise abgerechnet", billed: "Abgerechnet", not_billable: "Nicht abrechenbar" };
+  const billingBadge = (report) => (report.billingState ? `<span class="status-badge status-report-billing-${esc(report.billingState)}" title="Abrechnungsstand">${BILLING_LABELS[report.billingState] || esc(report.billingState)}</span>` : "");
   const orderLabel = (report) => (report.orderId ? `${report.orderNumber} · ${report.orderTitle}` : "Ohne Auftrag");
 
   /**
@@ -100,18 +103,21 @@
   const customerFilter = root.querySelector("[data-customer-filter]");
   const canProcess = root.dataset.canProcess === "1";
 
+  // RC-035: Kopf Nummer/Status, Auftrag als Primärangabe, Kunde, Fuß mit Datum und Stunden, Ersteller,
+  // Bestätigung und Abrechnungsstand sowie Netto-Betrag rechts.
   const renderCard = (report) => `
     <article class="overview-card" tabindex="0" data-href="${href(report)}">
-      <div class="management-card-head"><span class="service-number">${esc(number(report))}</span><span class="management-card-badges">${confirmationBadge(report)}${statusBadge(report)}</span></div>
-      <div class="overview-card-title" title="${esc(report.customerName)}">${esc(report.customerName)}</div>
-      <div class="overview-card-meta">
-        <span>${esc(orderLabel(report))}</span>
-        <span>${format.date(report.workDate)}</span>
-        <span>${format.hours(report.totalHours)}</span>
-        <span>${esc(report.creatorName)}</span>
-        ${canProcess && report.netTotal ? `<span>${format.money(report.netTotal)} netto</span>` : ""}
-        ${report.correctedNumber ? `<span>Korrektur zu ${esc(report.correctedNumber)}</span>` : ""}
+      <div class="management-card-head"><span class="service-number">${esc(number(report))}</span><span class="management-card-badges">${statusBadge(report)}</span></div>
+      <div class="overview-card-title" title="${esc(orderLabel(report))}">${report.orderId ? `${esc(report.orderTitle || report.orderNumber)}` : '<span class="muted">Ohne Auftrag</span>'}</div>
+      <div class="overview-card-parties">
+        <span title="${esc(report.customerName)}">${esc(report.customerName)}</span>
+        <span class="muted">${report.orderId ? esc(report.orderNumber) : ""}${report.correctedNumber ? `${report.orderId ? " · " : ""}Korrektur zu ${esc(report.correctedNumber)}` : ""}</span>
       </div>
+      <div class="overview-card-foot">
+        <span class="overview-card-dates"><span>${format.date(report.workDate)} · ${format.hours(report.totalHours)}</span><span>Erstellt von ${esc(report.creatorName)}</span></span>
+        ${canProcess && report.netTotal ? `<strong class="overview-card-amount">${format.money(report.netTotal)} <small>netto</small></strong>` : ""}
+      </div>
+      <div class="overview-card-state">${report.confirmationStatus === "confirmed" ? confirmationBadge(report) : report.status === "draft" ? "" : '<span class="overview-card-note">Bestätigung ausstehend</span>'}${billingBadge(report)}</div>
     </article>`;
 
   const renderTable = (items, header) => `
@@ -128,7 +134,7 @@
         <td class="cell-date">${format.date(report.workDate)}</td>
         <td class="cell-count">${format.hours(report.totalHours)}</td>
         <td class="cell-person" title="${esc(report.creatorName)}">${esc(report.creatorName)}</td>
-        <td class="cell-status">${statusBadge(report)}</td>
+        <td class="cell-status">${statusBadge(report)}${report.billingState ? `<small>${esc(BILLING_LABELS[report.billingState] || "")}</small>` : ""}</td>
         <td class="cell-status">${confirmationCell(report)}</td>
         ${canProcess ? `<td class="cell-money">${report.netTotal ? format.money(report.netTotal) : "–"}</td>` : ""}
       </tr>`).join("")}</tbody>`;

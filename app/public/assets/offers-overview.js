@@ -31,21 +31,26 @@
     return `${copy}<button class="icon-button icon-button-danger" type="button" data-icon="trash" data-delete-offer="${esc(offer.id)}" data-confirm-message="${esc(`${label} ${offer.title} endgültig löschen?`)}" title="Löschen" aria-label="Löschen"></button>`;
   }
 
+  // RC-027: Kopf Nummer/Status, Bezeichnung, Kunde und Objekt als Gruppe, Fuß mit Datumsangaben, Nettosumme und Aktionen.
+  const dates = (offer) => (offer.handedOverOn && offer.status !== "draft"
+    ? [`<span>Abgegeben ${format.date(offer.handedOverOn)}</span>`, validity(offer)]
+    : [`<span>Geändert ${format.dateTime(offer.updatedAt)}</span>`]).filter(Boolean).join("");
   const renderCard = (offer) => `
     <article class="overview-card" tabindex="0" data-href="${href(offer)}">
       <div class="management-card-head">
-        <span class="service-number">${esc(number(offer))}${revision(offer)}</span>
+        ${offer.offerNumber ? `<span class="service-number">${esc(offer.offerNumber)}${revision(offer)}</span>` : '<span class="muted">Noch ohne Nummer</span>'}
         <span class="management-card-badges">${isChangeOrder(offer) ? '<span class="status-badge document-type-badge">Nachtrag</span>' : ""}${badge(offer)}</span>
       </div>
       <div class="overview-card-title" title="${esc(offer.title)}">${esc(offer.title)}</div>
-      <div class="overview-card-meta">
-        <span>${esc(offer.customerName)}</span>
-        <span>${esc(offer.objectName || "Ohne Objekt")}</span>
-        <span>${format.money(offer.netTotal)} netto</span>
-        <span>${offer.handedOverOn && offer.status !== "draft" ? `Abgegeben ${format.date(offer.handedOverOn)}` : format.dateTime(offer.updatedAt)}</span>
-        ${validity(offer)}
+      <div class="overview-card-parties">
+        <span title="${esc(offer.customerName)}">${esc(offer.customerName)}</span>
+        ${offer.objectName && offer.objectName === offer.customerName ? "" : `<span class="muted" title="${esc(offer.objectName || "")}">${esc(offer.objectName || "Ohne Objekt")}</span>`}
       </div>
-      ${canWrite ? `<div class="overview-card-actions">${actions(offer)}</div>` : ""}
+      <div class="overview-card-foot">
+        <span class="overview-card-dates">${dates(offer)}</span>
+        <strong class="overview-card-amount">${format.money(offer.netTotal)} <small>netto</small></strong>
+        ${canWrite ? `<span class="overview-card-actions">${actions(offer)}</span>` : ""}
+      </div>
     </article>`;
 
   const renderTable = (offers, header) => `

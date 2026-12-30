@@ -1359,6 +1359,9 @@ final readonly class WorkReportService
         // Beträge ausschließlich mit Preisrecht.
         if ($this->canProcess($actor)) {
             $result['netTotal'] = $row['net_total'];
+            if (array_key_exists('billing_state', $row)) {
+                $result['billingState'] = $row['billing_state'];
+            }
         }
         return $result;
     }

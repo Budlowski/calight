@@ -76,7 +76,9 @@ final readonly class WorkReportRepository
             // Nur zum Ordnen; ohne Preisrecht wird nicht nach Beträgen sortiert.
             'total' => $priceSort ? 'CAST(w.net_total AS REAL)' : 'w.updated_at',
         ];
-        return $page->fetch(sprintf(self::SELECT, self::CUSTOMER_NAME), self::FROM, $sorts, 'w.id', $query);
+        // RC-034: Abrechnungsstand je Zeile nur mit Preisrecht.
+        $select = sprintf(self::SELECT, self::CUSTOMER_NAME) . ($priceSort ? ', (' . WorkReportBillingRepository::stateExpression() . ') AS billing_state' : '');
+        return $page->fetch($select, self::FROM, $sorts, 'w.id', $query);
     }
 
     /** @return array<string,mixed>|null */

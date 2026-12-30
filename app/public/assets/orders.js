@@ -38,16 +38,19 @@
   // Tabelle zweizeilig: Auftragsart, darunter die vollständige Angebotsnummer.
   const sourceCell = (order) => (isRegie(order) ? "Regieauftrag" : `Angebotsauftrag<small>${esc(offerRef(order))}</small>`);
 
+  // RC-030: Kunde und Objekt als Gruppe (gleichlautendes Objekt nur einmal), Auftragsart/Angebot im Kopf,
+  // Fuß mit Auftragsdatum und hervorgehobener Auftragssumme (nur mit Preisrecht).
   const renderCard = (order) => `
     <article class="overview-card" tabindex="0" data-href="${href(order)}">
-      <div class="management-card-head"><span class="service-number">${esc(order.orderNumber)}</span>${badge(order)}</div>
+      <div class="management-card-head"><span class="service-number">${esc(order.orderNumber)}<small class="muted"> · ${esc(source(order))}</small></span>${badge(order)}</div>
       <div class="overview-card-title" title="${esc(order.title)}">${esc(order.title)}</div>
-      <div class="overview-card-meta">
-        <span>${esc(order.customerName)}</span>
-        <span>${esc(order.objectName || "Ohne Objekt")}</span>
-        <span>${esc(source(order))}</span>
-        <span>${format.date(order.orderDate)}</span>
-        ${order.contractNetTotal !== null ? `<span>${total(order)} netto</span>` : (isRegie(order) ? "<span>Abrechnung nach Aufwand</span>" : "")}
+      <div class="overview-card-parties">
+        <span title="${esc(order.customerName)}">${esc(order.customerName)}</span>
+        ${order.objectName && order.objectName === order.customerName ? "" : `<span class="muted" title="${esc(order.objectName || "")}">${esc(order.objectName || "Ohne Objekt")}</span>`}
+      </div>
+      <div class="overview-card-foot">
+        <span class="overview-card-dates"><span>Auftrag vom ${format.date(order.orderDate)}</span></span>
+        ${commercial ? `<strong class="overview-card-amount">${order.contractNetTotal !== null ? `${total(order)} <small>netto</small>` : total(order)}</strong>` : ""}
       </div>
     </article>`;
 

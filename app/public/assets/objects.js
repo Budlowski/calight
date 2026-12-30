@@ -24,17 +24,19 @@
     return `<a class="icon-button" data-icon="square-pen" href="${objectHref(item)}/edit" title="Bearbeiten" aria-label="Bearbeiten"></a>`;
   }
 
+  // RC-024: Typ und Ort als Gruppe, Angebote/Aufträge gebündelt, Änderungsdatum nachrangig, Aktion im Fuß.
   const objectCard = (item) => `
     <article class="overview-card${item.status === "archived" ? " archived-row" : ""}" tabindex="0" data-href="${objectHref(item)}">
       <div class="management-card-head"><span class="service-number">${esc(item.objectNumber || "Ohne Nr.")}</span>${objectBadge(item)}</div>
       <div class="overview-card-title" title="${esc(item.name)}">${esc(item.name)}</div>
-      <div class="overview-card-meta">
+      <div class="overview-card-parties">
         <span>${esc(typeLabel(item) || "Ohne Objekttyp")}</span>
-        <span>${esc(place(item.sitePostalCode, item.siteCity) || "Kein Ort")}</span>
-        <span>${Calight.format.count(item.offerCount, "Angebot", "Angebote")} · ${Calight.format.count(item.orderCount, "Auftrag", "Aufträge")}</span>
-        <span>Geändert ${format.date(item.updatedAt)}</span>
+        <span class="muted">${esc(place(item.sitePostalCode, item.siteCity) || "Kein Ort")}</span>
       </div>
-      ${canWrite ? `<div class="overview-card-actions">${objectActions(item)}</div>` : ""}
+      <div class="overview-card-foot">
+        <span class="overview-card-dates"><span>${Calight.format.count(item.offerCount, "Angebot", "Angebote")} · ${Calight.format.count(item.orderCount, "Auftrag", "Aufträge")}</span><span>Geändert ${format.date(item.updatedAt)}</span></span>
+        ${canWrite ? `<span class="overview-card-actions">${objectActions(item)}</span>` : ""}
+      </div>
     </article>`;
 
   const objectTable = (items, header) => `
