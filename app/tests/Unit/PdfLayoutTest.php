@@ -652,6 +652,10 @@ final class PdfLayoutTest extends TestCase
      * RC-064: Extremfälle – lange Kunden-, Mitarbeiter-, Objekt- und Projektbezeichnungen, lange Artikelnummern,
      * mehrzeilige Beschreibungen, sehr große und negative Beträge, mehrseitige Tabellen mit mehreren Titeln und
      * Summen an der Seitengrenze. Alles bleibt vollständig (Umbruch statt Kürzung), keine Schrift unter 7 pt (RC-044).
+     *
+     * RC-074: Bewusst synthetischer Layout-Grenzfall. Positionen und Summen sind absichtlich NICHT rechnerisch
+     * stimmig (positive Nettosumme, negativer Gesamtbetrag): geprüft werden nur Satz und Umbruch maximal breiter
+     * positiver und negativer Beträge. Rechnerisch stimmige Großbeträge: testLargeConsistentAmountsFitTheTotals().
      */
     public function testExtremeContentStaysCompleteAndReadable(): void
     {
@@ -832,6 +836,35 @@ final class PdfLayoutTest extends TestCase
             $result = array_map(static fn (string $line): string => str_replace("\u{00A0}", ' ', $line), $lines->invoke($pdf, 'Mantelleitung NYM-J 3 × 1,5 mm² verlegen, Kabelrinne 200 × 60 mm', $width, 9.0));
             $this->assertTrue(array_filter($result, static fn (string $line): bool => str_contains($line, 'NYM-J 3 × 1,5 mm²')) !== [], $width . ' pt: Fachbegriff zusammen.');
             $this->assertTrue(array_filter($result, static fn (string $line): bool => str_contains($line, '200 × 60 mm')) !== [], $width . ' pt: Maßangabe zusammen.');
+        }
+    }
+
+    /**
+     * RC-074: Rechnerisch stimmiger Extremfall – drei Positionen à 333.333.333.333,33 € ergeben die Nettosumme,
+     * 19 % Umsatzsteuer (kaufmännisch gerundet) und der Bruttobetrag passen zusammen und stehen vollständig im Summenblock.
+     */
+    public function testLargeConsistentAmountsFitTheTotals(): void
+    {
+        $unit = \Brick\Math\BigDecimal::of('333333333333.33');
+        $net = $unit->multipliedBy(3);
+        $tax = $net->multipliedBy('0.19')->toScale(2, \Brick\Math\RoundingMode::HALF_UP);
+        $gross = $net->plus($tax);
+        $money = static fn (\Brick\Math\BigDecimal $value): string => number_format((float) (string) $value->toScale(0, \Brick\Math\RoundingMode::DOWN), 0, ',', '.') . ',' . substr((string) $value->toScale(2), -2) . ' €';
+        $this->assertSame('999.999.999.999,99 €', $money($net));
+        $this->assertSame('1.189.999.999.999,99 €', $money($gross));
+        $columns = [['label' => 'Pos.', 'width' => 40], ['label' => 'Leistung', 'width' => 300, 'wrap' => 1], ['label' => 'Gesamt netto', 'width' => 160, 'align' => 'right']];
+        $rows = array_map(static fn (int $index): array => ['cells' => ['1.0' . $index, 'Großprojekt Abschnitt ' . $index, $money($unit)]], [1, 2, 3]);
+        $totals = [['Summe netto', $money($net)], ['zzgl. 19 % USt.', $money($tax)], ['Gesamtbetrag', $money($gross), 'total']];
+        foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+            $pdf = new LetterheadPdf(self::COMPANY, null, 'invoice', $template);
+            $pdf->begin('Rechnung', '', ['Kunde'], [['Rechnungs-Nr.', 'RE-1']]);
+            $pdf->table($columns, $rows, $pdf->totalsHeight($totals));
+            $pdf->totals($totals);
+            $texts = $this->texts($pdf->output());
+            foreach (['333.333.333.333,33', '999.999.999.999,99', '190.000.000.000,00', '1.189.999.999.999,99'] as $amount) {
+                $this->assertTrue(str_contains($texts, $amount), $template . ': vollständig ' . $amount);
+            }
+            $this->assertSame(1, $pdf->pdf()->pageCount(), $template . ': eine Seite.');
         }
     }
 
