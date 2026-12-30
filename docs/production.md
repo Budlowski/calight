@@ -89,6 +89,8 @@ docker run --rm calight:1.0.0-rc.1 php -r 'echo getenv("APP_VERSION"), PHP_EOL;'
 - Bricht ab, wenn `calight:<Version>` bereits existiert. Ein fehlerhaftes RC wird nicht überschrieben, sondern als nächstes RC neu getaggt.
 - Basisimages sind im `Dockerfile` festgelegt (`php:8.4.27-apache`, `composer:2.11`); Docker lädt sie nur, wenn sie lokal fehlen.
 
+**Build-Kontext:** `.dockerignore` ist eine Positivliste: Nur `Dockerfile`, `docker/` und `app/` (ohne `vendor/`, `var/`, SQLite-Dateien, Schlüssel, `.env`, Protokolle) gelangen in den Kontext. Datenbanken, Sicherungen, Dokumente, Angebote, Vorlagenordner, Schlüssel und `.git` der Entwicklungs-Arbeitskopie werden so nie an Docker übertragen; `build-image.sh` gleicht exportierte Kontexte zusätzlich exakt mit `SHA256SUMS` ab (keine symbolischen Links, keine Zusatzdateien).
+
 **Entwicklungs-Image** (aus der Arbeitskopie, darf überschrieben werden):
 
 ```bash

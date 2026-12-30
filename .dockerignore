@@ -1,14 +1,29 @@
-.git
-.github
-data
-database
+# Calight – Docker-Build-Kontext als Positivliste (docs/production.md Abschnitt 3).
+# Gilt für den Dev-Build aus der Arbeitskopie (APPDATA/calight-dev mit Datenbank, Sicherungen, Dokumenten,
+# Angeboten, Git-Metadaten) und für exportierte Release-Kontexte: Nur Dockerfile, docker/ und app/ gelangen
+# in den Kontext; alles andere ist ausgeschlossen, auch künftig hinzukommende Ordner.
+*
+!Dockerfile
+!docker/
+!app/
+
+# Innerhalb von app/: Abhängigkeiten (im Image per composer installiert), Laufzeit- und Protokolldateien.
 app/vendor
 app/var/*
 !app/var/.gitkeep
-offers
-documents
-templates
-docs/daily-reports
-.env
-backups
-deploy
+
+# Laufzeitdaten, Schlüssel und lokale Einstellungen, falls sie je unter app/ abgelegt würden.
+app/**/*.sqlite
+app/**/*.sqlite-*
+app/**/*.db
+app/**/*.key
+app/**/*.pem
+app/**/.env
+app/**/.env.*
+app/**/*.log
+app/database
+app/offers
+app/documents
+app/backups
+**/.git
+**/.DS_Store
