@@ -24,7 +24,7 @@ final class ConnectionFactory
         ]);
         $pdo->exec('PRAGMA foreign_keys = ON');
         $pdo->exec('PRAGMA busy_timeout = 5000');
-        $pdo->exec('PRAGMA journal_mode = WAL');
+        self::enableWal($pdo);
         // SQLite vergleicht LIKE nur für ASCII ohne Groß-/Kleinschreibung. Die Listensuche
         // faltet Werte deshalb Unicode-gerecht, damit „MÜLLER“ auch „Müller“ findet.
         $pdo->createFunction(
@@ -35,5 +35,25 @@ final class ConnectionFactory
         );
 
         return $pdo;
+    }
+
+    /**
+     * WAL einschalten. Beim Umschalten einer gerade erst angelegten Datenbank wartet SQLite nicht über
+     * busy_timeout, sondern meldet sofort „database is locked“, wenn eine zweite Verbindung gleichzeitig
+     * umschaltet (z. B. Docker-Healthcheck und erste Anfrage). Deshalb kurz erneut versuchen.
+     */
+    private static function enableWal(Sqlite $pdo): void
+    {
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                $pdo->exec('PRAGMA journal_mode = WAL');
+                return;
+            } catch (\PDOException $exception) {
+                if ($attempt >= 50 || !str_contains($exception->getMessage(), 'locked')) {
+                    throw $exception;
+                }
+                usleep(100_000);
+            }
+        }
     }
 }

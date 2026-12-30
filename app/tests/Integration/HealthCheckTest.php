@@ -86,4 +86,41 @@ final class HealthCheckTest extends TestCase
             rmdir($base);
         }
     }
+
+    public function testConcurrentFirstConnectionsToANewDatabaseDoNotFail(): void
+    {
+        $base = sys_get_temp_dir() . '/calight-race-' . bin2hex(random_bytes(6));
+        $autoload = dirname(__DIR__, 2) . '/vendor/autoload.php';
+        $code = 'require $argv[1]; try { App\\Infrastructure\\Database\\ConnectionFactory::create($argv[2])->query("SELECT 1"); echo "ok"; } '
+            . 'catch (Throwable $e) { echo "fehler: ", $e->getMessage(); }';
+        $outputs = [];
+        try {
+            for ($round = 0; $round < 20; $round++) {
+                mkdir($base . '/' . $round, 0700, true);
+                $processes = [];
+                for ($i = 0; $i < 8; $i++) {
+                    $pipes = [];
+                    $processes[] = [proc_open([PHP_BINARY, '-r', $code, $autoload, $base . '/' . $round . '/app.sqlite'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes), $pipes];
+                }
+                foreach ($processes as [$process, $pipes]) {
+                    $outputs[] = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+                    fclose($pipes[1]);
+                    fclose($pipes[2]);
+                    proc_close($process);
+                }
+            }
+            $this->assertSame([], array_values(array_filter($outputs, static fn (string $output): bool => $output !== 'ok')),
+                'Gleichzeitige erste Verbindungen (Healthcheck und Anfrage) auf eine neue Datenbank.');
+        } finally {
+            foreach (glob($base . '/*/*') ?: [] as $file) {
+                unlink($file);
+            }
+            foreach (glob($base . '/*') ?: [] as $directory) {
+                rmdir($directory);
+            }
+            if (is_dir($base)) {
+                rmdir($base);
+            }
+        }
+    }
 }
