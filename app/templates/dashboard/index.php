@@ -62,6 +62,23 @@ $attentionVisible = 5;
   <section class="card dash-panel"><p class="muted">Die Übersicht konnte nicht geladen werden.</p></section>
   <?php else: ?>
 
+  <?php // RC-001: Einrichtungs-Checkliste (nur Administratoren, verschwindet nach vollständiger Einrichtung, ausblendbar).
+  if (($data['setup'] ?? null) !== null): $setup = $data['setup']; ?>
+  <section class="card dash-panel dash-setup" aria-labelledby="dash-setup-title" data-dash-setup hidden>
+    <div class="section-heading"><div><h2 id="dash-setup-title"><span class="section-icon" data-icon="clipboard-check" aria-hidden="true"></span>Einrichtung</h2>
+      <p class="muted"><?= $escape($setup['done'] . ' von ' . $setup['total'] . ' Schritten erledigt') ?></p></div>
+      <button class="button button-light button-small" type="button" data-dash-setup-dismiss>Ausblenden</button></div>
+    <ul class="dash-setup-list">
+      <?php foreach ($setup['steps'] as $step): ?>
+      <li class="dash-setup-step<?= $step['done'] ? ' is-done' : '' ?>">
+        <?= $step['done'] ? $icon('check', 'dash-setup-mark') : '<span class="dash-setup-mark" aria-hidden="true"></span>' ?>
+        <span><?php if ($step['done']): ?><span class="visually-hidden">Erledigt: </span><?php endif; ?><a href="<?= $escape($step['url']) ?>"><?= $escape($step['label']) ?></a><small><?= $escape($step['hint']) ?></small></span>
+      </li>
+      <?php endforeach; ?>
+    </ul>
+  </section>
+  <?php endif; ?>
+
   <?php // Neue Installation: keine Leiste voller Nullen, sondern der Einstieg unter „Handlungsbedarf“.
   if ($data['kpis'] !== [] && empty($data['isEmpty'])): ?>
   <?php // Spaltenzahl als Klasse: die Content-Security-Policy (style-src 'self') blockiert Inline-Styles. ?>
@@ -161,6 +178,7 @@ $attentionVisible = 5;
         </div>
         <?php if (!$week['available']): ?>
         <p class="muted"><?= $escape($week['message']) ?></p>
+        <?php if (($week['setupUrl'] ?? null) !== null): ?><p><a class="button button-light button-small" href="<?= $escape($week['setupUrl']) ?>" data-icon="users">Mitarbeiter zuordnen</a></p><?php endif; ?>
         <?php else: ?>
         <?php if ($week['bookedDays'] > 0): ?>
         <div class="dash-week-figures">

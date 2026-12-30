@@ -121,7 +121,7 @@ final class DashboardService
             'commercial' => $commercial,
             'today' => $today,
             'isoWeek' => (int) $now->format('W'),
-            'summary' => $this->summary($actor, $offers, $orders, $purchases, $workReports, $daily, $materials, $billing),
+            'summary' => $this->summary($actor, $offers, $orders, $purchases, $workReports, $daily, $materials, $billing, count($attention)),
             'quickActions' => $this->quickActions($actor, $features, $billing),
             'kpis' => $this->kpis($actor, $offers, $orders, $purchases, $materials, $daily, $workReports, $measurements, $billing),
             'attention' => $attention,
@@ -130,6 +130,60 @@ final class DashboardService
             'week' => $shownWeek === null ? null : array_diff_key($shownWeek, ['issues' => true]),
             'recent' => $this->recent($actor, $features),
             'isEmpty' => $this->isEmpty($features),
+            'setup' => $this->setup($actor),
+        ];
+    }
+
+    /**
+     * RC-001: Kompakte Einrichtungs-Checkliste für Administratoren. Jeder Schritt wird aus dem vorhandenen
+     * Datenbestand erkannt (keine eigene Statusverwaltung); Schritte abgeschalteter Module entfallen. Sobald
+     * alle Schritte erledigt sind, liefert die Methode null und die Liste beansprucht keinen Platz mehr.
+     * Die Oberfläche kann sie außerdem ausblenden (browserlokal).
+     *
+     * @param array<string,mixed> $actor
+     * @return array{steps:list<array{key:string,label:string,hint:string,done:bool,url:string}>,done:int,total:int}|null
+     */
+    private function setup(array $actor): ?array
+    {
+        if (!$this->can($actor, 'number_ranges.manage') || !$this->can($actor, 'settings.manage')) {
+            return null;
+        }
+        try {
+            $settings = (new \App\Infrastructure\Persistence\DocumentSettingsRepository($this->pdo))->get();
+        } catch (Throwable) {
+            return null;
+        }
+        $filled = static fn (string ...$keys): bool => array_filter($keys, static fn (string $key): bool => trim((string) ($settings[$key] ?? '')) === '') === [];
+        $exists = fn (string $sql): bool => (bool) $this->pdo->query('SELECT EXISTS(' . $sql . ')')->fetchColumn();
+        $work = $this->modules->isEnabled('work_tracking');
+        $steps = [
+            ['company', 'Unternehmensdaten', 'Firmenname und Anschrift für Briefbogen und Dokumente',
+                $filled('companyName', 'street', 'postalCode', 'city'), '/settings#settings-company'],
+            ['finance', 'Steuer- und Bankdaten', 'Steuernummer oder USt-ID und Bankverbindung',
+                ($filled('taxNumber') || $filled('vatId')) && $filled('iban'), '/settings#settings-finance'],
+            ['document', 'Dokumentlayout', 'Logo oder Vorlage für Angebote und weitere Dokumente',
+                ($settings['logoData'] ?? null) !== null || is_array($settings['pdfTemplates'] ?? null), '/settings#settings-document'],
+            ['numbers', 'Nummernkreise', 'Formate prüfen; gilt als erledigt nach einer Anpassung oder der ersten Vergabe',
+                $exists('SELECT 1 FROM number_range_history') || $exists('SELECT 1 FROM assigned_numbers'), '/settings/number-ranges'],
+        ];
+        if ($work && $this->can($actor, 'employees.manage') && $this->can($actor, 'costs.read')) {
+            $steps[] = ['employees', 'Mitarbeiter und Benutzerzuordnung', 'Mindestens ein aktiver Mitarbeiter mit Benutzerkonto',
+                $exists('SELECT 1 FROM employees WHERE active = 1 AND user_id IS NOT NULL'), TimeTrackingService::EMPLOYEE_SETUP_URL];
+            $steps[] = ['rates', 'Kostensätze', 'Interner Stundenkostensatz je aktivem Mitarbeiter',
+                $exists('SELECT 1 FROM employees WHERE active = 1') && !$exists("SELECT 1 FROM employees WHERE active = 1 AND trim(hourly_cost_rate) = ''"), TimeTrackingService::EMPLOYEE_SETUP_URL];
+        }
+        if ($this->can($actor, 'contact_books.manage')) {
+            $steps[] = ['contacts', 'Kontaktbücher', 'Kontakte anlegen oder ein CardDAV-Adressbuch einbinden',
+                $exists('SELECT 1 FROM contacts') || $exists('SELECT 1 FROM carddav_connections'), '/settings/contact-books'];
+        }
+        $done = count(array_filter($steps, static fn (array $step): bool => $step[3]));
+        if ($done === count($steps)) {
+            return null;
+        }
+        return [
+            'steps' => array_map(static fn (array $step): array => ['key' => $step[0], 'label' => $step[1], 'hint' => $step[2], 'done' => $step[3], 'url' => $step[4]], $steps),
+            'done' => $done,
+            'total' => count($steps),
         ];
     }
 
@@ -393,6 +447,12 @@ final class DashboardService
     // Arbeitswoche (eigene Zeiten)
     // -------------------------------------------------------------------------
 
+    /** RC-002: Link zur Mitarbeiterzuordnung nur für Benutzer, die Mitarbeiter verwalten dürfen. @param array<string,mixed> $actor */
+    private function setupUrl(array $actor): ?string
+    {
+        return $this->can($actor, 'employees.manage') && $this->can($actor, 'costs.read') ? TimeTrackingService::EMPLOYEE_SETUP_URL : null;
+    }
+
     /** @param array<string,mixed> $actor @return array<string,mixed> */
     private function week(array $actor, DateTimeImmutable $day, DateTimeImmutable $now): array
     {
@@ -411,7 +471,7 @@ final class DashboardService
             $range = $this->timeTracking->range(null, $monday->format('Y-m-d'), $sunday->format('Y-m-d'), $actor);
         } catch (DocumentValidationException $exception) {
             // Benutzerkonto ohne zugeordneten Mitarbeiter: Hinweis statt Diagramm.
-            return ['available' => false, 'message' => implode(' ', $exception->errors)] + $navigation;
+            return ['available' => false, 'message' => implode(' ', $exception->errors), 'setupUrl' => $this->setupUrl($actor)] + $navigation;
         }
         $labels = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
         $days = [];
@@ -471,7 +531,7 @@ final class DashboardService
      *
      * @param array<string,mixed> $actor
      */
-    private function summary(array $actor, ?array $offers, ?array $orders, ?array $purchases, ?array $workReports, ?array $daily, ?array $materials, ?array $billing = null): string
+    private function summary(array $actor, ?array $offers, ?array $orders, ?array $purchases, ?array $workReports, ?array $daily, ?array $materials, ?array $billing = null, int $attention = 0): string
     {
         $parts = [];
         $part = static function (int $count, string $one, string $many, string $verbOne, string $verbMany, string $rest, bool $waits = false) use (&$parts): void {
@@ -491,6 +551,10 @@ final class DashboardService
         if ($daily !== null) $part($daily['ownOpen'], 'eigener Tagesbericht', 'eigene Tagesberichte', 'ist', 'sind', 'noch offen');
         if ($workReports !== null) $part($workReports['ownDrafts'], 'Rapportentwurf', 'Rapportentwürfe', 'ist', 'sind', 'noch einzureichen');
         if ($materials !== null && $this->can($actor, 'materials.manage')) $part($materials['open'], 'Materialanforderung', 'Materialanforderungen', 'ist', 'sind', 'offen');
+        // RC-003: Keine Entwarnung, solange darunter Handlungsbedarf angezeigt wird (z. B. Zeiterfassung, Kostensätze).
+        if ($parts === [] && $attention > 0) {
+            return $attention === 1 ? 'Ein Hinweis erfordert Ihre Aufmerksamkeit.' : $attention . ' Hinweise erfordern Ihre Aufmerksamkeit.';
+        }
         if ($parts === [] && $orders !== null) $part($orders['inProgress'], 'Auftrag', 'Aufträge', 'ist', 'sind', 'in Bearbeitung');
         if ($parts === []) {
             return $orders !== null || $offers !== null || $daily !== null ? 'Derzeit wartet nichts auf Sie.' : '';
@@ -640,7 +704,7 @@ final class DashboardService
             $blocking = $item['level'] === 'error';
             $add($blocking ? 30 : 90, $blocking ? 'warning' : 'info', 'clock-3', $item['title'], $item['detail'], $item['meta'], $item['url'], 'Zur Zeiterfassung');
         }
-        $pendingApprovals = $this->features($actor)['timeApprovals'] ? $this->pendingTimeSubmissions() : 0;
+        $pendingApprovals = $this->features($actor)['timeApprovals'] && ($this->timeApprovals?->remindsSubmissions() ?? true) ? $this->pendingTimeSubmissions() : 0;
         if ($pendingApprovals > 0) {
             $add(40, 'warning', 'user-check', self::count($pendingApprovals, 'Zeitraum wartet', 'Zeiträume warten') . ' auf Festschreibung',
                 'Von Mitarbeitern eingereichte Arbeitszeiten', '', '/time-tracking?view=approvals', 'Festschreiben');

@@ -58,6 +58,18 @@ final readonly class OperationalSettingsService
             'label' => 'Arbeitszeitwarnungen',
             'description' => 'Hinweise zu Tageshöchstarbeitszeit, Ruhepausen, Ruhezeit sowie Sonn- und Feiertagsarbeit bei Einreichung und Festschreibung. Warnungen verhindern die Einreichung nicht.',
         ],
+        // RC-012: Erinnerungen unabhängig von den Arbeitszeitwarnungen abschaltbar (z. B. Einzelunternehmer mit
+        // unregelmäßigen Arbeitszeiten). Buchungsfehler und Integritätsprüfungen bleiben immer wirksam.
+        'time_tracking.missing_time_reminders' => [
+            'group' => 'time', 'type' => 'bool', 'default' => true,
+            'label' => 'An fehlende Arbeitszeiterfassung erinnern',
+            'description' => 'Hinweis „Keine Arbeitszeit erfasst“ für vergangene Werktage ohne Buchung und ohne Abwesenheit – auf der Übersicht, mobil, im Kalender und bei der Einreichung. Deaktiviert wird keine tägliche Zeiterfassung vorausgesetzt; Zeiterfassung, Auswertungen und Buchungsprüfungen bleiben unverändert.',
+        ],
+        'time_tracking.submission_reminders' => [
+            'group' => 'time', 'type' => 'bool', 'default' => true,
+            'label' => 'An ausstehende Zeiteinreichungen erinnern',
+            'description' => 'Hinweis auf der Übersicht, wenn eingereichte Zeiträume auf die Festschreibung warten. Die Festschreibung selbst bleibt unter Zeiterfassung → Freigaben möglich.',
+        ],
         'time_limits.regular_daily_hours' => ['group' => 'limits', 'type' => 'number', 'default' => '8', 'scale' => 2, 'min' => '1', 'max' => '24', 'unit' => 'h',
             'label' => 'Reguläre tägliche Arbeitszeit', 'description' => 'Hinweis bei Überschreitung (Standard 8 h, § 3 ArbZG).'],
         'time_limits.max_daily_hours' => ['group' => 'limits', 'type' => 'number', 'default' => '10', 'scale' => 2, 'min' => '1', 'max' => '24', 'unit' => 'h',

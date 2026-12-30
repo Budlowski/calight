@@ -406,6 +406,8 @@ final readonly class TimeApprovalService
         $timesOptional = (bool) $settings['time_tracking.times_optional'];
         $state = PublicHolidays::state($this->documentSettings->get()['federalState'] ?? null);
         $legal = (bool) $settings['time_tracking.warnings_enabled'];
+        $missingReminders = (bool) ($settings['time_tracking.missing_time_reminders'] ?? true);
+        $trackedSince = self::trackedSince($employee);
         $errors = [];
         $warnings = [];
         $error = static function (?string $date, string $code, string $message) use (&$errors): void {
@@ -526,7 +528,9 @@ final readonly class TimeApprovalService
             }
             // Fehlende Arbeitszeit nur für vergangene/heutige Werktage ohne dokumentierte Abwesenheit.
             // Automatisch erkannte Feiertage gelten als arbeitsfrei – ohne künstliche Buchung oder Gutschrift.
-            if ($day['netMinutes'] === 0 && $weekday <= 5 && $own === [] && $day['absences'] === [] && $day['holiday'] === null && $date <= $this->today()) {
+            // RC-012: abschaltbare Erinnerung; RC-004: nicht vor der Anlage des Mitarbeiters (Einrichtung der Zeiterfassung).
+            if ($missingReminders && $date >= $trackedSince
+                && $day['netMinutes'] === 0 && $weekday <= 5 && $own === [] && $day['absences'] === [] && $day['holiday'] === null && $date <= $this->today()) {
                 $warn($date, 'empty_day', 'Keine Arbeitszeit erfasst (Werktag).');
             }
             foreach ($day['absences'] as $absence) {
@@ -798,6 +802,24 @@ final readonly class TimeApprovalService
             $dates[] = $day->format('Y-m-d');
         }
         return $dates;
+    }
+
+    /**
+     * Erster Tag, für den fehlende Arbeitszeit gemeldet wird (RC-004): der Anlagetag des Mitarbeiters in der
+     * Zeitzone der Installation. Davor war die Zeiterfassung für ihn nicht eingerichtet.
+     *
+     * @param array<string,mixed> $employee
+     */
+    private static function trackedSince(array $employee): string
+    {
+        $created = (string) ($employee['created_at'] ?? '');
+        return $created === '' ? '0000-00-00' : Clock::localDate($created);
+    }
+
+    /** RC-012: Erinnerung an eingereichte, noch nicht festgeschriebene Zeiträume (Übersicht). */
+    public function remindsSubmissions(): bool
+    {
+        return (bool) ($this->settings->values()['time_tracking.submission_reminders'] ?? true);
     }
 
     private function today(): string

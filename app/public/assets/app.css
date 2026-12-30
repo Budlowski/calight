@@ -2595,6 +2595,16 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
   .dash-ledger:is(.dash-kpis-5, .dash-kpis-6) .dash-kpi:nth-child(n+4) { border-top: 1px solid var(--hairline); }
   .dash-ledger:is(.dash-kpis-5, .dash-kpis-6) .dash-kpi:first-child, .dash-ledger:is(.dash-kpis-5, .dash-kpis-6) .dash-kpi:last-child { border-radius: 0; }
 }
+/* RC-001: Einrichtungs-Checkliste (kompakt, zweispaltig auf breiten Bildschirmen). */
+.dash-setup .section-heading p { margin: 2px 0 0; }
+.dash-setup-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-2) var(--space-4); margin: 0; padding: 0; list-style: none; }
+.dash-setup-step { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; }
+.dash-setup-step a { font-weight: 600; }
+.dash-setup-step small { display: block; color: var(--muted); }
+.dash-setup-mark { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-top: 1px; border: 2px solid var(--border); border-radius: 50%; }
+.dash-setup-step.is-done .dash-setup-mark { border-color: var(--success); background: var(--status-success-bg); color: var(--success); }
+.dash-setup-step.is-done .dash-setup-mark .ui-icon { width: 12px; height: 12px; }
+.dash-setup-step.is-done a { color: var(--muted); font-weight: 500; }
 .dash-welcome { align-items: flex-start; }
 .dash-welcome-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2) !important; }
 .dash-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr); align-items: start; gap: var(--space-5); }

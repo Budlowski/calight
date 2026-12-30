@@ -47,6 +47,10 @@ final readonly class TimeTrackingService
     /** Abwesenheiten: getrennt von Ist-Arbeitsstunden, ohne Kostenziel, ohne Sollzeitannahme. */
     public const ABSENCE_TYPES = ['vacation' => 'Urlaub', 'holiday' => 'Feiertag', 'sick' => 'Krankheit', 'compensatory' => 'Zeitausgleich', 'day_off' => 'Arbeitsfrei', 'other' => 'Sonstige Abwesenheit'];
     public const ASSIGNMENTS = ['regular' => 'Erste Tätigkeitsstätte', 'external' => 'Auswärtstätigkeit / wechselnder Einsatzort'];
+    /** RC-002: Hinweis für Benutzer mit employees.manage (Verweis auf Stammdaten → Mitarbeiter). */
+    public const NO_EMPLOYEE_MANAGER_MESSAGE = 'Ihrem Benutzerkonto ist noch kein Mitarbeiter zugeordnet. Legen Sie unter Stammdaten → Mitarbeiter einen Mitarbeiter an oder ordnen Sie Ihr Benutzerkonto einem bestehenden Mitarbeiter zu.';
+    /** Ziel der Einrichtung (Stammdaten → Mitarbeiter). */
+    public const EMPLOYEE_SETUP_URL = '/master-data/employees';
     public const SOURCE_KINDS = ['work_report' => 'Rapport', 'daily_report' => 'Tagesbericht', 'manual' => 'Manuell'];
     public const RECEIPT_TYPES = DocumentService::ALLOWED_TYPES;
     private const MAX_RANGE_DAYS = 92;
@@ -1025,7 +1029,10 @@ final readonly class TimeTrackingService
             return $this->times->employee($employeeId) ?? throw new DocumentValidationException(['Der Mitarbeiter wurde nicht gefunden.']);
         }
         if ($own === null) {
-            throw new DocumentValidationException(['Ihrem Benutzerkonto ist kein Mitarbeiter zugeordnet. Bitte im Büro melden.']);
+            // RC-002: Wer Mitarbeiter selbst verwaltet, erhält den Weg zur Zuordnung statt „Bitte im Büro melden“.
+            throw new DocumentValidationException([$this->can($actor, 'employees.manage')
+                ? self::NO_EMPLOYEE_MANAGER_MESSAGE
+                : 'Ihrem Benutzerkonto ist kein Mitarbeiter zugeordnet. Bitte im Büro melden.']);
         }
         return $own;
     }

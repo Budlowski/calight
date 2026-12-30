@@ -665,6 +665,38 @@ final class TimeApprovalTest extends TestCase
         });
     }
 
+    /**
+     * RC-004/RC-012: Fehlende Arbeitszeit wird erst ab der Einrichtung des Mitarbeiters gemeldet und lässt sich
+     * abschalten; echte Buchungsfehler und die Arbeitszeitwarnungen bleiben davon unabhängig.
+     */
+    public function testMissingTimeRemindersStartWithTheEmployeeAndCanBeDisabled(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['approvals' => $approvals, 'tech' => $tech, 'pdo' => $pdo, 'employee' => $employee] = $env;
+            $codes = fn (string $date): array => array_column($approvals->period(null, 'week', $date, $tech)['warnings'], 'code');
+            // Mitarbeiter angelegt am Di. 01.09.2026 (Testumgebung): Montag davor ohne Hinweis, Mi–Fr mit Hinweis.
+            $week = array_values(array_filter($approvals->period(null, 'week', '2026-08-31', $tech)['warnings'], static fn (array $item): bool => $item['code'] === 'empty_day'));
+            $this->assertSame(['2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04'], array_column($week, 'date'), 'Keine rückwirkenden Hinweise vor der Einrichtung.');
+            $this->assertSame([], $codes('2026-08-17'), 'Wochen vor der Einrichtung ohne Vollständigkeitshinweis.');
+
+            // Erinnerung abgeschaltet: keine Hinweise auf leere Werktage, Sperrfehler bleiben wirksam.
+            $settings = new \App\Application\OperationalSettingsService($pdo, new \App\Application\ModuleService($pdo));
+            $settings->save(['time_tracking.missing_time_reminders' => false], ['id' => $tech['id'], 'role' => 'admin']);
+            $this->assertSame([], array_values(array_filter($codes('2026-09-07'), static fn (string $code): bool => $code === 'empty_day')));
+            $insert = $pdo->prepare("INSERT INTO time_entries (id, employee_id, work_date, source_kind, start_time, end_time, net_minutes, activity, created_by_user_id, created_at, updated_by_user_id, updated_at)
+                VALUES (:id, :employee, '2026-09-08', 'manual', :start, :end, 120, 'work', :user, 't', :user, 't')");
+            foreach ([['a', '08:00', '10:00'], ['b', '09:00', '11:00']] as [$id, $start, $end]) {
+                $insert->execute(['id' => 'overlap-' . $id, 'employee' => $employee, 'start' => $start, 'end' => $end, 'user' => $tech['id']]);
+            }
+            $period = $approvals->period(null, 'week', '2026-09-07', $tech);
+            $this->assertTrue(in_array('overlap', array_column($period['errors'], 'code'), true), 'Buchungsfehler bleiben Sperrfehler.');
+            $this->assertTrue(!$period['canSubmit']);
+            $this->assertTrue($approvals->remindsSubmissions(), 'Die Einreichungserinnerung ist davon unabhängig.');
+            $settings->save(['time_tracking.submission_reminders' => false], ['id' => $tech['id'], 'role' => 'admin']);
+            $this->assertTrue(!$approvals->remindsSubmissions());
+        });
+    }
+
     public function testHolidaysAreRecognizedAutomaticallyPerFederalStateWithoutBookings(): void
     {
         $this->withEnvironment(function (array $env): void {
@@ -677,7 +709,9 @@ final class TimeApprovalTest extends TestCase
             $day = array_values(array_filter($service->range($employee, '2025-12-22', '2025-12-28', $tech)['days'], static fn (array $d): bool => $d['date'] === '2025-12-25'))[0];
             $this->assertSame(['1. Weihnachtstag', 0, []], [$day['holiday'], $day['netMinutes'], $day['entries']], 'Keine künstliche Buchung oder Gutschrift.');
 
-            // Landesspezifisch (Fronleichnam, Do. 2026-06-04): ohne Bundesland ein normaler Werktag.
+            // Landesspezifisch (Fronleichnam, Do. 2026-06-04): ohne Bundesland ein normaler Werktag. Der Mitarbeiter der
+            // Testumgebung entsteht erst am 01.09.2026; für diese Prüfung ist er schon zuvor eingerichtet (RC-004).
+            $pdo->prepare('UPDATE employees SET created_at = :at WHERE id = :id')->execute(['at' => '2025-01-01T08:00:00Z', 'id' => $employee]);
             $this->assertSame(['empty_day'], $codes('2026-06-04'));
             $this->assertSame('Das Bundesland ist ungültig.', $this->message(fn () => $documentSettings->save(['federalState' => 'XX'])));
             $documentSettings->save(['federalState' => 'NW']);

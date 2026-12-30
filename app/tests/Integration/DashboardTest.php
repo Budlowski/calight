@@ -237,6 +237,50 @@ final class DashboardTest extends TestCase
         });
     }
 
+    /** RC-001/RC-002/RC-003: Einrichtung, Hinweis ohne Mitarbeiterzuordnung und stimmige Zusammenfassung. */
+    public function testSetupChecklistAndRoleSpecificHintsForAdministrators(): void
+    {
+        $this->withApplication(function (Application $application, PDO $pdo): void {
+            $pdo->exec("INSERT INTO users(id,username,password_hash,display_name,role,active,created_at,updated_at) VALUES('u-admin','admin-test','hash','admin','admin',1,'2026-11-01T00:00:00Z','2026-11-01T00:00:00Z')");
+            $admin = $this->overview($application, 'admin');
+            $this->assertTrue($admin['setup'] !== null, 'Leere Installation: Einrichtung offen.');
+            $this->assertSame(['company', 'finance', 'document', 'numbers', 'employees', 'rates', 'contacts'], array_column($admin['setup']['steps'], 'key'));
+            $this->assertSame(0, $admin['setup']['done']);
+            $this->assertSame(null, $this->overview($application, 'office')['setup'], 'Nur für Administratoren.');
+            $this->assertSame(null, $this->overview($application, 'technician')['setup']);
+
+            // RC-002: Administrator ohne Mitarbeiter erhält den Weg zur Zuordnung, Monteure weiterhin „Bitte im Büro melden“.
+            $this->assertSame([false, \App\Application\TimeTrackingService::NO_EMPLOYEE_MANAGER_MESSAGE, '/master-data/employees'],
+                [$admin['week']['available'], $admin['week']['message'], $admin['week']['setupUrl']]);
+            $tech = $this->overview($application, 'technician');
+            $this->assertTrue(str_contains((string) $tech['week']['message'], 'Bitte im Büro melden') && $tech['week']['setupUrl'] === null);
+            $this->login('admin');
+            $html = $application->handle($this->get('/dashboard'))->body;
+            $this->assertTrue(str_contains($html, 'data-dash-setup') && str_contains($html, 'Mitarbeiter zuordnen'), 'Checkliste und Zuordnungslink.');
+
+            // Erkennung aus dem Datenbestand: Firmen-, Steuer- und Bankdaten, erste Nummernvergabe, Mitarbeiter mit Konto und Satz.
+            $settings = new \App\Infrastructure\Persistence\DocumentSettingsRepository($pdo);
+            $settings->save(['companyName' => 'Beispiel Elektro', 'street' => 'Werkweg 1', 'postalCode' => '12345', 'city' => 'Musterstadt',
+                'taxNumber' => '12/345/67890', 'iban' => 'DE00 0000 0000 0000 0000 00', 'logoData' => null] + $settings->get());
+            $customer = self::insertCustomer($pdo, ['customer_number' => '10001', 'company_name' => 'Muster GmbH']);
+            (new \App\Infrastructure\Persistence\NumberRangeRepository($pdo))->allocate('customer', 'customer', $customer, 'a-1', new \DateTimeImmutable());
+            $pdo->exec("INSERT INTO employees (id, user_id, display_name, hourly_cost_rate, active, created_at, updated_at) VALUES ('e-admin', 'u-admin', 'Admin', '', 1, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')");
+            $steps = array_column($this->overview($application, 'admin')['setup']['steps'], 'done', 'key');
+            $this->assertSame(['company' => true, 'finance' => true, 'document' => false, 'numbers' => true, 'employees' => true, 'rates' => false, 'contacts' => true], $steps);
+
+            // RC-003: Ohne offene Vorgänge, aber mit Handlungsbedarf (fehlender Kostensatz) keine Entwarnung.
+            $data = $this->overview($application, 'admin');
+            $this->assertTrue($data['attention'] !== [], 'Handlungsbedarf: Kostensatz fehlt.');
+            $this->assertTrue(!str_contains($data['summary'], 'wartet nichts'), 'Zusammenfassung passt zum Handlungsbedarf: ' . $data['summary']);
+
+            // Vollständige Einrichtung: keine Checkliste mehr.
+            $pdo->exec("UPDATE employees SET hourly_cost_rate = '45.0000' WHERE id = 'e-admin'");
+            $settings->save(['pdfTemplates' => []] + $settings->get());
+            $this->assertSame(null, $this->overview($application, 'admin')['setup']);
+            $this->assertTrue(!str_contains($application->handle($this->get('/dashboard'))->body, 'data-dash-setup'));
+        });
+    }
+
     private function scenario(PDO $pdo): void
     {
         $now = '2026-11-01T08:00:00Z';

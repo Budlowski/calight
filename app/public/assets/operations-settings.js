@@ -8,7 +8,8 @@
   /** Rein darstellende Gliederung; Schlüssel ohne Zuordnung erscheinen in „Weitere“. */
   const SUBGROUPS = {
     orders: [["Sichtbarkeit", ["orders.technician_visibility"]]],
-    time: [["Erfassung und Einreichung", ["time_tracking.times_optional", "time_tracking.submission_rhythm", "time_tracking.warnings_enabled"]]],
+    time: [["Erfassung und Einreichung", ["time_tracking.times_optional", "time_tracking.submission_rhythm", "time_tracking.warnings_enabled"]],
+      ["Erinnerungen", ["time_tracking.missing_time_reminders", "time_tracking.submission_reminders"]]],
     limits: [
       ["Tägliche Arbeitszeit", ["time_limits.regular_daily_hours", "time_limits.max_daily_hours"]],
       ["Pausen", ["time_limits.break_threshold_1_hours", "time_limits.break_minimum_1_minutes", "time_limits.break_threshold_2_hours", "time_limits.break_minimum_2_minutes",

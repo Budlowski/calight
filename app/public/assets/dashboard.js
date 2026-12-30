@@ -29,6 +29,20 @@
     });
   }
 
+  // RC-001: Einrichtungs-Checkliste. Sichtbar, bis sie ausgeblendet wird (browserlokal); nach vollständiger
+  // Einrichtung liefert der Server sie gar nicht mehr. Ohne JavaScript bleibt sie verborgen.
+  const setup = document.querySelector('[data-dash-setup]');
+  if (setup) {
+    const key = 'calight.dashboard.setupHidden';
+    let hiddenByUser = false;
+    try { hiddenByUser = localStorage.getItem(key) === '1'; } catch { hiddenByUser = false; }
+    setup.hidden = hiddenByUser;
+    setup.querySelector('[data-dash-setup-dismiss]')?.addEventListener('click', () => {
+      try { localStorage.setItem(key, '1'); } catch { /* ohne Speicher nur für diese Seite */ }
+      setup.hidden = true;
+    });
+  }
+
   // „Weitere“ Schnellaktionen: schließt bei Klick außerhalb und mit Escape (Fokus zurück auf den Knopf).
   const more = document.querySelector('.dash-actions-more');
   if (more) {
