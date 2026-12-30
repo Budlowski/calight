@@ -118,7 +118,9 @@ final readonly class TimeTrackingService
         foreach ($withPrevious as $entry) {
             if ($entry['work_date'] === $previous && (bool) $entry['ends_next_day']) {
                 $share = self::split($entry)[1];
-                $carried[] = ['start' => $entry['start_time'], 'end' => $entry['end_time'], 'netMinutes' => $share['net'], 'travelMinutes' => $share['travel'],
+                $carried[] = ['id' => $entry['id'], 'date' => $entry['work_date'], 'start' => $entry['start_time'], 'end' => $entry['end_time'], 'netMinutes' => $share['net'], 'travelMinutes' => $share['travel'],
+                    'totalNetMinutes' => (int) $entry['net_minutes'], 'breakMinutes' => (int) $entry['break_minutes'],
+                    'dayShares' => array_map(static fn (array $segment): array => ['date' => $segment[0], 'netMinutes' => $segment[1]['net'], 'travelMinutes' => $segment[1]['travel']], self::segments($entry)),
                     'sourceKind' => $entry['source_kind'], 'sourceLabel' => self::SOURCE_KINDS[$entry['source_kind']]];
             }
         }
@@ -962,6 +964,8 @@ final readonly class TimeTrackingService
             'timesMissing' => !$timesOptional && $entry['start_time'] === null,
             'endsNextDay' => (bool) $entry['ends_next_day'], 'breakMinutes' => (int) $entry['break_minutes'], 'netMinutes' => (int) $entry['net_minutes'],
             'travelMinutes' => (int) $entry['travel_minutes'], 'workMinutes' => (int) $entry['net_minutes'] - (int) $entry['travel_minutes'],
+            // Kalendertag-Anteile (gleiche Aufteilung wie Summen und Auswertungen: Pause anteilig, Zeitumstellung berücksichtigt).
+            'dayShares' => array_map(static fn (array $segment): array => ['date' => $segment[0], 'netMinutes' => $segment[1]['net'], 'travelMinutes' => $segment[1]['travel']], self::segments($entry)),
             'assignmentKind' => $entry['assignment_kind'], 'assignmentLabel' => $entry['assignment_kind'] !== null ? (self::ASSIGNMENTS[$entry['assignment_kind']] ?? '') : null,
             'workLocation' => (string) ($entry['work_location'] ?? ''),
             'activity' => $entry['activity'], 'activityLabel' => self::ACTIVITIES[$entry['activity']] ?? $entry['activity'],

@@ -120,6 +120,31 @@ final class TimeTrackingTest extends TestCase
         });
     }
 
+    public function testBlocksAcrossMidnightCarryTheShareOfEachCalendarDay(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['service' => $service, 'tech' => $tech] = $env;
+            $service->createEntry(['date' => '2026-12-30', 'start' => '22:00', 'end' => '06:00'], $tech);
+            $entry = $service->day(null, '2026-12-30', $tech)['entries'][0];
+            $this->assertSame(480, $entry['netMinutes'], 'Gesamtzeit unverändert.');
+            $this->assertSame([['date' => '2026-12-30', 'netMinutes' => 120, 'travelMinutes' => 0], ['date' => '2026-12-31', 'netMinutes' => 360, 'travelMinutes' => 0]], $entry['dayShares']);
+            $carried = $service->day(null, '2026-12-31', $tech)['carriedOver'][0];
+            $this->assertSame([$entry['id'], '2026-12-30', 360, 480], [$carried['id'], $carried['date'], $carried['netMinutes'], $carried['totalNetMinutes']], 'Folgetag: Anteil und Gesamtzeit, Verweis auf die ganze Buchung.');
+            $this->assertSame($entry['dayShares'], $carried['dayShares']);
+            $range = $service->range(null, '2026-12-28', '2027-01-03', $tech);
+            $this->assertSame($entry['dayShares'], $range['days'][2]['entries'][0]['dayShares'], 'Wochenansicht mit denselben Anteilen.');
+            // Gleiche Aufteilung wie die Summen; Pause anteilig.
+            $this->assertSame([120, 360], [$range['days'][2]['netMinutes'], $range['days'][3]['netMinutes']]);
+            $service->createEntry(['date' => '2027-01-01', 'start' => '22:00', 'end' => '06:00', 'breakMinutes' => '30'], $tech);
+            $shares = $service->day(null, '2027-01-01', $tech)['entries'][0]['dayShares'];
+            $this->assertSame([113, 337], array_column($shares, 'netMinutes'), 'Pause anteilig (30 · 360/480 ≈ 23 am Folgetag).');
+            $this->assertSame(450, array_sum(array_column($shares, 'netMinutes')));
+            // Ohne Tageswechsel genau ein Anteil.
+            $service->createEntry(['date' => '2026-12-29', 'start' => '07:00', 'end' => '09:00'], $tech);
+            $this->assertSame([['date' => '2026-12-29', 'netMinutes' => 120, 'travelMinutes' => 0]], $service->day(null, '2026-12-29', $tech)['entries'][0]['dayShares']);
+        });
+    }
+
     public function testTimedBlocksCountTheElapsedTimeAcrossDaylightSavingChanges(): void
     {
         $previous = date_default_timezone_get();

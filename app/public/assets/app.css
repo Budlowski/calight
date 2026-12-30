@@ -1708,6 +1708,8 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 .tc-block.is-short .tc-block-time b { display: none; }
 .tc-block:not(.is-tall) .tc-block-meta { display: none; }
 .tc-block.is-continued { border-top-left-radius: 0; border-top-right-radius: 0; }
+.tc-block.is-continuing { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.tc-block-cont { color: var(--muted); font-weight: 400; }
 .tc-block.is-draft { background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgb(255 255 255 / 45%) 6px 10px); }
 .tc-chip b { white-space: nowrap; }
 .tc-chip { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 3px 6px 3px 7px; border: 0; border-left: 3px solid var(--tc-bar); border-radius: 5px; background: var(--tc-bg); color: var(--tc-fg); cursor: pointer; font: inherit; font-size: 12px; text-align: left; }

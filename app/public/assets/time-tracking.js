@@ -480,7 +480,7 @@
     const holiday = (dayPeriod?.days || []).find((item) => item.date === state.date)?.holiday || null;
     const calendar = CalightTimeCalendar.grid([{ date: state.date, entries: day.entries, absences: day.absences, holiday }], {
       today: localToday(), nowMinutes: now.getHours() * 60 + now.getMinutes(), showHeader: false,
-      carriedIn: day.carriedOver.map((block) => ({ id: "", hasTimes: true, endsNextDay: true, start: block.start, end: block.end, netMinutes: block.netMinutes, travelMinutes: block.travelMinutes, breakMinutes: 0, sourceKind: block.sourceKind, sourceLabel: block.sourceLabel })),
+      carriedIn: day.carriedOver.map((block) => ({ id: block.id || "", date: block.date, hasTimes: true, endsNextDay: true, start: block.start, end: block.end, netMinutes: block.totalNetMinutes ?? block.netMinutes, travelMinutes: block.travelMinutes, breakMinutes: block.breakMinutes || 0, dayShares: block.dayShares, sourceKind: block.sourceKind, sourceLabel: block.sourceLabel })),
     });
     // Hinweise gebündelt: Sperrfehler klar sichtbar, Hinweise eingeklappt (eine Zeile je Sachverhalt).
     const notes = `${dayIssues.errors.length ? `<ul class="time-issues is-error" role="note">${dayIssues.errors.map((item) => `<li>${esc(strip(item.message))}</li>`).join("")}</ul>` : ""}
@@ -939,15 +939,16 @@
    */
   async function entryDetails(id, date) {
     try {
-      const day = state.view === "day" ? current : await loadDay(date);
+      const day = state.view === "day" && current.date === date ? current : await loadDay(date);
       const entry = day.entries.find((item) => item.id === id);
       if (!entry) return;
       const editable = entry.canEditTimes && !Calight.moduleReadOnly;
       const content = document.createElement("div");
       content.className = "time-entry-details";
       const rows = [
-        ["Zeit", entry.hasTimes ? `${entry.start}–${entry.end}${entry.endsNextDay ? " (+1 Tag)" : ""}` : "Ohne Uhrzeit"],
+        ["Zeit", CalightTimeCalendar.entryTimeRange(entry, format.date)],
         ["Nettoarbeitszeit", hours(entry.netMinutes)],
+        ["Anteile je Tag", entry.endsNextDay && (entry.dayShares || []).length > 1 ? entry.dayShares.map((share) => `${format.date(share.date)}: ${hours(share.netMinutes)}`).join(" · ") : ""],
         ["Pause", entry.breakMinutes ? `${entry.breakMinutes} min` : ""],
         ["Enthaltene Reisezeit", entry.travelMinutes ? hours(entry.travelMinutes) : ""],
         ["Kunde", entry.customerName || ""],

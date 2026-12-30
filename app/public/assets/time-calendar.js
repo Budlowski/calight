@@ -37,10 +37,31 @@
     return [entry.breakMinutes ? `${entry.breakMinutes} min Pause` : "", entry.travelMinutes ? `davon ${hours(entry.travelMinutes)} Reise` : ""].filter(Boolean).join(" · ");
   }
   /** Vollständige Beschreibung für Tooltip und Screenreader. */
+  /**
+   * Nettoarbeitszeit eines Kalenderabschnitts: bei tagesübergreifenden Buchungen der Anteil dieses Kalendertags
+   * laut Server (dayShares, Pause anteilig, Zeitumstellung berücksichtigt), sonst die gesamte Nettozeit.
+   */
+  function segmentMinutes(entry, segment = null) {
+    const shares = entry.dayShares || [];
+    if (!segment || !entry.endsNextDay || shares.length < 2) return segment?.continued && shares.length === 1 ? shares[0].netMinutes : entry.netMinutes;
+    return segment.continued ? shares[1].netMinutes : shares[0].netMinutes;
+  }
+
+  /** Zeitraum einer Buchung; tagesübergreifend mit beiden Datumsangaben („30.12.2026 22:00 – 31.12.2026 06:00“). */
+  function entryTimeRange(entry, formatDate = (iso) => iso.split("-").reverse().join(".")) {
+    if (!entry.hasTimes) return "Ohne Uhrzeit";
+    if (!entry.endsNextDay) return `${entry.start}–${entry.end}`;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.date || "")) return `${entry.start}–${entry.end} (+1 Tag)`;
+    const next = new Date(Date.parse(`${entry.date}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+    return `${formatDate(entry.date)} ${entry.start} – ${formatDate(next)} ${entry.end}`;
+  }
+
   function entryDescription(entry, segment = null) {
     const time = entry.hasTimes ? `${entry.start}–${entry.end}${entry.endsNextDay ? " (+1 Tag)" : ""}` : "ohne Uhrzeit";
-    return [time, `${hours(entry.netMinutes)} netto`, entryTitle(entry), entryContext(entry), entryActivity(entry), entry.sourceLabel || SOURCE_SHORT[entry.sourceKind], entryExtras(entry),
-      segment?.continued ? "Fortsetzung vom Vortag" : ""].filter(Boolean).join(" · ");
+    const split = Boolean(segment && entry.endsNextDay && (entry.dayShares || []).length > 1);
+    return [time, `${hours(entry.netMinutes)} netto${split ? " gesamt" : ""}`, split ? `davon an diesem Tag ${hours(segmentMinutes(entry, segment))}` : "",
+      entryTitle(entry), entryContext(entry), entryActivity(entry), entry.sourceLabel || SOURCE_SHORT[entry.sourceKind], entryExtras(entry),
+      segment?.continued ? "Fortsetzung vom Vortag" : (segment && entry.endsNextDay ? "Fortsetzung am Folgetag" : "")].filter(Boolean).join(" · ");
   }
 
   /**
@@ -88,10 +109,13 @@
     const { entry } = segment;
     const duration = segment.end - segment.start;
     const extras = entryExtras(entry);
-    return `<button type="button" class="tc-block tc-src-${esc(entry.sourceKind)}${duration < 30 ? " is-short" : ""}${duration >= 30 && duration < 75 ? " is-compact" : ""}${duration >= 75 ? " is-tall" : ""}${duration >= 150 ? " is-xtall" : ""}${segment.continued ? " is-continued" : ""}${entry.reportDraft ? " is-draft" : ""}"
-        data-tc-entry="${esc(entry.id)}" data-tc-date="${esc(date)}" data-tc-start="${segment.start}" data-tc-end="${segment.end}" data-tc-lane="${segment.lane}" data-tc-lanes="${segment.lanes}"
+    const continues = !segment.continued && entry.endsNextDay;
+    // Bearbeiten und Details beziehen sich immer auf die ganze Buchung (Beginntag).
+    const entryDate = segment.continued && entry.date ? entry.date : date;
+    return `<button type="button" class="tc-block tc-src-${esc(entry.sourceKind)}${duration < 30 ? " is-short" : ""}${duration >= 30 && duration < 75 ? " is-compact" : ""}${duration >= 75 ? " is-tall" : ""}${duration >= 150 ? " is-xtall" : ""}${segment.continued ? " is-continued" : ""}${continues ? " is-continuing" : ""}${entry.reportDraft ? " is-draft" : ""}"
+        data-tc-entry="${esc(entry.id)}" data-tc-date="${esc(entryDate)}" data-tc-start="${segment.start}" data-tc-end="${segment.end}" data-tc-lane="${segment.lane}" data-tc-lanes="${segment.lanes}"
         title="${esc(entryDescription(entry, segment))}" aria-label="${esc(entryDescription(entry, segment))}">
-      <span class="tc-block-time">${segment.continued ? "↳ " : ""}${esc(toTime(segment.start))}–${esc(segment.end >= 1440 ? "24:00" : toTime(segment.end))}<b>${hours(entry.netMinutes)}</b></span>
+      <span class="tc-block-time">${segment.continued ? "↳ " : ""}${esc(toTime(segment.start))}–${esc(segment.end >= 1440 ? "24:00" : toTime(segment.end))}${continues ? '<span class="tc-block-cont" aria-hidden="true"> →</span>' : ""}<b>${hours(segmentMinutes(entry, segment))}</b></span>
       <span class="tc-block-title">${esc(entryTitle(entry))}${entryActivity(entry) ? `<span class="tc-block-sub"> · ${esc(entryActivity(entry))}</span>` : ""}</span>
       ${entryContext(entry) ? `<span class="tc-block-line">${esc(entryContext(entry))}</span>` : ""}
       ${entryActivity(entry) ? `<span class="tc-block-line">${esc(entryActivity(entry))}</span>` : ""}
@@ -255,5 +279,5 @@
       <span class="tc-legend-item"><span class="tc-marker is-warning" aria-hidden="true"></span>Hinweis (Details im Tag)</span><span class="tc-legend-item"><span class="tc-marker is-error" aria-hidden="true">!</span>Sperrfehler</span></p>`;
   }
 
-  global.CalightTimeCalendar = Object.freeze({ segments, lanes, grid, applyLayout, slotFromClick, monthItems, indicators, strip, applyStrip, legend, entryTitle, entryActivity, entryContext, entryExtras, entryDescription, toMinutes, toTime, isWeekend });
+  global.CalightTimeCalendar = Object.freeze({ segments, lanes, grid, applyLayout, slotFromClick, monthItems, indicators, strip, applyStrip, legend, entryTitle, entryActivity, entryContext, entryExtras, entryDescription, segmentMinutes, entryTimeRange, toMinutes, toTime, isWeekend });
 })(globalThis);

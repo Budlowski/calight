@@ -1,7 +1,7 @@
 // Zeitkalender: Abschnitte, Überlappung, Buchungen ohne Uhrzeit, Monatseinträge (reine Darstellung).
 await import("../../public/assets/time-calendar.js");
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
-const { segments, grid, monthItems, indicators, strip, entryExtras, isWeekend } = globalThis.CalightTimeCalendar;
+const { segments, grid, monthItems, indicators, strip, entryExtras, isWeekend, segmentMinutes, entryTimeRange } = globalThis.CalightTimeCalendar;
 
 const entry = (id, start, end, extra = {}) => ({ id, hasTimes: start !== null, start, end, endsNextDay: false, netMinutes: 60, breakMinutes: 0, travelMinutes: 0, sourceKind: "manual", sourceLabel: "Manuell", ...extra });
 
@@ -28,6 +28,26 @@ const night = entry("n", "22:00", "02:00", { endsNextDay: true });
 assert(segments([night])[0].end === 1440, "Block endet am Tagesende");
 const next = segments([], [night]);
 assert(next.length === 1 && next[0].start === 0 && next[0].end === 120 && next[0].continued, "Fortsetzung am Folgetag");
+
+// Tagesübergreifend (30.12.2026 22:00 – 31.12.2026 06:00, ohne Pause): je Kalendertag der eigene Anteil laut Server.
+const shift = entry("s", "22:00", "06:00", { date: "2026-12-30", endsNextDay: true, netMinutes: 480,
+  dayShares: [{ date: "2026-12-30", netMinutes: 120, travelMinutes: 0 }, { date: "2026-12-31", netMinutes: 360, travelMinutes: 0 }] });
+const weekHtml = grid([{ date: "2026-12-30", entries: [shift], absences: [] }, { date: "2026-12-31", entries: [], absences: [] }]);
+const blocks = weekHtml.split('class="tc-block ').slice(1);
+assert(blocks.length === 2, "zwei Kalenderblöcke");
+assert(blocks[0].includes("22:00–24:00") && blocks[0].includes("<b>2:00 h</b>") && !blocks[0].includes("<b>8:00 h</b>"), "erster Block 22:00–24:00 mit 2:00 h");
+assert(blocks[1].includes("00:00–06:00") && blocks[1].includes("<b>6:00 h</b>"), "zweiter Block 00:00–06:00 mit 6:00 h");
+assert(blocks[0].includes("is-continuing") && blocks[0].includes("tc-block-cont") && blocks[1].includes("is-continued") && blocks[1].includes("↳"), "Fortsetzung dezent gekennzeichnet");
+assert(blocks[0].includes("8:00 h netto gesamt") && blocks[0].includes("davon an diesem Tag 2:00 h") && blocks[0].includes("Fortsetzung am Folgetag"), "Tooltip mit Gesamtzeit und Tagesanteil");
+assert(blocks[1].includes("davon an diesem Tag 6:00 h") && blocks[1].includes("Fortsetzung vom Vortag"), "Tooltip Folgetag");
+assert(blocks[0].includes('data-tc-entry="s"') && blocks[1].includes('data-tc-entry="s"') && blocks[1].includes('data-tc-date="2026-12-30"'), "beide Blöcke öffnen die ganze Buchung (Beginntag)");
+// Pause und Zeitumstellung: Anteile kommen unverändert vom Server.
+const dst = entry("d", "22:00", "06:00", { date: "2026-10-24", endsNextDay: true, netMinutes: 510, breakMinutes: 30,
+  dayShares: [{ date: "2026-10-24", netMinutes: 113, travelMinutes: 0 }, { date: "2026-10-25", netMinutes: 397, travelMinutes: 0 }] });
+assert(segmentMinutes(dst, { continued: false }) === 113 && segmentMinutes(dst, { continued: true }) === 397, "Anteile mit Pause und Zeitumstellung");
+assert(segmentMinutes(entry("x", "07:00", "08:00")) === 60, "gewöhnliche Buchung: gesamte Nettozeit");
+assert(entryTimeRange(shift) === "30.12.2026 22:00 – 31.12.2026 06:00", `beide Datumsangaben: ${entryTimeRange(shift)}`);
+assert(entryTimeRange(entry("x", "07:00", "08:00")) === "07:00–08:00" && entryTimeRange(entry("u", null, null)) === "Ohne Uhrzeit", "Zeitraum ohne Datum");
 
 // Monat: chronologisch, „+n weitere“, Abwesenheit getrennt.
 const day = { entries: [entry("2", "10:30", "12:00", { customerName: "Schmidt" }), entry("1", "07:00", "10:00", { customerName: "Müller" }), entry("3", "13:00", "14:00"), untimed], absences: [] };

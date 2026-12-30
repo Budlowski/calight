@@ -289,7 +289,10 @@
   }
 
   function entryItem(entry) {
-    const time = entry.hasTimes ? `${esc(entry.start)}–${esc(entry.end)}${entry.endsNextDay ? " (+1)" : ""}` : (entry.timesMissing ? '<span class="mobile-warning-text">Uhrzeiten fehlen</span>' : "Ohne Uhrzeit");
+    const range = global.CalightTimeCalendar ? global.CalightTimeCalendar.entryTimeRange(entry) : `${entry.start}–${entry.end}${entry.endsNextDay ? " (+1)" : ""}`;
+    const time = entry.hasTimes ? esc(range) : (entry.timesMissing ? '<span class="mobile-warning-text">Uhrzeiten fehlen</span>' : "Ohne Uhrzeit");
+    // Tagesübergreifend: Anteil dieses Kalendertags zusätzlich zur Gesamtzeit (Aufteilung vom Server).
+    const shares = entry.endsNextDay && (entry.dayShares || []).length > 1 ? entry.dayShares : null;
     const target = entry.orderId ? `${esc(entry.orderNumber)} · ${esc(entry.orderTitle)}`
       : entry.costCenterId ? `${esc(entry.costCenterNumber)} · ${esc(entry.costCenterName)} <small class="muted">(Kostenstelle)</small>` : '<span class="muted">Ohne Zuordnung</span>';
     const extra = [
@@ -306,6 +309,7 @@
         ${extra ? `<small class="muted">${esc(extra)}</small>` : ""}
         ${entry.notes ? `<small>${esc(entry.notes)}</small>` : ""}
         ${entry.durationFixed && editable ? '<small class="muted">Dauer aus dem Bericht · Uhrzeiten ergänzen</small>' : ""}
+        ${shares ? `<small class="muted">An diesem Tag ${formatMinutes(shares[0].netMinutes)} · Fortsetzung am Folgetag ${formatMinutes(shares[1].netMinutes)}</small>` : ""}
       </span>
       <span class="mobile-entry-hours">${formatMinutes(entry.netMinutes)}</span>
     </${tag}></li>`;
@@ -322,7 +326,7 @@
         <div class="mobile-card-heading"><h2>Arbeitszeit</h2><span class="status-badge mobile-lock-${esc(day.lockStatus)}">${esc(day.lockLabel)}</span></div>
         <p class="mobile-today"><strong class="mobile-today-value">${formatMinutes(day.totals.netMinutes)}</strong>
           <span class="muted">${day.entries.length === 1 ? "1 Buchung" : `${day.entries.length} Buchungen`}${day.totals.travelMinutes ? ` · davon Reisezeit ${formatMinutes(day.totals.travelMinutes)}` : ""}</span></p>
-        ${global.CalightTimeCalendar && day.entries.some((entry) => entry.hasTimes) ? global.CalightTimeCalendar.strip(day.entries, (day.carriedOver || []).map((item) => ({ hasTimes: true, endsNextDay: true, start: item.start, end: item.end, sourceKind: item.sourceKind }))) : ""}
+        ${global.CalightTimeCalendar && day.entries.some((entry) => entry.hasTimes) ? global.CalightTimeCalendar.strip(day.entries, (day.carriedOver || []).map((item) => ({ id: item.id || "", date: item.date, hasTimes: true, endsNextDay: true, start: item.start, end: item.end, netMinutes: item.totalNetMinutes ?? item.netMinutes, dayShares: item.dayShares, sourceKind: item.sourceKind }))) : ""}
         ${locked ? '<p class="mobile-card-text muted">Dieser Tag ist eingereicht oder festgeschrieben und kann nur gelesen werden. Korrekturen öffnet das Büro.</p>' : ""}
       </section>
       ${hintList(hints.errors, hints.warnings)}
@@ -333,7 +337,7 @@
       <section class="mobile-card">
         <h2>Buchungen</h2>
         ${day.entries.length ? `<ul class="mobile-list">${day.entries.map(entryItem).join("")}</ul>` : '<p class="mobile-card-text muted">Keine Arbeitszeiten an diesem Tag.</p>'}
-        ${(day.carriedOver || []).length ? `<p class="mobile-card-text muted">Vom Vortag über Mitternacht: ${day.carriedOver.map((item) => `${esc(item.start)}–${esc(item.end)} (${formatMinutes(item.netMinutes)})`).join(", ")}</p>` : ""}
+        ${(day.carriedOver || []).length ? `<p class="mobile-card-text muted">Fortsetzung vom Vortag: ${day.carriedOver.map((item) => `00:00–${esc(item.end)} (${formatMinutes(item.netMinutes)}${item.totalNetMinutes ? ` von ${formatMinutes(item.totalNetMinutes)} ab ${esc(item.start)}` : ""})`).join(", ")}</p>` : ""}
       </section>
       ${day.absences.length ? `<section class="mobile-card"><h2>Abwesenheit</h2><ul class="mobile-list">${day.absences.map((absence) => {
         const tag = editable ? "button" : "div";
