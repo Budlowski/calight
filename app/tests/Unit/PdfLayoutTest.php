@@ -796,6 +796,33 @@ final class PdfLayoutTest extends TestCase
         $this->assertTrue(str_contains($with, 'Jonas Helmbrecht'), 'Mitarbeitername einzeilig.');
     }
 
+    /**
+     * RC-072: Eine digitale Unterschrift wird als Bild im Unterschriftsfeld gesetzt; fehlt die Grafik oder ist sie
+     * nicht lesbar, steht kein leeres Feld mit „Digital vor Ort unterschrieben“, sondern ein offener Hinweis.
+     */
+    public function testSignatureIsEmbeddedOrMissingGraphicIsNamed(): void
+    {
+        $signature = PdfSampleDocument::sampleSignature();
+        $this->assertTrue(is_string($signature), 'GD erzeugt die Musterunterschrift.');
+        foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+            foreach (['ok' => $signature, 'missing' => null, 'broken' => 'kein Bild'] as $case => $image) {
+                $pdf = new LetterheadPdf(self::COMPANY, null, 'work_report', $template);
+                $pdf->begin('Rapport', '', ['Kunde'], [['Rapport-Nr.', 'RP-1']]);
+                $pdf->confirmationBlock(['Bestätigt.'], ['name' => 'Max Beispiel', 'date' => '01.12.2026', 'note' => 'Digital vor Ort unterschrieben.', 'signature' => $image, 'signatureExpected' => true]);
+                $output = $pdf->output();
+                $texts = $this->texts($output);
+                $hint = str_contains($texts, SimplePdf::encode('Unterschriftsgrafik ist nicht darstellbar'));
+                $this->assertSame($case === 'ok', str_contains($output, '/Subtype /Image'), $template . '/' . $case . ': Bild eingebettet.');
+                $this->assertSame($case !== 'ok', $hint, $template . '/' . $case . ': Hinweis nur ohne darstellbare Grafik.');
+                $this->assertSame(1, $pdf->pdf()->pageCount(), $template . '/' . $case . ': eine Seite.');
+            }
+        }
+        foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+            $sample = PdfSampleDocument::render(self::COMPANY, $template, ['kind' => 'work_report']);
+            $this->assertTrue(str_contains($sample, '/Subtype /Image') && str_contains($sample, '/DCTDecode'), $template . ': Muster-Rapport zeigt die fiktive Unterschrift.');
+        }
+    }
+
     /** Nur die gesetzten Texte (Tj), nicht eingebettete Schrift- oder Bilddaten. */
     private function texts(string $pdf): string
     {

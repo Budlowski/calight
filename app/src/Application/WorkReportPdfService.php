@@ -195,6 +195,7 @@ final readonly class WorkReportPdfService
             'checksum' => (string) ($report['submittedSha256'] ?? ''),
             'checksumLabel' => 'Prüfsumme der eingereichten Nachweisdaten' . ($report['reportNumber'] ? ' zu Rapport ' . $report['reportNumber'] : '') . ' (SHA-256)',
             'signature' => $signature,
+            'signatureExpected' => $confirmed && $report['confirmationKind'] === 'signature',
             'name' => $confirmed ? (string) $report['confirmedByName'] : '',
             'date' => $confirmed ? self::dateTime((string) $report['confirmedAt']) : '',
             'note' => $note,

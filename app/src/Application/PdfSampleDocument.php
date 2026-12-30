@@ -446,10 +446,38 @@ final class PdfSampleDocument
         ]);
         // Bestätigter Stand mit Name, Zeitpunkt, Art und Prüfsumme der eingereichten Nachweisdaten (Beispielwert).
         $pdf->confirmationBlock(['Die aufgeführten Arbeiten, Stunden und Materialien werden bestätigt.'], [
+            'signature' => self::sampleSignature(), 'signatureExpected' => true,
             'name' => 'Max Beispiel', 'date' => date('d.m.Y') . ' 16:40 Uhr', 'note' => 'Digital vor Ort unterschrieben.',
             'checksum' => hash('sha256', 'Musterdokument'), 'checksumLabel' => 'Prüfsumme der eingereichten Nachweisdaten zu Rapport RP-2026-0233 (SHA-256)',
         ]);
         return $pdf->output();
+    }
+
+    /**
+     * RC-072: Eindeutig fiktive Musterunterschrift (lokal erzeugte Linienzüge, kein echtes Schriftbild) als JPEG wie bei der Erfassung vor Ort.
+     */
+    public static function sampleSignature(): ?string
+    {
+        if (!function_exists('imagecreatetruecolor') || !function_exists('imagejpeg')) {
+            return null;
+        }
+        $image = imagecreatetruecolor(600, 200);
+        imagefill($image, 0, 0, imagecolorallocate($image, 255, 255, 255));
+        $ink = imagecolorallocate($image, 20, 40, 110);
+        imagesetthickness($image, 4);
+        $previous = null;
+        for ($step = 0; $step <= 400; $step++) {
+            $t = $step / 400;
+            $point = [(int) round(40 + 520 * $t), (int) round(110 - 45 * sin($t * 19) * (1 - .6 * $t) - 18 * sin($t * 47))];
+            if ($previous !== null) {
+                imageline($image, $previous[0], $previous[1], $point[0], $point[1], $ink);
+            }
+            $previous = $point;
+        }
+        imageline($image, 60, 165, 540, 150, $ink);
+        ob_start();
+        imagejpeg($image, null, 85);
+        return (string) ob_get_clean();
     }
 
     private static function money(float $value): string

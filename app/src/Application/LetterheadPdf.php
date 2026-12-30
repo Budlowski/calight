@@ -661,6 +661,13 @@ final class LetterheadPdf
             $height += count($this->lines($text, $width, $this->font)) * $pitch + self::SPACE_BLOCK - 2;
         }
         $note = trim((string) ($confirmation['note'] ?? ''));
+        // RC-072: Eine angekündigte, aber fehlende oder nicht lesbare Unterschriftsgrafik wird offen benannt.
+        $signature = $confirmation['signature'] ?? null;
+        $size = is_string($signature) && $signature !== '' ? @getimagesizefromstring($signature) : false;
+        $drawable = is_array($size) && $size[0] > 0 && $size[1] > 0 && in_array($size[2] ?? null, [IMAGETYPE_JPEG, IMAGETYPE_PNG], true);
+        if (($confirmation['signatureExpected'] ?? false) === true && !$drawable) {
+            $note = trim($note . ' Die Unterschriftsgrafik ist nicht darstellbar; maßgeblich ist der gespeicherte Bestätigungsnachweis.');
+        }
         $noteSize = $this->font - .5;
         $height += 6 + 76 + 22;
         if ($note !== '') {
@@ -678,9 +685,8 @@ final class LetterheadPdf
         $lineY = $this->y - 76;
         $half = ($width - 24) / 2;
         $nameX = $this->left + $half + 24;
-        $signature = $confirmation['signature'] ?? null;
-        if (is_string($signature) && $signature !== '') {
-            $this->pdf->imageContained($signature, $this->left + 6, $lineY + 6, $half - 12, 64);
+        if ($drawable && $this->pdf->imageContained((string) $signature, $this->left + 6, $lineY + 6, $half - 12, 64) === null) {
+            $this->pdf->text($this->left + 6, $lineY + 6, $this->font - 1, 'Unterschriftsgrafik nicht darstellbar', false, self::MUTED);
         }
         $this->pdf->rule($this->left, $lineY, $this->left + $half, $lineY, .6, self::MUTED);
         $this->pdf->rule($nameX, $lineY, $this->right, $lineY, .6, self::MUTED);
