@@ -196,11 +196,13 @@ final class LetterheadPdf
         $pitch = $size * 1.34;
         $lines = $this->lines($text, $this->width(), $size, $bold);
         // RC-046: Kurze Absätze (bis vier Zeilen) nicht trennen – keine einzelne Zeile allein auf der Folgeseite.
+        // Unter der Grundlinie der letzten Zeile wird nur die Unterlänge benötigt, kein voller Zeilenabstand.
+        $descent = $size * .3;
         if (count($lines) <= 4) {
-            $this->ensure(count($lines) * $pitch);
+            $this->ensure((count($lines) - 1) * $pitch + $descent);
         }
         foreach ($lines as $line) {
-            $this->ensure($pitch);
+            $this->ensure($descent);
             if ($line !== '') {
                 $this->pdf->text($this->left, $this->y, $size, $line, $bold, $color);
             }

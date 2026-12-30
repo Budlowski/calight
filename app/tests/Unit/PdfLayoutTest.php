@@ -692,6 +692,21 @@ final class PdfLayoutTest extends TestCase
         }
     }
 
+    /** RC-046/050: Ein Absatz braucht unter der letzten Grundlinie nur die Unterlänge – keine Folgeseite für eine passende Zeile. */
+    public function testParagraphUsesRemainingSpaceExactly(): void
+    {
+        foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+            $pdf = new LetterheadPdf(self::COMPANY, null, 'invoice', $template);
+            $pdf->begin('Rechnung', 'Test', ['Kunde'], [['Rechnungs-Nr.', 'RE-1']]);
+            $size = $pdf->fontSize() - .5;
+            $pdf->down($pdf->remaining() - $size * .7);
+            $pdf->paragraph('Nachweise: Aufmaß AM-1', $size);
+            $this->assertSame(1, $pdf->pdf()->pageCount(), $template . ': passende Zeile bleibt auf der Seite.');
+            $pdf->paragraph('Nächste Zeile', $size);
+            $this->assertSame(2, $pdf->pdf()->pageCount(), $template . ': ohne Platz folgt die nächste Seite.');
+        }
+    }
+
     /** RC-047: Einfache Feldbezeichnungen werden nie mitten im Wort getrennt (auch im schmalen Infoblock der klassischen Vorlage). */
     public function testMetaLabelsAreNeverSplitWithinAWord(): void
     {

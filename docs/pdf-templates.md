@@ -156,3 +156,22 @@ Die Musterdokumente werden mit einer isolierten Testdatenbank und fiktiven Daten
 - **Titelsummen** einheitlich „Summe Titel n: Bezeichnung“, im Angebot mit einer Linie.
 - **Seitenumbruch:** Kurze Tabellen beginnen bei knappem Platz auf der aktuellen Seite (mindestens Kopf und erste Zeile), Absätze bis vier Zeilen bleiben ungeteilt.
 - Änderungen wirken nur auf neu erzeugte Dokumente; archivierte Originale und Prüfsummen bleiben unverändert.
+
+### RC-044: Schriftverkleinerung und Mindestgrößen
+
+Grundsatz: Umbruch vor Verkleinerung, Verkleinerung nur in festen Grenzen, nie Kürzung mit „…“. Die Grundschrift ist auf 9–10,5 pt begrenzt (`BASE_FONT_MIN`/`BASE_FONT_MAX`).
+
+| Stelle | Regelgröße | Untergrenze | Verhalten bei Überlänge |
+|---|---|---|---|
+| Fließtext, Tabellenzellen | Grundschrift (9 pt) | – | Umbruch an Wortgrenzen; überlange Wörter bevorzugt nach Binde-/Schrägstrich (RC-064) |
+| Tabellenköpfe | Grundschrift − 0,75 (8,25 pt) | – | Umbruch an Wortgrenzen, Spalte wird mindestens so breit wie das längste Wort |
+| Langtext/Detail in Zellen | Grundschrift − 0,5 (8,5 pt) | – | Umbruch |
+| Dokumentart im Kopf | 14,5 pt | 10 pt | Verkleinerung in 0,5-pt-Schritten |
+| Wortmarke (ohne Logo) | 12,5 pt | 9 pt | Verkleinerung, danach zweizeilig |
+| Name in der Unterschrift | Grundschrift + 1,5 | Grundschrift − 1 (8 pt) | Verkleinerung, danach Umbruch |
+| Fußzeile | 7,5 pt | 7 pt | einzeilig 7,5/7 pt, sonst vierspaltig 7 pt mit Umbruch |
+| Prüfsumme | 7,5 pt | 7,5 pt | Umbruch in feste Gruppen |
+| Rücksendezeile im Anschriftfeld | 7 pt | 6 pt | Verkleinerung in 0,25-pt-Schritten, danach Umbruch |
+| Zusätzlicher Fußzeilentext | 7 pt | 6 pt | Verkleinerung in 0,25-pt-Schritten, danach Umbruch |
+
+Unter 7 pt können ausschließlich die Rücksendezeile (DIN-übliche Kleinschrift im Sichtfenster) und ein sehr langer freier Fußzeilentext fallen; beide bleiben vollständig. Inhaltliche Texte (Positionen, Beträge, Angaben, Summen, Unterschriften) unterschreiten 8 pt nicht. `PdfLayoutTest::testExtremeContentStaysCompleteAndReadable` sichert ab, dass auch Extremfälle keine Schrift unter 7 pt erzeugen.
