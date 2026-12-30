@@ -200,27 +200,28 @@ $C php bin/console backup:release <calight-backup-…>
 - **Nach Migrationen:** Ältere Versionen lehnen neuere Datenbanken ab. Dann: altes Image eintragen, `data/` umbenennen (nicht löschen), leeres `data/` anlegen (33:33), `backup:restore` der Sicherung `vor-migration` (`docs/backup.md` Abschnitt 8). Diesen Ablauf deckt `MigrationUpdateTest` ab (fehlerhafte Migration, Rücksicherung in eine neue Installation, identische Tabelleninhalte).
 
 **Update 1.0.0-rc.1 → 1.0.0-rc.2:**
-- rc.2 bringt **keine neue Migration** (letzter Stand `0003_time_entries_dst`). `migrate` meldet „Keine offenen Migrationen“ und erstellt deshalb **keine** automatische Sicherung.
-- Neue Betriebseinstellungen (Erinnerungen der Zeiterfassung) gelten ohne Eintrag mit ihrem Standardwert „an“; geänderte Kunden- und Lieferantennummern reservieren die frühere Nummer in der bestehenden Tabelle `assigned_numbers`. Beides ist mit rc.1 lesbar.
-- Daher vor dem Imagewechsel **manuell sichern** (geschützt bis `backup:release`):
+- rc.2 bringt die additive Migration **`0004_offer_handover_date`** (tatsächliches Abgabedatum von Angeboten, [migrations.md](migrations.md) Abschnitt 10): neue Spalte, neue Protokolltabelle, ein Trigger; keine Änderung bestehender Zeilen.
+- `migrate` erstellt deshalb vor der Migration automatisch eine geschützte Gesamtsicherung (Anlass `vor-migration`, BAK-002). Eine zusätzliche manuelle Sicherung ist nicht nötig, aber möglich.
+- Bestehende Angebote behalten ihr bisheriges Abgabedatum (Kalenderdatum der Festschreibung), bis es bewusst korrigiert wird. Neue Erinnerungseinstellungen gelten ohne Eintrag mit ihrem Standardwert „an“.
 
 ```bash
 C="docker exec -u www-data -w /var/www/app calight"
-$C php bin/console backup:create --reason=vor-update-1.0.0-rc.2
-$C php bin/console backup:list
-# .env: CALIGHT_IMAGE=calight:1.0.0-rc.2, Projekt neu starten
+# optional: $C php bin/console backup:create --reason=vor-update-1.0.0-rc.2
+# .env: CALIGHT_IMAGE=calight:1.0.0-rc.2, Projekt neu starten (Wartungsseite, bis migrate gelaufen ist)
 $C php bin/console version
-$C php bin/console migrate            # erwartet: Keine offenen Migrationen
+$C php bin/console migrate            # erwartet: Sicherung vor-migration, dann 0004_offer_handover_date
 $C php bin/console db:verify
-$C php bin/console documents:verify
+$C php bin/console documents:verify   # Archivoriginale und Prüfsummen unverändert
 $C php bin/console secrets:status
+# nach erfolgreicher fachlicher Prüfung:
+$C php bin/console backup:list
+$C php bin/console backup:release <calight-backup-…>
 ```
 
 - Schlüsselverzeichnis und ein eingebundenes CA-Zertifikat (z. B. `/run/secrets/calight/caddy-root.crt`, [carddav.md](carddav.md)) liegen außerhalb des Images und bleiben beim Imagewechsel unverändert; sie sind nicht Teil von `backup:create`.
-- Rückweg: `CALIGHT_IMAGE=calight:1.0.0-rc.1` eintragen und neu starten (kein Schemawechsel, keine Wiederherstellung nötig). Geprüft mit einem unter rc.2 geänderten Datenbestand (Nummernänderung, Tausch über Zwischennummer, bestätigte Wiederverwendung, abgeschaltete Erinnerungen): rc.1 startet ohne offene Migration, zeigt die geänderten Nummern, vergibt automatisch weiter ohne Kollision und ohne frühere Nummern, speichert Einstellungen ohne Verlust der rc.2-Schlüssel, `db:verify` ohne Befund. Einschränkungen in rc.1:
-  - Die manuelle Eingabe einer früher vergebenen Nummer bei der Rollenanlage endet mit einem technischen Fehler (HTTP 500) und wird vollständig zurückgerollt; dasselbe Verhalten hatte rc.1 schon bei jeder doppelten manuellen Nummer.
-  - Die Datenbereinigung setzt Nummernkreise mit reservierten früheren Nummern nicht zurück („unbekannte Zuordnung“).
-  - rc.1 kennt keine Nummernänderung und keine Erinnerungseinstellungen (erinnert also immer, fehlende Zeiten auch vor Anlage des Mitarbeiters); die gespeicherten Werte bleiben erhalten und gelten nach einem erneuten Update wieder.
+- **Rückweg:** Mit der Sicherung `vor-migration` (Ablauf „Nach Migrationen“ unten): Image rc.1 eintragen, `data/` umbenennen (nicht löschen), leeres `data/` anlegen (33:33), `backup:restore` der Sicherung `vor-migration`. Seit dem Update erfasste Daten gehen dabei verloren; deshalb vor der fachlichen Freigabe nur prüfen, nicht produktiv weiterarbeiten.
+- **Nur Imagewechsel ohne Wiederherstellung ist nicht zulässig** (lokal mit dem Code des Tags `v1.0.0-rc.1` geprüft): rc.1 startet zwar und arbeitet mit Angeboten weiter (Liste, Statuswechsel, Revision, Abgabe; korrigierte Abgabedaten bleiben gespeichert, rc.1 zeigt den Festschreibungszeitpunkt), aber `backup:create` bricht ab („Sicherung stammt aus einer neueren Programmversion, unbekannte Migrationen: 0004_offer_handover_date“) und `db:verify` endet mit Exitcode 1 (Warnung Migrationsstand). Die nächtliche Sicherung würde damit ausfallen.
+- Ergänzend vor `0004` geprüft (lokal, Code des Tags `v1.0.0-rc.1` gegen einen mit rc.2 bearbeiteten Datenbestand ohne `0004`): Nummernänderungen, Nummerntausch über eine Zwischennummer, bestätigte Wiederverwendung und abgeschaltete Erinnerungen sind mit rc.1 lesbar; rc.1 vergibt automatisch ohne Kollision weiter, `db:verify` ohne Befund. Einschränkung: die manuelle Eingabe einer früher vergebenen Nummer bei der Rollenanlage endet in rc.1 mit einem technischen Fehler (HTTP 500) und wird vollständig zurückgerollt (vorbestehendes rc.1-Verhalten bei doppelten manuellen Nummern). Mit `0004` ist dieser Weg nur noch über die Wiederherstellung relevant.
 
 Veröffentlichte Migrationen sind unveränderlich; jede Schemaänderung kommt als neue Migration.
 

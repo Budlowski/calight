@@ -312,3 +312,23 @@ Die Grundmigration verlangte per Tabellenprüfung Netto + Pause = Wanduhrdauer. 
 **Bestand:** Bestehende Buchungen werden nicht neu berechnet. Vor der Änderung nach Wanduhr gespeicherte Blöcke in einer Umstellungsnacht bleiben gültig (die Freigabeprüfung akzeptiert beide Rechenweisen); festgeschriebene Zeiträume, Stundenzettel und Abrechnungen ändern sich nicht. Wer eine solche Altbuchung korrigieren will, bearbeitet sie in einem wieder geöffneten Zeitraum; beim Speichern gilt die neue Rechnung.
 
 **Update:** `migrate` sichert bestehende Installationen vor `0003` automatisch (Anlass `vor-migration`, BAK-002).
+
+## 10. Folgemigration `0004_offer_handover_date` (tatsächliches Abgabedatum, 1.0.0-rc.2)
+
+Abgegebene Angebote und Nachträge erhalten ein fachliches **Abgabedatum**, getrennt vom technischen Festschreibungszeitpunkt:
+
+| Spalte | Bedeutung | änderbar |
+|---|---|---|
+| `offers.submitted_at` | Zeitpunkt der Festschreibung (Snapshot, Archiv-PDF, Prüfsumme) | nie |
+| `offers.document_date` | Dokumentdatum im PDF, Grundlage der Gültigkeit | nie |
+| `offers.handed_over_on` (neu, `Y-m-d`) | tatsächliche Abgabe an den Kunden | beim Abgeben erfasst, danach über „Abgabedatum korrigieren“ |
+
+- Additiv: `ALTER TABLE offers ADD COLUMN handed_over_on` (Formatprüfung), neue Tabelle `offer_handover_corrections` (altes und neues Datum, Grund, Benutzer, Zeitpunkt) und ein Trigger, der ein Abgabedatum nur bei abgegebenen Ständen zulässt. Kein Tabellenneuaufbau, keine Datenänderung.
+- **Bestand:** Bestehende Zeilen behalten `NULL`; maßgeblich ist dann wie bisher das Kalenderdatum von `submitted_at` in der Zeitzone der Installation (`OfferService::handoverDate`). Die Sortierung der Angebotsliste nutzt dafür die ersten zehn Zeichen von `submitted_at` (mit Ortszeit-Versatz gespeichert).
+- **Grenzen der Korrektur** (serverseitig, `offers.write`): gültiges Datum, nicht in der Zukunft, nicht vor dem Abgabedatum des vorherigen und nicht nach dem des folgenden abgegebenen Stands der Kette, bei angenommenen oder abgelehnten Ständen nicht nach der Entscheidung und nicht nach dem Datum eines daraus entstandenen Auftrags. Keine neue Revision.
+- Maßgeblich für: Angebotsübersicht (Spalte und Sortierung „Abgegeben“), Angebotslisten an Kunde und Objekt, Angebotskopf, Dashboard (offene Vorgänge, „wartet auf Entscheidung“, Alter des ältesten Angebots).
+- Tests: `OfferHandoverDateTest`, `DashboardTest::testOfferAgeUsesTheActualHandoverDate`.
+
+**Update:** `migrate` sichert bestehende Installationen vor `0004` automatisch (Anlass `vor-migration`, BAK-002).
+
+**Rückweg:** Über die Sicherung `vor-migration` mit dem vorherigen Image (`docs/production.md` Abschnitt 7); seither erfasste Daten gehen dabei verloren. Ein Image ohne `0004` (1.0.0-rc.1) startet auf der migrierten Datenbank zwar und ignoriert die neue Spalte (neue Abgaben erhalten `NULL`, die Protokolltabelle bleibt unberührt), aber `backup:create` lehnt die Datenbank ab und `db:verify` meldet den Migrationsstand als Warnung (Exitcode 1). Ein Imagewechsel ohne Wiederherstellung ist deshalb kein zulässiger Rückweg.

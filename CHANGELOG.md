@@ -11,14 +11,16 @@ Neue Einträge zunächst unter „Unveröffentlicht“ sammeln und beim Release 
 
 ## [1.0.0-rc.2] – Release Candidate
 
-Korrekturen aus der Praxisabnahme von 1.0.0-rc.1. Keine neue Migration; Update von rc.1 ohne Schemaänderung,
-vorher manuelle Sicherung (`docs/production.md` Abschnitt 7). Rückweg auf rc.1 geprüft.
+Korrekturen aus der Praxisabnahme von 1.0.0-rc.1. **Migration `0004_offer_handover_date`** (additiv, keine Änderung
+bestehender Zeilen); `migrate` sichert vorher automatisch (`vor-migration`). Rückweg auf rc.1 nur über diese Sicherung
+(`docs/production.md` Abschnitt 7, `docs/migrations.md` Abschnitt 10).
 
 ### Hinzugefügt
 - Übersicht: Einrichtungs-Checkliste für Administratoren (Unternehmensdaten, Finanzen, Dokumente, Nummernkreise, Mitarbeiter, Kostensätze, Kontaktbuch), aus dem Datenbestand erkannt, ausblendbar, entfällt nach vollständiger Einrichtung (RC-001).
 - Betriebseinstellungen „An fehlende Arbeitszeiterfassung erinnern“ und „An ausstehende Zeitfreigaben erinnern“ (eingereichte, noch nicht festgeschriebene Zeiträume; Standard an, unabhängig von den Arbeitszeitwarnungen) (RC-012).
 - Kontakte: Kunden- und Lieferantennummer im Dialog „Rolle bearbeiten“ änderbar (RC-008). Aktuell vergebene Nummern bleiben eindeutig; die frühere Nummer bleibt reserviert und wird automatisch nicht neu vergeben. Eine früher vergebene, aktuell freie Nummer lässt sich nach ausdrücklicher Bestätigung mit Warnhinweis wiederverwenden (z. B. Übernahme aus der Buchhaltungssoftware, Tausch über eine freie Zwischennummer). Protokoll mit alter und neuer Nummer und früherer Zuordnung; Dokumente, Verknüpfungen und frühere Ereignisse unverändert.
 - Aufträge: Abrechnungsstatus je bewertetem Rapport im Reiter „Ausführung“; Abrechnungsreiter mit „Bewertete Rapporte“ und „Noch abrechenbar“ (RC-010, RC-011).
+- Angebote und Nachträge: tatsächliches Abgabedatum beim verbindlichen Abgeben zusätzlich zum Dokumentdatum (Standard heute, nie in der Zukunft) und Aktion „Abgabedatum korrigieren“ unter „Weitere Aktionen“, auch bei angenommenen oder abgelehnten Ständen (nicht nach Entscheidung oder Auftragsdatum, innerhalb der Revisionsfolge). Keine neue Revision; Nummer, Dokumentdatum, Gültigkeit, Festschreibungszeitpunkt, Snapshot, Kalkulation, Archiv-PDF, Prüfsummen und Auftragsverknüpfung bleiben unverändert. Protokoll mit altem und neuem Datum, Grund, Benutzer und Zeitpunkt. Maßgeblich für Angebotsübersicht (Spalte und Sortierung „Abgegeben“), Angebotslisten an Kunde und Objekt, Angebotskopf und Dashboard (offene Vorgänge, Entscheidung ausstehend, Alter). Bestehende Angebote behalten ihr bisheriges Datum (Migration `0004`).
 - Dokumentation: CardDAV mit eigener Zertifizierungsstelle (Caddy `tls internal`) (RC-005); Update rc.1 → rc.2 mit Rückweg.
 
 ### Geändert
