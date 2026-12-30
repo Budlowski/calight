@@ -562,6 +562,64 @@ final class WorkReportTest extends TestCase
         });
     }
 
+    /** RC-014: db:verify akzeptiert Stunden regulärer Rapportentwürfe und beanstandet nur Korrekturentwürfe und ersetzte Fassungen. */
+    public function testDatabaseVerifierAcceptsRegularDraftBookings(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['service' => $service, 'technician' => $technician, 'regie' => $regie, 'orders' => $orders, 'labor' => $laborItem, 'anna' => $anna, 'pdo' => $pdo] = $env;
+            $orders->changeStatus($regie['id'], 'open', 'in_progress');
+            $verify = function () use ($pdo): array {
+                $result = (new \App\Application\DatabaseVerifier($pdo, dirname(__DIR__, 2) . '/migrations'))->run();
+                $errors = [];
+                foreach ($result as $section) {
+                    foreach ($section['findings'] as $finding) {
+                        if ($finding['severity'] === 'error') {
+                            $errors[] = $finding;
+                        }
+                    }
+                }
+                return $errors;
+            };
+            $bookings = static fn (string $reportId): int => (int) $pdo->query('SELECT COUNT(*) FROM time_entries t JOIN work_report_labor l ON l.id = t.work_report_labor_id WHERE l.report_id = ' . $pdo->quote($reportId))->fetchColumn();
+            $laborOf = static fn (string $reportId): string => (string) $pdo->query('SELECT id FROM work_report_labor WHERE report_id = ' . $pdo->quote($reportId))->fetchColumn();
+            $repoint = static fn (string $from, string $to) => $pdo->prepare('UPDATE time_entries SET work_report_labor_id = :to WHERE work_report_labor_id = :from')->execute(['from' => $from, 'to' => $to]);
+
+            // Regulärer Entwurf mit Stunden: Buchung vorhanden und zulässig.
+            $draft = $service->create(['orderId' => $regie['id'], 'workDate' => '2026-11-12'], $technician);
+            $this->saveProof($service, $draft, ['labor' => [['employeeId' => $anna, 'hours' => '1.5', 'laborItemId' => $laborItem]]], $technician);
+            $this->assertSame(1, $bookings($draft['id']), 'Reguläre Entwürfe buchen ihre Stunden.');
+            $this->assertSame([], $verify(), 'Regulärer Rapportentwurf mit Stunden ist kein Fehler.');
+
+            // Korrekturentwurf: keine Buchung, solange die gültige Fassung zählt.
+            $report = $this->submittedReport($service, $regie['id'], $technician, $anna, $laborItem);
+            $correction = $service->create(['correctionOf' => $report['id']], $technician);
+            $saved = $this->saveProof($service, $correction, ['description' => 'Korrigiert', 'labor' => [['employeeId' => $anna, 'hours' => '2', 'laborItemId' => $laborItem]]], $technician);
+            $this->assertSame(0, $bookings($correction['id']), 'Korrekturentwürfe buchen nicht.');
+            $this->assertSame(1, $bookings($report['id']));
+            $this->assertSame([], $verify(), 'Korrekturentwurf ohne Buchung ist konsistent.');
+
+            // Eine Buchung, die auf den Korrekturentwurf zeigt, bleibt ein Fehler.
+            $repoint($laborOf($report['id']), $laborOf($correction['id']));
+            $errors = $verify();
+            $this->assertSame(1, count($errors), 'Buchung aus Korrekturentwurf erkannt.');
+            $this->assertSame('Zeitbuchung aus einem Korrekturentwurf oder einer ersetzten Rapportfassung', $errors[0]['message']);
+            $this->assertSame(['Korrekturentwurf zu ' . $report['reportNumber']], $errors[0]['references']);
+            $repoint($laborOf($correction['id']), $laborOf($report['id']));
+
+            // Nach dem Einreichen ersetzt die Korrektur das Original; dessen Buchung entfällt.
+            $service->submit($saved['id'], ['version' => $saved['version']], $technician);
+            $this->assertSame(0, $bookings($report['id']));
+            $this->assertSame(1, $bookings($correction['id']));
+            $this->assertSame([], $verify(), 'Gültige Korrektur und ersetzte Fassung sind konsistent.');
+
+            // Eine Buchung auf der ersetzten Fassung bleibt ein Fehler.
+            $repoint($laborOf($correction['id']), $laborOf($report['id']));
+            $errors = $verify();
+            $this->assertSame(1, count($errors), 'Buchung aus ersetzter Fassung erkannt.');
+            $this->assertSame([$report['reportNumber']], $errors[0]['references']);
+        });
+    }
+
     private function submittedReport(WorkReportService $service, string $orderId, array $actor, string $employee, string $laborItem): array
     {
         $draft = $service->create(['orderId' => $orderId, 'workDate' => '2026-11-12'], $actor);

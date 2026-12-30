@@ -383,10 +383,15 @@ final readonly class DatabaseVerifier
         if ($report > 0) {
             $findings[] = self::finding('error', 'Zeitbuchung aus Rapport ohne zugehörige Stundenzeile', [], $report);
         }
-        $drafts = $this->column("SELECT DISTINCT w.report_number FROM time_entries t JOIN work_report_labor l ON l.id = t.work_report_labor_id
-            JOIN work_reports w ON w.id = l.report_id WHERE t.source_kind = 'work_report' AND (w.status = 'draft' OR w.superseded_by_id IS NOT NULL)");
-        if ($drafts !== []) {
-            $findings[] = self::finding('error', 'Zeitbuchung aus einem Rapportentwurf oder einer ersetzten Rapportfassung', $drafts);
+        // Maßgeblich sind wie in ReportTimeBookings::syncWorkReport reguläre Entwürfe (ohne Korrekturbezug) und die gültige
+        // eingereichte Fassung. Buchungen aus Korrekturentwürfen oder ersetzten Fassungen sind ein Fehler.
+        $invalid = $this->column("SELECT DISTINCT COALESCE(w.report_number, 'Korrekturentwurf zu ' || COALESCE(o.report_number, '?'))
+            FROM time_entries t JOIN work_report_labor l ON l.id = t.work_report_labor_id
+            JOIN work_reports w ON w.id = l.report_id LEFT JOIN work_reports o ON o.id = w.correction_of_id
+            WHERE t.source_kind = 'work_report'
+              AND ((w.status = 'draft' AND w.correction_of_id IS NOT NULL) OR w.superseded_by_id IS NOT NULL)");
+        if ($invalid !== []) {
+            $findings[] = self::finding('error', 'Zeitbuchung aus einem Korrekturentwurf oder einer ersetzten Rapportfassung', $invalid);
         }
         return [$checked, $findings];
     }
