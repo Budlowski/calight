@@ -1252,3 +1252,9 @@ Vom Betreiber im Container `calight-dev` mit dem Stand nach Abschnitt 28 durchge
 | Migrationen | keine offenen (seit rc.2 keine neue Migration) |
 
 Inhaltliche und technische Abnahme von RC3 erteilt; die in den Abschnitten 26 und 28 genannten Einschränkungen sind vom Betreiber ausdrücklich akzeptiert. Feature-Freeze für RC3. Abschließende Kontrolle vor der Veröffentlichung: Diff gegenüber `v1.0.0-rc.2` ohne Datenbanken, Sicherungen, Schlüssel, generierte Dokumente oder temporäre Skripte; einziger Workflow `quality.yml` (Tests und CI-internes Image ohne Registry-Push oder Deployment). Veröffentlicht als Git-Tag `v1.0.0-rc.3` und GitHub-Pre-Release.
+
+## 30. Freigabe 1.0.0 (Stand 30.12.2026)
+
+Der in Abschnitt 29 abgenommene Anwendungsstand wird ohne weitere Code-Änderung als erste stabile Version 1.0.0 veröffentlicht (Tag `v1.0.0`; `v1.0.0-rc.3` zeigt auf denselben Anwendungsstand). Kontrolle vor der Veröffentlichung: keine offenen Release-Blocker; Migrationen `0001`–`0004` seit rc.2 unverändert; keine Datenbanken, Sicherungen, Schlüssel, generierten Dokumente oder temporären Skripte im Repository; einziger Workflow `quality.yml` ohne Registry-Veröffentlichung oder Deployment. Images werden weiterhin ausschließlich lokal auf OMV aus dem Export gebaut (`calight:1.0.0`).
+
+Produktivumstellung: Die bisherige Produktivinstallation `calight-rc1` (Migrationsstand `0004`, bereits auf der Grundmigration `0001_initial`, kein `db:adopt-baseline` nötig) wird gesichert, gestoppt und per `backup:restore` mit unverändertem Schlüssel in die neue Installation `calight` übernommen; `calight-rc1` bleibt bis zur Abnahme unverändert erhalten. Bekannte Einschränkungen: Abschnitte 26 und 28.

@@ -9,6 +9,13 @@ Neue Einträge zunächst unter „Unveröffentlicht“ sammeln und beim Release 
 
 ## [Unveröffentlicht]
 
+## [1.0.0] – Erste stabile Version
+
+Erste stabile Produktivversion. Anwendungsstand identisch mit 1.0.0-rc.3 (auf OMV abgenommen: 592 Tests, 0 Fehler;
+`db:verify`, `documents:verify`, `secrets:status` ohne Befund). **Keine Migration** gegenüber rc.2/rc.3; Update von
+1.0.0-rc.1 benötigt nur `0004_offer_handover_date` (wird von `migrate` mit vorheriger automatischer Sicherung
+angewendet). Archive, Prüfsummen und Snapshots bleiben unverändert.
+
 ## [1.0.0-rc.3] – Release Candidate
 
 UI- und PDF-Feinschliff aus der Praxisabnahme von 1.0.0-rc.2 (RC-014 bis RC-076). **Keine Migration**; Archive,
