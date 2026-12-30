@@ -85,6 +85,11 @@
     return `<span class="billing-attention">${badge(primary)}${more}</span>`;
   }
 
+  // RC-040: „Noch abrechenbar“ ist Leistung vor Abschlagsverrechnung; offene Abschläge zieht erst die Schlussrechnung ab.
+  const PROGRESS_NOTE = "Abschlagsrechnungen sind nicht Leistungen zugeordnet. Die Leistung bleibt deshalb abrechenbar; die offenen Abschläge werden mit der Schlussrechnung abgezogen.";
+  const billableTitle = (order) => [HELP.billable, isZero(order.openProgress) ? "" : `Offene Abschläge ${money(order.openProgress)}: ${PROGRESS_NOTE}`].filter(Boolean).join(" ");
+  const billableMarker = (order) => (isZero(order.openProgress) || isZero(order.billable) ? "" : marker(`Vor Abschlagsverrechnung. Offene Abschläge ${money(order.openProgress)} werden mit der Schlussrechnung abgezogen.`));
+
   const invoicedTitle = (order) => [HELP.invoiced, order.invoicedComplete ? "" : "Bekannte Teilsumme: mindestens ein Beleg ohne bekannten Betrag.",
     isZero(order.openProgress) ? "" : `Davon Abschläge noch nicht verrechnet: ${money(order.openProgress)}`].filter(Boolean).join(" ");
 
@@ -107,7 +112,7 @@
         <td class="cell-money">${order.forecastBasis === "reports" ? marker(`Vorläufig. ${HELP.regie}`) : ""}${moneyCell(order.forecast, forecastHelp(order))}</td>
         <td class="cell-money">${moneyCell(order.prepared, HELP.prepared)}</td>
         <td class="cell-money">${order.invoicedComplete ? "" : marker("Bekannte Teilsumme: mindestens ein Beleg ohne bekannten Betrag.")}${moneyCell(order.invoiced, invoicedTitle(order))}</td>
-        <td class="cell-money cell-billable${isZero(order.billable) ? "" : " is-billable"}">${moneyCell(order.billable, HELP.billable)}</td>
+        <td class="cell-money cell-billable${isZero(order.billable) ? "" : " is-billable"}">${billableMarker(order)}${moneyCell(order.billable, billableTitle(order))}</td>
         <td class="cell-text cell-attention">${attention(order, `billing-detail-${order.id}`)}</td>
         <td class="cell-actions">${toBilling(order)}</td>
       </tr>
@@ -127,7 +132,7 @@
         ${figure("Prognose", forecastHelp(order), order.forecast, order.forecastBasis === "reports" ? marker(`Vorläufig. ${HELP.regie}`) : "")}
         ${figure("Vorbereitet", HELP.prepared, order.prepared)}
         ${figure("Abgerechnet", HELP.invoiced, order.invoiced, order.invoicedComplete ? "" : marker("Bekannte Teilsumme: mindestens ein Beleg ohne bekannten Betrag."))}
-        ${figure("Noch abrechenbar", HELP.billable, order.billable, "", "is-total")}
+        ${figure("Noch abrechenbar", billableTitle(order), order.billable, billableMarker(order), "is-total")}
       </dl>
       <div class="billing-card-foot">${attention(order, `billing-card-detail-${order.id}`)}<span class="billing-card-actions">
         <button class="button button-light button-small billing-card-toggle" type="button" data-toggle="${esc(order.id)}" data-target="billing-card-detail-${esc(order.id)}" aria-expanded="false" aria-controls="billing-card-detail-${esc(order.id)}">Details<span class="ui-icon icon-chevron-right" aria-hidden="true"></span></button>${toBilling(order)}</span></div>
@@ -154,6 +159,7 @@
       n.measurements ? metric(count(n.measurements, "Aufmaß", "Aufmaße"), b.billableMeasurements) : "",
       n.reports ? metric(count(n.reports, "Rapport", "Rapporte"), b.billableReports) : "",
       metric("Noch abrechenbar", order.billable, { total: true }),
+      isZero(order.openProgress) || isZero(order.billable) ? "" : `<p class="muted billing-progress-note">Vor Abschlagsverrechnung: Offene Abschläge (${esc(money(order.openProgress))}) werden mit der Schlussrechnung abgezogen.</p>`,
     ].filter(Boolean);
     const items = order.attention.items || [];
     const line = (item) => {
