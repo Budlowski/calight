@@ -73,7 +73,8 @@ sh deploy/export-release.sh <Commit>           # Probebuild → …/calight-buil
 
 - Exportiert per `git archive` genau den genannten Tag oder Commit: `Dockerfile`, `.dockerignore`, `docker/`, `app/` ohne Tests, `deploy/build-image.sh`. Nur versionierte Dateien; Laufzeitdaten, Sicherungen, Schlüssel und lokale Änderungen sind nie enthalten.
 - Die Arbeitskopie bleibt unverändert (kein Checkout, kein Tag). Tags legt der Betreiber selbst an (`git tag -a v1.0.0-rc.1 -m …`).
-- `RELEASE` enthält Version, Commit, Commit-Zeitpunkt und Referenz; `SHA256SUMS` alle Dateien. Ein vorhandener Exportordner wird nie überschrieben.
+- Nur Tags der Form `vX.Y.Z` oder `vX.Y.Z-rc.N`; für einen Tag muss `CHANGELOG.md` im getaggten Stand einen Abschnitt `## [X.Y.Z…]` enthalten, sonst bricht der Export ab.
+- `RELEASE` enthält Version, Kanal (`stable`, `release-candidate`, `build`), Commit, Commit-Zeitpunkt und Referenz; `SHA256SUMS` alle Dateien. Ein vorhandener Exportordner wird nie überschrieben.
 
 **Stufe B – OMV, als root:**
 
@@ -135,7 +136,8 @@ Dann im OMV-Compose-Plugin: neues Projekt **calight**, Inhalt von `deploy/compos
 
 ```bash
 C="docker exec -u www-data -w /var/www/app calight"
-$C php bin/console migrate
+$C php bin/console version          # z. B. „Calight 1.0.0“, offene Migrationen 0
+$C php bin/console migrate          # neue Installation: keine Sicherung nötig
 $C php bin/console storage:check
 $C php bin/console secrets:status
 $C php bin/console user:create admin "Administrator"

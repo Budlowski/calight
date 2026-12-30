@@ -12,7 +12,7 @@ Führe keine parallelen oder abweichenden Projektregeln, Berechnungsmodelle, Ber
 
 - PHP CLI 8.5 (mit `sodium` und `gd`) und Composer sind lokal installiert; `composer check-platform-reqs` ist erfüllt. PHP direkt über die Bash ausführen; keine JavaScript-basierten PHP-Ersatzparser verwenden.
 - Syntaxprüfung mit `php -l` (auch `app/bin/console`).
-- Nach relevanten Änderungen die vollständige Testsuite eigenständig ausführen: `cd app && php tests/run.php`, dazu `sh tools/check-local.sh`. Stand 30.12.2026: 562 Tests, 0 Fehler. Der Testläufer wertet unerwartete PHP-Warnungen, -Hinweise und Deprecations als Fehlschlag.
+- Nach relevanten Änderungen die vollständige Testsuite eigenständig ausführen: `cd app && php tests/run.php`, dazu `sh tools/check-local.sh`. Stand 30.12.2026: 567 Tests, 0 Fehler. Der Testläufer wertet unerwartete PHP-Warnungen, -Hinweise und Deprecations als Fehlschlag.
 - Ausschließlich isolierte temporäre Testdaten (`sys_get_temp_dir()`, lokal `/tmp`). Keine bestehenden Anwendungsdaten, Datenbanken, Sicherungen, Schlüssel oder Konfigurationen verändern.
 - Keine eigenständigen Systeminstallationen (Pakete, PHP-Erweiterungen); fehlende Werkzeuge melden.
 - PHP-8.4-Kompatibilität sicherstellen: Das Image nutzt `php:8.4.27-apache` (`Dockerfile`). Keine erst ab PHP 8.5 verfügbaren Sprachmittel ohne Laufzeitprüfung.

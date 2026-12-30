@@ -137,6 +137,7 @@ Calight löscht **nie** ohne ausdrückliche Konfiguration. Aufbewahrung über `-
 - Geschützte Sicherungen zählen bei `--keep` nicht mit und werden nie gelöscht.
 - Nach einem erfolgreich geprüften Update gibt `backup:release <Name>` die Sicherung frei: Calight legt daneben die Markierung `<Name>.released` an, die Sicherung selbst bleibt unverändert und fällt ab dann unter die reguläre Aufbewahrung. Andere Anlässe werden abgelehnt.
 - `backup:list` zeigt Version, Anlass und `[geschuetzt]`.
+- Bereits vorhandene Sicherungen mit Anlässen wie `vor-baseline`, `vor-0002` oder `vor-containerumstellung` (Entwicklungsinstanz) sind ebenso geschützt und bleiben unverändert, bis sie bewusst mit `backup:release` freigegeben werden. Solange sie nicht freigegeben sind, belegen sie zusätzlich Speicherplatz.
 
 Aufbewahrung im Betrieb (Einzelheiten `production.md` Abschnitt 6):
 

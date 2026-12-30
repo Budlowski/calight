@@ -6,7 +6,7 @@ Calight ist eine schlanke, selbst gehostete Webanwendung zur Erstellung, Kalkula
 
 Der Fokus liegt auf einer übersichtlichen Bedienung, detaillierter Kalkulation und möglichst geringer technischer Komplexität.
 
-> **Entwicklungsstatus:** Calight befindet sich in aktiver Entwicklung. Die Anwendung ist noch nicht als vollständig produktionsreife Software einzustufen. Funktionen können sich ändern, und Fehler sind möglich.
+> **Status:** Calight steht vor der ersten produktiven Version 1.0.0. Der Release Candidate `1.0.0-rc.1` dient der Praxisabnahme in einer getrennten, leeren Instanz; bis 1.0.0 folgen nur noch Fehlerbehebungen. Die installierte Version zeigen das Benutzermenü und `php bin/console version`; Änderungen stehen im [CHANGELOG](../CHANGELOG.md).
 
 ## Funktionen
 
@@ -177,7 +177,7 @@ Die Anwendung ist für den eigenständigen Betrieb auf einem Server oder NAS kon
 ### Voraussetzungen
 
 - Docker mit Docker Compose oder PHP 8.4 mit Apache
-- PHP-Erweiterungen `fileinfo`, `iconv`, `json`, `mbstring`, `PDO` und `pdo_sqlite`
+- PHP-Erweiterungen `fileinfo`, `iconv`, `json`, `mbstring`, `PDO` und `pdo_sqlite`; empfohlen `gd` (Bilder in Kontakten und PDFs), `sodium` und `curl` (CardDAV) – im Docker-Image enthalten
 - Für Fotos und Anhänge zu Tagesberichten `upload_max_filesize` mindestens 16M und `post_max_size` mindestens 20M (im Docker-Image voreingestellt)
 - Composer 2 für eine Installation ohne Docker
 - Schreibbarer, dauerhaft gesicherter Datenpfad für SQLite, Angebots-JSON, Dokumente und Vorlagen
@@ -204,7 +204,7 @@ Das mobile Monteurs-Frontend ist unter `/mobile/` erreichbar und lässt sich als
 
 ### Updates und Migrationen
 
-Seit der Konsolidierung vor 1.0.0 gibt es die eingefrorene Grundmigration `0001_initial` und reguläre Folgemigrationen (zuerst `0002_cleanup`). Neue Installationen führen nur `migrate` aus. Bestehende Entwicklungsdatenbanken mit den früheren Migrationen 0001–0085 werden einmalig mit `db:adopt-baseline` übernommen; die früheren Update-Anleitungen für einzelne Entwicklungsphasen (Kontaktumstellung 4.1, Kontaktfotos 4.2) sind damit entfallen. Ablauf, Nachweis und Rückweg: [migrations.md](migrations.md).
+Seit der Konsolidierung vor 1.0.0 gibt es die eingefrorene Grundmigration `0001_initial` und reguläre Folgemigrationen (`0002_cleanup`, `0003_time_entries_dst`). Neue Installationen führen nur `migrate` aus. Bei einer bestehenden Installation mit offenen Migrationen erstellt `migrate` vorher automatisch eine geschützte Gesamtsicherung und migriert nicht, wenn sie fehlschlägt; Update, Freigabe der Sicherung (`backup:release`) und Rückweg beschreibt [production.md](production.md) Abschnitt 7. Bestehende Entwicklungsdatenbanken mit den früheren Migrationen 0001–0085 werden einmalig mit `db:adopt-baseline` übernommen; die früheren Update-Anleitungen für einzelne Entwicklungsphasen (Kontaktumstellung 4.1, Kontaktfotos 4.2) sind damit entfallen. Ablauf, Nachweis und Rückweg: [migrations.md](migrations.md).
 
 ### Installation ohne Docker
 
@@ -228,7 +228,7 @@ php bin/console user:create buero "Büro" office
 php bin/console user:create monteur "Monteur" technician
 ```
 
-Die Rollen `admin`, `office` und `technician` verwenden feste Berechtigungsgruppen. Bestehende Konten werden bei der zugehörigen Migration als Administratoren übernommen. Nach der Ersteinrichtung verwalten Administratoren alle weiteren Benutzerkonten über **Einstellungen → Benutzerkonten** (Anlegen, Rolle, Aktivstatus, Passwort zurücksetzen, Mitarbeiterzuordnung); Mitarbeiter mit eigenem Konto können auch direkt unter **Stammdaten → Mitarbeiter** angelegt werden. Die Kommandozeile ist dafür nicht mehr nötig.
+Die Rollen `admin`, `office` und `technician` verwenden feste Berechtigungsgruppen. Nach der Ersteinrichtung verwalten Administratoren alle weiteren Benutzerkonten über **Einstellungen → Benutzerkonten** (Anlegen, Rolle, Aktivstatus, Passwort zurücksetzen, Mitarbeiterzuordnung); Mitarbeiter mit eigenem Konto können auch direkt unter **Stammdaten → Mitarbeiter** angelegt werden. Die Kommandozeile ist dafür nicht mehr nötig.
 
 Alle konfigurierten Verzeichnisse müssen für den Webserver-Benutzer schreibbar sein. Im produktiven Betrieb sind HTTPS, sichere Cookies, regelmäßige Backups und restriktive Dateiberechtigungen erforderlich.
 
@@ -247,7 +247,7 @@ PHP-Syntax und JavaScript-Syntax können zusätzlich geprüft werden:
 
 ```bash
 find app -path app/vendor -prune -o -name '*.php' -print0 | xargs -0 -n1 php -l
-find app/public/assets -name '*.js' -print0 | xargs -0 -n1 node --check
+sh tools/check-local.sh   # Git-Prüfungen, JavaScript-Syntax und -Tests mit bun
 ```
 
 Dieselben Prüfungen laufen über den GitHub-Actions-Workflow `Quality`.
