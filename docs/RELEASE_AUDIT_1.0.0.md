@@ -2,6 +2,8 @@
 
 Stand: 29.12.2026 (ergänzt um FUNC-021) · Grundlage: Commit `c3db438` (Branch `main`) · Art: reine Analyse, keine Codeänderung
 
+> **Fortschreibung bis 1.0.0-rc.1 (30.12.2026):** Die Abschnitte sind als Verlauf erhalten. Vermerke wie „OMV offen“, „ausstehend“ oder „offen“ in den älteren Abschnitten beschreiben den jeweiligen Zwischenstand; sie sind durch die späteren vollständigen Läufe auf OMV erledigt (zuletzt 562 Tests im Container, Abschnitt 23). Maßgeblich für den aktuellen Stand sind Abschnitt 23 und die Abschlussprüfung in Abschnitt 24.
+
 Ziel ist die erste stabile Version 1.0.0 als **getrennte, leere Produktivinstallation** (zweiter Docker-Container auf OMV). Die Entwicklungsinstallation bleibt bestehen; Test- und Geschäftsdaten werden nicht übernommen.
 
 ## Methode und Belastbarkeit
@@ -611,7 +613,7 @@ Es wurde **keine ausnutzbare Lücke** gefunden. Die Punkte betreffen die Produkt
 | TEST-004 | Kein Regressionstest für FUNC-002 (Angebotsstatus mit Auftrag), FUNC-021 (Verwerfen/Reaktivieren, Revisionssonderfall) und PDF-001 (Archivstand nach Stammdatenänderung) | P1 | S | bestätigt |
 | TEST-005 | `MeasurementPractice.php` ist kein `*Test`, läuft vermutlich nicht automatisch | P3 | XS | Annahme |
 | TEST-006 | Ob Tests teilweise nur die Implementierung spiegeln (z. B. Fingerabdruck-Vergleiche), ist ungeprüft; die Praxisfälle mit festen Erwartungsbeträgen sind dagegen gut | P3 | S | Annahme |
-| TEST-007 | Laufzeitmessung mit Dashboard (`billing-performance-check.php --synthetic`) auf OMV ausstehend | P1 | XS | bestätigt |
+| TEST-007 | Laufzeitmessung mit Dashboard (`billing-performance-check.php --synthetic`) auf OMV ausstehend | P1 | XS | erledigt (5.9.3 auf OMV gemessen) |
 
 ---
 
@@ -975,7 +977,7 @@ Die Grundmigration `0001_initial` ist eingefroren.
 | D | `customers`/`suppliers`-Altspalten, Übernahmetabellen | siehe oben |
 | — | Aufteilung von `BillingService` und `LetterheadPdf`, `!important`- und weitere CSS-Umbauten | bewusst nach 1.0.0 |
 
-## 22. Umsetzungsstand 5.9.5b – Produktionsumgebung und Docker-Infrastruktur (Stand 30.12.2026, OMV-Prüfung offen)
+## 22. Umsetzungsstand 5.9.5b – Produktionsumgebung und Docker-Infrastruktur (Stand 30.12.2026, auf OMV abgenommen)
 
 Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichnisse und Daten wurden nicht verändert; die Umstellung der Entwicklungsinstanz führt der Betreiber nach [dev-migration.md](dev-migration.md) aus.
 
@@ -1033,7 +1035,7 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 
 **Phase 5.9.5b abgenommen (30.12.2026):** `bin/check.sh` in `calight-dev` (PHP 8.4.27, SQLite 3.46.1) vollständig ohne Befund, 552 Tests, 0 Fehler (einschließlich `SecretsStatusTest`). Keine geplanten Aufgaben mit altem oder neuem Containernamen in `/etc/cron.d/`, `/etc/crontab` und `/var/spool/cron/`. Damit sind OPS-001, OPS-003, OPS-004 (ohne Release-Tag), OPS-006, OPS-011 (dokumentiert), OPS-013, SEC-004 und SEC-009 erledigt; SEC-003 bleibt bis HTTPS offen.
 
-## 23. Umsetzungsstand 5.9.5c – Updateprozess, Versionierung, Zeitzonen (Stand 30.12.2026, OMV-Prüfung offen)
+## 23. Umsetzungsstand 5.9.5c – Updateprozess, Versionierung, Zeitzonen (Stand 30.12.2026, auf OMV abgenommen)
 
 **BAK-002 – Sicherung vor Migrationen** (`MigrationUpdate`, `bin/console migrate`):
 - Nur bei bestehender Installation (`0001_initial` angewendet) **und** offenen Migrationen wird zuerst eine Gesamtsicherung mit Anlass `vor-migration` erstellt; neue Installationen und Läufe ohne offene Migration sichern nicht.
@@ -1050,7 +1052,7 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 - Behoben: Belegdaten wurden mit `substr(…, 0, 10)` aus UTC-Zeitstempeln gebildet; zwischen Mitternacht und 01:00/02:00 Uhr Ortszeit ergab das den Vortag, an Neujahr das Vorjahr. Betroffen: Datum des Leistungsnachweises (Text und PDF), Belegdatum in der Belegliste ohne externes Datum, Prüfung „Rechnungsdatum nicht vor dem Vorbereiten“, Abschlussgrenze für nachträglich erfasste Rechnungen. Neu: `Clock::localDate()`.
 - Behoben: Die Nummernkreis-Vorschau in den Einstellungen rechnete die Periode in UTC; die Vergabe selbst nutzte bereits Ortszeit. Jetzt einheitlich Ortszeit.
 - Geprüft ohne Befund: ISO-Kalenderwochen (`o`/`W`, KW 53/2026 vom 28.12.2026 bis 03.01.2027), Monats- und Berichtszeiträume (`periodRange`, `periodFor`), Tagesdifferenzen über die Zeitumstellung.
-- Bewusste Festlegung: Die Zeiterfassung rechnet mit Uhrzeiten (Wanduhr). Ein Zeitblock über die Umstellung (z. B. 22:00–06:00 in der Nacht zum 25.10.) zählt 8 statt real 9 Stunden (im März 7 statt 8). Für den Handwerksbetrieb selten; Korrektur über die Pause oder einen zusätzlichen Zeitblock. Keine Änderung vor 1.0.0.
+- ~~Bewusste Festlegung: Wanduhrrechnung~~ – nach Entscheidung des Betreibers vor RC1 korrigiert, siehe Abschnitt 24.
 - Tests: `TimeZoneBoundaryTest`, `NumberRangeManagementTest::testYearlyResetFollowsTheLocalYearAtNewYearsEve`.
 
 **Bereinigung offener Punkte:**
@@ -1069,3 +1071,44 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 | UI-010, UI-011 | **nach 1.0.0**, schrittweise je Modul | Großflächige CSS-Änderungen bergen ohne vollständige Sichtprüfung ein hohes Risiko. |
 | UI-017, UI-018 | **nach 1.0.0** | Größere Umstellung der Listen; die Funktion ist gegeben. |
 | UI-023 | **nach 1.0.0** bei Berührung | Dashboard bereits gekennzeichnet; Rechnungs-PDFs weisen Netto/Brutto aus. |
+
+**OMV-Abnahme 5.9.5c (30.12.2026):** PHP 8.4.27, SQLite 3.46.1; 562 Tests, 0 Fehler; Versionsanzeige in CLI und Büro korrekt; Zeitzone Europe/Berlin; keine offenen Migrationen, `migrate` erzeugt bei aktuellem Stand keine Sicherung; alle acht vorhandenen Sicherungen unverändert, `vor-baseline`, `vor-0002` und `vor-containerumstellung` korrekt als geschützt erkannt; `db:verify` ohne Befund, `documents:verify` 18/18, `secrets:status` ok, Container healthy.
+
+## 24. Vorbereitung 1.0.0-rc.1 und Abschlussprüfung (Stand 30.12.2026, OMV-Prüfung offen)
+
+**Zeitumstellung in der Zeiterfassung (Entscheidung des Betreibers):**
+- Zeitblöcke mit Uhrzeiten zählen die tatsächlich verstrichene Zeit in Europe/Berlin; Nachtschicht 22:00–06:00 = 7 h (Sommerzeitumstellung), 9 h (Winterzeitumstellung), sonst 8 h, jeweils abzüglich Pause.
+- Nicht existierende Uhrzeiten werden abgelehnt; mehrdeutige gelten als erstes Auftreten (noch Sommerzeit). Überschneidungen und Kalendertag-Aufteilung auf der realen Zeitachse; gleiche Vorschau in Büro und mobil.
+- Reine Dauerbuchungen unverändert. Keine Neuberechnung von Bestand: ältere Wanduhr-Buchungen bleiben gültig, festgeschriebene Zeiträume und Abrechnungen unberührt.
+- Die Grundmigration erzwang die Wanduhrdauer per CHECK. Folgemigration `0003_time_entries_dst` baut `time_entries` ohne Datenänderung mit einer um genau ±60 Minuten erweiterten Prüfung neu auf ([migrations.md](migrations.md) Abschnitt 9). Bestehende Installationen werden vor der Migration automatisch gesichert (BAK-002).
+- Tests: `TimeTrackingTest::testTimedBlocksCountTheElapsedTimeAcrossDaylightSavingChanges`, `TimeApprovalTest::testDaylightSavingBlocksAndEarlierWallClockBookingsPassTheApprovalCheck`, `TimeEntriesDstMigrationTest`, JS-Tests der Vorschau.
+
+**DATA-008a (Entscheidung des Betreibers):** Ist-Material ausschließlich aus erfassten Bestellungen; Lagermaterial ohne Bestellung bleibt unberücksichtigt; keine Materialverwaltung. Festgehalten in der Roadmap (Phase 6 und Abschnitt Nachkalkulation).
+
+**Rückweg nach einem Update (Prüfung):**
+- Befürchtung: Die automatische Sicherung vor `migrate` trägt die Version des **neuen** Images im Manifest; das vorherige Image lehnt Sicherungen neuerer Versionen ab.
+- Befund: Die Ablehnung richtet sich nicht nach der Versionsangabe, sondern nach dem **Migrationsstand** der gesicherten Datenbank (unbekannte Migrationen bzw. höhere Formatversion). Die Sicherung vor der Migration enthält den alten Migrationsstand und ist mit dem vorherigen Image wiederherstellbar; eine Sicherung nach dem Update wird vom vorherigen Image abgelehnt (Exitcode 5). Keine Codeänderung nötig.
+- Regressionstest: `MigrationUpdateTest::testPreviousImageRestoresTheUpdateBackupDespiteTheNewerVersionInTheManifest`.
+- Grenze: Würde eine künftige Version die Formatversion der Sicherung (`FullBackup::FORMAT_VERSION`) erhöhen, könnte das vorherige Image deren Sicherungen nicht lesen. Eine solche Änderung braucht einen eigenen Rückweg und ist im CHANGELOG zu vermerken.
+- Bestehende Sicherungen `vor-baseline`, `vor-0002`, `vor-containerumstellung`: geschützt bis `backup:release` (Test `testExistingBackupsWithEarlierUpdateReasonsAreProtectedUntilReleased`, auf OMV bestätigt).
+
+**Abschlussprüfung der Dokumentation:** README (Status, Voraussetzungen, Updates mit automatischer Sicherung, veralteter Hinweis zur Kontoübernahme entfernt, Prüfungen mit bun), `production.md` (Tag-Formen, CHANGELOG-Pflicht, Kanal, `version` bei der Ersteinrichtung), `backup.md` (Altsicherungen), `migrations.md` Abschnitt 9, CHANGELOG mit Abschnitt `1.0.0-rc.1` und leerem Abschnitt „Unveröffentlicht“ (vom Exportskript nicht berührt, es sucht nur `## [<Version>]`). Ältere Audit-Abschnitte als Verlauf gekennzeichnet; TEST-001, TEST-007, SEC-002 und DATA-008 bereinigt (Abschnitt 23).
+
+**Voraussetzungen für RC1:**
+
+| Voraussetzung | Stand |
+|---|---|
+| Vollständige Suite lokal und im Container | lokal 567 Tests ohne Fehler; Container-Lauf mit 0003 offen |
+| Migrationen eingefroren bzw. additiv | `0001_initial` unverändert; `0002_cleanup`, `0003_time_entries_dst` additiv |
+| Sicherung, Wiederherstellung, Update-Rückweg | BAK-001 auf OMV geprüft, BAK-002 auf OMV abgenommen, Rückweg getestet |
+| Versionierung und CHANGELOG | umgesetzt; Abschnitt `1.0.0-rc.1` vorhanden |
+| Zeitzonen, Jahreswechsel, Zeitumstellung | umgesetzt und getestet |
+| Dokumentation | aktualisiert |
+
+**Verbleibende Release-Blocker vor dem Tag `v1.0.0-rc.1`:**
+1. OMV-Prüfung dieses Stands im Image `calight:dev`: `check.sh` (567 Tests), `migrate` auf `calight-dev` mit automatischer Sicherung vor `0003_time_entries_dst`, danach `db:verify`, `documents:verify`, Freigabe der Updatesicherung.
+2. Tag durch den Betreiber, Export, Build, Prüfung von `RELEASE` (`CHANNEL=release-candidate`) und Labels.
+
+**Vor 1.0.0 (nach dem RC-Tag):** Praxisabnahme nach Abschnitt 14 in einer getrennten, leeren Instanz (darin UI-021/UI-022 prüfen); Produktionsinstanz `calight` mit eigenem Schlüssel, OMV-Aufgabe 02:00 und verschlüsseltem Borg-Job 03:30.
+
+**Bewusst nach 1.0.0 verschoben (genehmigt):** DATA-008b (Phase 6), UI-010, UI-011, UI-013, UI-017, UI-018, UI-023; ferner die Punkte „P3 – nach 1.0.0“ (Abschnitt 15) und HTTPS über Caddy, sofern der Zugriff im LAN bleibt.
