@@ -2209,7 +2209,13 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 .contact-hint { display: flex; align-items: center; gap: 6px; margin: var(--space-3) 0 0; font-size: var(--font-small); }
 .contact-section-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 .contact-relation-list { display: grid; }
-.contact-relation-row { display: grid; grid-template-columns: minmax(180px, 28%) auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.contact-relation-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3); row-gap: 3px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+/* RC-022: Kennzeichnung „Hauptansprechpartner“ unter dem Namen, damit Telefon und E-Mail die Breite erhalten. */
+.contact-relation-row > .contact-relation-main { grid-column: 1; grid-row: 1; }
+.contact-relation-row > :nth-child(2) { grid-column: 1; grid-row: 2; justify-self: start; }
+.contact-relation-row > :nth-child(2):empty { display: none; }
+.contact-relation-row > .contact-relation-links { grid-column: 2; grid-row: 1 / span 2; }
+.contact-relation-row > :nth-child(n+4) { grid-column: 3; grid-row: 1 / span 2; }
 .contact-relation-row:last-child { border-bottom: 0; }
 .contact-relation-main { display: grid; min-width: 0; color: var(--text); text-decoration: none; }
 .contact-relation-main:hover strong { color: var(--primary); text-decoration: underline; }
@@ -2245,7 +2251,8 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 .contact-book-actions { display: inline-flex; align-items: center; gap: var(--space-1); }
 @media (max-width: 1024px) {
     .contact-relation-row { grid-template-columns: minmax(0, 1fr) auto; }
-    .contact-relation-links { grid-column: 1 / -1; }
+    .contact-relation-row > .contact-relation-links { grid-column: 1 / -1; grid-row: 3; }
+    .contact-relation-row > :nth-child(n+4) { grid-column: 2; grid-row: 1 / span 2; }
 }
 @media (max-width: 760px) {
     .contact-overview-grid, .contact-role-grid { grid-template-columns: 1fr; }

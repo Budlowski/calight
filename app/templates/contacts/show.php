@@ -106,7 +106,11 @@ if (!$archived && $contact['kind'] === 'individual') {
     }
 }
 $purchaseStatusLabels = ['draft' => 'Entwurf', 'ordered' => 'Bestellt', 'cancelled' => 'Storniert'];
-$tabs = ['overview' => 'Übersicht', 'relations' => 'Rollen & Beziehungen (' . (count($activeRelations) + count($contact['objects'] ?? [])) . ')',
+// RC-022: Die Zahl nennt Beziehungen und Objekte (Rollen selbst sind immer sichtbar); ohne beides keine „(0)“.
+$relationCount = count($activeRelations);
+$objectCount = count($contact['objects'] ?? []);
+$tabTitles = ['relations' => 'Rollen sowie ' . $relationCount . ' aktive ' . ($relationCount === 1 ? 'Beziehung' : 'Beziehungen') . ' und ' . $objectCount . ' ' . ($objectCount === 1 ? 'Objekt' : 'Objekte')];
+$tabs = ['overview' => 'Übersicht', 'relations' => 'Rollen & Beziehungen' . ($relationCount + $objectCount > 0 ? ' (' . ($relationCount + $objectCount) . ')' : ''),
     'processes' => 'Vorgänge (' . $processCount . ')', 'documents' => 'Dokumente'];
 $canManage = $permissions['roles'] && !$archived;
 $relationRow = static function (array $relation, bool $actions) use ($escape, $telHref): string {
@@ -198,7 +202,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
     </section>
 
     <nav class="tabs order-tabs" aria-label="Kontaktbereiche" role="tablist">
-        <?php foreach ($tabs as $key => $label): ?><button class="tab-button<?= $key === 'overview' ? ' active' : '' ?>" type="button" role="tab" aria-selected="<?= $key === 'overview' ? 'true' : 'false' ?>" aria-controls="contact-panel-<?= $escape($key) ?>" data-contact-tab="<?= $escape($key) ?>"><?= $escape($label) ?></button><?php endforeach; ?>
+        <?php foreach ($tabs as $key => $label): ?><button class="tab-button<?= $key === 'overview' ? ' active' : '' ?>" type="button" role="tab" aria-selected="<?= $key === 'overview' ? 'true' : 'false' ?>" aria-controls="contact-panel-<?= $escape($key) ?>" data-contact-tab="<?= $escape($key) ?>"<?= isset($tabTitles[$key]) ? ' title="' . $escape($tabTitles[$key]) . '"' : '' ?>><?= $escape($label) ?></button><?php endforeach; ?>
     </nav>
 
     <div class="tab-panel contact-tab-panel" id="contact-panel-overview" role="tabpanel" data-contact-panel="overview">
