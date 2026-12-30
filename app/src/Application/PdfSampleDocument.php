@@ -392,10 +392,11 @@ final class PdfSampleDocument
         }
         $pdf->section('Auftrag AU-2026-0031');
         $pdf->table([
-            ['label' => 'Pos.', 'width' => 38], ['label' => 'Leistung', 'width' => 152, 'wrap' => 1], ['label' => 'Einh.', 'width' => 30],
-            ['label' => 'Vereinbart', 'width' => 52, 'align' => 'right'], ['label' => 'Aufgem.', 'width' => 52, 'align' => 'right'],
-            ['label' => 'Rest', 'width' => 42, 'align' => 'right'], ['label' => 'Mehr', 'width' => 37, 'align' => 'right'],
-            ['label' => 'EP netto', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag netto', 'width' => 52, 'align' => 'right'],
+            // Wie MeasurementPdfService (RC-073).
+            ['label' => 'Pos.', 'width' => 32], ['label' => 'Leistung', 'width' => 184, 'wrap' => 1], ['label' => 'Einh.', 'width' => 28],
+            ['label' => 'Vereinbart', 'width' => 46, 'align' => 'right'], ['label' => 'Aufgem.', 'width' => 44, 'align' => 'right'],
+            ['label' => 'Rest', 'width' => 36, 'align' => 'right'], ['label' => 'Mehr', 'width' => 34, 'align' => 'right'],
+            ['label' => 'EP netto', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag netto', 'width' => 51, 'align' => 'right'],
         ], $rows);
         $within = $measured - $overrun;
         $pdf->section('Zusammenfassung', 80);

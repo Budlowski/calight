@@ -277,10 +277,11 @@ final readonly class MeasurementPdfService
 
         $columns = $priced
             ? [
-                ['label' => 'Pos.', 'width' => 38], ['label' => 'Leistung', 'width' => 152, 'wrap' => 32], ['label' => 'Einh.', 'width' => 30],
-                ['label' => 'Vereinbart', 'width' => 52, 'align' => 'right'], ['label' => 'Aufgem.', 'width' => 52, 'align' => 'right'],
-                ['label' => 'Rest', 'width' => 42, 'align' => 'right'], ['label' => 'Mehr', 'width' => 37, 'align' => 'right'],
-                ['label' => 'EP netto', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag netto', 'width' => 52, 'align' => 'right'],
+                // RC-073: knappe Grundbreiten für Mengen und Beträge (wachsen automatisch mit dem Inhalt), Leistung breiter.
+                ['label' => 'Pos.', 'width' => 32], ['label' => 'Leistung', 'width' => 184, 'wrap' => 38], ['label' => 'Einh.', 'width' => 28],
+                ['label' => 'Vereinbart', 'width' => 46, 'align' => 'right'], ['label' => 'Aufgem.', 'width' => 44, 'align' => 'right'],
+                ['label' => 'Rest', 'width' => 36, 'align' => 'right'], ['label' => 'Mehr', 'width' => 34, 'align' => 'right'],
+                ['label' => 'EP netto', 'width' => 50, 'align' => 'right'], ['label' => 'Betrag netto', 'width' => 51, 'align' => 'right'],
             ]
             : [
                 ['label' => 'Pos.', 'width' => 45], ['label' => 'Leistung', 'width' => 200, 'wrap' => 42], ['label' => 'Einh.', 'width' => 40],

@@ -1722,6 +1722,9 @@ final class LetterheadPdf
             }
             // Geschütztes Leerzeichen vor €, % und Einheiten wie „h“ nach Zahlen nicht trennen.
             $paragraph = (string) preg_replace('/(?<=\d) (?=[€%])/u', "\u{00A0}", $paragraph);
+            // RC-073: Maßangaben (3 × 1,5 mm²) und eine unmittelbar vorangehende Typbezeichnung (NYM-J) nicht trennen.
+            $paragraph = (string) preg_replace('/(?<=\d) ([×x]) (?=\d)/u', "\u{00A0}$1\u{00A0}", $paragraph);
+            $paragraph = (string) preg_replace('/(\b[\p{Lu}\d]{2,}-[\p{Lu}\d]{1,3}) (?=\d+(?:,\d+)?\x{00A0}[×x])/u', "$1\u{00A0}", $paragraph);
             // RC-049: Zahl und technische Einheit (230 V, 16 A, 1,5 mm², 36 Stk.) nicht trennen.
             $paragraph = (string) preg_replace('/(?<=\d) (?=(?:mA|kVA|kWh|kW|V|A|W|Hz|mm²|mm|cm|m²|m³|m|kg|g|h|min|TE|Stk\.?|St\.|°C|K|lfm|psch)(?=$|[\s,.;:)\/]))/u', "\u{00A0}", $paragraph);
             $current = '';

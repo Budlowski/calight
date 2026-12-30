@@ -823,6 +823,18 @@ final class PdfLayoutTest extends TestCase
         }
     }
 
+    /** RC-073: Kabeltyp und Maßangabe (NYM-J 3 × 1,5 mm²) bleiben bei ausreichender Spaltenbreite zusammen. */
+    public function testDimensionTermsStayTogether(): void
+    {
+        $pdf = new LetterheadPdf(self::COMPANY, null, 'measurement', PdfTemplates::CLASSIC);
+        $lines = new \ReflectionMethod($pdf, 'lines');
+        foreach ([80.0, 110.0, 150.0] as $width) {
+            $result = array_map(static fn (string $line): string => str_replace("\u{00A0}", ' ', $line), $lines->invoke($pdf, 'Mantelleitung NYM-J 3 × 1,5 mm² verlegen, Kabelrinne 200 × 60 mm', $width, 9.0));
+            $this->assertTrue(array_filter($result, static fn (string $line): bool => str_contains($line, 'NYM-J 3 × 1,5 mm²')) !== [], $width . ' pt: Fachbegriff zusammen.');
+            $this->assertTrue(array_filter($result, static fn (string $line): bool => str_contains($line, '200 × 60 mm')) !== [], $width . ' pt: Maßangabe zusammen.');
+        }
+    }
+
     /** Nur die gesetzten Texte (Tj), nicht eingebettete Schrift- oder Bilddaten. */
     private function texts(string $pdf): string
     {
