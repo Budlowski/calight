@@ -35,6 +35,7 @@ for script in tools/*.sh deploy/*.sh docker/*.sh app/bin/*.sh; do
     [ -f "$script" ] || continue
     sh -n "$script" || fail "Syntax: $script"
 done
+sh tools/test-build-image.sh >/dev/null || fail "Kontextprüfung deploy/build-image.sh (sh tools/test-build-image.sh)"
 
 step "JSON (composer.json, composer.lock)"
 for json in app/composer.json app/composer.lock; do

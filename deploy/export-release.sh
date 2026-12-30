@@ -43,10 +43,12 @@ mkdir "$WORK"
 
 git archive --format=tar "$COMMIT" -- Dockerfile .dockerignore docker app deploy/build-image.sh ':(exclude)app/tests' \
     | tar -x -C "$WORK"
+ODD=$(find "$WORK" ! -type f ! -type d -print | head -n 5)
+[ -z "$ODD" ] || { echo "Abbruch: symbolische Links oder Sonderdateien im Export: $ODD" >&2; exit 1; }
 
 CREATED=$(git show -s --format=%cI "$COMMIT")
 printf 'VERSION=%s\nCOMMIT=%s\nCREATED=%s\nREF=%s\n' "$VERSION" "$COMMIT" "$CREATED" "$REF" > "$WORK/RELEASE"
-(cd "$WORK" && find . -type f ! -name SHA256SUMS | LC_ALL=C sort | sed 's#^\./##' | while IFS= read -r file; do sha256sum "$file"; done > SHA256SUMS)
+(cd "$WORK" && find . -type f ! -path ./SHA256SUMS | LC_ALL=C sort | sed 's#^\./##' | while IFS= read -r file; do sha256sum "$file"; done > SHA256SUMS)
 
 mv "$WORK" "$TARGET"
 trap - EXIT INT TERM
