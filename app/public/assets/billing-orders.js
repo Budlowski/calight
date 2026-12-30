@@ -109,7 +109,7 @@
         <td class="cell-toggle">${toggle(order, `billing-detail-${order.id}`)}</td>
         <td class="cell-number"><a href="${orderHref(order)}">${esc(order.number)}</a><small class="billing-order-status">${statusLine(order)}</small></td>
         <td class="cell-text cell-title"><a class="billing-order-title" href="${orderHref(order)}" title="${esc(order.title)}">${esc(order.title)}</a><small class="muted" title="${esc(order.customerName)}">${esc(order.customerName)}${order.objectName ? ` · ${esc(order.objectName)}` : ""}</small></td>
-        <td class="cell-money">${order.forecastBasis === "reports" ? marker(`Vorläufig. ${HELP.regie}`) : ""}${moneyCell(order.forecast, forecastHelp(order))}</td>
+        <td class="cell-money">${order.forecastBasis === "reports" ? marker(`Vorläufig. ${HELP.regie}`) : ""}${moneyCell(order.forecast, forecastHelp(order))}${order.forecastBasis === "reports" ? '<small class="billing-provisional">vorläufig</small>' : ""}</td>
         <td class="cell-money">${moneyCell(order.prepared, HELP.prepared)}</td>
         <td class="cell-money">${order.invoicedComplete ? "" : marker("Bekannte Teilsumme: mindestens ein Beleg ohne bekannten Betrag.")}${moneyCell(order.invoiced, invoicedTitle(order))}</td>
         <td class="cell-money cell-billable${isZero(order.billable) ? "" : " is-billable"}">${billableMarker(order)}${moneyCell(order.billable, billableTitle(order))}</td>
@@ -218,7 +218,15 @@
     }
   });
 
+  // RC-039: Begriffe ohne Hovern zugänglich (einmal je Seite, eingeklappt).
+  const kpiHelp = () => {
+    if (kpiHost.nextElementSibling?.matches?.("[data-billing-terms]")) return;
+    kpiHost.insertAdjacentHTML("afterend", `<details class="notice-compact billing-terms" data-billing-terms><summary>Was bedeuten Prognose, Vorbereitet, Abgerechnet und Noch abrechenbar?</summary>
+      <dl>${[["Prognose", `${HELP.forecast} „vorläufig“: ${HELP.regie}`], ["Vorbereitet", HELP.prepared], ["Abgerechnet", HELP.invoiced], ["Noch abrechenbar", `${HELP.billable} ${PROGRESS_NOTE}`]]
+        .map(([term, text]) => `<div><dt>${esc(term)}</dt><dd>${esc(text)}</dd></div>`).join("")}</dl></details>`);
+  };
   function renderKpis(result) {
+    kpiHelp();
     const t = result.totals;
     const c = t.counts;
     const orders = (count) => format.count(count, "Auftrag", "Aufträge");

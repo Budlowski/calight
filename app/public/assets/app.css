@@ -3965,6 +3965,15 @@ td.cell-action, th.cell-action { width: 1%; white-space: nowrap; text-align: rig
 .billing-attention { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-weight: 400; }
 .billing-action-badge::after { content: "→"; margin-left: 4px; }
 button.billing-more-badge { margin-left: 0; border: 0; font: inherit; font-size: 11px; font-weight: var(--weight-semibold); cursor: pointer; line-height: inherit; }
+/* RC-039: „+n“ auf Höhe des Hauptbadges; vorläufige Prognose als Text; Begriffserklärung. */
+.billing-attention > .status-badge { align-self: center; }
+button.billing-more-badge { padding: 2px 6px; line-height: 1.3; }
+.billing-provisional { display: block; color: var(--muted); font-size: 11px; }
+.billing-terms { margin: 0 0 var(--space-3); }
+.billing-terms dl { display: grid; gap: 4px; margin: 6px 0 0; font-size: var(--font-small); }
+.billing-terms dl > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--space-2); }
+.billing-terms dt { font-weight: var(--weight-semibold); }
+.billing-terms dd { margin: 0; color: var(--ink-soft, #44525c); }
 button.billing-more-badge:hover { background-color: var(--status-info-bg); color: var(--status-info-fg); }
 button.billing-more-badge:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 .billing-detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
