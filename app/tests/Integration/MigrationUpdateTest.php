@@ -120,6 +120,80 @@ final class MigrationUpdateTest extends TestCase
         });
     }
 
+    public function testPreviousImageRestoresTheUpdateBackupDespiteTheNewerVersionInTheManifest(): void
+    {
+        $this->withTemp(function (string $tmp): void {
+            // Neue Version 1.1.0 mit erfolgreicher Migration 0003; die vorherige Version kennt nur die bisherigen Migrationen.
+            $newVersion = $tmp . '/migrations-new';
+            mkdir($newVersion, 0700);
+            foreach (glob(self::MIGRATIONS . '/*.sql') ?: [] as $file) {
+                copy($file, $newVersion . '/' . basename($file));
+            }
+            file_put_contents($newVersion . '/0003_probe.sql', "CREATE TABLE calight_update_probe (id INTEGER);\n");
+
+            $config = $this->config($tmp . '/a');
+            $pdo = ConnectionFactory::create($config->databasePath);
+            (new Migrator($pdo, self::MIGRATIONS))->migrate();
+            $this->seed($pdo);
+            $before = self::tableRows($pdo);
+
+            $result = $this->update($pdo, $config, $newVersion, '1.1.0');
+            $this->assertSame(['0003_probe'], $result['applied']);
+            $manifest = json_decode((string) file_get_contents($result['backup']['path'] . '/manifest.json'), true);
+            // Das Manifest trägt die Version des Images, das die Sicherung erstellt hat …
+            $this->assertSame('1.1.0', $manifest['application']['version']);
+            // … die Datenbank darin aber den Migrationsstand vor dem Update. Maßgeblich für die Kompatibilität ist allein dieser.
+            $this->assertSame(false, in_array('0003_probe', $manifest['database']['migrations'], true));
+            $this->assertSame([], (new BackupVerifier(self::MIGRATIONS))->verify($result['backup']['path'])['errors'], 'Vorheriges Image akzeptiert die Updatesicherung.');
+
+            $target = $this->config($tmp . '/restored');
+            $restore = (new BackupRestore($target, dirname(__DIR__, 2), self::MIGRATIONS))->restore($result['backup']['path']);
+            $this->assertSame(false, $restore['pendingMigrations']);
+            $this->assertSame($before, self::tableRows(ConnectionFactory::create($target->databasePath)), 'Stand vor dem Update mit dem vorherigen Image wiederhergestellt.');
+
+            // Eine Sicherung NACH dem Update lehnt das vorherige Image ab (neuerer Migrationsstand), Ziel bleibt leer.
+            $after = (new FullBackup($pdo, $config, $newVersion, '1.1.0'))->create('scheduled');
+            $other = $this->config($tmp . '/refused');
+            try {
+                (new BackupRestore($other, dirname(__DIR__, 2), self::MIGRATIONS))->restore($after['path']);
+                $this->assertTrue(false, 'Sicherung mit neuerem Migrationsstand darf nicht wiederhergestellt werden.');
+            } catch (BackupException $exception) {
+                $this->assertSame(BackupException::REFUSED, $exception->getCode());
+            }
+            $this->assertTrue(!is_file($other->databasePath), 'Abgelehnte Wiederherstellung legt keine Datenbank an.');
+        });
+    }
+
+    public function testExistingBackupsWithEarlierUpdateReasonsAreProtectedUntilReleased(): void
+    {
+        $this->withTemp(function (string $tmp): void {
+            $config = $this->config($tmp . '/a');
+            $pdo = $this->existingInstallation($config);
+            $backup = new FullBackup($pdo, $config, self::MIGRATIONS, 'dev');
+            $old = [];
+            foreach (['vor-baseline', 'vor-0002', 'vor-containerumstellung'] as $reason) {
+                $old[$reason] = $backup->create($reason)['name'];
+                usleep(1_100_000);
+            }
+            for ($i = 0; $i < 3; $i++) {
+                $backup->create('scheduled', 1);
+                usleep(1_100_000);
+            }
+            $list = FullBackup::list(FullBackup::directory($config));
+            $byName = array_column($list, null, 'name');
+            foreach ($old as $reason => $name) {
+                $this->assertTrue(isset($byName[$name]), $reason . ' bleibt trotz --keep=1 erhalten.');
+                $this->assertSame([$reason, true], [$byName[$name]['reason'], $byName[$name]['protected']], $reason);
+            }
+            $this->assertSame(4, count($list), 'Drei geschützte und die neueste reguläre Sicherung.');
+            FullBackup::release($config, $old['vor-baseline']);
+            $backup->create('scheduled', 1);
+            $names = array_column(FullBackup::list(FullBackup::directory($config)), 'name');
+            $this->assertTrue(!in_array($old['vor-baseline'], $names, true), 'Freigegebene Altsicherung fällt unter die Aufbewahrung.');
+            $this->assertTrue(in_array($old['vor-0002'], $names, true) && in_array($old['vor-containerumstellung'], $names, true));
+        });
+    }
+
     public function testUpdateBackupsSurviveRetentionUntilReleased(): void
     {
         $this->withTemp(function (string $tmp): void {
