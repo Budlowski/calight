@@ -555,6 +555,56 @@ final class LetterheadPdf
         return $this->font - .75;
     }
 
+    /**
+     * Fotos als zweispaltiges Raster: je Foto ein Rahmen mit proportional eingepasstem Bild (höchstens
+     * 150 pt hoch), darunter Titel und optional ein Hinweis. Nicht lesbare Bilder erscheinen als Platzhalter
+     * im Rahmen. Eine Zeile wandert als Ganzes auf die Folgeseite.
+     *
+     * @param list<array{data:?string,caption:string,note?:string}> $photos
+     * @return list<string> Titel der nicht darstellbaren Bilder
+     */
+    public function photoGrid(array $photos): array
+    {
+        $gap = 12.0;
+        $cell = ($this->width() - $gap) / 2;
+        $imageHeight = 150.0;
+        $pad = 5.0;
+        $caption = $this->font - .5;
+        $failed = [];
+        foreach (array_chunk($photos, 2) as $row) {
+            $textHeight = 0.0;
+            foreach ($row as $photo) {
+                $lines = count($this->lines($photo['caption'], $cell - 2 * $pad, $caption, true)) + (($photo['note'] ?? '') !== '' ? 1 : 0);
+                $textHeight = max($textHeight, $lines * $caption * 1.3);
+            }
+            $height = $pad + $imageHeight + $pad + $textHeight + $pad;
+            $this->ensure($height + 10);
+            $top = $this->y;
+            foreach ($row as $index => $photo) {
+                $x = $this->left + $index * ($cell + $gap);
+                $bottom = $top - $height;
+                foreach ([[$x, $top, $x + $cell, $top], [$x, $bottom, $x + $cell, $bottom], [$x, $top, $x, $bottom], [$x + $cell, $top, $x + $cell, $bottom]] as [$x1, $y1, $x2, $y2]) {
+                    $this->pdf->rule($x1, $y1, $x2, $y2, .6, self::RULE);
+                }
+                $placed = $photo['data'] !== null ? $this->pdf->imageContained($photo['data'], $x + $pad, $top - $pad - $imageHeight, $cell - 2 * $pad, $imageHeight) : null;
+                if ($placed === null) {
+                    $failed[] = $photo['caption'];
+                    $this->pdf->text($x + $pad, $top - $pad - $imageHeight / 2, $this->font - 1, 'Bilddatei nicht verfügbar', false, self::MUTED);
+                }
+                $y = $top - 2 * $pad - $imageHeight - $caption;
+                foreach ($this->lines($photo['caption'], $cell - 2 * $pad, $caption, true) as $line) {
+                    $this->pdf->text($x + $pad, $y, $caption, $line, true, self::TEXT);
+                    $y -= $caption * 1.3;
+                }
+                if (($photo['note'] ?? '') !== '') {
+                    $this->pdf->text($x + $pad, $y, $caption - .5, (string) $photo['note'], false, self::MUTED);
+                }
+            }
+            $this->y = $top - $height - 10;
+        }
+        return $failed;
+    }
+
     /** JPEG- oder PNG-Bild proportional eingepasst (Originaldaten bleiben unverändert). */
     public function image(string $jpeg, float $maxWidth, float $maxHeight, string $caption = ''): bool
     {

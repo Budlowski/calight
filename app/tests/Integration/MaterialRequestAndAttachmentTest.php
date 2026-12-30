@@ -167,7 +167,8 @@ final class MaterialRequestAndAttachmentTest extends TestCase
             $document = (new DailyReportPdfService($reports, new DocumentSettingsRepository($pdo)))->pdf($report['id'], $office);
             $pdf = $document['pdf'];
             $this->assertTrue(str_starts_with($pdf, '%PDF-1.4') && str_contains($pdf, 'Kabeltrasse montiert') && str_contains($pdf, 'Zugang ueber Hof'));
-            $this->assertSame(1, substr_count($pdf, '/Subtype /Image'), 'JPEG-Fotos werden eingebettet, andere Formate nur aufgeführt.');
+            $images = substr_count($pdf, '/Subtype /Image');
+            $this->assertTrue($images >= 2, 'JPEG- und PNG-Fotos werden eingebettet.');
             $this->assertTrue(str_contains($pdf, 'Skizze.png'));
             $this->assertTrue(!str_contains($pdf, 'Geheime Materialanforderung'), 'Materialanforderungen sind nicht Teil des Dokuments.');
             // Entwürfe tragen seit dem Berichtslebenszyklus (0045) das Wasserzeichen ENTWURF.
@@ -177,9 +178,9 @@ final class MaterialRequestAndAttachmentTest extends TestCase
             $stored = (string) $pdo->query("SELECT storage_path FROM daily_report_attachments WHERE original_name = 'Trasse.jpg'")->fetchColumn();
             $this->assertTrue($stored !== '' && unlink($tmp . '/documents/' . $stored));
             $missing = (new DailyReportPdfService($reports, new DocumentSettingsRepository($pdo)))->pdf($report['id'], $office)['pdf'];
-            $this->assertSame(0, substr_count($missing, '/Subtype /Image'));
+            $this->assertSame($images - 1, substr_count($missing, '/Subtype /Image'), 'Nur das fehlende JPEG entfällt.');
             $this->assertTrue(str_contains($missing, 'Bilddatei nicht verf') && str_contains($missing, 'Trasse.jpg'), 'Platzhalter mit Dateiname.');
-            $this->assertTrue(str_contains($missing, 'Skizze.png'), 'Andere Anhänge unverändert aufgeführt.');
+            $this->assertTrue(str_contains($missing, 'Skizze.png'), 'Das PNG-Foto bleibt mit Titel eingebettet.');
         });
     }
 

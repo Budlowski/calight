@@ -117,7 +117,7 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
         . ($relation['primary'] ? '<span class="status-badge status-active">Hauptansprechpartner</span>' : '<span></span>')
         . '<span class="contact-relation-links">'
         . ($other['phone'] !== '' ? '<a href="' . $escape($telHref($other['phone'])) . '" data-icon="phone">' . $escape($other['phone']) . '</a>' : '')
-        . ($other['email'] !== '' ? '<a href="mailto:' . $escape($other['email']) . '" data-icon="mail">' . $escape($other['email']) . '</a>' : '')
+        . ($other['email'] !== '' ? '<a href="mailto:' . $escape($other['email']) . '" data-icon="mail" title="' . $escape($other['email']) . '">' . $escape($other['email']) . '</a>' : '')
         . '</span>';
     if ($actions && $relation['endedAt'] === null) {
         $html .= '<span class="contact-relation-actions"><button class="icon-button" type="button" data-icon="square-pen" data-edit-relation="' . $escape($relation['id']) . '" title="Funktion ändern" aria-label="Funktion ändern"></button>'

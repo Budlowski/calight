@@ -35,7 +35,7 @@ return static function (array $person, callable $escape): string {
     if ($phones !== [] || $email !== '') {
         $html .= '<ul class="object-person-communication">';
         foreach ($phones as $phone) $html .= '<li><a href="' . $escape($tel($phone)) . '" data-icon="phone">' . $escape($phone) . '</a>' . $copy($phone, 'Telefonnummer') . '</li>';
-        if ($email !== '') $html .= '<li><a href="mailto:' . $escape($email) . '" data-icon="mail">' . $escape($email) . '</a>' . $copy($email, 'E-Mail-Adresse') . '</li>';
+        if ($email !== '') $html .= '<li><a href="mailto:' . $escape($email) . '" data-icon="mail" title="' . $escape($email) . '">' . $escape($email) . '</a>' . $copy($email, 'E-Mail-Adresse') . '</li>';
         $html .= '</ul>';
     }
     foreach (array_unique($person['notes'] ?? []) as $note) $html .= '<p class="muted object-contact-note">' . $escape((string) $note) . '</p>';

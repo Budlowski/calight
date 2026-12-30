@@ -654,7 +654,7 @@
       + (person.organization ? `<span class="muted">${esc(person.organization)}</span>` : "") + "</div>"
       + (badges ? `<div class="object-person-roles">${badges}</div>` : "")
       + (phones.length || person.email ? `<ul class="object-person-communication">${phones.map((phone) => `<li><a href="${esc(tel(phone))}" data-icon="phone">${esc(phone)}</a>${copy(phone, "Telefonnummer")}</li>`).join("")}`
-        + (person.email ? `<li><a href="mailto:${esc(person.email)}" data-icon="mail">${esc(person.email)}</a>${copy(person.email, "E-Mail-Adresse")}</li>` : "") + "</ul>" : "")
+        + (person.email ? `<li><a href="mailto:${esc(person.email)}" data-icon="mail" title="${esc(person.email)}">${esc(person.email)}</a>${copy(person.email, "E-Mail-Adresse")}</li>` : "") + "</ul>" : "")
       + [...new Set(person.notes || [])].map((note) => `<p class="muted object-contact-note">${esc(note)}</p>`).join("")
       + (actions ? `<div class="object-person-actions">${actions}</div>` : "")
       + "</div></li>";

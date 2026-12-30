@@ -403,6 +403,8 @@ td { font-variant-numeric: tabular-nums; }
 .offer-position-grid { display: grid; grid-template-columns: minmax(240px, 1.4fr) minmax(135px, .6fr) minmax(90px, .35fr) minmax(90px, .35fr) minmax(170px, .7fr); gap: var(--space-2); }
 .offer-child-toolbar { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .offer-children { position: relative; display: grid; gap: var(--space-1); margin-top: var(--space-1); margin-left: 7px; padding-left: var(--indent); border-left: 1px solid var(--tree-line); }
+/* Spalten der Positionen fluchten mit denen der Titel: Innenabstand des Titeleditors und Rahmen rechts ausgleichen. */
+.offer-title-editor > .offer-children { margin-right: -9px; }
 .offer-children > .offer-node::before { position: absolute; top: 18px; left: calc(-1 * var(--indent)); width: var(--indent); border-top: 1px solid var(--tree-line); content: ''; }
 .offer-children > .offer-drop-zone { margin-left: calc(-1 * var(--indent)); }
 .offer-drop-zone { min-height: 5px; margin-left: calc(var(--depth, 0) * 18px); border-radius: 4px; }
@@ -459,7 +461,8 @@ td { font-variant-numeric: tabular-nums; }
 .breadcrumb a:focus-visible { border-radius: 2px; outline: 2px solid #78afd4; outline-offset: 2px; }
 .breadcrumb li:first-child a { margin-left: -8px; padding-left: 8px; }
 .breadcrumb li:first-child a::before { width: 14px; height: 14px; flex: 0 0 14px; background: currentColor; content: ""; mask: url('/assets/icons/lucide/house.svg') center / contain no-repeat; -webkit-mask: url('/assets/icons/lucide/house.svg') center / contain no-repeat; }
-.breadcrumb [aria-current="page"] { max-width: 280px; overflow: hidden; padding: 3px 4px; color: var(--ink); font-weight: var(--weight-bold, 700); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.breadcrumb [aria-current="page"] { display: block; max-width: min(520px, 60vw); overflow: hidden; padding: 3px 4px; color: var(--ink); font-weight: var(--weight-bold, 700); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.breadcrumb li[aria-current="page"]::before { display: inline-block; margin-right: 4px; vertical-align: -1px; }
 .breadcrumb li[aria-current="page"] { padding: 3px 3px 3px 0; }
 .breadcrumb li[aria-current="page"]::before { margin-right: 2px; }
 .object-facts { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); margin: 0; padding-top: var(--space-3); border-top: 1px solid var(--border); }
@@ -611,7 +614,7 @@ td { font-variant-numeric: tabular-nums; }
 .offer-structure-scroll { max-width: 100%; }
 .offer-header-scroll { position: sticky; z-index: 12; top: -18px; max-width: 100%; overflow: hidden; background: #f4f7f9; }
 .offer-tree-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; }
-.offer-header-scroll > .offer-list-header, .offer-tree-scroll > .offer-tree { min-width: 1140px; }
+.offer-header-scroll > .offer-list-header, .offer-tree-scroll > .offer-tree { min-width: 1200px; }
 .offer-position-node > summary, .offer-title-node > summary, .offer-list-header { display: grid; grid-template-columns: 70px 66px minmax(230px, 1fr) 230px 116px 108px 122px 148px; align-items: center; gap: var(--space-2); }
 .offer-list-header { min-height: 30px; padding: 4px 8px; border: 1px solid var(--border); background: #f4f7f9; color: var(--muted); font-size: 11px; font-weight: 700; }
 .offer-list-header > :first-child { grid-column: 1 / 4; }
@@ -640,6 +643,7 @@ td { font-variant-numeric: tabular-nums; }
 .offer-position-node > summary > .offer-node-actions { width: 100%; min-width: 0; padding-left: var(--space-2); border-left: 1px solid var(--border); }
 /* Ziehpunkt der Positionen wie bei Titeln dicht am linken Rand. */
 .offer-position-node > summary > .offer-row-drag { margin-left: -6px; }
+.offer-title-node > summary > .offer-row-drag { margin-left: -14px; }
 .offer-title-node > summary > .offer-node-actions { grid-column: 8; width: 100%; min-width: 0; padding-left: var(--space-2); border-left: 1px solid rgba(120,145,160,.28); }
 .offer-position-node > summary { background: white; }
 .offer-position-node[open] { margin-top: 0; margin-bottom: 50px; }
@@ -2204,13 +2208,13 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 .contact-hint { display: flex; align-items: center; gap: 6px; margin: var(--space-3) 0 0; font-size: var(--font-small); }
 .contact-section-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 .contact-relation-list { display: grid; }
-.contact-relation-row { display: grid; grid-template-columns: minmax(180px, 1fr) auto minmax(160px, auto) auto; align-items: center; gap: var(--space-3); padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.contact-relation-row { display: grid; grid-template-columns: minmax(180px, 28%) auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: 8px 10px; border-bottom: 1px solid var(--border); }
 .contact-relation-row:last-child { border-bottom: 0; }
 .contact-relation-main { display: grid; min-width: 0; color: var(--text); text-decoration: none; }
 .contact-relation-main:hover strong { color: var(--primary); text-decoration: underline; }
 .contact-relation-main small { color: var(--muted); }
-.contact-relation-links { display: grid; gap: 2px; font-size: var(--font-small); }
-.contact-relation-links a { display: inline-flex; align-items: center; gap: 4px; overflow-wrap: anywhere; }
+.contact-relation-links { display: grid; gap: 2px; min-width: 0; font-size: var(--font-small); }
+
 .contact-relation-actions { display: flex; gap: var(--space-1); }
 .contact-ended-relations summary { cursor: pointer; }
 .contact-ended-relations[open] summary { margin-bottom: var(--space-2); }
@@ -2506,7 +2510,9 @@ details.object-description > p { margin: var(--space-1, 4px) 0 0; white-space: p
 .object-role-badge { background: #eef2f5; color: #50626f; font-weight: 600; }
 .object-person-communication { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .object-person-communication li { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.object-person-communication a { min-width: 0; overflow-wrap: anywhere; }
+/* Telefon/E-Mail einzeilig mit festem Symbolabstand; vollständiger Wert im Tooltip und per Kopierknopf. */
+.object-person-communication a, .contact-relation-links a { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.object-person-communication a > .ui-icon, .contact-relation-links a > .ui-icon { margin-right: 6px; vertical-align: -2px; }
 .object-person .object-contact-note { margin: 0; }
 .object-editor { max-width: 1180px; }
 .object-editor-card h1 { margin: 0; font-size: 20px; }

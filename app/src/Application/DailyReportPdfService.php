@@ -66,7 +66,7 @@ final readonly class DailyReportPdfService
             'Tagesbericht',
             $title !== '' ? $title : ($orderTitle !== '' ? $orderTitle : 'Interne Dokumentation vom ' . $date),
             // Ohne Kunde kein Empfängerblock (leere Zeilen entfallen im Briefbogen).
-            $report['customer_id'] !== null ? [(string) $report['customer_name']] : [],
+            $report['customer_id'] !== null ? [(string) $report['customer_name'], ...array_map('strval', (array) ($report['customer_address_lines'] ?? []))] : [],
             array_values(array_filter([
                 ['Berichtsdatum', $date],
                 $revision !== null ? ['Revision', (string) $revision] : null,
@@ -115,22 +115,22 @@ final readonly class DailyReportPdfService
             $pdf->paragraph((string) $report['notes']);
         }
 
+        // Fotos (JPEG und PNG) als zweispaltiges Raster mit Rahmen und Titel; übrige Anhänge nur namentlich.
         $others = [];
-        $photoSection = false;
+        $photos = [];
         foreach ($report['attachments'] as $attachment) {
-            if ($attachment['mimeType'] !== 'image/jpeg') {
+            if (!in_array($attachment['mimeType'], ['image/jpeg', 'image/png'], true)) {
                 $others[] = (string) $attachment['name'];
                 continue;
             }
-            $jpeg = $photo((string) $attachment['id']);
-            if (!$photoSection) {
-                $pdf->section('Fotos', 230);
-                $photoSection = true;
-            }
-            // Fehlende oder nicht lesbare Bilddatei: sichtbarer Platzhalter statt stillem Weglassen (Systemaudit F-13).
-            if ($jpeg === null || !$pdf->image($jpeg, 330, 220, (string) $attachment['name'])) {
-                error_log(sprintf('Calight: Bilddatei für Tagesbericht %s, Anhang %s nicht verfügbar oder nicht lesbar.', (string) ($report['id'] ?? ''), (string) $attachment['id']));
-                $pdf->paragraph(self::MISSING_IMAGE . ': ' . (string) $attachment['name'], null, false, '.55 .2 .15');
+            $photos[] = ['data' => $photo((string) $attachment['id']), 'caption' => (string) $attachment['name'],
+                'note' => isset($attachment['createdAt']) ? 'Hochgeladen am ' . (new DateTimeImmutable((string) $attachment['createdAt']))->format('d.m.Y') : ''];
+        }
+        if ($photos !== []) {
+            $pdf->section('Fotos', 200);
+            foreach ($pdf->photoGrid($photos) as $failed) {
+                // Fehlende oder nicht lesbare Bilddatei: sichtbarer Platzhalter statt stillem Weglassen (Systemaudit F-13).
+                error_log(sprintf('Calight: Bilddatei für Tagesbericht %s, Anhang %s nicht verfügbar oder nicht lesbar.', (string) ($report['id'] ?? ''), $failed));
             }
         }
         if ($others !== []) {

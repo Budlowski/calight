@@ -167,6 +167,9 @@ final readonly class DailyReportService
         $current=array_values(array_filter($report['statements'],static fn(array $row):bool=>$row['current']));
         $report['currentStatementId']=$current[0]['id']??null;
 
+        // Empfängeranschrift wie beim Rapport (Hauptanschrift des Kunden); wird im Datenstand des PDFs festgehalten.
+        if(($report['customer_id']??null)!==null){$customer=(new BusinessPartnerInfo($this->pdo))->customer((string)$report['customer_id'])??[];
+            $report['customer_address_lines']=array_values(array_filter([trim((string)($customer['street']??'').' '.(string)($customer['house_number']??'')),trim((string)($customer['postal_code']??'').' '.(string)($customer['city']??''))],static fn(string $line):bool=>$line!==''));}
         unset($report['order_object_id']);return$report;
     }
 
