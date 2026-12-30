@@ -1050,7 +1050,7 @@
     root.querySelector("[data-files-actions]").innerHTML = billing.permissions.upload
       ? `<label class="button button-light button-small" data-icon="file-up">${billing.files.some((file) => file.current) ? "PDF ersetzen" : "PDF hochladen"}<input type="file" data-upload accept="application/pdf,image/jpeg,image/png,image/webp" hidden></label>` : "";
     root.querySelector("[data-files]").innerHTML = billing.files.length
-      ? `<div class="offer-detail-list">${billing.files.map((file) => `<div class="offer-detail-row">
+      ? `<div class="offer-detail-list">${billing.files.map((file) => `<div class="offer-detail-row billing-file-row">
           <a class="offer-detail-main" href="${esc(file.url)}" target="_blank" rel="noopener"><strong>${esc(file.name)}</strong><small>${esc(format.dateTime(file.uploadedAt))}${file.uploadedByName ? ` · ${esc(file.uploadedByName)}` : ""}${file.current ? "" : ` · ersetzt am ${esc(format.dateTime(file.replacedAt))}`}</small></a>
           <span class="status-badge ${file.current ? "status-billing-booked" : "status-billing-muted"}">${file.current ? "Aktuell" : "Ersetzt"}</span>
           <a class="table-action" data-icon="download" href="${esc(file.url)}?download=1">Herunterladen</a></div>`).join("")}</div>`

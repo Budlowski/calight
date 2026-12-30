@@ -507,6 +507,8 @@ td { font-variant-numeric: tabular-nums; }
 .offer-detail-row .status-badge { align-self: center; justify-self: start; }
 .offer-detail-row { display: grid; grid-template-columns: minmax(220px, 1fr) auto 80px 120px auto; align-items: center; gap: var(--space-3); padding: 8px 10px; border-bottom: 1px solid var(--border); color: var(--text); }
 .offer-detail-row:last-child { border-bottom: 0; }
+/* Rechnungs-PDF: Datei, Status, Herunterladen (drei Spalten statt des Angebotsrasters). */
+.offer-detail-row.billing-file-row { grid-template-columns: minmax(0, 1fr) auto auto; }
 .offer-detail-row:hover { background: #f4f8fa; }
 .offer-detail-main { display: flex; min-width: 0; flex-direction: column; color: var(--text); text-decoration: none; }
 .offer-detail-main:hover strong { color: var(--primary); text-decoration: underline; }
