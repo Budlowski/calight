@@ -109,7 +109,7 @@ h3 { margin: var(--space-2) 0 0; font-size: var(--font-base); font-weight: var(-
 .form-stack { display: grid; gap: var(--space-3); }
 /* Formulargruppe: Beschriftung und Pflichtstern in einer Zeile, Eingabe darunter in voller Breite. */
 label { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: baseline; gap: var(--space-1) .3em; font-weight: var(--weight-semibold); }
-label > :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, small, div, p, ul, .suggest-select, .field-error, .partner-picker-actions) { flex: 1 1 100%; min-width: 0; }
+label > :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, small, div, p, ul, .suggest-select, .field-error, .partner-picker-actions, .file-picker) { flex: 1 1 100%; min-width: 0; }
 label > button, label > .button { flex: 0 0 auto; }
 input, textarea, select { width: 100%; min-height: var(--control-height); padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: white; color: var(--text); font: inherit; font-weight: var(--weight-regular); }
 select { height: var(--control-height); }

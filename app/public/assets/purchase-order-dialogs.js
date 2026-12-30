@@ -100,17 +100,19 @@
           html: `<div class="dialog-form-grid">
               ${field('Art <span aria-hidden="true">*</span>', `<select name="kind" required>${options(reference.deliveryKinds, "partial")}</select>`)}
               ${field('Lieferdatum <span aria-hidden="true">*</span>', `<input name="deliveryDate" type="date" required value="${today()}">`)}
-              ${field("Lieferscheinnummer (optional)", '<input name="deliveryNoteNumber" maxlength="100" autocomplete="off">')}
+              ${field("Lieferscheinnummer (optional)", '<input name="deliveryNoteNumber" maxlength="100" autocomplete="off">', "span-all")}
               <label data-resulting hidden><span class="field-label">Lieferstatus danach <span aria-hidden="true">*</span></span><select name="resultingStatus">${options(reference.deliveryLabels, "partial")}</select></label>
               ${fileField("Lieferschein als PDF oder Bild (optional)")}
               ${field("Bemerkung (optional)", '<textarea name="notes" rows="2" maxlength="1000" placeholder="z. B. zurückgesandte Teile, Grund der Korrektur"></textarea>', "span-all")}
             </div>
-            <p class="muted" data-delivery-hint></p>`,
+            <p class="notice notice-compact" data-delivery-hint></p>`,
           setup: (form) => {
             const sync = () => {
               const kind = form.elements.kind.value;
               const choose = kind === "return" || kind === "correction";
               form.querySelector("[data-resulting]").hidden = !choose;
+              // Ohne Statusauswahl nimmt die Lieferscheinnummer die ganze Zeile ein.
+              form.elements.deliveryNoteNumber.closest("label").classList.toggle("span-all", !choose);
               form.elements.resultingStatus.required = choose;
               form.querySelector("[data-delivery-hint]").textContent = hints[kind] || "";
             };
