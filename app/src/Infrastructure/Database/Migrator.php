@@ -14,6 +14,21 @@ final readonly class Migrator
     {
     }
 
+    /**
+     * Noch nicht angewendete Migrationsdateien, ohne die Datenbank zu verändern.
+     *
+     * @return list<string>
+     */
+    public function pending(): array
+    {
+        $files = glob($this->migrationDirectory . '/*.sql') ?: [];
+        sort($files, SORT_STRING);
+        $exists = (bool) $this->pdo->query("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations')")->fetchColumn();
+        $applied = $exists ? $this->pdo->query('SELECT version FROM schema_migrations')->fetchAll(PDO::FETCH_COLUMN) : [];
+        return array_values(array_filter(array_map(static fn (string $file): string => basename($file, '.sql'), $files),
+            static fn (string $version): bool => !in_array($version, $applied, true)));
+    }
+
     /** @return list<string> */
     public function migrate(): array
     {

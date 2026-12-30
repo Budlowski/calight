@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Infrastructure\Database\LegacyMigrations;
+use App\Infrastructure\Database\Migrator;
 use PDO;
 use Throwable;
 
@@ -14,12 +15,15 @@ use Throwable;
  * Maßgeblich ist die angewendete Grundmigration 0001_initial in schema_migrations. Fehlt sie – leere
  * Datenbank oder Entwicklungsstand vor der Übernahme (db:adopt-baseline) –, beantwortet die Anwendung alle
  * Seiten und APIs mit HTTP 503, statt aus einem unvollständigen Stand zu lesen oder zu schreiben. Konsolenbefehle (migrate, storage:check, user:create) bleiben verfügbar.
+ *
+ * Mit Migrationsverzeichnis gilt die Sperre zusätzlich, solange Migrationsdateien noch nicht angewendet sind
+ * (neues Image auf älterem Datenstand, OPS-001): Erst „php bin/console migrate“ gibt die Anwendung frei.
  */
 final class MaintenanceGate
 {
-    public static function response(PDO $pdo, string $path): ?Response
+    public static function response(PDO $pdo, string $path, ?string $migrationDirectory = null): ?Response
     {
-        if (self::ready($pdo)) {
+        if (self::ready($pdo, $migrationDirectory)) {
             return null;
         }
         $headers = ['Retry-After' => '300', 'Cache-Control' => 'no-store'];
@@ -34,12 +38,15 @@ final class MaintenanceGate
         return new Response($body, 503, ['Content-Type' => 'text/html; charset=utf-8'] + $headers);
     }
 
-    private static function ready(PDO $pdo): bool
+    public static function ready(PDO $pdo, ?string $migrationDirectory = null): bool
     {
         try {
             $statement = $pdo->prepare('SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = :version)');
             $statement->execute(['version' => LegacyMigrations::BASELINE]);
-            return (bool) $statement->fetchColumn();
+            if (!(bool) $statement->fetchColumn()) {
+                return false;
+            }
+            return $migrationDirectory === null || (new Migrator($pdo, $migrationDirectory))->pending() === [];
         } catch (Throwable) {
             return false;
         }

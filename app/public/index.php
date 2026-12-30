@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Application\Bootstrap;
+use App\Http\HealthCheck;
 use App\Http\MaintenanceGate;
 use App\Http\Request;
 use App\Http\Session;
@@ -27,8 +28,14 @@ if (!class_exists(\Sabre\VObject\Reader::class)) {
 
 try {
     $bootstrap = Bootstrap::create($root);
-    // Startsperre, solange die Datenbank nicht eingerichtet ist; Konsole bleibt verfügbar.
-    $maintenance = MaintenanceGate::response($bootstrap->pdo, (string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
+    $path = (string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+    // Docker-Healthcheck: vor Sitzung und Startsperre, ohne Anmeldung (docs/production.md).
+    if ($path === '/health') {
+        HealthCheck::response($bootstrap->pdo, $bootstrap->config, $root)->send();
+        exit;
+    }
+    // Startsperre, solange die Datenbank nicht eingerichtet ist oder Migrationen ausstehen; Konsole bleibt verfügbar.
+    $maintenance = MaintenanceGate::response($bootstrap->pdo, $path, $root . '/migrations');
     if ($maintenance !== null) {
         $maintenance->send();
         exit;
