@@ -2834,6 +2834,10 @@ details.card[open] > summary.section-heading::after { content: "▾"; }
 .notice-compact { padding: 6px 10px; }
 .notice-compact > summary { cursor: pointer; font-weight: var(--weight-semibold); }
 .notice-compact > p { margin: 6px 0 0; font-size: var(--font-small); }
+.open-progress-notice > p { margin: 0; }
+.open-progress-notice > details { margin-top: 6px; }
+.open-progress-notice > details > summary { cursor: pointer; font-weight: var(--weight-semibold); }
+.open-progress-notice table { margin-top: 6px; background: var(--surface, #fff); }
 @media (max-width: 800px) { .order-overview-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* Werkzeugleisten der Übersichten: alle Bedienelemente auf einer Höhe, Anzahl rechts. */

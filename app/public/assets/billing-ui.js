@@ -396,6 +396,7 @@
     form.innerHTML = `
       ${orderField(order)}
       <div class="billing-dialog-context" data-context hidden></div>
+      <div data-open-progress hidden></div>
       <div class="dialog-form-grid">
         ${field("Belegart", `<select name="kind">${kindOptions(Object.fromEntries(Object.entries(kinds).filter(([key]) => key !== "final")))}</select>`, { required: true })}
         <label data-amount hidden><span class="field-label">Abschlagsbetrag netto</span><input name="amount" inputmode="decimal" placeholder="0,00"></label>
@@ -409,8 +410,11 @@
     bindReportSelection(reportBox);
     let titleTouched = false;
     form.elements.title.addEventListener("input", () => (titleTouched = true));
+    const progressBox = form.querySelector("[data-open-progress]");
     const sync = () => {
       form.querySelector("[data-amount]").hidden = form.elements.kind.value !== "progress";
+      // RC-040: Hinweis auf nicht vollständig verrechnete Abschläge nur bei Rechnung und Teilrechnung.
+      progressBox.hidden = !progressBox.innerHTML.trim() || !["invoice", "partial"].includes(form.elements.kind.value);
       // Leistungen (Rapporte, Aufmaße) wählt die gemeinsame Leistungsauswahl; hier nur Abschlag bzw. freie Abrechnung.
       reportBox.hidden = manual || !!globalThis.CalightServices || !overview || form.elements.kind.value === "progress" || !overview.reports.some((report) => report.selectable || report.status === "submitted");
     };
@@ -424,9 +428,12 @@
       creatable = !data || data.permissions.create;
       if (!data) {
         box.innerHTML = "";
+        progressBox.innerHTML = "";
+        sync();
         return;
       }
       if (!titleTouched) form.elements.title.value = data.order.title;
+      progressBox.innerHTML = data.permissions.create ? globalThis.CalightServices?.openProgressNotice?.(data.openProgress) ?? "" : "";
       const drafts = data.billings.filter((billing) => billing.status === "draft");
       const prepared = data.billings.filter((billing) => billing.status === "prepared");
       overview = data.workReportBilling;

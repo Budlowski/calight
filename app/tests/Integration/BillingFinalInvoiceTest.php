@@ -127,6 +127,42 @@ final class BillingFinalInvoiceTest extends TestCase
         });
     }
 
+    /**
+     * RC-040: Hinweis auf nicht vollständig verrechnete Abschläge (Anzeige, keine Sperre, keine Änderung von Beträgen):
+     * nicht verrechnet und teilweise verrechnet getrennt; vollständig verrechnete Abschläge erscheinen nicht; im Entwurf
+     * nur bei Rechnung und Teilrechnung (die Schlussrechnung zeigt die Abschlagsverrechnung selbst).
+     */
+    public function testOpenProgressNoticeDistinguishesSettlementState(): void
+    {
+        $this->withPractice(function (array $env): void {
+            $this->fullPractice($env);
+            $this->assertSame([], $env['billing']->orderOverview($env['orderId'], $env['office'])['openProgress'], 'Ohne Abschläge kein Hinweis.');
+            $this->recordProgress($env, '1000.00', 'AB-1', '2026-12-05');
+            $this->recordProgress($env, '1500.00', 'AB-2', '2026-12-12');
+            $open = $env['billing']->positionSelection($env['orderId'], null, $env['office'])['openProgress'];
+            $this->assertSame([['AB-1', '1000.00', '0.00', '1000.00', 'unsettled'], ['AB-2', '1500.00', '0.00', '1500.00', 'unsettled']],
+                array_map(static fn (array $row): array => [$row['number'], $row['effective'], $row['deducted'], $row['open'], $row['state']], $open));
+            $this->assertSame(false, array_key_exists('paid', $open[0]), 'Kein erfundener Zahlungsstatus.');
+
+            $partial = $env['billing']->createDraft(['orderId' => $env['orderId'], 'kind' => 'partial'], $env['office']);
+            $this->assertSame(2, count($partial['openProgress']));
+            $env['billing']->deleteDraft($partial['id'], ['version' => $partial['version']], $env['office']);
+            $available = $this->available($env);
+
+            // Schlussrechnung verrechnet AB-1 vollständig und AB-2 mit 600 € → AB-1 entfällt, AB-2 teilweise (900 € offen).
+            $draft = $this->finalDraft($env);
+            $this->assertSame([], $draft['openProgress'], 'Schlussrechnung: kein zusätzlicher Hinweis.');
+            $lines = array_column($draft['final']['offsets'], 'lineId');
+            $draft = $this->saveDeductions($env, $draft, [[$lines[0], '1000.00'], [$lines[1], '600.00']]);
+            $this->bookBilling($env, $draft, 'SR');
+            $open = $env['billing']->orderOverview($env['orderId'], $env['office'])['openProgress'];
+            $this->assertSame([['AB-2', '1500.00', '600.00', '900.00', 'partial']],
+                array_map(static fn (array $row): array => [$row['number'], $row['effective'], $row['deducted'], $row['open'], $row['state']], $open));
+            $this->assertSame('0.00', $this->available($env));
+            $this->assertSame(true, $available !== '0.00', 'Der Hinweis ändert keine Berechnung.');
+        });
+    }
+
     /** Überdeckung: Abschläge über der Leistung werden sichtbar, nicht gekappt; Vorbereiten erst nach Kürzung, 0,00 € zulässig. */
     public function testOverageAndZeroFinal(): void
     {

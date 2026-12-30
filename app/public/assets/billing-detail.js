@@ -674,6 +674,7 @@
         <tbody>${groupedRows(lines, kinds)}</tbody>
         <tfoot><tr class="billing-total-row"><th colspan="5">${billing.final ? "Leistungen netto" : "Summe netto"} <span class="muted" data-line-count></span></th><th class="m-num" data-draft-total></th><th></th></tr></tfoot></table></div>
       ${billing.final ? finalSection(true) : ""}
+      ${globalThis.CalightServices?.openProgressNotice?.(billing.openProgress) ?? ""}
       <details class="billing-notes"${billing.notes ? " open" : ""}><summary>Interne Bemerkung${billing.notes ? "" : " (optional)"}</summary>
         <textarea name="notes" rows="2" maxlength="2000" aria-label="Interne Bemerkung">${esc(billing.notes)}</textarea></details>
       <p class="field-error" data-draft-error hidden></p>

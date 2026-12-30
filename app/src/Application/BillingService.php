@@ -303,6 +303,8 @@ final readonly class BillingService
             'measurementEvidence' => $measurementEvidence,
             // Phase 5.6: Abschlagsverrechnung, Zusammenfassung und offene Restmengen einer Schlussrechnung.
             'final' => $row['kind'] === 'final' && $order !== null ? $this->finalView($row, $lines, $order, $actor) : null,
+            // RC-040: Hinweis auf nicht vollständig verrechnete Abschläge nur im Entwurf einer Rechnung oder Teilrechnung.
+            'openProgress' => $order !== null && $row['status'] === 'draft' && in_array($row['kind'], ['invoice', 'partial'], true) ? $this->openProgress((string) $order['id']) : [],
             'version' => (int) $row['version'],
             'notes' => (string) $row['notes'],
             'periodFrom' => $row['period_from'], 'periodTo' => $row['period_to'],
@@ -487,6 +489,7 @@ final readonly class BillingService
             'effectiveFinal' => $this->effectiveFinal($rows),
             // Phase 5.6.1: verrechenbare Abschläge für die Nacherfassung einer extern erstellten Schlussrechnung.
             'progressOffsets' => array_values(array_filter($this->progressOffsetRows($orderId, null), static fn (array $offset): bool => $offset['deductible'])),
+            'openProgress' => $this->openProgress($orderId),
         ];
     }
 
@@ -1152,6 +1155,32 @@ final readonly class BillingService
             }
         }
         return $items;
+    }
+
+    /**
+     * RC-040: noch nicht vollständig verrechnete Abschlagsrechnungen eines Auftrags als Hinweis beim Anlegen und
+     * Vorbereiten weiterer Rechnungen. Reine Anzeige aus progressOffsetRows (keine eigene Rechenlogik, keine Sperre).
+     * Zahlungen zu Ausgangsrechnungen erfasst Calight nicht; ein Zahlungsstatus wird deshalb nicht ausgegeben.
+     * „unsettled“: nichts verrechnet oder vorbereitet; „partial“: teilweise verrechnet bzw. in einer
+     * vorbereiteten Schlussrechnung vorgesehen. Vollständig verrechnete Abschläge erscheinen nicht.
+     *
+     * @return list<array{billingId:string,number:?string,date:?string,effective:string,deducted:string,reserved:string,open:string,state:string}>
+     */
+    private function openProgress(string $orderId): array
+    {
+        $result = [];
+        foreach ($this->progressOffsetRows($orderId, null) as $offset) {
+            if (!BigDecimal::of((string) $offset['open'])->isPositive()) {
+                continue;
+            }
+            $used = BigDecimal::of((string) $offset['deducted'])->plus((string) $offset['reserved']);
+            $result[] = [
+                'billingId' => $offset['billingId'], 'number' => $offset['number'], 'date' => $offset['date'],
+                'effective' => $offset['effective'], 'deducted' => $offset['deducted'], 'reserved' => $offset['reserved'],
+                'open' => $offset['open'], 'state' => $used->isPositive() ? 'partial' : 'unsettled',
+            ];
+        }
+        return $result;
     }
 
     /**
@@ -2086,6 +2115,7 @@ final readonly class BillingService
             'billingId' => $billingId ?: null,
             'summary' => $summary,
             'legacyInvoices' => $this->legacyInvoices($orderId),
+            'openProgress' => $this->openProgress($orderId),
             'drafts' => $this->draftChoices($orderId),
             'workReports' => $this->reportOverview($order, $actor),
             'reviewPending' => $reviewPending,

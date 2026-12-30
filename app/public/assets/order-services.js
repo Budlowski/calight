@@ -15,6 +15,32 @@
   const KINDS = [["invoice", "Rechnung"], ["partial", "Teilrechnung"]];
   const euro = (centsValue) => format.money(M.moneyText(centsValue));
   const moneyOrDash = (value) => (value === null || value === undefined || M.cents(value) === 0n ? "–" : format.money(value));
+  /**
+   * RC-040: Hinweis auf noch nicht vollständig verrechnete Abschlagsrechnungen (Daten: BillingService::openProgress).
+   * Unterscheidet nur den Verrechnungsstand; einen Zahlungsstatus kennt Calight für Ausgangsrechnungen nicht.
+   * Keine Sperre und keine Bestätigung; leer, wenn alle Abschläge vollständig verrechnet sind.
+   */
+  const openProgressNotice = (list, className = "notice") => {
+    if (!Array.isArray(list) || !list.length) return "";
+    const total = list.reduce((sum, entry) => sum + M.cents(entry.open), 0n);
+    const rows = list.map((entry) => {
+      const used = M.cents(entry.deducted) + M.cents(entry.reserved);
+      const state = entry.state === "partial"
+        ? (M.cents(entry.reserved) > 0n ? "Teilweise verrechnet bzw. in vorbereiteter Schlussrechnung vorgesehen" : "Teilweise verrechnet")
+        : "Noch nicht verrechnet";
+      return `<tr><td>${esc(entry.number || "–")}</td><td>${esc(entry.date ? format.date(entry.date) : "–")}</td><td class="m-num">${esc(format.money(entry.effective))}</td>
+        <td class="m-num">${used > 0n ? esc(euro(used)) : "–"}</td><td class="m-num"><strong>${esc(format.money(entry.open))}</strong></td><td>${esc(state)}</td></tr>`;
+    }).join("");
+    return `<div class="${esc(className)} open-progress-notice" data-open-progress>
+      <p>Für diesen Auftrag ${list.length === 1 ? "besteht eine noch nicht vollständig verrechnete Abschlagsrechnung" : "bestehen noch nicht vollständig verrechnete Abschlagsrechnungen"} über insgesamt <strong>${esc(euro(total))}</strong> netto.
+        Bitte prüfen Sie, ob diese bei der weiteren Abrechnung berücksichtigt werden ${list.length === 1 ? "muss" : "müssen"}.</p>
+      <details><summary>${esc(format.count(list.length, "Abschlagsrechnung", "Abschlagsrechnungen"))} anzeigen</summary>
+        <div class="measurement-table-wrap"><table class="measurement-totals"><thead><tr><th>Rechnungs-Nr.</th><th>Datum</th><th class="m-num">Abschlag netto</th><th class="m-num">Verrechnet</th><th class="m-num">Verbleibend</th><th>Stand</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+        <small class="muted">Abschlag einschließlich Korrekturen; verrechnet über Schlussrechnungen. Zahlungseingänge werden in Calight nicht erfasst.</small>
+      </details>
+    </div>`;
+  };
   const amount = (units, unit = "") => format.quantity(M.qtyText(units), unit);
   /**
    * Automatisch erzeugter Titel („Aufmaß vom 20.12.2026“): das Datum steht bereits in der Datumsspalte und entfällt
@@ -409,6 +435,9 @@
       const notes = [
         !data.permissions?.create ? `<p class="services-note is-warning">${esc(data.order?.closed ? "Die Abrechnung des Auftrags ist kaufmännisch abgeschlossen." : data.reviewPending ? "Der Abrechnungsstand ist noch ungeprüft. Bitte zuerst im Auftrag prüfen." : "Keine Berechtigung zum Anlegen von Abrechnungen.")}</p>` : "",
         unclarified > 0n && isOffer && !ui.contract ? `<p class="services-note">${esc(euro(unclarified))} Mehrmengen sind ungeklärt und noch nicht abrechenbar.${data.permissions?.decide ? ` <a href="/orders/${encodeURIComponent(data.order.id)}#lv">Mengen klären</a>` : ""}</p>` : "",
+        // RC-040: nur beim Anlegen (Rechnung bzw. Teilrechnung); im Entwurf zeigt die Belegansicht den Hinweis bzw. die
+        // Schlussrechnung die Abschlagsverrechnung – kein doppelter Hinweis.
+        !model.editor ? openProgressNotice(data.openProgress, "services-note is-warning") : "",
         data.legacyInvoices?.length ? `<p class="services-note is-warning">${esc(format.count(data.legacyInvoices.length, "erfasste Rechnung", "erfasste Rechnungen"))} ohne Leistungszuordnung – Verfügbarkeit vorher klären.</p>` : "",
         overlap,
       ].join("");
@@ -706,5 +735,5 @@
     });
   }
 
-  globalThis.CalightServices = Object.freeze({ open, mount, load, chooseOrder, manualDraft });
+  globalThis.CalightServices = Object.freeze({ open, mount, load, chooseOrder, manualDraft, openProgressNotice });
 })();
