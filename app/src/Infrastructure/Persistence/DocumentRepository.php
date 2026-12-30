@@ -23,9 +23,11 @@ final readonly class DocumentRepository
     /** Abgegebene Angebots- und Nachtragsfassungen mit archiviertem PDF. @return list<array<string,mixed>> */
     public function offerPdfs(): array
     {
-        return $this->pdo->query('SELECT o.id, o.offer_number, o.revision_number, o.document_type, o.list_title, o.submitted_at, o.customer_id, o.object_id, o.order_id, '
+        // Revisionen tragen die Nummer nur an der Ursprungsfassung (wie OfferRepository: effektive Nummer).
+        return $this->pdo->query('SELECT o.id, COALESCE(o.offer_number, root.offer_number) AS offer_number, o.revision_number, o.document_type, o.list_title,
+            o.submitted_at, o.customer_id, o.object_id, o.order_id, '
             . self::CUSTOMER_NAME . ' AS customer_name
-            FROM offers o LEFT JOIN customers c ON c.id = o.customer_id
+            FROM offers o LEFT JOIN offers root ON root.id = COALESCE(o.revision_root_id, o.id) LEFT JOIN customers c ON c.id = o.customer_id
             WHERE o.submitted_pdf_sha256 IS NOT NULL')->fetchAll();
     }
 

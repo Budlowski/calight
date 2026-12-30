@@ -1476,7 +1476,7 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 #documents-app .overview-table .document-title { color: var(--ink); text-decoration: none; }
 #documents-app .overview-table .document-title:hover { color: var(--primary); }
 #documents-app .overview-table td.document-cell-links { white-space: normal; line-height: 1.35; }
-#documents-app .document-ref { margin-right: var(--space-2); }
+#documents-app .document-ref { margin-right: var(--space-1); }
 /* Integritätsprüfung archivierter Originale (Phase 5.7.5): Schild-Icon, Ergebnis im Dialog. */
 .document-integrity-check { width: 30px; height: 30px; color: var(--muted); }
 .document-integrity-check:hover { color: var(--primary); }
@@ -2565,8 +2565,8 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 .document-card .overview-card-title .document-title { color: var(--ink); text-decoration: none; }
 .document-card .overview-card-title .document-title:hover { color: var(--primary); }
 .document-card-refs { display: flex; flex-wrap: wrap; gap: 2px 0; padding-top: var(--space-2); border-top: 1px solid var(--hairline); font-size: var(--font-small); }
-.document-ref { display: inline-flex; max-width: 100%; overflow: hidden; margin-right: var(--space-3); color: var(--primary); font-weight: var(--weight-medium); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
-.document-ref::after { margin-left: 3px; color: #8aa3b4; content: "›"; }
+.document-ref { display: inline-flex; max-width: 100%; overflow: hidden; margin-right: var(--space-2); color: var(--primary); font-weight: var(--weight-medium); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.document-ref + .document-ref::before { margin-right: var(--space-2); color: #8aa3b4; content: "·"; }
 .document-ref:hover { text-decoration: underline; }
 .document-list { border: 0; border-top: 1px solid var(--hairline); border-radius: 0; }
 .document-list-item { border-bottom-color: var(--hairline); }
@@ -3878,7 +3878,7 @@ td.cell-action, th.cell-action { width: 1%; white-space: nowrap; text-align: rig
 .billing-row-toggle .ui-icon { transition: transform .15s; }
 .billing-row-toggle.is-open .ui-icon { transform: rotate(90deg); }
 .billing-detail-row > td { padding: 0 !important; background: var(--surface-muted, #f7f9fa); }
-.billing-detail { padding: var(--space-3) var(--space-4) var(--space-3) 48px; }
+.billing-detail:not(#billing-detail) { /* nur Detailzeile der Übersicht, nicht der Seitencontainer der Detailansicht */  padding: var(--space-3) var(--space-4) var(--space-3) 48px; }
 .billing-detail-grid { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr) auto; gap: var(--space-4); align-items: start; }
 .billing-detail-attention { margin: 0; padding-left: 18px; font-size: var(--font-small); }
 .billing-detail-attention li.is-attention { color: var(--warning); }
@@ -3903,7 +3903,7 @@ td.cell-action, th.cell-action { width: 1%; white-space: nowrap; text-align: rig
 }
 @media (max-width: 700px) {
     .billing-overview-kpis .order-kpi-value { font-size: 18px; }
-    .billing-detail { padding-left: var(--space-3); }
+    .billing-detail:not(#billing-detail) { padding-left: var(--space-3); }
 }
 #billings-app .overview-table .purchase-status-stack { display: flex; flex-wrap: wrap; gap: 4px; white-space: normal; }
 #billings-app .overview-table td.cell-status { white-space: normal; }

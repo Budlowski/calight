@@ -8,11 +8,13 @@
   /** Gemeinsame Darstellung eines Dokuments (auch für die Bereiche der Geschäftsobjekte). */
   const icon = (document) => (document.mimeType === "application/pdf" ? "file-text" : "file-down");
   const title = (document) => `<a class="document-title" href="${esc(document.url)}" target="_blank" rel="noopener" data-icon="${icon(document)}" title="Öffnen">${esc(document.title)}</a>`;
-  // Verweise auf Vorgänge als eindeutige Links. Nennt der Dokumenttitel die Nummer bereits
-  // (z. B. „Angebot A-2026-0012.pdf“), genügt die Art („Angebot“); der volle Text steht im Tooltip.
+  // Verweise auf Vorgänge als eindeutige Links (RC-025). Nennt der Dokumenttitel die Nummer bereits
+  // (z. B. „Angebot AG2026…“), zeigt der Link nur noch die Bezeichnung des Vorgangs bzw. die Art;
+  // der volle Text steht im Tooltip. Mehrere Verweise trennt ein Punkt, ohne abschließendes Pfeilsymbol.
   const links = (document) => document.links.map((link) => {
-    const [noun, key = ""] = String(link.label).split(" ");
-    const short = key && String(document.title || "").includes(key) ? noun : link.label;
+    const [noun, key = "", ...rest] = String(link.label).split(" ");
+    const known = key && String(document.title || "").includes(key);
+    const short = known ? (rest.join(" ").replace(/^·\s*/, "").trim() || noun) : link.label;
     return `<a class="document-ref" href="${esc(link.href)}" title="${esc(link.label)}">${esc(short)}</a>`;
   }).join("");
   const date = (document) => (document.date ? format.date(String(document.date).slice(0, 10)) : "–");
@@ -21,7 +23,7 @@
   const checkable = (document) => ARCHIVED.has(document.type);
   // Dezentes Schild-Icon; die Prüfung startet erst beim Klick, das Ergebnis erscheint im Dialog.
   const checkButton = (document) => (checkable(document)
-    ? `<button class="icon-button document-integrity-check" type="button" data-integrity="${esc(document.id)}" data-title="${esc(document.title)}" data-icon="shield-check" title="Dokumentintegrität prüfen" aria-label="Dokumentintegrität von ${esc(document.title)} prüfen"></button>`
+    ? `<button class="icon-button document-integrity-check" type="button" data-integrity="${esc(document.id)}" data-title="${esc(document.title)}" data-icon="shield-check" title="Dokumentintegrität prüfen: vergleicht das archivierte Original mit der beim Festschreiben gespeicherten Prüfsumme" aria-label="Dokumentintegrität von ${esc(document.title)} prüfen"></button>`
     : "");
   // Dialoginhalt: Ergebnis mit Statussymbol, Archivierung, Prüfzeitpunkt und vollständige Prüfsumme.
   const integrity = (result) => {
@@ -53,7 +55,7 @@
   const renderTable = (items, header) => `
     <thead><tr>
       ${header("title", "Dokument", "cell-title document-cell-title")}${header("type", "Dokumentart", "cell-type document-cell-type")}
-      <th class="cell-text document-cell-links">Zugeordnet zu</th>${header("date", "Datum", "cell-date document-cell-date")}
+      <th class="cell-text document-cell-links">Zugeordnet zu</th>${header("date", "Stand vom", "cell-date document-cell-date")}
       <th class="cell-actions document-cell-actions"><span class="visually-hidden">Aktionen</span></th>
     </tr></thead>
     <tbody>${items.map((document) => `
@@ -67,7 +69,7 @@
 
   const renderCard = (document) => `
     <article class="overview-card document-card">
-      <div class="management-card-head"><span class="status-badge">${esc(document.typeLabel)}</span><span class="document-card-date"><span class="muted">${date(document)}</span>${checkButton(document)}</span></div>
+      <div class="management-card-head"><span class="status-badge">${esc(document.typeLabel)}</span><span class="document-card-date"><span class="muted" title="Datum der Festschreibung bzw. des Hochladens">vom ${date(document)}</span>${checkButton(document)}</span></div>
       <div class="overview-card-title">${title(document)}</div>
       ${document.links.length ? `<div class="document-card-refs">${links(document)}</div>` : ""}
     </article>`;
