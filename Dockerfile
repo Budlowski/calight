@@ -1,32 +1,53 @@
-FROM composer:2.11 AS composer
-FROM php:8.4-apache
+# Calight – gemeinsames Image für Entwicklung (calight:dev) und Produktion (calight:<Version>).
+# Gebaut ausschließlich lokal auf OMV mit deploy/build-image.sh (kein Docker Hub, kein „latest“).
+# Basisimages bewusst festgelegt (OPS-004); Aktualisierung = neuer Release mit geänderter Version hier.
+ARG PHP_IMAGE=php:8.4.27-apache
+ARG COMPOSER_IMAGE=composer:2.11
+
+FROM ${COMPOSER_IMAGE} AS composer
+FROM ${PHP_IMAGE}
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libonig-dev libsqlite3-dev libjpeg62-turbo-dev libpng-dev \
+    && apt-get install -y --no-install-recommends libonig-dev libsqlite3-dev libjpeg62-turbo-dev libpng-dev tzdata \
     && docker-php-ext-configure gd --with-jpeg \
-    && docker-php-ext-install mbstring pdo_sqlite gd \
+    && docker-php-ext-install mbstring pdo_sqlite gd opcache \
     && a2enmod headers rewrite \
     && rm -rf /var/lib/apt/lists/*
 
-# Anhänge zu Bautagesberichten (Handyfotos): bis 15 MB je Datei, eine Datei pro Anfrage.
-RUN printf 'upload_max_filesize = 16M\npost_max_size = 20M\n' > /usr/local/etc/php/conf.d/calight-uploads.ini
+ENV TZ=Europe/Berlin
+COPY docker/php-calight.ini /usr/local/etc/php/conf.d/zz-calight.ini
 
 ENV APACHE_DOCUMENT_ROOT=/var/www/app/public
 RUN sed -ri 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf
-RUN printf '<Directory /var/www/app/public>\n    AllowOverride All\n    Require all granted\n</Directory>\n' > /etc/apache2/conf-available/calight.conf \
-    && a2enconf calight
+COPY docker/apache-calight.conf /etc/apache2/conf-available/calight.conf
+RUN a2enconf calight
+
+COPY docker/entrypoint.sh /usr/local/bin/calight-entrypoint
+RUN chmod 0755 /usr/local/bin/calight-entrypoint
 
 WORKDIR /var/www/app
 COPY --from=composer /usr/bin/composer /usr/bin/composer
 COPY app/composer.json app/composer.lock ./
 RUN composer install --no-dev --no-interaction --no-progress --prefer-dist --classmap-authoritative
 COPY app/ ./
-RUN mkdir -p /var/www/data/database /var/www/data/offers /var/www/data/documents /var/www/data/backups \
+RUN mkdir -p /var/www/data/database /var/www/data/offers /var/www/data/documents /var/www/data/backups /var/www/data/sessions \
     && chown -R www-data:www-data /var/www/data /var/www/app/var \
-    && chmod 700 /var/www/data/backups
+    && chmod 700 /var/www/data/backups /var/www/data/sessions
 
-# Programmversion (Gesamtsicherung, Anzeige). Wird von deploy/build.sh aus dem Git-Tag gesetzt.
+# Programmversion und Herkunft (Gesamtsicherung, Anzeige, docker image inspect). Gesetzt von deploy/build-image.sh.
 ARG APP_VERSION=""
+ARG APP_REVISION=""
+ARG APP_CREATED=""
 ENV APP_VERSION=${APP_VERSION}
+LABEL org.opencontainers.image.title="Calight" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.revision="${APP_REVISION}" \
+      org.opencontainers.image.created="${APP_CREATED}"
+
+# Als www-data über HTTP: legt nie root-eigene SQLite-Nebendateien (-wal/-shm) an.
+HEALTHCHECK --interval=60s --timeout=10s --start-period=30s --retries=3 \
+    CMD curl -fsS -o /dev/null http://127.0.0.1/health || exit 1
 
 EXPOSE 80
+ENTRYPOINT ["calight-entrypoint"]
+CMD ["apache2-foreground"]
