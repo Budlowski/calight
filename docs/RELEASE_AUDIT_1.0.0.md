@@ -1020,3 +1020,13 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 - Abnahmestand lokal (PHP 8.5.13): 551 Tests, 0 Fehler, ohne PHP-Warnungen im Protokoll. Container-Lauf auf OMV mit 551 Tests ausstehend.
 
 **Umstellung der Entwicklungsinstanz auf `calight-dev` abgenommen (30.12.2026):** Compose-Projekt `calight-dev` über die OMV-Compose-Oberfläche, Image `calight:dev`, Port 8085, Ordner `APPDATA/calight-dev`. `db:verify`: 0 Fehler, 0 Warnungen, 0 Hinweise (95 Fremdschlüssel, Migrationsstand 2); `documents:verify`: 18 von 18 bestätigt; `secrets:status`: Schlüssel ok (unveränderter Fingerabdruck der Entwicklungsinstanz); Container „healthy“. Offen: Ersteinrichtung `calight` (Produktion), Wiederherstellungsprobe `calight-restore`, Container-Testlauf mit 551 Tests.
+
+**Wiederherstellungsprobe `calight-restore` auf OMV abgenommen (30.12.2026):**
+- Compose-Projekt über die OMV-Oberfläche; Sicherung `calight-backup-20261230-073356-d2406a` (Migrationsstand `0002_cleanup`), `backup:verify` erfolgreich.
+- `backup:restore` in leere Installation: Exitcode 0, Datenbank und 31 Dateien. `db:verify` 0/0/0, `documents:verify` 18/18, `secrets:status` ok mit identischem Fingerabdruck, `storage:check` alle Verzeichnisse beschreibbar.
+- Gegenprobe: erneute Wiederherstellung mit Exitcode 5 abgelehnt, Bestand danach unverändert fehlerfrei.
+- Container „healthy“; internes Netz bestätigt (`Internal=true`); Weiterleiter auf `127.0.0.1:8095` und SSH-Tunnel vom Arbeitsplatz funktionsfähig; Anmeldung und Übersicht mit wiederhergestellten Daten im Browser.
+- Damit ist BAK-001 einschließlich Wiederherstellungsprobe abgeschlossen.
+- Nachbereitung umgesetzt: `secrets:status` brach bei noch leerer Datenbank mit „no such table: operational_settings“ ab. Jetzt prüft der Befehl dort nur die Schlüsseldatei, gibt einen Hinweis aus und schreibt nichts in die Datenbank (Test `SecretsStatusTest`). [backup.md](backup.md) Abschnitt 9 beschreibt den SSH-Tunnel vom Arbeitsplatz und die nötige TCP-Weiterleitung auf OMV.
+- Der alte Container `kalkulationssoftware` ist entfernt; `calight-dev` läuft.
+- Offen in 5.9.5b: Container-Testlauf mit dem aktuellen Stand, Prüfung bestehender geplanter OMV-Aufgaben. Die Produktionsinstanz `calight` wird bewusst noch nicht eingerichtet.

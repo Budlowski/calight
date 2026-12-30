@@ -221,16 +221,24 @@ $P php bin/console backup:restore /restore-source;  echo "Exitcode: $?"
 $P php bin/console db:verify
 $P php bin/console documents:verify
 $P php bin/console storage:check
+$P php bin/console secrets:status     # vor dem Restore nur Schlüsseldatei (Hinweis „Datenbank noch nicht eingerichtet“)
+```
 
-# 5. Stichprobe im Browser: ssh -L 8095:127.0.0.1:8095 root@<NAS> → http://localhost:8095
-#    Anmeldung mit den bekannten Zugangsdaten; ein Angebot, eine Rechnung, ein archiviertes PDF und einen
-#    Anhang öffnen; Nummernkreise unter Einstellungen mit der Produktion vergleichen.
+5. **Stichprobe im Browser über einen SSH-Tunnel.** Die Probe ist nur auf `127.0.0.1:8095` des NAS erreichbar.
+   - Voraussetzung auf OMV: Für den SSH-Dienst muss TCP-Portweiterleitung erlaubt sein (OMV-Oberfläche *Dienste → SSH*, Option für TCP-Weiterleitung bzw. `AllowTcpForwarding yes`). Nach der Probe kann sie wieder deaktiviert werden.
+   - Den Tunnel auf dem **lokalen Arbeitsplatz** starten (Manjaro), nicht auf OMV:
+     ```bash
+     ssh -N -L 8095:127.0.0.1:8095 root@<NAS>
+     ```
+     Solange der Befehl läuft, ist die Probe unter `http://localhost:8095` erreichbar; mit Strg+C beenden.
+   - Anmeldung mit den bekannten Zugangsdaten; ein Angebot, eine Rechnung, ein archiviertes PDF und einen Anhang öffnen; Nummernkreise unter Einstellungen mit der Quelle vergleichen.
 
+```bash
 # 6. Gegenprobe: zweite Wiederherstellung in dieselbe Probe muss abgelehnt werden (Exitcode 5)
 $P php bin/console backup:restore /restore-source;  echo "Exitcode: $?"
 ```
 
-7. Aufräumen: Projekt **calight-restore** (beide Container und beide Netze) im OMV-Compose-Plugin stoppen und löschen, dann `rm -rf $D/APPDATA/calight-restore`.
+7. Aufräumen: SSH-Tunnel beenden, TCP-Weiterleitung in OMV bei Bedarf wieder deaktivieren, Projekt **calight-restore** (beide Container und beide Netze) im OMV-Compose-Plugin stoppen und löschen, dann `rm -rf $D/APPDATA/calight-restore`.
 
 Erwartung: Exitcode 0 in Schritt 4 (bzw. 1 nur mit erklärtem Hinweis), `db:verify` ohne Fehler, `documents:verify` mit allen Dokumenten bestätigt, Exitcode 5 in Schritt 6.
 
