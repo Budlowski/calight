@@ -648,6 +648,50 @@ final class PdfLayoutTest extends TestCase
         }
     }
 
+    /**
+     * RC-064: Extremfälle – lange Kunden-, Mitarbeiter-, Objekt- und Projektbezeichnungen, lange Artikelnummern,
+     * mehrzeilige Beschreibungen, sehr große und negative Beträge, mehrseitige Tabellen mit mehreren Titeln und
+     * Summen an der Seitengrenze. Alles bleibt vollständig (Umbruch statt Kürzung), keine Schrift unter 7 pt (RC-044).
+     */
+    public function testExtremeContentStaysCompleteAndReadable(): void
+    {
+        $columns = [['label' => 'Pos.', 'width' => 40], ['label' => 'Leistung', 'width' => 250, 'wrap' => 1], ['label' => 'Art.-Nr.', 'width' => 70],
+            ['label' => 'Menge', 'width' => 50, 'align' => 'right'], ['label' => 'Gesamt netto', 'width' => 90, 'align' => 'right']];
+        $rows = [];
+        for ($title = 1; $title <= 3; $title++) {
+            $rows[] = ['cells' => [(string) $title, 'Titel ' . $title . ' mit sehr langer Bezeichnung für den Bauabschnitt mit mehreren Gewerken', '', '', ''], 'bold' => true];
+            for ($position = 1; $position <= 12; $position++) {
+                $rows[] = ['cells' => [$title . '.' . sprintf('%02d', $position), "Leistung {$title}.{$position}\nZweite Zeile der Beschreibung\nDritte Zeile",
+                    'ART-1234567890-ABCDEFGH-XYZ', '1.234,567 Stk', $position % 4 === 0 ? '-1.234.567.890,12 €' : '123.456.789.012,34 €'],
+                    'detail' => 'Langtext: ' . str_repeat('Kabel verlegen und anschließen. ', 6)];
+            }
+        }
+        $totals = [['Summe netto', '999.999.999.999,99 €'], ['Gesamtbetrag', '-1.189.999.999.999,99 €', 'total']];
+        foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+            $pdf = new LetterheadPdf(self::COMPANY, null, 'offer', $template);
+            $pdf->begin('Angebot', 'Erweiterung der Elektro- und Kommunikationsinstallation im Verwaltungsgebäude Nord einschließlich Tiefgarage und Außenanlagen',
+                ['Gemeinnützige Wohnungsbau- und Siedlungsgenossenschaft Musterhausen-Beispielstadt eG', 'z. Hd. Frau Dr. Maximiliane Musterfrau-Beispielmann', 'Hauptstraße 123a', '12345 Musterstadt'],
+                [['Angebots-Nr.', 'AG202612345'], ['Bearbeiter', 'Maximilian-Alexander von Mustermann-Beispielhausen']]);
+            $pdf->table($columns, $rows, $pdf->totalsHeight($totals));
+            $pages = $pdf->pdf()->pageCount();
+            $pdf->totals($totals);
+            $output = $pdf->output();
+            $texts = $this->texts($output);
+            $this->assertTrue($pages > 3, $template . ': mehrseitig.');
+            $this->assertSame($pages, $pdf->pdf()->pageCount(), $template . ': Summenblock steht mit der letzten Zeile auf derselben Seite.');
+            $this->assertTrue(!str_contains($texts, SimplePdf::encode('…')), $template . ': keine Auslassungspunkte.');
+            foreach (['123.456.789.012,34 €', '-1.234.567.890,12 €', '-1.189.999.999.999,99 €', 'Leistung 3.12', 'Dritte Zeile', 'AG202612345', 'Titel 3 mit sehr langer'] as $part) {
+                $this->assertTrue(str_contains($texts, SimplePdf::encode($part)), $template . ': vollständig ' . $part);
+            }
+            foreach (['Maximilian-Alexander', 'Mustermann-', 'Beispielhausen', 'Siedlungsgenossenschaft', 'Musterhausen-Beispielstadt'] as $word) {
+                $this->assertTrue(str_contains($texts, SimplePdf::encode($word)), $template . ': Name vollständig (ggf. umbrochen) ' . $word);
+            }
+            $this->assertSame(36, substr_count($texts, 'ART-1234567890-ABCDEFGH-'), $template . ': Artikelnummer je Position vollständig (ggf. am Bindestrich umbrochen).');
+            preg_match_all('/\/F\d+ ([0-9.]+) Tf/', $output, $sizes);
+            $this->assertTrue(min(array_map('floatval', $sizes[1])) >= 7.0, $template . ': keine Schrift unter 7 pt.');
+        }
+    }
+
     /** RC-047: Einfache Feldbezeichnungen werden nie mitten im Wort getrennt (auch im schmalen Infoblock der klassischen Vorlage). */
     public function testMetaLabelsAreNeverSplitWithinAWord(): void
     {

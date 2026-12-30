@@ -1704,6 +1704,13 @@ final class LetterheadPdf
                     while ($cut > 1 && $measure(mb_substr($word, 0, $cut), $size, $bold) > $width) {
                         $cut--;
                     }
+                    // RC-064: bevorzugt nach dem letzten passenden Binde- oder Schrägstrich trennen
+                    // (Doppelnamen, Artikelnummern), statt einzelne Buchstaben abzuschneiden.
+                    $head = mb_substr($word, 0, $cut);
+                    $break = max((int) mb_strrpos($head, '-'), (int) mb_strrpos($head, '/'));
+                    if ($break >= 2 && $break + 1 < mb_strlen($word)) {
+                        $cut = $break + 1;
+                    }
                     $lines[] = mb_substr($word, 0, $cut);
                     $word = mb_substr($word, $cut);
                 }
