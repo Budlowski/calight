@@ -101,14 +101,14 @@ final readonly class OfferPdfService
   foreach($rows as $row)if($row['kind']==='position')$quantityWidth=max($quantityWidth,$pdf->pdf()->measure($numbers->quantity($row['quantity']).' '.$row['unit'],$font));
   $textRight=$quantityRight-$quantityWidth-5*$mm;
   // Fortgesetzte Titel auf Folgeseiten kennzeichnen (RC-046): Stapel der offenen Titel.
-  $openTitles=[];$headerDrawn=false;
-  $tableHeader=function()use($pdf,$font,$left,$right,$textLeft,$quantityRight,$priceRight,$totalRight,$muted,&$openTitles,&$headerDrawn):void{
+  $openTitles=[];$headerDrawn=false;$afterHeaderY=null;
+  $tableHeader=function()use($pdf,$font,$left,$right,$textLeft,$quantityRight,$priceRight,$totalRight,$muted,&$openTitles,&$headerDrawn,&$afterHeaderY):void{
    $size=$pdf->headerSize();$y=$pdf->y();$p=$pdf->pdf();
    $p->text($left,$y,$size,'Pos.',true,$muted);$p->text($textLeft,$y,$size,'Bezeichnung',true,$muted);
    $p->textRight($quantityRight,$y,$size,'Menge',true,$muted);$p->textRight($priceRight,$y,$size,'EP netto',true,$muted);$p->textRight($totalRight,$y,$size,'Gesamt netto',true,$muted);
    $pdf->down(4);$p->rule($left,$pdf->y(),$right,$pdf->y(),.8,$pdf->accent());$pdf->down($font*.87+5.5);
    if($headerDrawn&&$openTitles!==[]){$title=$openTitles[count($openTitles)-1];$p->text($left,$pdf->y(),$font,$title['number'],true,$muted);$p->text($textLeft+$title['depth'],$pdf->y(),$font,$title['text'].' (Fortsetzung)',true,$muted);$pdf->down($font*1.28+3);}
-   $headerDrawn=true;
+   $headerDrawn=true;$afterHeaderY=$pdf->y();
   };
   $pdf->ensure(60);$pdf->down(6);$tableHeader();$pdf->repeatOnNewPage($tableHeader);
   $separator=function()use($pdf,$font,$pitch):void{$pdf->down($font*.15+4.0-$pitch);$pdf->separator();$pdf->down($font*.87+4.0);};
@@ -162,7 +162,8 @@ final readonly class OfferPdfService
     }
     $group-=10; // nach der Titelsumme genügt ihre eigene Höhe
     $pdf->ensure($group<=$keepLimit?$group:8+count($lines)*$size*1.25+count($description)*$pitch+($row['excluded']?$pitch:0)+($next!==null?$pitch*2+8:0));
-    if($index>0)$pdf->down(8);
+    // Direkt unter dem Tabellenkopf (auch auf Folgeseiten) kein zusätzlicher Titelabstand.
+    if($index>0&&$afterHeaderY!==$pdf->y())$pdf->down(8);
     $openTitles=array_slice($openTitles,0,(int)$row['depth']);$openTitles[]=['number'=>$row['number'],'text'=>$row['text'],'depth'=>$depth];
     $p->text($left,$pdf->y(),$size,$row['number'],true,$color);
     foreach($lines as $line){$p->text($textLeft+$depth,$pdf->y(),$size,$line,true,$color);$pdf->down($size*1.25);}
