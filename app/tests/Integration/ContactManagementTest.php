@@ -12,6 +12,7 @@ use App\Application\ContactPhotoService;
 use App\Application\ContactService;
 use App\Application\ObjectService;
 use App\Domain\Contact\ContactConflictException;
+use App\Domain\Contact\ContactConfirmationException;
 use App\Domain\Contact\ContactValidationException;
 use App\Domain\Contact\VCardDocument;
 use App\Http\AccessDeniedException;
@@ -137,7 +138,7 @@ final class ContactManagementTest extends TestCase
     }
 
     /** RC-008: Kunden- und Lieferantennummern nachträglich ändern (Abgleich mit der Buchhaltungssoftware). */
-    public function testCustomerAndSupplierNumbersCanBeChangedWithoutReuseOrCollision(): void
+    public function testCustomerAndSupplierNumbersCanBeChangedWithoutCollision(): void
     {
         $this->with(function (PDO $pdo, ContactManagementService $contacts): void {
             $first = $contacts->create(['card' => ['kind' => 'org', 'organization' => 'Erste GmbH']], self::OFFICE);
@@ -157,14 +158,18 @@ final class ContactManagementTest extends TestCase
             $vcard = (string) $pdo->query('SELECT vcard FROM contacts WHERE id = ' . $pdo->quote($first))->fetchColumn();
             $this->assertTrue(!str_contains($vcard, '20001'), 'Die Kundennummer gelangt nicht in die vCard.');
 
-            // Belegte, früher vergebene und abweichend geschriebene Nummern werden verständlich abgelehnt.
-            foreach ([[$first, '10001'], [$second, $old], [$second, strtolower($old)]] as [$target, $taken]) {
+            // Aktuell belegte Nummern (auch abweichend geschrieben) werden verständlich abgelehnt.
+            foreach ([[$first, '10001'], [$first, '10001 ']] as [$target, $taken]) {
                 try {
                     $contacts->role($target, 'customer', 'update', ['customer_number' => $taken, 'vat_id' => '', 'notes' => ''], self::OFFICE);
                     $this->assertTrue(false, 'Nummer ' . $taken . ' hätte abgelehnt werden müssen.');
                 } catch (ContactValidationException $exception) {
-                    $this->assertTrue(str_contains($exception->errors[0], 'bereits vergeben'), $exception->errors[0]);
+                    $this->assertTrue(str_contains($exception->errors[0], 'bereits an einen anderen Kontakt vergeben'), $exception->errors[0]);
                 }
+            }
+            // Früher vergebene Nummern verlangen eine ausdrückliche Bestätigung (Test der Wiederverwendung unten).
+            foreach ([$old, strtolower($old)] as $former) {
+                $this->assertThrows(ContactConfirmationException::class, fn () => $contacts->role($second, 'customer', 'update', ['customer_number' => $former, 'vat_id' => '', 'notes' => ''], self::OFFICE));
             }
             $this->assertSame('10001', (string) $contacts->detail($second, self::OFFICE)['customer']['number'], 'Abgelehnte Änderung lässt alles unverändert.');
             // Mitgesendete leere Nummer und unveränderte Nummer ändern nichts.
@@ -198,6 +203,65 @@ final class ContactManagementTest extends TestCase
 
             // Rollenrechte: Monteure ändern keine Nummern.
             $this->assertThrows(AccessDeniedException::class, fn () => $contacts->role($first, 'customer', 'update', ['customer_number' => '99999'], self::TECHNICIAN));
+        });
+    }
+
+    public function testFormerNumbersCanBeReusedAfterConfirmationAndSwappedOverAFreeNumber(): void
+    {
+        $this->with(function (PDO $pdo, ContactManagementService $contacts): void {
+            $a = $contacts->create(['card' => ['kind' => 'org', 'organization' => 'Alpha GmbH']], self::OFFICE);
+            $b = $contacts->create(['card' => ['kind' => 'org', 'organization' => 'Beta GmbH']], self::OFFICE);
+            $contacts->role($a, 'customer', 'assign', ['customer_number' => 'K-1'], self::OFFICE);
+            $contacts->role($b, 'customer', 'assign', ['customer_number' => 'K-2'], self::OFFICE);
+            $roleA = (string) $contacts->detail($a, self::OFFICE)['customer']['id'];
+            $roleB = (string) $contacts->detail($b, self::OFFICE)['customer']['id'];
+            // Bestehender Vorgang mit Kundenbezug und Nummernstand.
+            $now = '2026-12-30T10:00:00+00:00';
+            $pdo->prepare("INSERT INTO orders(id,order_number,customer_id,order_type,title,order_date,status,created_at,updated_at) VALUES('o-a','A1',:customer,'regie','Umbau','2026-12-01','in_progress',:now,:now)")
+                ->execute(['customer' => $roleA, 'now' => $now]);
+            $update = static fn (string $contact, string $number, bool $confirm = false): mixed => $contacts->role($contact, 'customer', 'update',
+                ['customer_number' => $number, 'vat_id' => '', 'notes' => ''] + ($confirm ? ['confirm_number_reuse' => true] : []), self::OFFICE);
+            $number = static fn (string $contact): string => (string) $contacts->detail($contact, self::OFFICE)['customer']['number'];
+
+            // Tausch über eine freie Zwischennummer: A → T, B → K-1 (früher A, bestätigt), A → K-2 (früher B, bestätigt).
+            $update($a, 'T-1');
+            $this->assertThrows(ContactValidationException::class, fn () => $update($b, 'T-1', true), 'Aktuell vergebene Nummern bleiben auch mit Bestätigung gesperrt.');
+            $this->assertThrows(ContactConfirmationException::class, fn () => $update($b, 'K-1'));
+            $this->assertSame('K-2', $number($b), 'Ohne Bestätigung bleibt alles unverändert.');
+            $update($b, 'K-1', true);
+            $update($a, 'K-2', true);
+            $this->assertSame(['K-2', 'K-1'], [$number($a), $number($b)]);
+            $this->assertSame([$roleA, $roleB], [(string) $contacts->detail($a, self::OFFICE)['customer']['id'], (string) $contacts->detail($b, self::OFFICE)['customer']['id']], 'Interne IDs bleiben.');
+            $this->assertSame($roleA, (string) $pdo->query("SELECT customer_id FROM orders WHERE id = 'o-a'")->fetchColumn(), 'Verknüpfungen bleiben.');
+            $this->assertSame('A1', (string) $pdo->query("SELECT order_number FROM orders WHERE id = 'o-a'")->fetchColumn());
+
+            // Eindeutigkeit der aktuellen Nummern und Reservierung der Zwischennummer.
+            $rows = $pdo->query("SELECT business_number, entity_type, entity_id FROM assigned_numbers a JOIN number_ranges r ON r.id = a.number_range_id WHERE r.code = 'customer' ORDER BY business_number")->fetchAll(PDO::FETCH_ASSOC);
+            $current = array_values(array_filter($rows, static fn (array $row): bool => $row['entity_type'] === 'customer'));
+            $this->assertSame([['K-1', $roleB], ['K-2', $roleA]], array_map(static fn (array $row): array => [$row['business_number'], $row['entity_id']], $current));
+            $former = array_values(array_filter($rows, static fn (array $row): bool => $row['entity_type'] === 'customer:former'));
+            $this->assertSame(['T-1'], array_column($former, 'business_number'), 'Zwischennummer bleibt als frühere Vergabe reserviert.');
+            $this->assertTrue(str_starts_with((string) $former[0]['entity_id'], $roleA . ':'));
+
+            // Protokoll: Wiederverwendung mit früherer Zuordnung; die Ereignisse des früheren Inhabers bleiben.
+            $eventsB = array_values(array_filter($contacts->events($b, self::OFFICE), static fn (array $event): bool => isset($event['details']['number_to'])));
+            $this->assertSame(1, count($eventsB));
+            $this->assertSame(['K-2', 'K-1'], [$eventsB[0]['details']['number_from'], $eventsB[0]['details']['number_to']]);
+            $this->assertSame($roleA, $eventsB[0]['details']['reused_former_number'][0]['role_id'] ?? null);
+            $eventsA = array_map(static fn (array $event): array => [$event['details']['number_from'], $event['details']['number_to']],
+                array_values(array_filter($contacts->events($a, self::OFFICE), static fn (array $event): bool => isset($event['details']['number_to']))));
+            sort($eventsA);
+            $this->assertSame([['K-1', 'T-1'], ['T-1', 'K-2']], $eventsA);
+
+            // Automatische Vergabe überspringt frühere Nummern weiter; neue Rolle mit früherer Nummer nur bestätigt.
+            $c = $contacts->create(['card' => ['kind' => 'org', 'organization' => 'Gamma GmbH']], self::OFFICE);
+            $this->assertThrows(ContactConfirmationException::class, fn () => $contacts->role($c, 'customer', 'assign', ['customer_number' => 't-1'], self::OFFICE));
+            $this->assertSame(null, $contacts->detail($c, self::OFFICE)['customer'], 'Abgebrochene Zuordnung hinterlässt keine Rolle.');
+            $contacts->role($c, 'customer', 'assign', ['customer_number' => 'T-1', 'confirm_number_reuse' => true], self::OFFICE);
+            $this->assertSame('T-1', $number($c));
+            $ranges = new NumberRangeRepository($pdo);
+            $this->assertSame('current', $ranges->numberState('customer', 'T-1', 'customer', $roleA));
+            $this->assertSame('current', $ranges->numberState('customer', 'K-1', 'customer', 'neu'), 'K-1 ist aktuell vergeben.');
         });
     }
 

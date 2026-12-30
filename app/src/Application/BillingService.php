@@ -509,7 +509,7 @@ final readonly class BillingService
      * Berechnungen wie der Reiter „Abrechnung“ (orderOverview) und die Abschlussprüfung (closureFacts) – eine
      * Berechnung je Auftrag, keine eigene Logik. Mit Leserecht auf Abrechnungen.
      *
-     * Jetzt abrechenbar = verfügbare Aufmaßleistung (Angebotsauftrag) + verfügbare Rapportleistung; Entwürfe
+     * Noch abrechenbar = verfügbare Aufmaßleistung (Angebotsauftrag) + verfügbare Rapportleistung; Entwürfe
      * reservieren nichts, Vorbereitetes ist reserviert und nie zugleich abrechenbar. Niemals Prognose − Abgerechnet −
      * Vorbereitet. Prognose null, wenn keine Leistungsprognose besteht (z. B. Regieauftrag): kein erfundener Wert.
      *

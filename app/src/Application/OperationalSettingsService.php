@@ -67,8 +67,8 @@ final readonly class OperationalSettingsService
         ],
         'time_tracking.submission_reminders' => [
             'group' => 'time', 'type' => 'bool', 'default' => true,
-            'label' => 'An ausstehende Zeiteinreichungen erinnern',
-            'description' => 'Hinweis auf der Übersicht, wenn eingereichte Zeiträume auf die Festschreibung warten. Die Festschreibung selbst bleibt unter Zeiterfassung → Freigaben möglich.',
+            'label' => 'An ausstehende Zeitfreigaben erinnern',
+            'description' => 'Hinweis auf der Übersicht, wenn eingereichte Zeiträume auf die Freigabe und Festschreibung warten. Die Festschreibung selbst bleibt unter Zeiterfassung → Freigaben möglich.',
         ],
         'time_limits.regular_daily_hours' => ['group' => 'limits', 'type' => 'number', 'default' => '8', 'scale' => 2, 'min' => '1', 'max' => '24', 'unit' => 'h',
             'label' => 'Reguläre tägliche Arbeitszeit', 'description' => 'Hinweis bei Überschreitung (Standard 8 h, § 3 ArbZG).'],

@@ -37,7 +37,7 @@ $billingTabs = ['orders' => ['/billings', 'Auftragsübersicht'], 'documents' => 
         <input type="search" data-search placeholder="Auftrag, Bezeichnung, Kunde, Objekt oder Angebotsnummer durchsuchen" aria-label="Aufträge durchsuchen">
         <select data-state-filter aria-label="Ansicht">
             <option value="">Kaufmännisch offen</option>
-            <option value="billable">Jetzt abrechenbar</option>
+            <option value="billable">Noch abrechenbar</option>
             <option value="prepared">Vorbereitet</option>
             <option value="attention">Handlungsbedarf</option>
             <option value="drafts">Mit Entwürfen</option>

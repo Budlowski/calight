@@ -600,7 +600,7 @@ final class DashboardService
 
     /**
      * Höchstens sechs Kennzahlen, je nach Rolle. Büro: Angebote in Entscheidung, aktive Aufträge,
-     * Abschluss ausstehend, jetzt abrechenbar, vorbereitet, offene Bestellungen. Monteure: eigene offene
+     * Abschluss ausstehend, noch abrechenbar, vorbereitet, offene Bestellungen. Monteure: eigene offene
      * Erfassungen. Jede Kennzahl verlinkt auf eine Liste mit identischem Filter und trägt eine
      * Satzdefinition (`definition`, als Tooltip). Beträge sind netto.
      *
@@ -622,12 +622,12 @@ final class DashboardService
                 'definition' => 'Aufträge mit Status „Offen“ oder „In Bearbeitung“.'];
             if ($billing !== null) {
                 // Kaufmännische Kennzahlen ausschließlich aus der Abrechnungsübersicht (UI-002/CODE-003: eine
-                // Quelle, gleiche Treffer wie die verlinkte Ansicht). „Jetzt abrechenbar“ bleibt eigene Kennzahl.
+                // Quelle, gleiche Treffer wie die verlinkte Ansicht). „Noch abrechenbar“ (bis rc.1 „Jetzt abrechenbar“) bleibt eigene Kennzahl.
                 $kpis[] = ['label' => 'Abschluss ausstehend', 'value' => $billing['completedOpen']['orders'], 'money' => null, 'moneyLabel' => '',
                     'hint' => $billing['closable']['orders'] > 0 ? 'davon ' . $billing['closable']['orders'] . ' abschließbar' : 'operativ abgeschlossen',
                     'url' => '/billings?state=completed_open', 'icon' => 'clipboard-check',
                     'definition' => 'Operativ abgeschlossene Aufträge, die kaufmännisch noch nicht abgeschlossen sind.'];
-                $kpis[] = ['label' => 'Jetzt abrechenbar', 'value' => self::money($billing['billable']['net']), 'isMoney' => true, 'money' => null, 'moneyLabel' => '',
+                $kpis[] = ['label' => 'Noch abrechenbar', 'value' => self::money($billing['billable']['net']), 'isMoney' => true, 'money' => null, 'moneyLabel' => '',
                     'hint' => $billing['billable']['orders'] > 0 ? self::count($billing['billable']['orders'], 'Auftrag', 'Aufträge') . ' · netto' : 'keine offenen Leistungen',
                     'url' => '/billings?state=billable', 'icon' => 'badge-euro', 'accent' => $billing['billable']['orders'] > 0,
                     'definition' => 'Erbrachte, noch nicht abgerechnete Leistungen aller Aufträge; Summe netto.'];

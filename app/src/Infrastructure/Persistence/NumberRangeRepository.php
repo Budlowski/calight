@@ -69,30 +69,50 @@ final readonly class NumberRangeRepository
     }
 
     /**
-     * Prüft, ob eine Nummer im Nummernkreis bereits vergeben oder früher vergeben war (auch an einen
-     * anderen Datensatz derselben Tabelle). Die eigene aktuelle Vergabe des Datensatzes zählt nicht.
+     * Zustand einer Nummer im Nummernkreis aus Sicht eines Datensatzes (RC-008):
+     * - „current“: aktuell an einen anderen Datensatz vergeben (Reservierung ohne Kennzeichen „:former“ oder
+     *   Nummer in der Fachtabelle); nie wiederverwendbar.
+     * - „former“: nur noch als frühere Vergabe reserviert (auch die eigene frühere Nummer); manuell nach
+     *   ausdrücklicher Bestätigung wiederverwendbar, die automatische Vergabe überspringt sie weiter.
+     * - „free“: nie vergeben. Die eigene aktuelle Vergabe zählt nicht.
      */
-    public function isTaken(string $rangeCode, string $number, string $entityType, ?string $entityId): bool
+    public function numberState(string $rangeCode, string $number, string $entityType, ?string $entityId): string
     {
         $range = $this->range($rangeCode);
-        $statement = $this->pdo->prepare('SELECT EXISTS(SELECT 1 FROM assigned_numbers WHERE number_range_id = :range_id
-            AND business_number = :number COLLATE NOCASE AND NOT (entity_type = :type AND entity_id = :id))');
+        $statement = $this->pdo->prepare('SELECT entity_type FROM assigned_numbers WHERE number_range_id = :range_id
+            AND business_number = :number COLLATE NOCASE AND NOT (entity_type = :type AND entity_id = :id)');
         $statement->execute(['range_id' => $range['id'], 'number' => $number, 'type' => $entityType, 'id' => (string) $entityId]);
-        if ((bool) $statement->fetchColumn()) return true;
+        $types = $statement->fetchAll(PDO::FETCH_COLUMN);
         $source = $this->entitySource($rangeCode);
-        if ($source === null) return false;
-        [$table, $column] = explode(' ', $source, 2);
-        $entity = $this->pdo->prepare(sprintf('SELECT EXISTS(SELECT 1 FROM %s WHERE %s = :number COLLATE NOCASE AND id <> :id)', $table, $column));
-        $entity->execute(['number' => $number, 'id' => (string) $entityId]);
-        return (bool) $entity->fetchColumn();
+        if ($source !== null) {
+            [$table, $column] = explode(' ', $source, 2);
+            $entity = $this->pdo->prepare(sprintf('SELECT EXISTS(SELECT 1 FROM %s WHERE %s = :number COLLATE NOCASE AND id <> :id)', $table, $column));
+            $entity->execute(['number' => $number, 'id' => (string) $entityId]);
+            if ((bool) $entity->fetchColumn()) return 'current';
+        }
+        foreach ($types as $type) {
+            if (!str_ends_with((string) $type, ':former')) return 'current';
+        }
+        return $types === [] ? 'free' : 'former';
+    }
+
+    /** Nummer aktuell oder früher vergeben (die eigene aktuelle Vergabe zählt nicht). */
+    public function isTaken(string $rangeCode, string $number, string $entityType, ?string $entityId): bool
+    {
+        return $this->numberState($rangeCode, $number, $entityType, $entityId) !== 'free';
     }
 
     /**
      * Ändert die Nummer eines Datensatzes auf eine manuelle Nummer (RC-008, Kunden- und Lieferantennummern).
-     * Die bisherige Vergabe bleibt als frühere Vergabe (entity_type „<typ>:former“) reserviert und wird nie
-     * erneut vergeben; der automatische Zähler bleibt unverändert. Läuft in der Transaktion des Aufrufers.
+     * Die bisherige Vergabe bleibt als frühere Vergabe (entity_type „<typ>:former“, entity_id „<id>:<Vergabe>“)
+     * reserviert; die automatische Vergabe überspringt sie, der Zähler bleibt unverändert. Eine früher
+     * vergebene, aktuell freie Nummer wird nur mit $reuseFormer übernommen: Ihre frühere Reservierung wird
+     * dann durch die neue Vergabe ersetzt (UNIQUE je Nummernkreis); die frühere Zuordnung wird zurückgegeben,
+     * damit der Aufrufer sie protokolliert. Läuft in der Transaktion des Aufrufers.
+     *
+     * @return list<array{entity_type:string,entity_id:string,assigned_at:string}> ersetzte frühere Vergaben
      */
-    public function replaceWithManual(string $rangeCode, string $entityType, string $entityId, string $assignmentId, string $number, DateTimeImmutable $now): void
+    public function replaceWithManual(string $rangeCode, string $entityType, string $entityId, string $assignmentId, string $number, DateTimeImmutable $now, bool $reuseFormer = false): array
     {
         $range = $this->range($rangeCode);
         if (!(bool) $range['manual_numbers_allowed']) throw new RuntimeException('Manuelle Nummern sind in diesem Nummernkreis nicht erlaubt.');
@@ -101,13 +121,27 @@ final readonly class NumberRangeRepository
             // Nur die Schreibweise ändert sich: dieselbe Reservierung.
             $this->pdo->prepare('UPDATE assigned_numbers SET business_number = :number WHERE id = :id')
                 ->execute(['number' => $number, 'id' => $existing['id']]);
-            return;
+            return [];
+        }
+        $state = $this->numberState($rangeCode, $number, $entityType, $entityId);
+        if ($state === 'current') throw new RuntimeException('Die Nummer ist bereits vergeben.');
+        if ($state === 'former' && !$reuseFormer) throw new RuntimeException('Die Nummer war bereits vergeben; Wiederverwendung nicht bestätigt.');
+        $replaced = [];
+        if ($state === 'former') {
+            $former = $this->pdo->prepare("SELECT id, entity_type, entity_id, assigned_at FROM assigned_numbers
+                WHERE number_range_id = :range_id AND business_number = :number COLLATE NOCASE AND entity_type LIKE '%:former'");
+            $former->execute(['range_id' => $range['id'], 'number' => $number]);
+            foreach ($former->fetchAll() as $row) {
+                $replaced[] = ['entity_type' => (string) $row['entity_type'], 'entity_id' => (string) $row['entity_id'], 'assigned_at' => (string) $row['assigned_at']];
+                $this->pdo->prepare('DELETE FROM assigned_numbers WHERE id = :id')->execute(['id' => $row['id']]);
+            }
         }
         if ($existing !== null) {
             $this->pdo->prepare("UPDATE assigned_numbers SET entity_type = entity_type || ':former', entity_id = entity_id || ':' || id WHERE id = :id")
                 ->execute(['id' => $existing['id']]);
         }
         $this->insertAssignment($assignmentId, $range, $number, $entityType, $entityId, null, true, $now);
+        return $replaced;
     }
 
     /** @return array<string,mixed> */

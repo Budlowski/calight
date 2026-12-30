@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application;
 
 use App\Domain\Contact\ContactConflictException;
+use App\Domain\Contact\ContactConfirmationException;
 use App\Domain\Contact\ContactValidationException;
 use App\Domain\Contact\VCardDocument;
 use App\Infrastructure\Persistence\BusinessRoleRepository;
@@ -89,7 +90,7 @@ final readonly class BusinessRoleService
             return (string) $existing['id'];
         }
         $id = Uuid::v4();
-        $number = $this->number('customer', $id, $data['customer_number'] ?? null);
+        $number = $this->number('customer', $id, $data['customer_number'] ?? null, ($data['confirm_number_reuse'] ?? false) === true);
         $now = Clock::now();
         $this->roles->insertCustomer([
             'id' => $id, 'customer_number' => $number,
@@ -119,7 +120,7 @@ final readonly class BusinessRoleService
             return (string) $existing['id'];
         }
         $id = Uuid::v4();
-        $number = $this->number('supplier', $id, $data['supplier_number'] ?? null);
+        $number = $this->number('supplier', $id, $data['supplier_number'] ?? null, ($data['confirm_number_reuse'] ?? false) === true);
         $now = Clock::now();
         $this->roles->insertSupplier([
             'id' => $id, 'supplier_number' => $number, 'customer_number' => trim((string) ($data['customer_number'] ?? '')),
@@ -134,23 +135,23 @@ final readonly class BusinessRoleService
      * Kaufmännische Angaben der Kundenrolle. Eine fehlende Nummer wird einmalig vergeben; mit $number
      * (nicht null) wird die Kundennummer geändert (RC-008, siehe changeNumber).
      */
-    public function updateCustomerRole(string $id, string $vatId, string $notes, ?string $userId, ?string $number = null): void
+    public function updateCustomerRole(string $id, string $vatId, string $notes, ?string $userId, ?string $number = null, bool $reuseFormerNumber = false): void
     {
         $role = $this->roles->customer($id) ?? throw new ContactConflictException('Kunde wurde nicht gefunden.');
         $now = Clock::now();
         $this->roles->updateCustomer($id, trim($vatId), trim($notes), $now);
-        $this->changeNumber('customer', $role, (string) ($role['customer_number'] ?? ''), $number, $userId);
+        $this->changeNumber('customer', $role, (string) ($role['customer_number'] ?? ''), $number, $userId, $reuseFormerNumber);
         $this->contacts->event((string) $role['contact_id'], 'role_changed', ['role' => 'customer', 'role_id' => $id], $userId);
     }
 
     /** Kaufmännische Angaben der Lieferantenrolle; fehlende Nummer wird einmalig vergeben, $number ändert sie. */
-    public function updateSupplierRole(string $id, string $customerNumber, string $orderRecipient, ?string $userId, ?string $number = null): void
+    public function updateSupplierRole(string $id, string $customerNumber, string $orderRecipient, ?string $userId, ?string $number = null, bool $reuseFormerNumber = false): void
     {
         $role = $this->roles->supplier($id) ?? throw new ContactConflictException('Lieferant wurde nicht gefunden.');
         $now = Clock::now();
         $current = trim((string) ($role['supplier_number'] ?? ''));
         $this->roles->updateSupplier($id, $current === '' ? null : $current, trim($customerNumber), trim($orderRecipient), null, $now);
-        $this->changeNumber('supplier', $role, $current, $number, $userId);
+        $this->changeNumber('supplier', $role, $current, $number, $userId, $reuseFormerNumber);
         $this->contacts->event((string) $role['contact_id'], 'role_changed', ['role' => 'supplier', 'role_id' => $id], $userId);
     }
 
@@ -158,13 +159,16 @@ final readonly class BusinessRoleService
      * Nummer einer bestehenden Rolle ändern (RC-008): Calight wird neben einer Buchhaltungssoftware
      * geführt, deren Kunden- und Lieferantennummern übereinstimmen sollen. Interne ID und Verknüpfungen
      * bleiben; abgegebene Angebote, festgeschriebene Dokumente und Rechnungen behalten ihren Stand
-     * (Snapshots), neue Vorgänge verwenden die neue Nummer. Die bisherige Nummer bleibt reserviert und
-     * wird nie erneut vergeben. Die Änderung wird mit alter und neuer Nummer protokolliert. Die Nummer
-     * ist eine lokale kaufmännische Angabe und gelangt nie in die vCard.
+     * (Snapshots), neue Vorgänge verwenden die neue Nummer. Aktuell vergebene Nummern bleiben eindeutig.
+     * Die bisherige Nummer bleibt als frühere Vergabe reserviert; die automatische Vergabe überspringt sie.
+     * Eine früher vergebene, aktuell freie Nummer (z. B. für die Übernahme aus der Buchhaltungssoftware oder
+     * einen Tausch über eine freie Zwischennummer) wird nur nach ausdrücklicher Bestätigung
+     * ($reuseFormer) übernommen. Die Änderung wird mit alter und neuer Nummer protokolliert, eine
+     * Wiederverwendung zusätzlich mit der früheren Zuordnung. Die Nummer gelangt nie in die vCard.
      *
      * @param array<string,mixed> $role
      */
-    private function changeNumber(string $type, array $role, string $current, ?string $requested, ?string $userId): void
+    private function changeNumber(string $type, array $role, string $current, ?string $requested, ?string $userId, bool $reuseFormer = false): void
     {
         $id = (string) $role['id'];
         $requested = $requested === null ? null : trim($requested);
@@ -182,23 +186,39 @@ final readonly class BusinessRoleService
             throw new ContactValidationException(["Die {$label} ist zu lang."]);
         }
         $ranges = $this->numberRanges ?? throw new \LogicException('Nummernkreise sind nicht verfügbar.');
-        if ($ranges->isTaken($type, $requested, $type, $id)) {
+        $state = strcasecmp($requested, $current) === 0 ? 'free' : $ranges->numberState($type, $requested, $type, $id);
+        if ($state === 'current') {
             throw new ContactValidationException([self::takenMessage($label, $requested)]);
         }
+        if ($state === 'former' && !$reuseFormer) {
+            throw new ContactConfirmationException(self::formerMessage($label, $requested));
+        }
         try {
-            $ranges->replaceWithManual($type, $type, $id, Uuid::v4(), $requested, new DateTimeImmutable());
+            $replaced = $ranges->replaceWithManual($type, $type, $id, Uuid::v4(), $requested, new DateTimeImmutable(), $reuseFormer);
         } catch (\RuntimeException $exception) {
             throw new ContactValidationException([$exception->getMessage()]);
         }
         $this->roles->changeNumber($type, $id, $requested, Clock::now());
-        // Ereignisart „role_changed“ (CHECK der Grundmigration) mit alter und neuer Nummer.
-        $this->contacts->event((string) $role['contact_id'], 'role_changed',
-            ['role' => $type, 'role_id' => $id, 'number_from' => $current === '' ? null : $current, 'number_to' => $requested], $userId);
+        // Ereignisart „role_changed“ (CHECK der Grundmigration) mit alter und neuer Nummer; bei einer
+        // Wiederverwendung zusätzlich die frühere Zuordnung (Rollen-ID und Zeitpunkt der früheren Vergabe).
+        $details = ['role' => $type, 'role_id' => $id, 'number_from' => $current === '' ? null : $current, 'number_to' => $requested];
+        if ($replaced !== []) {
+            $details['reused_former_number'] = array_map(static fn (array $row): array => [
+                'role_id' => explode(':', $row['entity_id'], 2)[0], 'assigned_at' => $row['assigned_at']], $replaced);
+        }
+        $this->contacts->event((string) $role['contact_id'], 'role_changed', $details, $userId);
     }
 
     private static function takenMessage(string $label, string $number): string
     {
-        return "Die {$label} „{$number}“ ist bereits vergeben oder war bereits vergeben. Vergebene Nummern werden nicht erneut verwendet. Bitte eine andere Nummer wählen.";
+        return "Die {$label} „{$number}“ ist bereits an einen anderen Kontakt vergeben. Bitte eine andere Nummer wählen. Für einen Tausch zuerst eine freie Zwischennummer vergeben.";
+    }
+
+    private static function formerMessage(string $label, string $number): string
+    {
+        return "Die {$label} „{$number}“ war früher bereits vergeben und ist aktuell frei. Bei einer Wiederverwendung behalten "
+            . 'bestehende Dokumente, Rechnungen und Protokolle ihre bisherige Zuordnung; Nummern in Ausdrucken oder in der '
+            . 'Buchhaltungssoftware können dann zwei Kontakte bezeichnen. Nur bestätigen, wenn die Nummer bewusst übernommen werden soll.';
     }
 
     /**
@@ -291,15 +311,22 @@ final readonly class BusinessRoleService
         return $contact;
     }
 
-    private function number(string $range, string $roleId, ?string $manual): string
+    private function number(string $range, string $roleId, ?string $manual, bool $reuseFormer = false): string
     {
         $ranges = $this->numberRanges ?? throw new \LogicException('Nummernkreise sind nicht verfügbar.');
         $manual = trim((string) $manual);
         if (mb_strlen($manual) > 100) {
             throw new ContactValidationException(['Die Nummer ist zu lang.']);
         }
-        if ($manual !== '' && $ranges->isTaken($range, $manual, $range, $roleId)) {
-            throw new ContactValidationException([self::takenMessage($range === 'customer' ? 'Kundennummer' : 'Lieferantennummer', $manual)]);
+        $label = $range === 'customer' ? 'Kundennummer' : 'Lieferantennummer';
+        $state = $manual === '' ? 'free' : $ranges->numberState($range, $manual, $range, $roleId);
+        if ($state === 'current') {
+            throw new ContactValidationException([self::takenMessage($label, $manual)]);
+        }
+        if ($state === 'former') {
+            if (!$reuseFormer) throw new ContactConfirmationException(self::formerMessage($label, $manual));
+            $ranges->replaceWithManual($range, $range, $roleId, Uuid::v4(), $manual, new DateTimeImmutable(), true);
+            return $manual;
         }
         $now = new DateTimeImmutable();
         return $manual === ''

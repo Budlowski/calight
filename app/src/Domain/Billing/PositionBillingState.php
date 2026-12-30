@@ -481,7 +481,7 @@ final class PositionBillingState
     }
 
     /**
-     * Summen des Auftrags: jetzt abrechenbar (mit anteiligem Nachlass je Quelle), reserviert, abgerechnet,
+     * Summen des Auftrags: noch abrechenbar (mit anteiligem Nachlass je Quelle), reserviert, abgerechnet,
      * Überabrechnung, abgerechnete anerkannte Mehrmengen (für den finanziellen Restwert).
      *
      * @return array<string,string|int>

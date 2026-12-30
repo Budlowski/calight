@@ -57,7 +57,7 @@ final class DashboardTest extends TestCase
             // Phase 5.8.2: kaufmännische Kennzahlen aus der Abrechnungsübersicht (Modul „Abrechnung“ aktiv).
             $billing = $this->kpi($data, 'Abschluss ausstehend');
             $this->assertSame([2, '/billings?state=completed_open', 'davon 2 abschließbar'], [$billing['value'], $billing['url'], $billing['hint']], 'Operativ abgeschlossen, kaufmännisch offen.');
-            $billable = $this->kpi($data, 'Jetzt abrechenbar');
+            $billable = $this->kpi($data, 'Noch abrechenbar');
             $this->assertSame(['0,00 €', '/billings?state=billable'], [$billable['value'], $billable['url']], 'Ohne Leistungen nichts abrechenbar.');
             $this->assertSame('/billings?state=prepared', $this->kpi($data, 'Vorbereitet')['url']);
             $this->assertSame(6, count($data['kpis']), 'Angebote, Aufträge, Abschluss ausstehend, abrechenbar, vorbereitet, Bestellungen.');
@@ -168,6 +168,13 @@ final class DashboardTest extends TestCase
                     $this->assertTrue(str_contains($empty[0]['meta'], 'Montag') && str_contains($empty[0]['meta'], ' und '), 'Wochentage genannt.');
                 }
             }
+            // RC-012: Ohne Vollständigkeitserinnerung entfällt der Hinweis „Zeiterfassung unvollständig“ ganz;
+            // die Erinnerung an ausstehende Zeitfreigaben ist davon unabhängig.
+            $pdo->exec("INSERT INTO operational_settings (setting_key, setting_value, updated_at) VALUES ('time_tracking.missing_time_reminders', '0', '2026-12-30T08:00:00Z')");
+            $disabled = $this->overview($application, 'office');
+            $this->assertSame([], array_values(array_filter($disabled['attention'], static fn (array $item): bool => $item['title'] === 'Zeiterfassung unvollständig')));
+            $this->assertTrue(!str_contains(json_encode($disabled, JSON_UNESCAPED_UNICODE) ?: '', 'ohne Arbeitszeiterfassung'), 'Auch kein Detailtext.');
+            $pdo->exec("DELETE FROM operational_settings WHERE setting_key = 'time_tracking.missing_time_reminders'");
             $week = $data['week'];
             $this->assertSame([true, true, 0], [$week['available'], $week['isCurrent'], $week['bookedDays']]);
             $this->assertSame('/time-tracking?view=day&date=' . $week['days'][0]['date'], $week['days'][0]['url'], 'Tage führen zur Tagesansicht.');
@@ -189,7 +196,7 @@ final class DashboardTest extends TestCase
             $this->login('technician');
             $response = $application->handle($this->get('/dashboard'));
             $this->assertSame(200, $response->status, 'Übersicht für Monteure erreichbar.');
-            foreach (['€', 'Angebote in Entscheidung', 'Abschluss ausstehend', 'Jetzt abrechenbar', 'Vorbereitet', '/billings', 'Angebot anlegen', 'Regieauftrag anlegen', 'AN-1', 'BE-LATE', '/offers/'] as $needle) {
+            foreach (['€', 'Angebote in Entscheidung', 'Abschluss ausstehend', 'Noch abrechenbar', 'Vorbereitet', '/billings', 'Angebot anlegen', 'Regieauftrag anlegen', 'AN-1', 'BE-LATE', '/offers/'] as $needle) {
                 $this->assertTrue(!str_contains($response->body, $needle), 'Monteur sieht nicht: ' . $needle);
             }
             $data = $this->overview($application, 'technician');
@@ -217,7 +224,7 @@ final class DashboardTest extends TestCase
         $this->withApplication(function (Application $application, PDO $pdo): void {
             $this->scenario($pdo);
             $data = $this->overview($application, 'office');
-            $this->assertTrue(!in_array('Jetzt abrechenbar', array_column($data['kpis'], 'label'), true) && !in_array('Vorbereitet', array_column($data['kpis'], 'label'), true));
+            $this->assertTrue(!in_array('Noch abrechenbar', array_column($data['kpis'], 'label'), true) && !in_array('Vorbereitet', array_column($data['kpis'], 'label'), true));
             $this->assertSame('/orders?status=completed&billing=open', $this->kpi($data, 'Abschluss ausstehend')['url']);
             $this->assertTrue(!in_array('billing', array_column($data['open'], 'key'), true), 'Kein Reiter „Abrechnungen“.');
         }, ['billing' => '0']);

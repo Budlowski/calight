@@ -1,5 +1,5 @@
 // Auftragsreiter „Abrechnung“ (Phase 5.2, neu gegliedert in 5.5.2.2) – zentrale Arbeitsoberfläche:
-//   1. Kennzahlen (aus Aufmaßen, aus Rapporten, vorbereitet, abgerechnet, jetzt abrechenbar) mit
+//   1. Kennzahlen (aus Aufmaßen, aus Rapporten, vorbereitet, abgerechnet, noch abrechenbar) mit
 //      aufklappbaren Berechnungsdetails,
 //   2. Abrechenbare Leistungen – gemeinsame Auswahl von Aufmaßen und Rapporten (CalightServices.mount),
 //   3. Abrechnungen und Rechnungen mit Sonderfunktionen unter „Weitere Aktionen“,

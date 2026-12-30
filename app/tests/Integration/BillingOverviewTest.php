@@ -129,7 +129,7 @@ final class BillingOverviewTest extends TestCase
             $sum = array_reduce([...$first['items'], ...$page['items']], static fn (float $carry, array $item): float => $carry + (float) $item['forecast'], 0.0);
             $this->assertSame(number_format($sum, 2, '.', ''), $first['totals']['forecast']);
 
-            // Kennzahlfilter „Jetzt abrechenbar“; Suche nach Auftragsnummer.
+            // Kennzahlfilter „Noch abrechenbar“; Suche nach Auftragsnummer.
             $billable = $service->orders(['state' => 'billable'], $env['office']);
             $this->assertSame([$env['orderId']], array_column($billable['items'], 'id'));
             $this->assertSame($billable['items'][0]['billable'], $billable['totals']['billable']);
@@ -290,7 +290,7 @@ final class BillingOverviewTest extends TestCase
         $this->assertSame(null, BillingService::periodRange('custom', $november));
     }
 
-    /** @param array<string,mixed> $env @param array{0:string,1:string,2:string,3:string} $expected Prognose, Abgerechnet, Vorbereitet, Jetzt abrechenbar */
+    /** @param array<string,mixed> $env @param array{0:string,1:string,2:string,3:string} $expected Prognose, Abgerechnet, Vorbereitet, Noch abrechenbar */
     private function assertScenario(array $env, string $name, array $expected): void
     {
         $row = $this->row($env);

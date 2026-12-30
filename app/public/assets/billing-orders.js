@@ -24,7 +24,7 @@
     regie: "Vorläufige Erlösprognose (Regieauftrag ohne Vertragswert): bisher bewertete, abrechenbare Rapportleistungen abzüglich Nachlässen und Ausbuchungen – keine Hochrechnung künftiger Leistungen.",
     invoiced: "Abgerechnet netto: wirksame Beträge erfasster Rechnungen einschließlich Korrekturen und Stornos; Abschläge zählen nur einmal. Kein Zahlungsstand.",
     prepared: "Vorbereitet netto: vorbereitete Abrechnungen ohne erfasste Rechnung. Reserviert Leistungen; zählt nicht als abrechenbar. Entwürfe reservieren nichts.",
-    billable: "Jetzt abrechenbar netto: ausgeführte, freigegebene und noch nicht abgerechnete oder vorbereitete Leistungen aus Aufmaßen und Rapporten. Ungeklärte Mengen und nicht berechnete Leistungen zählen nicht.",
+    billable: "Noch abrechenbar netto: ausgeführte, freigegebene und noch nicht abgerechnete oder vorbereitete Leistungen aus Aufmaßen und Rapporten. Ungeklärte Mengen und nicht berechnete Leistungen zählen nicht.",
   };
 
   const statusLine = (order) => `<span class="muted">${esc(order.statusLabel)}</span>`;
@@ -96,7 +96,7 @@
     <thead><tr>
       <th class="cell-toggle"><span class="visually-hidden">Details</span></th>
       ${header("number", "Auftrag", "cell-number")}${header("title", "Bezeichnung · Kunde", "cell-text cell-title")}
-      ${header("forecast", "Prognose", "cell-money")}${header("prepared", "Vorbereitet", "cell-money")}${header("invoiced", "Abgerechnet", "cell-money")}${header("billable", "Jetzt abrechenbar", "cell-money cell-billable")}
+      ${header("forecast", "Prognose", "cell-money")}${header("prepared", "Vorbereitet", "cell-money")}${header("invoiced", "Abgerechnet", "cell-money")}${header("billable", "Noch abrechenbar", "cell-money cell-billable")}
       ${header("action", "Handlungsbedarf", "cell-text")}<th class="cell-actions"><span class="visually-hidden">Aktionen</span></th>
     </tr></thead>
     <tbody>${items.map((order) => `
@@ -127,7 +127,7 @@
         ${figure("Prognose", forecastHelp(order), order.forecast, order.forecastBasis === "reports" ? marker(`Vorläufig. ${HELP.regie}`) : "")}
         ${figure("Vorbereitet", HELP.prepared, order.prepared)}
         ${figure("Abgerechnet", HELP.invoiced, order.invoiced, order.invoicedComplete ? "" : marker("Bekannte Teilsumme: mindestens ein Beleg ohne bekannten Betrag."))}
-        ${figure("Jetzt abrechenbar", HELP.billable, order.billable, "", "is-total")}
+        ${figure("Noch abrechenbar", HELP.billable, order.billable, "", "is-total")}
       </dl>
       <div class="billing-card-foot">${attention(order, `billing-card-detail-${order.id}`)}<span class="billing-card-actions">
         <button class="button button-light button-small billing-card-toggle" type="button" data-toggle="${esc(order.id)}" data-target="billing-card-detail-${esc(order.id)}" aria-expanded="false" aria-controls="billing-card-detail-${esc(order.id)}">Details<span class="ui-icon icon-chevron-right" aria-hidden="true"></span></button>${toBilling(order)}</span></div>
@@ -153,7 +153,7 @@
     const services = [
       n.measurements ? metric(count(n.measurements, "Aufmaß", "Aufmaße"), b.billableMeasurements) : "",
       n.reports ? metric(count(n.reports, "Rapport", "Rapporte"), b.billableReports) : "",
-      metric("Jetzt abrechenbar", order.billable, { total: true }),
+      metric("Noch abrechenbar", order.billable, { total: true }),
     ].filter(Boolean);
     const items = order.attention.items || [];
     const line = (item) => {
@@ -222,7 +222,7 @@
       { key: "prepared", label: "Vorbereitet", value: money(t.prepared), title: HELP.prepared, hint: orders(c.prepared), filter: "prepared" },
       { key: "invoiced", label: "Abgerechnet", value: money(t.invoiced), title: HELP.invoiced,
         hint: `${orders(c.invoiced)}${c.incompleteInvoiced ? " · bekannte Teilsumme" : ""}` },
-      { key: "billable", label: "Jetzt abrechenbar", value: money(t.billable), title: HELP.billable, hint: orders(c.billable), filter: "billable", total: true },
+      { key: "billable", label: "Noch abrechenbar", value: money(t.billable), title: HELP.billable, hint: orders(c.billable), filter: "billable", total: true },
     ], { active: result.state, onSelect: (filter) => { stateFilter.value = filter; stateFilter.dispatchEvent(new Event("change")); } });
   }
 
@@ -251,7 +251,7 @@
       forecast: { label: "Prognose", type: "number", dir: "desc" },
       invoiced: { label: "Abgerechnet", type: "number", dir: "desc" },
       prepared: { label: "Vorbereitet", type: "number", dir: "desc" },
-      billable: { label: "Jetzt abrechenbar", type: "number", dir: "desc" },
+      billable: { label: "Noch abrechenbar", type: "number", dir: "desc" },
       updated: { label: "Letzte Änderung", type: "date", dir: "desc" },
     },
     emptyText: "Keine kaufmännisch offenen Aufträge.",

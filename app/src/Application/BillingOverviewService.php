@@ -19,7 +19,7 @@ use PDO;
  * kaufmännischen Kennzahlen des Reiters „Abrechnung“.
  *
  * Keine eigene Berechnung: je Auftrag liefert BillingService::orderFigures() genau die Werte von orderOverview()
- * (Prognose, Abgerechnet, Vorbereitet, Jetzt abrechenbar), der Handlungsbedarf kommt aus der kaufmännischen
+ * (Prognose, Abgerechnet, Vorbereitet, Noch abrechenbar), der Handlungsbedarf kommt aus der kaufmännischen
  * Abschlussprüfung (OrderClosureCheck::commercial) mit denselben, bereits berechneten Abrechnungsdaten.
  *
  * Ablauf: SQL wählt die Kandidaten (Sichtbarkeit, Suche, Kunde, Art, Status, kaufmännisch offen/abgeschlossen),
@@ -37,7 +37,7 @@ final readonly class BillingOverviewService
     public const STATES = [
         'open' => 'Kaufmännisch offen',
         'all' => 'Alle Aufträge',
-        'billable' => 'Jetzt abrechenbar',
+        'billable' => 'Noch abrechenbar',
         'prepared' => 'Vorbereitet',
         'drafts' => 'Mit Entwürfen',
         'attention' => 'Handlungsbedarf',

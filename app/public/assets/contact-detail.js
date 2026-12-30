@@ -65,7 +65,7 @@
   };
 
   // RC-008: Nummer an die Buchhaltungssoftware angleichen; frühere Dokumente behalten ihren Stand.
-  const NUMBER_HINT = "Änderbar, z. B. zum Abgleich mit der Buchhaltungssoftware. Bereits abgegebene und festgeschriebene Dokumente behalten die bisherige Nummer; die bisherige Nummer wird nicht erneut vergeben.";
+  const NUMBER_HINT = "Änderbar, z. B. zum Abgleich mit der Buchhaltungssoftware. Bereits abgegebene und festgeschriebene Dokumente behalten die bisherige Nummer; die bisherige Nummer wird nicht automatisch erneut vergeben. Eine früher vergebene Nummer lässt sich nach Bestätigung wiederverwenden; für einen Tausch zuerst eine freie Zwischennummer vergeben.";
 
   function roleForm(type, action) {
     const role = contact[type] || {};
@@ -120,7 +120,21 @@
       discardMessage: "Eingaben verwerfen?",
       submit: async () => {
         const body = Object.fromEntries([...new FormData(form).entries()].map(([key, entry]) => [key, String(entry).trim()]));
-        await api(url, { method: action === "assign" ? "POST" : "PUT", body });
+        const method = action === "assign" ? "POST" : "PUT";
+        try {
+          await api(url, { method, body });
+        } catch (error) {
+          // RC-008: früher vergebene, aktuell freie Nummer nur nach ausdrücklicher Bestätigung übernehmen.
+          if (error.status !== 409 || !error.requiresConfirmation) throw error;
+          const ok = await CalightModal.confirm({
+            title: "Früher vergebene Nummer verwenden?",
+            html: `<p>${esc(error.message)}</p>`,
+            confirmLabel: "Nummer wiederverwenden",
+            danger: true,
+          });
+          if (!ok) throw new Error("Abgebrochen. Die Nummer wurde nicht geändert.");
+          await api(url, { method, body: { ...body, confirm_number_reuse: true } });
+        }
         reload("relations");
       },
     });

@@ -32,6 +32,8 @@
       error.status = response.status;
       error.conflict = result.conflict || "";
       error.contactId = result.contactId || "";
+      // Zulässig nach ausdrücklicher Bestätigung (z. B. Wiederverwendung einer früheren Nummer, RC-008).
+      error.requiresConfirmation = result.requiresConfirmation === true;
       throw error;
     }
     return result.data ?? result;

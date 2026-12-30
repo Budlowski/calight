@@ -105,7 +105,7 @@ $progress=$orderProgress??null;
 $totals=$progress['totals']??null;
 $mo=$measurementOverview??null;
 $billingSummary=$billingOverview['summary']??null;
-// Abrechnung aus Aufmaßen (Phase 5.5.2): jetzt abrechenbar, Überabrechnung, Abrechnungsstand je Aufmaß.
+// Abrechnung aus Aufmaßen (Phase 5.5.2): noch abrechenbar, Überabrechnung, Abrechnungsstand je Aufmaß.
 $positionBilling=$billingOverview['positionBilling']??null;
 $canBillServices=$positionBilling!==null&&($billingOverview['permissions']['create']??false)===true&&!($billingOverview['review']['pending']??false);
 $measurementBilling=[];
@@ -113,7 +113,7 @@ foreach($positionBilling['measurements']??[] as $entry)$measurementBilling[$entr
 $reportBilling=$billingOverview['workReportBilling']['totals']??null;
 $reportBillingStates=array_column($billingOverview['workReportBilling']['reports']??[],null,'id');
 $hasReportBilling=($billingOverview['workReportBilling']['reports']??[])!==[];
-// „Jetzt abrechenbar“ (Phase 5.5.2.2): überall dieselbe Summe wie im Abrechnungsreiter – Aufmaße plus Rapporte.
+// „Noch abrechenbar“ (Phase 5.5.2.2): überall dieselbe Summe wie im Abrechnungsreiter – Aufmaße plus Rapporte.
 $measurementAvailable=(string)($positionBilling['availableValue']??'0.00');
 $reportAvailable=$hasReportBilling?(string)($reportBilling['availableAmount']??'0.00'):'0.00';
 $nowAvailable=(string)\Brick\Math\BigDecimal::of($measurementAvailable)->plus($reportAvailable)->toScale(2);
@@ -223,7 +223,7 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
             $kpis[]=['Leistungsfortschritt',$determinable?$percent($totals['valueProgress']):'–',$determinable?($qc&&(float)$totals['omittedValue']>0&&$totals['adjustedValueProgress']!==null?'Bereinigt um Entfall '.$percent($totals['adjustedValueProgress']):'Ohne Mehrmengen'):'Nicht bestimmbar','services:lv','Anteil der innerhalb des Vertrags ausgeführten Leistung am Vertragswert, ohne Mehrmengen'];
         }
         if($positionBilling!==null){
-            // „Jetzt abrechenbar“ öffnet die Auswahl; offene Abschläge und Rechnungen ohne Zuordnung werden genannt (nicht verrechnet).
+            // „Noch abrechenbar“ öffnet die Auswahl; offene Abschläge und Rechnungen ohne Zuordnung werden genannt (nicht verrechnet).
             $nowHint=[];
             if((float)($billingSummary['openProgressNetTotal']??0)>0)$nowHint[]='offene Abschläge '.$money($billingSummary['openProgressNetTotal']);
             if((float)($billingSummary['unassignedNetTotal']??0)>0)$nowHint[]='ohne Zuordnung '.$money($billingSummary['unassignedNetTotal']);
