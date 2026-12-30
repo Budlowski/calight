@@ -166,6 +166,7 @@
   }
 
   global.CalightMobileTimes = Object.freeze({
+    weekBookings,
     addDays, weekStart, monthStart, addMonths, isoWeek, formatMinutes, parseDuration, durationText, previewNet,
     decimalInput, hintsByDate, monthCells, entryPayload, friendlyError, germanDate,
   });
@@ -382,11 +383,35 @@
 
   /** Einzelbuchungen eines Tages kompakt (Wochenansicht), chronologisch, ohne Uhrzeit mit Dauer. */
   function bookings(date) {
-    const day = (state.range?.days || []).find((item) => item.date === date);
-    const entries = [...(day?.entries || [])].sort((a, b) => String(a.start || "99").localeCompare(String(b.start || "99")));
-    if (!entries.length || !global.CalightTimeCalendar) return "";
+    const days = state.range?.days || [];
+    const index = days.findIndex((item) => item.date === date);
+    if (index < 0) return "";
+    const previous = index === 0 ? (state.range.carriedIn || []) : (days[index - 1].entries || []);
+    return weekBookings(days[index].entries || [], previous);
+  }
+
+  /**
+   * Buchungen eines Tages in der Wochenliste. Tagesübergreifende Buchungen erscheinen an beiden Tagen mit
+   * Uhrzeitbereich und Tagesanteil: „22:00–24:00 → … 2:00 h“ und „↳ 00:00–06:00 … 6:00 h“ (Anteile vom Server).
+   */
+  function weekBookings(entries, previous = []) {
     const calendar = global.CalightTimeCalendar;
-    return `<span class="mobile-week-bookings">${entries.map((entry) => `<span class="tc-month-item tc-src-${esc(entry.sourceKind)}"><b>${entry.hasTimes ? esc(entry.start) : formatMinutes(entry.netMinutes)}</b> ${esc(calendar.entryTitle(entry))}${calendar.entryActivity(entry) ? ` · ${esc(calendar.entryActivity(entry))}` : ""}</span>`).join("")}</span>`;
+    if (!calendar) return "";
+    // Eigenes Escaping: reine Hilfsfunktion, auch ohne Calight-Laufzeit (Tests).
+    const esc = global.Calight?.esc || ((value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]));
+    const items = [
+      ...previous.filter((entry) => entry.hasTimes && entry.endsNextDay && entry.end !== "00:00").map((entry) => ({ entry, sort: "00:00", continued: true })),
+      ...entries.map((entry) => ({ entry, sort: entry.hasTimes ? entry.start : "99", continued: false })),
+    ].sort((a, b) => a.sort.localeCompare(b.sort));
+    if (!items.length) return "";
+    const label = ({ entry, continued }) => {
+      const text = `${esc(calendar.entryTitle(entry))}${calendar.entryActivity(entry) ? ` · ${esc(calendar.entryActivity(entry))}` : ""}`;
+      if (!entry.hasTimes) return `<b>${formatMinutes(entry.netMinutes)}</b> ${text}`;
+      if (continued) return `<b>↳ 00:00–${esc(entry.end)}</b> ${text} <small class="muted">${formatMinutes(calendar.segmentMinutes(entry, { continued: true }))} · Fortsetzung vom Vortag</small>`;
+      if (entry.endsNextDay) return `<b>${esc(entry.start)}–24:00 →</b> ${text} <small class="muted">${formatMinutes(calendar.segmentMinutes(entry, { continued: false }))} · weiter am Folgetag</small>`;
+      return `<b>${esc(entry.start)}</b> ${text}`;
+    };
+    return `<span class="mobile-week-bookings">${items.map((item) => `<span class="tc-month-item tc-src-${esc(item.entry.sourceKind)}${item.continued ? " is-continued" : ""}${!item.continued && item.entry.endsNextDay ? " is-continuing" : ""}" title="${esc(calendar.entryDescription(item.entry, item))}">${label(item)}</span>`).join("")}</span>`;
   }
 
   function renderPeriod() {

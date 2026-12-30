@@ -50,3 +50,15 @@ assert(T.friendlyError(new TypeError("Failed to fetch")).startsWith("Keine Verbi
 assert(T.friendlyError(new Error("Der Tag ist gesperrt.")) === "Der Tag ist gesperrt.", "server message passes through");
 
 console.log("mobile-times tests passed");
+
+// Wochenliste: tagesübergreifende Buchung an beiden Tagen mit Bereich und Tagesanteil.
+await import("../../public/assets/time-calendar.js");
+const shift = { id: "s", date: "2026-12-30", hasTimes: true, start: "22:00", end: "06:00", endsNextDay: true, netMinutes: 480, breakMinutes: 0, travelMinutes: 0,
+  sourceKind: "manual", sourceLabel: "Manuell", activityLabel: "Arbeitszeit",
+  dayShares: [{ date: "2026-12-30", netMinutes: 120, travelMinutes: 0 }, { date: "2026-12-31", netMinutes: 360, travelMinutes: 0 }] };
+const first = T.weekBookings([shift], []);
+assert(first.includes("22:00–24:00 →") && first.includes("2:00") && first.includes("weiter am Folgetag") && first.includes("is-continuing"), `first day: ${first}`);
+const second = T.weekBookings([], [shift]);
+assert(second.includes("↳ 00:00–06:00") && second.includes("6:00") && second.includes("Fortsetzung vom Vortag") && second.includes("8:00 h netto gesamt"), `second day: ${second}`);
+assert(T.weekBookings([], [{ ...shift, endsNextDay: false }]) === "", "no carry without day change");
+console.log("mobile week bookings ok");
