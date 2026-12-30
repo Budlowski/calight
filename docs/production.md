@@ -199,6 +199,10 @@ $C php bin/console backup:release <calight-backup-…>
 - **Fehlgeschlagene Migration:** Die betroffene Migration ist zurückgerollt, frühere Migrationen desselben Laufs bleiben angewendet. Altes Image eintragen und wie im nächsten Punkt aus der Sicherung `vor-migration` wiederherstellen.
 - **Nach Migrationen:** Ältere Versionen lehnen neuere Datenbanken ab. Dann: altes Image eintragen, `data/` umbenennen (nicht löschen), leeres `data/` anlegen (33:33), `backup:restore` der Sicherung `vor-migration` (`docs/backup.md` Abschnitt 8). Diesen Ablauf deckt `MigrationUpdateTest` ab (fehlerhafte Migration, Rücksicherung in eine neue Installation, identische Tabelleninhalte).
 
+**Update 1.0.0-rc.2 → 1.0.0-rc.3:**
+- Keine Migration (`migrate` meldet nichts Offenes). Bereits archivierte PDFs werden unverändert ausgeliefert; neue Layoutregeln gelten für neu erzeugte Dokumente.
+- `.env`: `CALIGHT_IMAGE=calight:1.0.0-rc.3`, Projekt neu starten; danach `version`, `db:verify`, `documents:verify`, `secrets:status` wie unten.
+
 **Update 1.0.0-rc.1 → 1.0.0-rc.2:**
 - rc.2 bringt die additive Migration **`0004_offer_handover_date`** (tatsächliches Abgabedatum von Angeboten, [migrations.md](migrations.md) Abschnitt 10): neue Spalte, neue Protokolltabelle, ein Trigger; keine Änderung bestehender Zeilen.
 - `migrate` erstellt deshalb vor der Migration automatisch eine geschützte Gesamtsicherung (Anlass `vor-migration`, BAK-002). Eine zusätzliche manuelle Sicherung ist nicht nötig, aber möglich.

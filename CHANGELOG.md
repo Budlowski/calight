@@ -9,6 +9,11 @@ Neue Einträge zunächst unter „Unveröffentlicht“ sammeln und beim Release 
 
 ## [Unveröffentlicht]
 
+## [1.0.0-rc.3] – Release Candidate
+
+UI- und PDF-Feinschliff aus der Praxisabnahme von 1.0.0-rc.2 (RC-014 bis RC-076). **Keine Migration**; Archive,
+gespeicherte Prüfsummen und Snapshots unverändert. Neue Layoutregeln gelten nur für neu erzeugte Dokumente.
+
 ### Geändert
 - Übersichten (RC-015 bis RC-037): gemeinsame Spaltenbreiten, nachrangige Spalten unter 1500 px ausgeblendet, zweizeilige Zellen, Tooltips nur bei gekürztem Text; Kontakte, Aufträge, Tagesberichte, Rapporte, Bestellungen, Aufmaße und Artikelstamm mit aussagekräftigeren Spalten.
 - Abrechnungsübersicht: „Noch abrechenbar“ bei offenen Abschlägen gekennzeichnet; Berechnung unverändert.

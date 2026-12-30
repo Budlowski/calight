@@ -1236,4 +1236,19 @@ Keine Migration, keine Änderung an Berechnungslogik, Archiven, gespeicherten Pr
 | RC-075 | Tagesbericht mit Fotos | 1/2/3/6 Fotos, hoch/quer/quadratisch, transparentes PNG, JPEG, langer Dateiname, fehlende Datei, Seitenumbruch: unverzerrt, gerahmt, Bildunterschrift beim Bild; „Fotos“ hält jetzt den tatsächlichen Platz der ersten Fotozeile | Umgesetzt und geprüft |
 | RC-076 | Finale Referenzen | 55 PDFs (u. a. Abschlags-, Teil-, Schlussrechnung, Bestellung, Aufmaß, Tagesberichte mit Fotos, Rapport mit Musterunterschrift, mehrseitiger Stundennachweis), alle Seiten gesichtet | Umgesetzt und geprüft |
 
-Bekannte Grenzen: Rapport (kompakt) mit Kundenbestätigung auf Seite 2; Spalten „EP netto“/„Betrag netto“ im Gesamtaufmaß bei vierstelligen Beträgen eng, aber getrennt; Abschlussprüfung im Container nach RC-067 ff. steht aus.
+Bekannte Grenzen: Rapport (kompakt) mit Kundenbestätigung auf Seite 2; Spalten „EP netto“/„Betrag netto“ im Gesamtaufmaß bei vierstelligen Beträgen eng, aber getrennt; Abschlussprüfung im Container siehe Abschnitt 29.
+
+## 29. Finale Containerprüfung und Freigabe 1.0.0-rc.3 (Stand 30.12.2026, auf OMV abgenommen)
+
+Vom Betreiber im Container `calight-dev` mit dem Stand nach Abschnitt 28 durchgeführt:
+
+| Prüfung | Ergebnis |
+|---|---|
+| Laufzeit | PHP 8.4.27, SQLite 3.46.1 |
+| `app/bin/check.sh` | 592 Tests, 0 Fehler; ohne Befund |
+| `db:verify` | 0 Fehler, 0 Warnungen, 0 Hinweise |
+| `documents:verify` | 129/129, Integrität bestätigt |
+| `secrets:status` | OK |
+| Migrationen | keine offenen (seit rc.2 keine neue Migration) |
+
+Inhaltliche und technische Abnahme von RC3 erteilt; die in den Abschnitten 26 und 28 genannten Einschränkungen sind vom Betreiber ausdrücklich akzeptiert. Feature-Freeze für RC3. Abschließende Kontrolle vor der Veröffentlichung: Diff gegenüber `v1.0.0-rc.2` ohne Datenbanken, Sicherungen, Schlüssel, generierte Dokumente oder temporäre Skripte; einziger Workflow `quality.yml` (Tests und CI-internes Image ohne Registry-Push oder Deployment). Veröffentlicht als Git-Tag `v1.0.0-rc.3` und GitHub-Pre-Release.
