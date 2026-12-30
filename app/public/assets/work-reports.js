@@ -8,6 +8,10 @@
   const statusBadge = (report) => `<span class="status-badge status-work-${esc(report.status)}">${STATUS_LABELS[report.status] || esc(report.status)}</span>`;
   const confirmationBadge = (report) => (report.confirmationStatus === "confirmed" ? '<span class="status-badge status-work-confirmed">Bestätigt</span>' : "");
   const number = (report) => report.reportNumber || "Entwurf";
+  // Kundenbestätigung (RC-034): bestätigt, ausstehend (eingereicht ohne Bestätigung) oder bei Entwürfen noch nicht möglich.
+  const confirmationCell = (report) => (report.confirmationStatus === "confirmed" ? confirmationBadge(report)
+    : report.status === "draft" ? '<span class="muted" title="Bestätigung erst nach dem Einreichen möglich">–</span>'
+      : '<span class="muted" title="Noch keine Bestätigung des Kunden">Ausstehend</span>');
   const orderLabel = (report) => (report.orderId ? `${report.orderNumber} · ${report.orderTitle}` : "Ohne Auftrag");
 
   /**
@@ -112,20 +116,20 @@
 
   const renderTable = (items, header) => `
     <thead><tr>
-      ${header("number", "Nummer", "cell-number")}${header("order", "Auftrag", "cell-number")}${header("customer", "Kunde", "cell-text")}
-      ${header("date", "Leistungsdatum", "cell-date")}<th class="cell-count">Stunden</th><th class="cell-text">Erstellt von</th>
-      ${header("status", "Status", "cell-status")}<th class="cell-status">Bestätigung</th>${canProcess ? header("total", "Netto", "cell-money") : ""}
+      ${header("number", "Nummer", "cell-number")}${header("order", "Auftrag", "cell-title")}${header("customer", "Kunde", "cell-partner")}
+      ${header("date", "Leistungsdatum", "cell-date is-long")}<th class="cell-count">Stunden</th><th class="cell-person">Erstellt von</th>
+      ${header("status", "Status", "cell-status")}<th class="cell-status" title="Bestätigung des Kunden">Bestätigung</th>${canProcess ? header("total", "Netto", "cell-money") : ""}
     </tr></thead>
     <tbody>${items.map((report) => `
       <tr tabindex="0" data-href="${href(report)}">
         <td class="cell-number">${esc(number(report))}</td>
-        <td class="cell-number" title="${esc(orderLabel(report))}">${report.orderId ? esc(report.orderNumber) : '<span class="muted">Ohne Auftrag</span>'}</td>
-        <td class="cell-text" title="${esc(report.customerName)}">${esc(report.customerName)}</td>
+        <td class="cell-title cell-ref" title="${esc(orderLabel(report))}">${report.orderId ? `<span class="cell-ref-number">${esc(report.orderNumber)}</span><small>${esc(report.orderTitle || "")}</small>` : '<span class="muted">Ohne Auftrag</span>'}</td>
+        <td class="cell-partner" title="${esc(report.customerName)}">${esc(report.customerName)}</td>
         <td class="cell-date">${format.date(report.workDate)}</td>
-        <td class="cell-count">${format.number(report.totalHours, 2)}</td>
-        <td class="cell-text" title="${esc(report.creatorName)}">${esc(report.creatorName)}</td>
+        <td class="cell-count">${format.hours(report.totalHours)}</td>
+        <td class="cell-person" title="${esc(report.creatorName)}">${esc(report.creatorName)}</td>
         <td class="cell-status">${statusBadge(report)}</td>
-        <td class="cell-status">${confirmationBadge(report) || "–"}</td>
+        <td class="cell-status">${confirmationCell(report)}</td>
         ${canProcess ? `<td class="cell-money">${report.netTotal ? format.money(report.netTotal) : "–"}</td>` : ""}
       </tr>`).join("")}</tbody>`;
 

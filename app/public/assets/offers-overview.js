@@ -50,21 +50,21 @@
 
   const renderTable = (offers, header) => `
     <thead><tr>
-      ${header("number", "Nummer", "cell-number")}${header("title", "Bezeichnung", "cell-title")}${header("customer", "Kunde", "cell-text")}${header("object", "Objekt", "cell-text")}
-      <th class="cell-type">Dokumentart</th>${header("status", "Status", "cell-status")}${header("net", "Nettosumme", "cell-money")}
-      ${header("handover", "Abgegeben", "cell-date")}${header("updated", "Geändert", "cell-datetime")}${canWrite ? '<th class="cell-actions">Aktionen</th>' : ""}
+      ${header("number", "Nummer", "cell-number")}${header("title", "Bezeichnung", "cell-title")}${header("customer", "Kunde", "cell-partner")}${header("object", "Objekt", "cell-object")}
+      <th class="cell-type is-optional">Dokumentart</th>${header("status", "Status", "cell-status is-wide")}${header("net", "Nettosumme", "cell-money")}
+      ${header("handover", "Abgegeben", "cell-date")}${header("updated", "Geändert", "cell-datetime is-optional")}${canWrite ? '<th class="cell-actions"><span class="visually-hidden">Aktionen</span></th>' : ""}
     </tr></thead>
     <tbody>${offers.map((offer) => `
       <tr tabindex="0" data-href="${href(offer)}">
-        <td class="cell-number" title="${esc(number(offer))}${revision(offer)}">${esc(number(offer))}${revision(offer)}</td>
+        <td class="cell-number">${esc(number(offer))}${Number(offer.revision) > 0 ? `<small>Revision ${Number(offer.revision)}</small>` : ""}</td>
         <td class="cell-title" title="${esc(offer.title)}">${esc(offer.title)}</td>
-        <td class="cell-text" title="${esc(offer.customerName)}">${esc(offer.customerName)}</td>
-        <td class="cell-text" title="${esc(offer.objectName || "")}">${esc(offer.objectName || "Ohne Objekt")}</td>
-        <td class="cell-type">${isChangeOrder(offer) ? "Nachtrag" : "Angebot"}</td>
+        <td class="cell-partner" title="${esc(offer.customerName)}">${esc(offer.customerName)}</td>
+        <td class="cell-object" title="${esc(offer.objectName || "")}">${offer.objectName ? esc(offer.objectName) : '<span class="muted">Ohne Objekt</span>'}</td>
+        <td class="cell-type is-optional">${isChangeOrder(offer) ? "Nachtrag" : "Angebot"}</td>
         <td class="cell-status">${badge(offer)}${validity(offer)}</td>
         <td class="cell-money">${format.money(offer.netTotal)}</td>
         <td class="cell-date">${offer.handedOverOn && offer.status !== "draft" ? format.date(offer.handedOverOn) : "–"}</td>
-        <td class="cell-datetime">${format.dateTime(offer.updatedAt)}</td>
+        <td class="cell-datetime is-optional">${format.dateTime(offer.updatedAt)}</td>
         ${canWrite ? `<td class="cell-actions">${actions(offer)}</td>` : ""}
       </tr>`).join("")}</tbody>`;
 

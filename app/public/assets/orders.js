@@ -11,8 +11,10 @@
   // Operativer Status; der kaufmännische Abschluss kommt nur mit Preisrecht (billingClosure sonst null).
   // Ein Statusbadge je Auftrag; der Abrechnungsabschluss steht als kleines Symbol daneben (Text im Tooltip),
   // damit Zeilen gleich hoch bleiben.
+  // Operativer Status als Badge, kaufmännischer Abschluss als eigenes Kennzeichen mit erklärendem Text (RC-029).
+  const closureText = (order) => `Kaufmännisch abgeschlossen: ${order.billingClosure.label}`;
   const badge = (order) => `<span class="order-status-group"><span class="status-badge status-${esc(order.status)}">${esc(labels[order.status] || order.status)}</span>${order.billingClosure
-    ? `<span class="order-billing-mark" role="img" title="${esc(order.billingClosure.label)}" aria-label="${esc(order.billingClosure.label)}"><span class="ui-icon icon-badge-euro" aria-hidden="true"></span></span>` : ""}</span>`;
+    ? `<span class="order-billing-mark" role="img" title="${esc(closureText(order))}" aria-label="${esc(closureText(order))}"><span class="ui-icon icon-badge-euro" aria-hidden="true"></span></span>` : ""}</span>`;
   const billingSelect = root.querySelector("[data-billing]");
   // Frühere Links „status=invoiced“ (bis Phase 5.1): auf den Filter „Kaufmännisch abgeschlossen“ umstellen,
   // bevor die Liste ihren Zustand aus der Adresse liest. Ohne Preisrecht entfällt der Filter.
@@ -26,10 +28,15 @@
   }
   // Preisrecht erkennbar am kaufmännischen Filter: ohne ihn weder Spalte noch Sortierung „Auftragssumme“.
   const commercial = Boolean(billingSelect);
-  const total = (order) => (order.contractNetTotal === null ? "–" : format.money(order.contractNetTotal));
-  const source = (order) => order.orderType === "offer"
-    ? `Angebot ${order.sourceOfferNumber || "ohne Nummer"}${Number(order.sourceRevision) > 0 ? ` · Revision ${Number(order.sourceRevision)}` : ""}`
-    : "Regieauftrag";
+  const isRegie = (order) => order.orderType !== "offer";
+  // Regieaufträge haben keine feste Auftragssumme (keine fiktive Summe, AGENTS 4.8).
+  const total = (order) => (order.contractNetTotal === null
+    ? (isRegie(order) ? '<span class="muted" title="Regieauftrag: Abrechnung nach Aufwand, keine feste Auftragssumme">nach Aufwand</span>' : '<span class="muted">–</span>')
+    : esc(format.money(order.contractNetTotal)));
+  const offerRef = (order) => `${order.sourceOfferNumber || "ohne Nummer"}${Number(order.sourceRevision) > 0 ? ` · Revision ${Number(order.sourceRevision)}` : ""}`;
+  const source = (order) => (isRegie(order) ? "Regieauftrag" : `Angebot ${offerRef(order)}`);
+  // Tabelle zweizeilig: Auftragsart, darunter die vollständige Angebotsnummer.
+  const sourceCell = (order) => (isRegie(order) ? "Regieauftrag" : `Angebotsauftrag<small>${esc(offerRef(order))}</small>`);
 
   const renderCard = (order) => `
     <article class="overview-card" tabindex="0" data-href="${href(order)}">
@@ -40,23 +47,23 @@
         <span>${esc(order.objectName || "Ohne Objekt")}</span>
         <span>${esc(source(order))}</span>
         <span>${format.date(order.orderDate)}</span>
-        ${order.contractNetTotal !== null ? `<span>${total(order)} netto</span>` : ""}
+        ${order.contractNetTotal !== null ? `<span>${total(order)} netto</span>` : (isRegie(order) ? "<span>Abrechnung nach Aufwand</span>" : "")}
       </div>
     </article>`;
 
   const renderTable = (orders, header) => `
     <thead><tr>
-      ${header("number", "Auftragsnummer", "cell-number")}${header("title", "Bezeichnung", "cell-title")}${header("customer", "Kunde", "cell-text cell-customer")}
-      <th class="cell-text">Objekt</th><th class="cell-text">Auftragsart</th>${header("status", "Status", "cell-status")}${header("date", "Auftragsdatum", "cell-date")}
+      ${header("number", "Auftragsnummer", "cell-number")}${header("title", "Bezeichnung", "cell-title")}${header("customer", "Kunde", "cell-partner")}
+      <th class="cell-object">Objekt</th><th class="cell-kind">Auftragsart</th>${header("status", "Status", "cell-status")}${header("date", "Auftragsdatum", "cell-date")}
       ${commercial ? header("total", "Auftragssumme", "cell-money") : ""}
     </tr></thead>
     <tbody>${orders.map((order) => `
       <tr tabindex="0" data-href="${href(order)}">
         <td class="cell-number">${esc(order.orderNumber)}</td>
         <td class="cell-title" title="${esc(order.title)}">${esc(order.title)}</td>
-        <td class="cell-text cell-customer" title="${esc(order.customerName)}">${esc(order.customerName)}</td>
-        <td class="cell-text" title="${esc(order.objectName || "")}">${esc(order.objectName || "Ohne Objekt")}</td>
-        <td class="cell-text">${esc(source(order))}</td>
+        <td class="cell-partner" title="${esc(order.customerName)}">${esc(order.customerName)}</td>
+        <td class="cell-object" title="${esc(order.objectName || "")}">${order.objectName ? esc(order.objectName) : '<span class="muted">Ohne Objekt</span>'}</td>
+        <td class="cell-kind">${sourceCell(order)}</td>
         <td class="cell-status">${badge(order)}</td>
         <td class="cell-date">${format.date(order.orderDate)}</td>
         ${commercial ? `<td class="cell-money">${total(order)}</td>` : ""}

@@ -97,10 +97,11 @@
     copy ? `<button class="icon-button" type="button" data-action="copy" data-kind="${kind}" data-id="${esc(item.id)}" data-icon="copy" title="Kopieren" aria-label="Kopieren"></button>` : "",
     remove
       ? `<button class="icon-button icon-button-danger" type="button" data-action="delete" data-kind="${kind}" data-id="${esc(item.id)}" data-icon="trash" title="Löschen" aria-label="Löschen"></button>`
-      : `<button class="icon-button${item.active ? " icon-button-danger" : ""}" type="button" data-action="archive" data-kind="${kind}" data-id="${esc(item.id)}" data-icon="${item.active ? "package" : "refresh-cw"}" title="${item.active ? "Archivieren" : "Reaktivieren"}" aria-label="${item.active ? "Archivieren" : "Reaktivieren"}"></button>`,
+      // Archivieren ist umkehrbar und daher neutral (kein Rot wie beim endgültigen Löschen, RC-037).
+      : `<button class="icon-button" type="button" data-action="archive" data-kind="${kind}" data-id="${esc(item.id)}" data-icon="${item.active ? "archive" : "refresh-cw"}" title="${item.active ? "Archivieren" : "Reaktivieren"}" aria-label="${item.active ? "Archivieren" : "Reaktivieren"}"></button>`,
   ].join("");
 
-  const table = (head, rows) => `<div class="overview-table-wrap"><table class="overview-table master-table"><thead><tr>${head}<th class="cell-actions"><span class="visually-hidden">Aktionen</span></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  const table = (head, rows) => `<div class="overview-table-wrap"><table class="overview-table master-table"><thead><tr>${head}<th class="cell-actions is-three"><span class="visually-hidden">Aktionen</span></th></tr></thead><tbody>${rows}</tbody></table></div>`;
   const row = (kind, item, cells, options) => `<tr tabindex="0" data-open="${kind}" data-id="${esc(item.id)}" class="${archivedClass(item).trim()}">${cells}<td class="cell-actions">${actionButtons(kind, item, options)}</td></tr>`;
   const card = (kind, item, { number, title, meta, badges = "" }, options) => `
     <article class="overview-card${archivedClass(item)}" tabindex="0" data-open="${kind}" data-id="${esc(item.id)}">
@@ -122,14 +123,14 @@
           && (!allowed || allowed.has(item.categoryId)) && (!type || item.calculationType === type));
       },
       table: (items) => table(
-        '<th class="cell-number">Artikel-Nr.</th><th class="cell-title master-cell-wide">Bezeichnung</th><th class="cell-text">Kategorie</th><th class="cell-type">Typ</th><th class="cell-type">Einheit</th><th class="cell-money">EK / Kostensatz</th><th class="cell-money">VK netto</th>',
-        items.map((item) => row("cost-item", item, `<td class="cell-number">${esc(item.articleNumber || "–")}</td><td class="cell-title master-cell-wide" title="${esc(item.name)}">${esc(item.name)}</td>
-          <td class="cell-text" title="${esc(item.categoryName || "")}">${esc(item.categoryName || "–")}</td><td class="cell-type">${esc(typeLabels[item.calculationType] || "")}</td><td class="cell-type">${esc(item.unit)}</td>
+        '<th class="cell-number">Artikel-Nr.</th><th class="cell-title">Bezeichnung</th><th class="cell-category">Kategorie</th><th class="cell-type is-wide">Typ</th><th class="cell-unit">Einheit</th><th class="cell-money">EK / Kostensatz</th><th class="cell-money">VK netto</th>',
+        items.map((item) => row("cost-item", item, `<td class="cell-number">${esc(item.articleNumber || "–")}</td><td class="cell-title" title="${esc(item.name)}">${esc(item.name)}</td>
+          <td class="cell-category" title="${esc(item.categoryName || "")}">${item.categoryName ? esc(item.categoryName) : '<span class="muted">–</span>'}</td><td class="cell-type">${esc(typeLabels[item.calculationType] || "")}</td><td class="cell-unit">${esc(item.unit)}</td>
           <td class="cell-money">${cost(item.costPrice)}</td><td class="cell-money">${money(item.salesPrice)}</td>`, { copy: true })).join(""),
       ),
       card: (item) => card("cost-item", item, {
         number: item.articleNumber, title: item.name, badges: `<span class="status-badge">${esc(typeLabels[item.calculationType] || "")}</span>`,
-        meta: [esc(item.categoryName || "Keine Kategorie"), `EK ${cost(item.costPrice)} / ${esc(item.unit)}`, `VK ${money(item.salesPrice)}`],
+        meta: [esc(item.categoryName || "Keine Kategorie"), `${item.calculationType === "labor" ? "Kostensatz" : "EK"} ${cost(item.costPrice)} / ${esc(item.unit)}`, `VK ${money(item.salesPrice)} / ${esc(item.unit)}`],
       }, { copy: true }),
     },
     services: {
@@ -137,9 +138,9 @@
       empty: "Keine Stammpositionen gefunden.",
       items: (panel, query) => state.services.filter(visible).filter((item) => matches(query, item.articleNumber, item.shortText, item.longText)),
       table: (items) => table(
-        '<th class="cell-number">Positions-Nr.</th><th class="cell-title master-cell-wide">Kurztext</th><th class="cell-type">Einheit</th><th class="cell-count">Bausteine</th><th class="cell-money">VK netto</th>',
-        items.map((item) => row("service", item, `<td class="cell-number">${esc(item.articleNumber || "–")}</td><td class="cell-title master-cell-wide" title="${esc(item.shortText)}">${esc(item.shortText)}</td>
-          <td class="cell-type">${esc(item.unit)}</td><td class="cell-count">${item.components.length}</td><td class="cell-money">${money(item.calculation.calculatedUnitPrice)}</td>`, { copy: true })).join(""),
+        '<th class="cell-number">Positions-Nr.</th><th class="cell-title">Kurztext</th><th class="cell-unit">Einheit</th><th class="cell-count">Bausteine</th><th class="cell-money">VK netto</th>',
+        items.map((item) => row("service", item, `<td class="cell-number">${esc(item.articleNumber || "–")}</td><td class="cell-title" title="${esc(item.shortText)}">${esc(item.shortText)}</td>
+          <td class="cell-unit">${esc(item.unit)}</td><td class="cell-count">${item.components.length}</td><td class="cell-money">${money(item.calculation.calculatedUnitPrice)}</td>`, { copy: true })).join(""),
       ),
       card: (item) => card("service", item, {
         number: item.articleNumber, title: item.shortText,
@@ -152,8 +153,8 @@
       // Schlepptexte haben keinen Archivstatus; sie werden gelöscht.
       items: (panel, query) => state.trailingTexts.map((item) => ({ ...item, active: true })).filter((item) => matches(query, item.code, item.name)),
       table: (items) => table(
-        '<th class="cell-number">Kürzel</th><th class="cell-title master-cell-wide">Ausgabetext</th>',
-        items.map((item) => row("trailing-text", item, `<td class="cell-number">${esc(item.code)}</td><td class="cell-title master-cell-wide master-cell-plain" title="${esc(item.name)}">${esc(item.name)}</td>`, { remove: true })).join(""),
+        '<th class="cell-number">Kürzel</th><th class="cell-title">Ausgabetext</th>',
+        items.map((item) => row("trailing-text", item, `<td class="cell-number">${esc(item.code)}</td><td class="cell-title master-cell-plain" title="${esc(item.name)}">${esc(item.name)}</td>`, { remove: true })).join(""),
       ),
       card: (item) => card("trailing-text", item, { number: item.code, title: item.name, meta: [] }, { remove: true }),
     },
@@ -163,9 +164,9 @@
       items: (panel, query) => flatCategories().filter((item) => matches(query, item.name, item.description)),
       // Hierarchie über Einrückung; Reihenfolge wie im Baum.
       table: (items) => table(
-        '<th class="cell-title master-cell-wide">Kategorie</th><th class="cell-text master-cell-wide">Beschreibung</th><th class="cell-count">Sortierung</th>',
-        items.map((item) => row("category", item, `<td class="cell-title master-cell-wide" title="${esc(item.name)}"><span class="master-category-indent" data-depth="${Math.min(Math.max(Number(item.depth) || 0, 0), 8)}">${item.depth ? "↳ " : ""}${esc(item.name)}</span></td>
-          <td class="cell-text master-cell-wide" title="${esc(item.description)}">${esc(item.description || "–")}</td><td class="cell-count">${item.sortOrder}</td>`)).join(""),
+        '<th class="cell-title">Kategorie</th><th class="cell-title master-cell-plain">Beschreibung</th><th class="cell-count">Sortierung</th>',
+        items.map((item) => row("category", item, `<td class="cell-title" title="${esc(item.name)}"><span class="master-category-indent" data-depth="${Math.min(Math.max(Number(item.depth) || 0, 0), 8)}">${item.depth ? "↳ " : ""}${esc(item.name)}</span></td>
+          <td class="cell-title master-cell-plain" title="${esc(item.description)}">${esc(item.description || "–")}</td><td class="cell-count">${item.sortOrder}</td>`)).join(""),
       ),
       card: (item) => {
         const parent = state.categories.find((category) => category.id === item.parentId);

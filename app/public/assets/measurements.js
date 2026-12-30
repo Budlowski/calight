@@ -39,7 +39,7 @@
   let billingColumn = false;
   const billingCell = (measurement) => {
     const state = measurement.billing;
-    if (!state) return "";
+    if (!state) return measurement.status === "draft" ? '<span class="muted" title="Entwurf: erst nach dem Abschluss abrechenbar">–</span>' : "";
     const title = [state.atOrigin ? "Abrechnung beim Ursprungsaufmaß" : "", ...state.hints].filter(Boolean).join(" · ");
     return `<span class="status-badge status-measurement-billing-${esc(state.state)}"${title ? ` title="${esc(title)}"` : ""}>${esc(state.label)}</span>`;
   };
@@ -54,29 +54,33 @@
         <span>${esc(measurement.orderNumber)} · ${esc(measurement.customerName)}</span>
         <span>${format.date(measurement.measurementDate)}</span>
         <span>${Calight.format.count(measurement.itemCount, "Position", "Positionen")}</span>
-        ${measurement.netTotal === null ? "" : `<span>${total(measurement)} netto</span>`}
         ${measurement.correctedNumber ? `<span>Korrektur zu ${esc(measurement.correctedNumber)}</span>` : ""}
+      </div>
+      <div class="overview-card-foot">
+        <span class="overview-card-state">${measurement.billing ? billingCell(measurement) : ""}</span>
+        ${measurement.netTotal === null ? "" : `<strong class="overview-card-amount">${total(measurement)}</strong>`}
+        ${billingAction(measurement)}
       </div>
     </article>`;
 
   const renderTable = (items, header) => `
     <thead><tr>
       ${header("number", "Nummer", "cell-number")}<th class="cell-title">Bezeichnung</th>${header("order", "Auftrag", "cell-number")}
-      ${header("customer", "Kunde", "cell-text")}${header("date", "Datum", "cell-date")}<th class="cell-count">Positionen</th>
-      ${header("status", "Status", "cell-status")}${billingColumn ? '<th class="cell-status">Abrechnungsstand</th>' : ""}${header("total", "Netto", "cell-money")}${billingColumn ? '<th class="cell-action"><span class="visually-hidden">Aktion</span></th>' : ""}
+      ${header("customer", "Kunde", "cell-partner")}${header("date", "Datum", "cell-date")}<th class="cell-count is-narrow" title="Anzahl Positionen">Pos.</th>
+      ${header("status", "Status", "cell-status")}${billingColumn ? '<th class="cell-status is-wide">Abrechnungsstand</th>' : ""}${header("total", "Netto", "cell-money")}${billingColumn ? '<th class="cell-action-label">Aktion</th>' : ""}
     </tr></thead>
     <tbody>${items.map((measurement) => `
       <tr tabindex="0" data-href="${href(measurement)}">
         <td class="cell-number">${esc(number(measurement))}</td>
         <td class="cell-title" title="${esc(measurement.title)}">${esc(measurement.title)}</td>
         <td class="cell-number">${esc(measurement.orderNumber)}</td>
-        <td class="cell-text" title="${esc(measurement.customerName)}">${esc(measurement.customerName)}</td>
+        <td class="cell-partner" title="${esc(measurement.customerName)}">${esc(measurement.customerName)}</td>
         <td class="cell-date">${format.date(measurement.measurementDate)}</td>
-        <td class="cell-count">${measurement.itemCount}</td>
+        <td class="cell-count is-narrow">${measurement.itemCount}</td>
         <td class="cell-status">${badge(measurement)}</td>
         ${billingColumn ? `<td class="cell-status">${billingCell(measurement)}</td>` : ""}
         <td class="cell-money">${total(measurement)}</td>
-        ${billingColumn ? `<td class="cell-action">${billingAction(measurement)}</td>` : ""}
+        ${billingColumn ? `<td class="cell-action-label">${billingAction(measurement)}</td>` : ""}
       </tr>`).join("")}</tbody>`;
 
   const list = CalightListView.createListPage({

@@ -39,21 +39,21 @@
 
   const objectTable = (items, header) => `
     <thead><tr>
-      ${header("number", "Objektnummer", "cell-number")}${header("name", "Objektbezeichnung", "cell-title")}${header("type", "Objekttyp", "cell-text")}
-      ${header("status", "Status", "cell-status")}${header("city", "Ort", "cell-text")}<th class="cell-count">Angebote</th><th class="cell-count">Aufträge</th>
-      ${header("updated", "Geändert", "cell-date")}${canWrite ? '<th class="cell-actions">Aktionen</th>' : ""}
+      ${header("number", "Objektnummer", "cell-number")}${header("name", "Objektbezeichnung", "cell-title")}${header("type", "Objekttyp", "cell-kind")}
+      ${header("status", "Status", "cell-status is-compact")}${header("city", "Ort", "cell-place")}<th class="cell-count">Angebote</th><th class="cell-count">Aufträge</th>
+      ${header("updated", "Geändert", "cell-date")}${canWrite ? '<th class="cell-action"><span class="visually-hidden">Aktionen</span></th>' : ""}
     </tr></thead>
     <tbody>${items.map((item) => `
       <tr tabindex="0" data-href="${objectHref(item)}"${item.status === "archived" ? ' class="archived-row"' : ""}>
         <td class="cell-number">${esc(item.objectNumber || "Ohne Nr.")}</td>
         <td class="cell-title" title="${esc(item.name)}">${esc(item.name)}</td>
-        <td class="cell-text">${esc(typeLabel(item) || "–")}</td>
+        <td class="cell-kind">${esc(typeLabel(item) || "–")}</td>
         <td class="cell-status">${objectBadge(item)}</td>
-        <td class="cell-text">${esc(place(item.sitePostalCode, item.siteCity) || "–")}</td>
+        <td class="cell-place">${esc(place(item.sitePostalCode, item.siteCity) || "–")}</td>
         <td class="cell-count">${item.offerCount}</td>
         <td class="cell-count">${item.orderCount}</td>
         <td class="cell-date">${format.date(item.updatedAt)}</td>
-        ${canWrite ? `<td class="cell-actions">${objectActions(item)}</td>` : ""}
+        ${canWrite ? `<td class="cell-action">${objectActions(item)}</td>` : ""}
       </tr>`).join("")}</tbody>`;
 
   const list = CalightListView.createListPage({

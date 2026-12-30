@@ -273,28 +273,60 @@ td { font-variant-numeric: tabular-nums; }
 .overview-card:hover,.overview-card:focus-visible,.overview-table tbody tr:hover,.overview-table tbody tr:focus-visible { border-color:#93b5c9; background:#f6fafc; outline:none; }
 .overview-card-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:750; }
 .overview-card-meta { display:flex; flex-wrap:wrap; gap:3px 12px; color:var(--muted); font-size:var(--font-small); }
+/* Kartenfuß (RC-042): Status links, Betrag und Aktion rechts an fester Stelle. */
+.overview-card-foot { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); margin-top:auto; padding-top:var(--space-2); border-top:1px solid var(--hairline); }
+.overview-card-foot .overview-card-state { display:flex; flex-wrap:wrap; gap:var(--space-1); min-width:0; margin-right:auto; }
+.overview-card-amount { font-variant-numeric:tabular-nums; white-space:nowrap; }
 .overview-card-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-1); margin-top:auto; }
 .overview-table-wrap { max-width:100%; overflow-x:auto; border:1px solid var(--border); border-radius:var(--radius-md); background:#fff; }
 
 /*
- * Übersichtstabellen: Jede Spalte trägt eine Breitenklasse (cell-*). Bei
- * table-layout:fixed ist die Tabelle mindestens so breit wie die Summe dieser
- * Breiten; reicht der Platz nicht, scrollt nur .overview-table-wrap horizontal.
- * Zusätzlicher Platz wird anteilig verteilt. Zellen kürzen mit Auslassungszeichen
- * und können daher nie in Nachbarspalten hineinlaufen.
+ * Übersichtstabellen (RC-015): table-layout:fixed hält die Spaltenbreiten beim Sortieren und Blättern stabil.
+ * Breiten entstehen nur aus den Klassen der Kopfzellen:
+ * - Feste Spalten nach Informationsbedarf (Nummer, Datum, Betrag, Menge, Status, Aktionen), einschließlich
+ *   Sortiersymbol im Kopf.
+ * - Flexible Textspalten: Kunde/Lieferant (.cell-partner), Objekt (.cell-object) und Mitarbeiter (.cell-person)
+ *   wachsen anteilig mit der Tabellenbreite; die Bezeichnung (.cell-title) erhält den Rest – nicht pauschal alles.
+ *   Ist der Kunde bzw. Lieferant die Hauptangabe einer Liste, übernimmt .cell-partner.is-main die Restbreite.
+ * - Die Mindestbreite (--table-min) bestimmt, ab wann statt weiterer Kürzung der Tabellencontainer scrollt.
+ * Zellen kürzen mit Auslassungszeichen (Tooltip nur bei tatsächlich gekürztem Text, ui.js) und laufen nie in
+ * Nachbarspalten. Die Schrift wird nie verkleinert.
  */
-.overview-table { width:100%; border-collapse:collapse; table-layout:fixed; }
+.overview-table { width:100%; min-width:var(--table-min, 900px); border-collapse:collapse; table-layout:fixed; }
 .overview-table th, .overview-table td { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.overview-table .cell-number { width:145px; color:var(--primary); font-weight:700; }
-.overview-table .cell-title { width:180px; font-weight:700; }
-.overview-table .cell-text { width:120px; }
-.overview-table .cell-status { width:120px; }
-.overview-table .cell-type { width:105px; }
-.overview-table .cell-count { width:95px; text-align:right; font-variant-numeric:tabular-nums; }
-.overview-table .cell-money { width:120px; text-align:right; font-variant-numeric:tabular-nums; }
-.overview-table .cell-date { width:115px; }
-.overview-table .cell-datetime { width:130px; }
-.overview-table .cell-actions { width:84px; text-align:right; }
+.overview-table .cell-number { width:150px; color:var(--primary); font-weight:700; }
+.overview-table .cell-title { width:auto; font-weight:700; }
+.overview-table .cell-partner { width:15%; }
+.overview-table .cell-object { width:14%; }
+.overview-table .cell-person { width:12%; }
+.overview-table .cell-partner.is-main { width:auto; }
+.overview-table .cell-text { width:150px; }
+.overview-table .cell-place { width:190px; }
+.overview-table .cell-category { width:200px; }
+.overview-table .cell-status { width:130px; }
+.overview-table .cell-type { width:104px; }
+.overview-table .cell-type.is-wide { width:128px; }
+.overview-table .cell-kind { width:178px; }
+.overview-table .cell-status.is-compact { width:104px; }
+.overview-table .cell-status.is-wide { width:182px; }
+.overview-table .cell-date.is-long { width:146px; }
+.overview-table .cell-number.is-wide { width:196px; }
+.overview-table .cell-count.is-narrow { width:64px; }
+.overview-table .cell-action-label { width:128px; text-align:right; }
+.overview-table .cell-actions.is-three { width:112px; }
+.overview-table .cell-unit { width:80px; }
+.overview-table .offer-validity { display:block; margin-left:0; }
+.overview-table .cell-ref-number { color:var(--primary); font-weight:var(--weight-semibold); }
+.overview-table .cell-count { width:92px; text-align:right; font-variant-numeric:tabular-nums; }
+.overview-table .cell-money { width:132px; text-align:right; font-variant-numeric:tabular-nums; }
+.overview-table .cell-date { width:120px; }
+.overview-table .cell-datetime { width:152px; }
+.overview-table .cell-action { width:52px; text-align:right; }
+.overview-table .cell-actions { width:76px; text-align:right; }
+/* Nachrangige Spalten (.is-optional) entfallen bei knapper Breite; die Angaben bleiben in Karte und Detail. */
+@media (max-width: 1500px) { .overview-table .is-optional { display:none; } }
+/* Zweizeilige Zellen: Hauptwert und kleine Zusatzzeile (z. B. Auftragsart · Angebotsnummer). */
+.overview-table td :is(small, .cell-sub) { display:block; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:var(--font-small); font-weight:var(--weight-regular); }
 .overview-table .status-badge { max-width:100%; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; }
 .overview-table th { position:static; background:var(--surface-sunken); color:#526575; font-size:var(--font-small); font-weight:var(--weight-semibold); white-space:nowrap; border-bottom:1px solid var(--border); }
 .overview-table tbody tr { cursor:pointer; }
@@ -1235,7 +1267,8 @@ td { font-variant-numeric: tabular-nums; }
 /* Übersicht: drei Status kompakt, stornierte Bestellungen deutlich gekennzeichnet. */
 .purchase-status-stack { display: inline-flex; flex-wrap: nowrap; gap: 4px; }
 /* Drei Status nebeneinander: Statusspalte der Bestellübersicht breiter als der Standard. */
-#purchase-orders-app .overview-table .cell-status { width: 360px; }
+#purchase-orders-app .overview-table .cell-status { width: 320px; }
+#purchase-orders-app .overview-table .purchase-late { color: var(--status-danger-fg, var(--danger)); font-weight: var(--weight-semibold); }
 .purchase-confirmed-value { display: block; color: var(--muted); font-size: var(--font-small); white-space: nowrap; }
 tr.purchase-cancelled > td, .overview-card.purchase-cancelled { color: var(--muted); background: #f4f5f6; }
 @media (max-width: 1100px) {
@@ -1414,7 +1447,6 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 
 /* Stammdaten (Übersicht mit Tabellen-/Kartenansicht, Bearbeitung im Modal bzw. eigene Seite) */
 #master-data-app .overview-toolbar { margin-bottom: var(--space-3); }
-.master-table .master-cell-wide { width: 260px; }
 .master-table .master-cell-plain { font-weight: 400; }
 .master-table .cell-actions { width: 110px; }
 .master-table .cell-actions .icon-button { vertical-align: middle; }
@@ -2326,9 +2358,10 @@ small > .contact-book-tag { margin-left: 8px; font-size: inherit; }
 .contact-card-head > .contact-avatar { order: 2; } /* Foto rechts oben, Text startet bündig links */
 .contact-name-cell { gap: 12px; }
 .contact-card-title { display: grid; flex: 1 1 auto; min-width: 0; }
-.contact-card .overview-card-title { display: -webkit-box; overflow: hidden; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; }
+/* Kontaktkarten (RC-021): Name zweizeilig mit Worttrennung, Rollen als eigene Zeile darunter, Bild rechts. */
+.contact-card .overview-card-title { display: -webkit-box; overflow: hidden; white-space: normal; overflow-wrap: break-word; hyphens: auto; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.3; }
 .contact-card-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.contact-card-badges { flex: 0 1 auto; justify-content: flex-end; }
+.contact-card-badges { margin-top: 4px; }
 .contact-card-body { display: grid; gap: 2px; color: var(--muted); font-size: var(--font-small); }
 .contact-card-body a { color: var(--text); }
 .contact-value-plain dd { margin: 0; }
@@ -2630,7 +2663,7 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 .dash-todo-text span { overflow: hidden; color: var(--ink); font-size: var(--font-small); text-overflow: ellipsis; white-space: nowrap; }
 .dash-todo-text small { color: var(--muted); font-size: var(--font-small); }
 .dash-todo-more { border-top: 1px solid var(--hairline); }
-.dash-todo-more > summary { padding: 9px 2px 2px 46px; color: var(--primary); cursor: pointer; font-size: var(--font-small); font-weight: var(--weight-semibold); list-style: none; }
+.dash-todo-more > summary { display: flex; align-items: center; width: max-content; padding: 9px 2px 2px 46px; color: var(--primary); cursor: pointer; font-size: var(--font-small); font-weight: var(--weight-semibold); list-style: none; }
 .dash-todo-more > summary::-webkit-details-marker { display: none; }
 .dash-todo-more > summary::after { margin-left: 4px; content: "▸"; }
 .dash-todo-more[open] > summary::after { content: "▾"; }
@@ -2648,7 +2681,8 @@ nav.dash-pane-foot a { display: inline-flex; align-items: center; gap: 5px; padd
 nav.dash-pane-foot a:hover { border-color: var(--primary); background: var(--surface-hover); }
 nav.dash-pane-foot b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .dash-row-status .status-overdue { background: var(--status-danger-bg); color: var(--status-danger-fg); }
-.dash-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+/* Filter der offenen Vorgänge (RC-018): auf dem Desktop umbrechend, alle Filter mit Zähler sichtbar; schmal horizontal wischbar. */
+.dash-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 2px; }
 .dash-tab { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; padding: 5px 6px 5px 12px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: #fff; color: var(--muted); cursor: pointer; font: inherit; font-weight: var(--weight-semibold); }
 .dash-tab span { min-width: 22px; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--surface-sunken); color: var(--ink); font-size: var(--font-small); text-align: center; font-variant-numeric: tabular-nums; }
 .dash-tab:hover { border-color: #9fb3c3; color: var(--ink); }
@@ -2758,7 +2792,7 @@ nav.dash-pane-foot b { color: var(--ink); font-variant-numeric: tabular-nums; }
   .dash-recent-list time { display: none; }
   .dash-panel > .section-heading { flex-direction: row; align-items: center; justify-content: space-between; text-align: left; }
   .dash-panel > .section-heading > div:first-child { flex-direction: row; align-items: center; }
-  .dash-tabs { scrollbar-width: none; }
+  .dash-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); }
 }
 
 /* Toasts: unten rechts, unabhängig vom Scrollen, oberhalb fixierter Aktionsleisten. */
@@ -3521,16 +3555,8 @@ details.card > summary.section-heading:has(.section-actions)::after { margin-lef
 .billing-period-details > summary { display: inline; color: var(--primary); font-size: var(--font-small); font-weight: 600; cursor: pointer; }
 .billing-period-details[open] { flex-basis: 100%; }
 .billing-period-details ul { margin: 4px 0; padding-left: 18px; font-size: var(--font-small); }
-/* Globale Listen (Phase 5.5.2.3): Bezeichnung flexibel, feste Spalten passend zu Inhalt und Sortiersymbol. */
-.overview-table .cell-title { width: auto; }
-.overview-table .cell-customer { width: 200px; }
-.overview-table .cell-number { width: 150px; }
-.overview-table .cell-date { width: 136px; }
-.overview-table .cell-status { width: 156px; }
-.overview-table .cell-money { width: 136px; }
 .overview-table .status-badge { max-width: none; }
 .overview-table th { overflow: visible; }
-@media (max-width: 1400px) { .overview-table .cell-customer { width: 170px; } .overview-table .cell-date { width: 124px; } }
 .billing-lines-edit td { vertical-align: middle; }
 .billing-notes > summary { display: flex; align-items: center; gap: var(--space-2); list-style: none; cursor: pointer; }
 .billing-notes > summary::-webkit-details-marker { display: none; }

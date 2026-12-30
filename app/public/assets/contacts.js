@@ -187,8 +187,8 @@
     return `
     <article class="overview-card contact-card${item.status === "archived" ? " archived-row" : ""}" tabindex="0" data-href="${contactHref(item.id)}">
       <div class="contact-card-head">${avatar(item)}<div class="contact-card-title"><div class="overview-card-title" title="${esc(item.displayName)}">${esc(item.displayName)}</div>
-        <small class="muted">${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}</small>${book}</div>
-        ${badges ? `<div class="contact-badges contact-card-badges">${badges}</div>` : ""}</div>
+        <small class="muted">${kindLabel(item.kind)}${personOrg(item) ? ` · ${esc(personOrg(item))}` : ""}</small>${book}
+        ${badges ? `<div class="contact-badges contact-card-badges">${badges}</div>` : ""}</div></div>
       ${body ? `<div class="contact-card-body">${body}</div>` : ""}
     </article>`;
   };
@@ -214,6 +214,7 @@
     // Kunden/Lieferanten sind Reiter: kein Chip, „Alle zurücksetzen“ behält den Reiter.
     tabFilters: { role: ["customer", "supplier"] },
     sortSelect: root.querySelector("#contact-sort"),
+    count: root.querySelector("#contact-result-count"),
     reset: root.querySelector("#contact-reset"),
     message,
     defaultSort: "name",

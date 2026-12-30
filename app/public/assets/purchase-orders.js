@@ -85,6 +85,12 @@
     return `${money(order.expectedNetTotal)}${confirmed}`;
   };
   const rowClass = (order) => (order.status === "cancelled" ? " purchase-cancelled" : "");
+  // Liefertermin unter dem Datum; überschritten wie auf der Übersicht (bestellt, nicht vollständig geliefert, Termin vor heute).
+  const deliveryLine = (order) => {
+    if (!order.expectedDeliveryDate) return "";
+    const late = order.status === "ordered" && ["pending", "partial"].includes(order.deliveryStatus) && order.expectedDeliveryDate < today();
+    return `<small class="${late ? "purchase-late" : ""}" title="${late ? "Liefertermin überschritten" : "Liefertermin"}">${late ? "Überfällig " : "Termin "}${format.date(order.expectedDeliveryDate)}</small>`;
+  };
   const titleLine = (order) => (order.title ? `<small class="purchase-row-title" title="${esc(order.title)}">${esc(order.title)}</small>` : "");
 
   const renderCard = (order) => `
@@ -103,16 +109,16 @@
 
   const renderTable = (items, header) => `
     <thead><tr>
-      ${header("number", "Bestellnummer", "cell-number")}${header("supplier", "Lieferant", "cell-text")}${header("date", "Datum", "cell-date")}
+      ${header("number", "Bestellnummer", "cell-number")}${header("supplier", "Lieferant · Bezeichnung", "cell-partner is-main")}${header("date", "Datum", "cell-date is-long")}
       ${header("order", "Auftrag", "cell-number")}
-      <th class="cell-status">Status</th>
+      <th class="cell-status purchase-cell-status">Status</th>
       ${canCosts ? `${header("expected", "Bestellwert netto", "cell-money")}${header("actual", "Ist netto", "cell-money")}` : ""}
     </tr></thead>
     <tbody>${items.map((order) => `
       <tr tabindex="0" data-href="${href(order)}" class="${rowClass(order).trim()}">
         <td class="cell-number">${esc(order.orderNumber)} ${originBadge(order)}</td>
-        <td class="cell-text" title="${esc(order.supplierName)}">${esc(order.supplierName)}${order.externalReference ? `<small class="muted"> · ${esc(order.externalReference)}</small>` : ""}${titleLine(order)}</td>
-        <td class="cell-date">${order.orderDate ? format.date(order.orderDate) : '<span class="muted">–</span>'}</td>
+        <td class="cell-partner is-main" title="${esc(order.supplierName)}">${esc(order.supplierName)}${order.externalReference ? `<small class="muted"> · ${esc(order.externalReference)}</small>` : ""}${titleLine(order)}</td>
+        <td class="cell-date">${order.orderDate ? format.date(order.orderDate) : '<span class="muted">–</span>'}${deliveryLine(order)}</td>
         <td class="cell-number" title="${esc(jobLabel(order))}">${order.orderId ? esc(order.jobNumber) : order.costCenterId ? esc(order.costCenterNumber) : '<span class="muted">–</span>'}</td>
         <td class="cell-status"><span class="purchase-status-stack">${listStatus(order)}</span></td>
         ${canCosts ? `<td class="cell-money">${orderedValue(order)}</td><td class="cell-money">${money(order.actualNetTotal)}</td>` : ""}

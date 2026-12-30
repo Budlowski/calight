@@ -282,3 +282,28 @@ if (typeof document !== "undefined") document.addEventListener("toggle", (event)
     delete summary.dataset.title;
   }
 }, true);
+
+// Text-Tooltips (RC-017): Ein title, der nur den sichtbaren Text wiederholt, erscheint ausschließlich bei
+// tatsächlich gekürztem Inhalt (Auslassungszeichen). Erklärende Tooltips (Symbole, Kennzahlen, abweichender Text)
+// bleiben unverändert. Beim Verlassen wird der title wiederhergestellt; die nächste Prüfung erfolgt neu.
+if (typeof document !== "undefined") {
+  const normalize = (text) => String(text || "").replace(/\s+/g, " ").trim();
+  const clipped = (element) => element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1;
+  document.addEventListener("pointerover", (event) => {
+    const element = event.target instanceof Element ? event.target.closest("[title]") : null;
+    if (!element || element.matches("button, .icon-button, [role='img'], .ui-icon, svg, summary")) return;
+    const title = normalize(element.getAttribute("title"));
+    const text = normalize(element.textContent);
+    if (!title || !text || !text.includes(title)) return;
+    const cell = element.closest("td, th, .overview-card-title");
+    if (clipped(element) || (cell && cell !== element && clipped(cell))) return;
+    element.dataset.redundantTitle = element.getAttribute("title");
+    element.removeAttribute("title");
+    element.addEventListener("pointerleave", () => {
+      if (element.dataset.redundantTitle !== undefined) {
+        element.setAttribute("title", element.dataset.redundantTitle);
+        delete element.dataset.redundantTitle;
+      }
+    }, { once: true });
+  });
+}

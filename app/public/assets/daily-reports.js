@@ -98,13 +98,22 @@
   const customerFilter = root.querySelector("[data-customer-filter]");
   const objectFilter = root.querySelector("[data-object-filter]");
 
+  // Mitarbeiterliste aus der API („Name,Name“, RC-033): mit Leerzeichen; in der Tabelle der erste Name und „+n weitere“.
+  const employeesOf = (report) => String(report.employee_names || "").split(",").map((name) => name.trim()).filter(Boolean);
+  const employeeList = (report) => employeesOf(report).join(", ");
+  const employeeShort = (report) => {
+    const names = employeesOf(report);
+    if (!names.length) return '<span class="muted">–</span>';
+    return `${esc(names[0])}${names.length > 1 ? ` <span class="muted">+${names.length - 1} ${names.length === 2 ? "weiterer" : "weitere"}</span>` : ""}`;
+  };
+
   const renderCard = (report) => `
     <article class="overview-card" tabindex="0" data-href="${href(report)}">
       <div class="management-card-head"><span class="service-number">${format.date(report.report_date)}</span>${statusBadge(report)}<span>${format.hours(report.total_hours)}</span></div>
       <div class="overview-card-title" title="${esc(titleOf(report))}">${esc(titleOf(report))}</div>
       <div class="overview-card-meta">
         <span>${[assignmentOf(report), report.customer_name, report.object_name].filter(Boolean).map(esc).join(" · ")}</span>
-        <span>${esc(report.employee_names || "Keine Arbeitszeiten")}</span>
+        <span>${esc(employeeList(report) || "Keine Arbeitszeiten")}</span>
         ${report.total_labor_cost !== undefined ? `<span>${format.money(report.total_labor_cost)} Ist-Lohnkosten${report.labor_costs_complete === false ? " (ohne Zeiten ohne Kostensatz)" : ""}</span>` : ""}
         <span>Geändert ${format.dateTime(report.updated_at)}</span>
       </div>
@@ -112,19 +121,19 @@
 
   const renderTable = (reports, header) => `
     <thead><tr>
-      ${header("date", "Berichtsdatum", "cell-date")}${header("order", "Auftrag / Kostenstelle", "cell-number")}${header("customer", "Kunde", "cell-text")}
-      ${header("title", "Bezeichnung", "cell-title")}<th class="cell-text">Mitarbeiter</th><th class="cell-status">Status</th>${header("hours", "Gesamtstunden", "cell-money")}${header("updated", "Geändert", "cell-datetime")}
+      ${header("date", "Berichtsdatum", "cell-date is-long")}${header("order", "Auftrag / Kostenstelle", "cell-number is-wide")}${header("customer", "Kunde", "cell-partner")}
+      ${header("title", "Bezeichnung", "cell-title")}<th class="cell-person">Mitarbeiter</th><th class="cell-status is-wide">Status</th>${header("hours", "Stunden", "cell-count")}${header("updated", "Geändert", "cell-datetime is-optional")}
     </tr></thead>
     <tbody>${reports.map((report) => `
       <tr tabindex="0" data-href="${href(report)}">
         <td class="cell-date">${format.date(report.report_date)}</td>
         <td class="cell-number" title="${esc(report.order_title || report.cost_center_name || "")}">${report.order_number ? esc(report.order_number) : report.cost_center_number ? esc(report.cost_center_number) : '<span class="muted">Ohne Zuordnung</span>'}</td>
-        <td class="cell-text" title="${esc(report.customer_name || "")}">${report.customer_name ? esc(report.customer_name) : '<span class="muted">–</span>'}</td>
+        <td class="cell-partner" title="${esc(report.customer_name || "")}">${report.customer_name ? esc(report.customer_name) : '<span class="muted">–</span>'}</td>
         <td class="cell-title" title="${esc(report.title || report.activities)}">${esc(report.title || "Ohne Bezeichnung")}</td>
-        <td class="cell-text" title="${esc(report.employee_names || "")}">${esc(report.employee_names || "–")}</td>
+        <td class="cell-person" title="${esc(employeeList(report))}">${employeeShort(report)}</td>
         <td class="cell-status">${statusBadge(report)}</td>
-        <td class="cell-money">${format.hours(report.total_hours)}</td>
-        <td class="cell-datetime">${format.dateTime(report.updated_at)}</td>
+        <td class="cell-count">${format.hours(report.total_hours)}</td>
+        <td class="cell-datetime is-optional">${format.dateTime(report.updated_at)}</td>
       </tr>`).join("")}</tbody>`;
 
   const list = CalightListView.createListPage({
