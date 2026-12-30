@@ -678,6 +678,9 @@ final class PdfLayoutTest extends TestCase
             $output = $pdf->output();
             $texts = $this->texts($output);
             $this->assertTrue($pages > 3, $template . ': mehrseitig.');
+            // RC-071: Obergrenze nach der Spaltenbegrenzung; weniger Seiten sind zulässig.
+            $limit = $template === PdfTemplates::CLASSIC ? 8 : 7;
+            $this->assertTrue($pages <= $limit, $template . ': höchstens ' . $limit . ' Seiten (ist ' . $pages . ').');
             $this->assertSame($pages, $pdf->pdf()->pageCount(), $template . ': Summenblock steht mit der letzten Zeile auf derselben Seite.');
             $this->assertTrue(!str_contains($texts, SimplePdf::encode('…')), $template . ': keine Auslassungspunkte.');
             foreach (['123.456.789.012,34 €', '-1.234.567.890,12 €', '-1.189.999.999.999,99 €', 'Leistung 3.12', 'Dritte Zeile', 'AG202612345', 'Titel 3 mit sehr langer'] as $part) {
