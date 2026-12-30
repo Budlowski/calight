@@ -184,3 +184,16 @@ Grundsatz: Umbruch vor Verkleinerung, Verkleinerung nur in festen Grenzen, nie K
 | Zusätzlicher Fußzeilentext | 7 pt | 6 pt | Verkleinerung in 0,25-pt-Schritten, danach Umbruch |
 
 Unter 7 pt können ausschließlich die Rücksendezeile (DIN-übliche Kleinschrift im Sichtfenster) und ein sehr langer freier Fußzeilentext fallen; beide bleiben vollständig. Inhaltliche Texte (Positionen, Beträge, Angaben, Summen, Unterschriften) unterschreiten 8 pt nicht. `PdfLayoutTest::testExtremeContentStaysCompleteAndReadable` sichert ab, dass auch Extremfälle keine Schrift unter 7 pt erzeugen.
+
+## RC3: Nachprüfung (RC-067 bis RC-076)
+
+- **Rapport-Prüfsumme:** gedruckt wird stets der beim Einreichen gespeicherte SHA-256 der Nachweisdaten (`submitted_sha256`), nie ein aus dem Layout berechneter Wert. Er enthält interne IDs und unterscheidet sich daher zwischen getrennt erzeugten Datenbeständen.
+- **Absätze:** Fehlen einem kurzen Absatz höchstens 4 pt (`SQUEEZE_MAX`), rückt er in den vorangehenden Blockabstand statt allein auf eine Folgeseite.
+- **Titelzeilen:** fett, Nummer in der ersten Spalte und genau ein weiterer Text, gleich in welcher Spalte; sie stehen nie allein am Seitenende. `ensure()` erzeugt am Seitenanfang kein Leerblatt.
+- **Leistungsaufstellung:** passen die Nachweise nicht mehr hinter die Summe, wandern letzte Position und Summe mit.
+- **Stundennachweis:** Auftrag/Kostenstelle nur mit Nummer; ab Revision 2 nennt der Folgeseitenkopf Zeitraum und Revision.
+- **Kennungen:** Werte mit `-`, `/`, `_` zwischen Buchstaben/Ziffern (Artikelnummern) beanspruchen höchstens ihr längstes Segment bzw. 20 % der Textbreite und brechen an diesen Zeichen um; keine Restzeile mit nur einem oder zwei Zeichen.
+- **Maßangaben:** „3 × 1,5“ und eine direkt vorangehende Typbezeichnung („NYM-J“) werden geschützt verbunden.
+- **Unterschrift:** JPEG oder PNG (mit Transparenz) proportional im Feld über der Linie. Ist eine Unterschrift angekündigt (`signatureExpected`), die Grafik aber fehlend oder unlesbar, steht ein Hinweis statt einer stillen Leerlinie. Das Muster verwendet eine lokal erzeugte, fiktive Linienzug-Unterschrift.
+- **Gesamtaufmaß:** knappe Grundbreiten für Mengen und Beträge, die mit dem Inhalt wachsen; die Leistungsspalte erhält den Rest.
+- **Fotos (Tagesbericht):** die Überschrift „Fotos“ hält den tatsächlichen Platzbedarf der ersten Fotozeile (`photoGridKeep`), auch bei mehrzeiligen Dateinamen.

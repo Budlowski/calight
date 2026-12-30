@@ -1178,7 +1178,7 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 
 ## 26. RC3: UI- und PDF-Feinschliff (Stand 30.12.2026, lokal geprüft)
 
-Keine Migration, keine Änderung an Archiven, Prüfsummen, Snapshots oder Schutz-Triggern. Geschäftslogik nur ergänzt um den reinen Hinweis RC-040 (keine Berechnung, keine Buchung, keine Sperre). Testlauf lokal: 585 Tests, 0 Fehler; `tools/check-local.sh` ohne Befund. Referenz-PDFs vorher/nachher außerhalb von Git: `/mnt/omv/DOCKER_DATA/calight-rc3-pdf-review/` (mit `nachher/logo-test`, `nachher/extremfaelle`).
+Keine Migration, keine Änderung an Archiven, Prüfsummen, Snapshots oder Schutz-Triggern. Geschäftslogik nur ergänzt um den reinen Hinweis RC-040 (keine Berechnung, keine Buchung, keine Sperre). Testlauf lokal: 585 Tests, 0 Fehler (nach RC-067 ff.: 592, Abschnitt 28); `tools/check-local.sh` ohne Befund. Referenz-PDFs vorher/nachher außerhalb von Git: `/mnt/omv/DOCKER_DATA/calight-rc3-pdf-review/` (mit `nachher/logo-test`, `nachher/extremfaelle`).
 
 | ID | Befund | Umsetzung | Status |
 |---|---|---|---|
@@ -1195,11 +1195,45 @@ Keine Migration, keine Änderung an Archiven, Prüfsummen, Snapshots oder Schutz
 | RC-041 | Sortierung/Filter | Modulübergreifend geprüft (10 Listen); leere Werte, Revisionen, Scrollposition behoben; Regressionstests | Umgesetzt und geprüft |
 | RC-044 | Schriftverkleinerung | Dokumentiert (`pdf-templates.md`), Mindestgröße 7 pt für Inhalte getestet; nur Rücksendezeile und freier Fußzeilentext bis 6 pt | Umgesetzt und geprüft |
 | RC-045, RC-047, RC-049, RC-051, RC-052, RC-054–RC-062, RC-065 | Kürzungen, Fußzeile, Umbrüche, Beschriftungen | Siehe `pdf-templates.md` Abschnitt „RC3“ | Umgesetzt und geprüft |
-| RC-046 | „Nachweise“ allein auf Seite 2 | Analyse: rund 15 pt fehlen; nur über Abstände unter Standard lösbar | Bewusst unverändert mit Begründung |
+| RC-046 | „Nachweise“ allein auf Seite 2 | Analyse: rund 15 pt fehlen; nur über Abstände unter Standard lösbar. Nachgebessert in RC-069 (bessere Verteilung, Abschnitt 28) | Umgesetzt (RC-069) |
 | RC-048, RC-050 | Schriftgrößen und Abstände | Vergleich aller 38 Dokumente, keine ungewollten Unterschiede; Absatzreserve korrigiert | Umgesetzt und geprüft |
 | RC-053 | Logo/Wasserzeichen | 7 Logovarianten × 2 Vorlagen, ENTWURF/MUSTER visuell geprüft | Bereits vorher korrekt |
 | RC-063 | Komponenten | Gemeinsame Bausteine decken alle Dokumente ab | Bewusst unverändert mit Begründung |
 | RC-064 | Extremfälle | Trennung am Bindestrich, Extremfalltest | Umgesetzt und geprüft |
 | RC-066 | Sichtprüfung | Referenz-PDFs aktualisiert; „…“ überall 0; Seitenzahl: Muster-Angebot 3→2, übrige unverändert | Umgesetzt und geprüft |
 
-Bekannte Grenzen: Angebot AG202612018 (klassisch) zweiseitig (DIN-Geometrie); Muster-Leistungsaufstellung (klassisch) mit „Nachweise“ auf Seite 2; Wochenansicht der Zeiterfassung auf Smartphones kürzt Uhrzeiten in den schmalen Spalten (Tagesansicht empfohlen); Prüfung im Docker-Container (`app/bin/check.sh`) und Zoomstufen 125/150 % nur stichprobenhaft.
+Bekannte Grenzen: Angebot AG202612018 (klassisch) zweiseitig (DIN-Geometrie); Muster-Leistungsaufstellung (klassisch) zweiseitig (seit RC-069 mit Summe und letzter Position gemeinsam auf Seite 2); Wochenansicht der Zeiterfassung auf Smartphones kürzt Uhrzeiten in den schmalen Spalten (Tagesansicht empfohlen); Prüfung im Docker-Container (`app/bin/check.sh`) und Zoomstufen 125/150 % nur stichprobenhaft.
+
+## 27. Containerprüfung RC3 auf OMV `calight-dev` (Stand 30.12.2026, vom Betreiber durchgeführt)
+
+Durchgeführt nach Abschnitt 26 (Stand vor RC-067):
+
+| Prüfung | Ergebnis |
+|---|---|
+| Laufzeit | PHP 8.4.27, SQLite 3.46.1 |
+| `app/bin/check.sh` | 585 Tests, 0 Fehler; ohne Befund |
+| `db:verify` | keine Fehler, Warnungen oder Hinweise |
+| `documents:verify` | 129/129 |
+| `secrets:status` | OK |
+| Migrationen | keine offenen |
+
+Die Meldungen „Bilddatei für Tagesbericht …, Anhang regal.png / Trasse.jpg nicht verfügbar oder nicht lesbar“ und „Archivierung beim Festschreiben fehlgeschlagen (measurement …): Ablageverzeichnis konnte nicht angelegt werden“ im Testlauf sind **erwartete Ausgaben gezielter Testfälle** (Platzhalter für fehlende Bilddateien in `CostCenterTest`/`MaterialRequestAndAttachmentTest`, simulierter Ablagefehler in `MeasurementTest::testCompletionArchivesOriginalsBeforeFirstFetch`), kein Befund.
+
+## 28. RC3: abschließende PDF-Nachprüfung RC-067 bis RC-076 (Stand 30.12.2026, lokal geprüft)
+
+Keine Migration, keine Änderung an Berechnungslogik, Archiven, gespeicherten Prüfsummen, Snapshots oder Schutz-Triggern; keine dokumentbezogenen Sonderlösungen. Testlauf lokal: 592 Tests, 0 Fehler; `tools/check-local.sh` ohne Befund. Referenzen: `/mnt/omv/DOCKER_DATA/calight-rc3-pdf-review/final/` mit Vergleichstabelle `VERGLEICH.md` (`vorher/`, `nachher/` unverändert).
+
+| ID | Befund | Ergebnis / Umsetzung | Status |
+|---|---|---|---|
+| RC-067 | Abweichende Rapport-Prüfsummen RP202612021/022 (334e1403…/9f8a7e58… gegenüber e42b1d05…/224b3851…) | Ursache: Die gedruckte Prüfsumme ist der beim Einreichen gespeicherte SHA-256 der Nachweisdaten (`work_reports.submitted_sha256`), gebildet u. a. aus internen IDs (Kunde, Auftrag, Mitarbeiter, Leistungsart). Verschiedene Demo-Seedings erzeugen daher verschiedene Werte für gleich nummerierte Rapporte. `vorher/` und `nachher/` enthalten beide e42b1d05…/224b3851… = gespeicherte Werte; 334e1403…/9f8a7e58… stammen aus keinem dieser PDFs und keiner Datenbankzeile, also aus einem anderen Datenbestand. Layout und erneutes Rendern ändern den Wert nicht; Archive werden byte-gleich ausgeliefert. Keine Reparatur. Regressionstest `DocumentOutputTest::testProofChecksumIsIndependentOfLayoutAndRendering` | Geklärt, kein Fehler |
+| RC-068 | Stundennachweis W47: Seite 2 nur mit Schlusstext | Kurze Absätze nutzen bis 4 pt des vorangehenden Blockabstands; Auftrag/Kostenstelle nur mit Nummer; Folgeseiten ab Revision 2 mit Revision im Kopf. Jetzt einseitig | Umgesetzt und geprüft |
+| RC-069 | „Nachweise“ allein auf Seite 2 (Leistungsaufstellung) | Letzte Position, Titelsumme und Summe wandern mit den Nachweisen | Umgesetzt und geprüft |
+| RC-070 | Titelzeilen allein am Seitenende (Extremfall) | Titelerkennung unabhängig von der Textspalte, kein Leerblatt bei überhohen Blöcken; Test mit verschachtelten Titeln und überhoher erster Position (endet stets) | Umgesetzt und geprüft |
+| RC-071 | Lange Artikelnummern | Spaltenbreite höchstens längstes Segment bzw. 20 %; Umbruch an `-`, `/`, `_` ohne Einzelzeichen-Rest; Extremfall 11→8 (klassisch), 9→7 (kompakt) Seiten, Obergrenze im Test | Umgesetzt und geprüft |
+| RC-072 | Leere Unterschriftslinie mit „Digital vor Ort unterschrieben“ | Ursache: Das Muster-Rapport-PDF hatte den Hinweis ohne Unterschriftsgrafik. Einbettung (JPEG/PNG mit Transparenz, Seitenverhältnis, Position) ist korrekt. Muster jetzt mit lokal erzeugter, fiktiver Unterschrift; fehlt die Grafik oder ist sie defekt, nennt das PDF dies offen. Kompakter Rapport: Bestätigung braucht rund 30 pt mehr als auf Seite 1 frei; ohne Verkleinerung nicht einseitig, Block bleibt geschlossen auf Seite 2 | Umgesetzt und geprüft |
+| RC-073 | Gesamtaufmaß-Spalten | Leistung breiter, Mengen-/Betragsspalten knapp und inhaltsabhängig wachsend, rechtsbündig; „NYM-J 3 × 1,5 mm²“, „200 × 60 mm“ ungetrennt | Umgesetzt und geprüft |
+| RC-074 | Extremfall: positive Nettosumme, negativer Gesamtbetrag | Bewusst synthetischer Layout-Grenzfall, im Test benannt; zusätzlicher rechnerisch stimmiger Großbetragsfall | Umgesetzt und geprüft |
+| RC-075 | Tagesbericht mit Fotos | 1/2/3/6 Fotos, hoch/quer/quadratisch, transparentes PNG, JPEG, langer Dateiname, fehlende Datei, Seitenumbruch: unverzerrt, gerahmt, Bildunterschrift beim Bild; „Fotos“ hält jetzt den tatsächlichen Platz der ersten Fotozeile | Umgesetzt und geprüft |
+| RC-076 | Finale Referenzen | 55 PDFs (u. a. Abschlags-, Teil-, Schlussrechnung, Bestellung, Aufmaß, Tagesberichte mit Fotos, Rapport mit Musterunterschrift, mehrseitiger Stundennachweis), alle Seiten gesichtet | Umgesetzt und geprüft |
+
+Bekannte Grenzen: Rapport (kompakt) mit Kundenbestätigung auf Seite 2; Spalten „EP netto“/„Betrag netto“ im Gesamtaufmaß bei vierstelligen Beträgen eng, aber getrennt; Abschlussprüfung im Container nach RC-067 ff. steht aus.
