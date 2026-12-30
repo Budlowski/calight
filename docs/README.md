@@ -280,14 +280,44 @@ Siehe [LICENSE](LICENSE).
 
 ## Screenshots
 
-### Angebotseditor – Titel und Positionen
+Alle Daten sind fiktive Demodaten. Weitere Ansichten unter [`images/`](images/).
 
-![Calight Angebotseditor Titel / Positionen](images/angebotseditor_1.png)
+### Übersicht – Dashboard
 
-### Angebotseditor – Positionskalkulation
+![Calight Übersicht – Dashboard](images/01-uebersicht-dashboard.png)
 
-![Calight Angebotseditor Positionskalkulation](images/angebotseditor_2.png)
+### Übersicht – offene Vorgänge und zuletzt geändert
 
-### Angebotseditor – Kalkulationsübersicht
+![Calight Übersicht – offene Vorgänge und zuletzt geändert](images/02-uebersicht-offene-vorgaenge.png)
 
-![Calight Angebotseditor Kalkulationsübersicht](images/angebotseditor_3.png)
+### Angebote
+
+![Calight Angebote](images/08-angebote-liste.png)
+
+### Angebot mit Titeln und Positionen
+
+![Calight Angebot mit Titeln und Positionen](images/28-angebot-detail.png)
+
+### Angebot – Kalkulationsübersicht
+
+![Calight Angebot – Kalkulationsübersicht](images/29-angebot-kalkulationsuebersicht.png)
+
+### Auftrag – Übersicht und Handlungsbedarf
+
+![Calight Auftrag – Übersicht und Handlungsbedarf](images/30-auftrag-uebersicht.png)
+
+### Auftrag – Abrechnung
+
+![Calight Auftrag – Abrechnung](images/33-auftrag-abrechnung.png)
+
+### Aufmaß
+
+![Calight Aufmaß](images/34-aufmass-detail.png)
+
+### Abrechnungen
+
+![Calight Abrechnungen](images/12-abrechnungen-liste.png)
+
+### Zeiterfassung – Monatsansicht
+
+![Calight Zeiterfassung – Monatsansicht](images/14-zeiterfassung-monat.png)
