@@ -272,11 +272,18 @@ try {
     }
 
     if ($command === 'secrets:status') {
-        $box = \App\Infrastructure\Security\SecretBox::fromConfig($bootstrap->config, $root, $bootstrap->pdo);
+        // Noch nicht eingerichtete Datenbank (leere Installation, z. B. vor backup:restore): nur die Schlüsseldatei
+        // prüfen. Der Abgleich mit dem gespeicherten Fingerabdruck entfällt; in die Datenbank wird nichts geschrieben.
+        $databaseReady = \App\Http\MaintenanceGate::ready($bootstrap->pdo);
+        $box = \App\Infrastructure\Security\SecretBox::fromConfig($bootstrap->config, $root, $databaseReady ? $bootstrap->pdo : null);
         $status = $box->status();
         echo "Schluessel: {$status['state']}\n  {$status['message']}\n";
         if ($status['state'] === 'ok') {
             echo '  Fingerabdruck: ' . $box->fingerprint() . "\n";
+        }
+        if (!$databaseReady) {
+            echo "  Hinweis: Datenbank noch nicht eingerichtet (vor migrate bzw. backup:restore). Geprueft wurde nur die Schluesseldatei;\n"
+                . "  der Abgleich mit gespeicherten Zugangsdaten folgt nach der Einrichtung.\n";
         }
         exit($status['state'] === 'ok' ? 0 : 1);
     }
