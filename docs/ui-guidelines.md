@@ -155,6 +155,7 @@ Zählt ein Skript die Überschrift hoch, gehört der Text in ein eigenes `<span>
 - Geldbeträge und Mengen stehen rechtsbündig.
 - **Stammdaten** (Artikel, Positionen, Schlepptexte, Kategorien, Lieferanten) nutzen dieselbe Tabellen-/Kartenansicht je Reiter (`master-data.js`). Bearbeitung im Modal; Stammpositionen mit Kalkulationsbausteinen auf eigener Seite (`/master-data/services/{id}`). Suche und Filter laufen hier bewusst im Browser, weil der Stamm einmal vollständig geladen wird; der gewählte Reiter steht in der URL (`#suppliers`).
 - Leere Listen zeigen einen Text statt einer leeren Tabelle.
+- **Spaltenbreiten (`.overview-table`, ab RC3):** feste Spalten nach Bedarf einschließlich Sortiersymbol, Kunde/Objekt/Mitarbeiter anteilig, die Bezeichnung erhält den Rest. Nachrangige Spalten tragen `is-optional` und entfallen unter 1500 px. Zellen dürfen zweizeilig sein; ein Tooltip erscheint nur, wenn der Text tatsächlich gekürzt ist.
 - Auf dem Smartphone steht die Suche über die volle Breite, Filter stehen zweispaltig.
 
 - **Dokumente:** Die zentrale Seite „Dokumente“ ist nur lesend (keine Upload- oder Löschaktionen). Hochladen geschieht im Bereich „Dokumente“ des Geschäftsobjekts (`templates/partials/document-section.php`, `document-section.js`); kein Ordner- oder Baumlayout.

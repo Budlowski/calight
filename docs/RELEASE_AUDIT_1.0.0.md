@@ -1175,3 +1175,20 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 **Festlegungen:** Einrichtungs-Checkliste: browserlokale Ausblendung genügt für 1.0.0 (Betreiber). Erinnerung an nicht eingereichte Zeiträume nach 1.0.0.
 
 **Tests:** `OfferHandoverDateTest` (übernommene Angebote, Jahreswechsel, unveränderte Archivdateien und Prüfsummen, Grenzen, Bestand ohne Abgabedatum, Revisionen, Entscheidung und Auftrag), `DashboardTest::testOfferAgeUsesTheActualHandoverDate`, Migrationstests auf `0004` erweitert, `ContactManagementTest::testCustomerAndSupplierNumbersCanBeChangedWithoutCollision`, `ContactManagementTest::testFormerNumbersCanBeReusedAfterConfirmationAndSwappedOverAFreeNumber`, `DashboardTest::testTimeHintsAreGroupedAndWeeksCanBeNavigated` (Hinweis entfällt ohne Erinnerung), `DashboardTest::testSetupChecklistAndRoleSpecificHintsForAdministrators`, `TimeApprovalTest::testMissingTimeRemindersStartWithTheEmployeeAndCanBeDisabled`, `WorkReportBillingTest::testOpenRegieOrderWithBilledReportCanBeCompletedDirectlyButNotDeleted`, `OrderDetailPageTest`, JS-Tests `carddav-connections`, `admin`. OMV-Prüfung im Container offen.
+
+## 26. RC3: UI- und PDF-Feinschliff (Stand 30.12.2026, lokal geprüft)
+
+Keine Migration, keine Änderung an Geschäftslogik, Archiven, Prüfsummen oder Schutz-Triggern. Testlauf lokal: 581 Tests, 0 Fehler; `tools/check-local.sh` ohne Befund.
+
+| ID | Befund | Umsetzung |
+|---|---|---|
+| RC-014–RC-021, RC-023, RC-026, RC-029, RC-031–RC-034, RC-036, RC-037 | Übersichten uneinheitlich, Spalten gekürzt | Gemeinsame Spaltenbreiten, `is-optional`, Tooltips nur bei Kürzung; RC-034 teilweise |
+| RC-025 | Dokumentverweise redundant | Ursprungsnummer bei Revisionen, „Stand vom“, Tooltip |
+| RC-038 | Sperre 29.12. | Analyse: Widerspruch in Demodaten (offener Tagesbericht und Urlaub), Sperre fachlich korrekt; UI unverändert |
+| RC-040 | „Noch abrechenbar“ missverständlich | Kennzeichnung bei offenen Abschlägen; Warnung bei Rechnungsstellung mit offenen Abschlägen ist fachliche Änderung, Rücksprache offen |
+| RC-022, RC-024, RC-027, RC-028, RC-030, RC-035, RC-039, RC-041–RC-043 | – | Offen bzw. nur durch globale Änderungen teilweise abgedeckt |
+| RC-044–RC-052, RC-054–RC-062, RC-064, RC-065 | Kürzungen, Fußzeile, Umbrüche, Beschriftungen, Dokumentdetails | Siehe `pdf-templates.md` Abschnitt „RC3“; Regressionstests in `PdfLayoutTest` |
+| RC-053, RC-063 | Logo/Wasserzeichen, Komponenten | Unverändert (Seitenverhältnis bereits gewahrt); Logovarianten nicht visuell geprüft |
+| RC-066 | Sichtprüfung | 38 Referenz-PDFs vorher/nachher außerhalb von Git verglichen; „…“ in allen Dokumenten 0; Seitenzahl: Muster-Angebot 3→2, Stundennachweis 2→1, übrige unverändert |
+
+Bekannte Grenzen: Angebot AG202612018 (klassisch) bleibt wegen DIN-Geometrie zweiseitig; im Muster-Leistungsnachweis (klassisch) steht „Nachweise“ mangels Platz auf Seite 2; „Leistungszeitraum“ bricht im klassischen Informationsblock um (DIN-Zone).

@@ -9,6 +9,16 @@ Neue Einträge zunächst unter „Unveröffentlicht“ sammeln und beim Release 
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Übersichten (RC-015 bis RC-037): gemeinsame Spaltenbreiten, nachrangige Spalten unter 1500 px ausgeblendet, zweizeilige Zellen, Tooltips nur bei gekürztem Text; Kontakte, Aufträge, Tagesberichte, Rapporte, Bestellungen, Aufmaße und Artikelstamm mit aussagekräftigeren Spalten.
+- Abrechnungsübersicht (RC-040): „Noch abrechenbar“ bei offenen Abschlägen gekennzeichnet; Berechnung unverändert.
+- Dokumente (RC-025): Angebotsrevisionen mit Nummer der Ursprungsfassung, Spalte „Stand vom“, erläuterter Integritäts-Tooltip.
+- PDF (RC-044 bis RC-065): keine Kürzungen mit „…“ mehr; Fußzeile vollständig (vier Spalten oder Raster, IBAN in Vierergruppen), Folgeseitenkopf umbrechend, Beschriftungen als Kurzform (Kunden-Nr., Rapport-Nr. …), Zahl und Einheit geschützt verbunden, leere optionale Spalten entfallen, Titelsummen „Summe Titel n: …“, Stundennachweis und Aufmaß überarbeitet, bessere Seitenumbrüche. Bereits archivierte PDFs bleiben unverändert.
+
+### Behoben
+- Angebots-PDF: doppelte Linie an Titelsummen.
+- Abrechnungsdetail: sporadisch großer Abstand zwischen Menü und Inhalt.
+
 ## [1.0.0-rc.2] – Release Candidate
 
 Korrekturen aus der Praxisabnahme von 1.0.0-rc.1. **Migration `0004_offer_handover_date`** (additiv, keine Änderung

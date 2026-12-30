@@ -31,7 +31,7 @@ Alle kundenrelevanten PDF-Dokumente entstehen über die gemeinsame Layout-Engine
 - **Schriftgrößen** (Standard „9 pt“): Positionen, Mengen und Preise 9 pt, Tabellenköpfe 8,25 pt, Fließtext 10 pt, Abschnittsüberschriften 11,5 pt, Beschriftungen im Informationsblock 8 pt, Fußzeile 7,5 pt. Wählbar sind 9, 9,5, 10 und 10,5 pt; alle Größen wachsen mit. Frühere Werte unter 9 pt werden auf 9 pt angehoben. Die Anschrift im Fenster bleibt unabhängig davon bei 10 pt (bei vielen Zeilen 9 bzw. 8 pt).
 - **Kontrast:** Graue Beschriftungen sind dunkler als zuvor (etwa 6:1 bzw. 4,5:1 gegenüber Weiß).
 - **Logo:** PNG wird verlustfrei mit Transparenz übernommen (RGB-Bild mit Alphamaske; erfordert GD, im Container vorhanden), JPEG unverändert. Beim Hochladen werden Logos auf höchstens 1600 × 640 Pixel verkleinert. Bereits gespeicherte Logos sind JPEG auf weißem Grund und bleiben so, bis ein neues Logo hochgeladen wird.
-- **Fußzeile:** Spaltenbreiten richten sich nach dem Inhalt; lange IBAN, Banknamen oder Registereinträge bleiben vollständig. Reicht der Platz nicht, wird die Schrift bis 6,5 pt verkleinert und erst dann gekürzt.
+- **Fußzeile:** Spaltenbreiten richten sich nach dem Inhalt; lange IBAN, Banknamen oder Registereinträge bleiben vollständig. Passt sie nicht in eine Zeile, entstehen vier Spalten mit Mindestbreite für unteilbare Angaben (Telefon, E-Mail, IBAN in Vierergruppen, Bankverbindung), sonst ein 2×2-Raster; ihre Höhe bestimmt den Satzspiegel. Es wird nie gekürzt (ab RC3).
 - **Seitenumbruch:** Ein Summenblock steht nie allein auf einer Folgeseite; die letzte Position (und eine folgende Titelsumme) wandert mit. Im Angebot entfällt die Titelübersicht bei nur einem Titel, weil sie der Angebotssumme entspräche und eine eigene Seite kosten würde.
 
 ### Seitenumbruch und Positionsdarstellung (5.7.1.2)
@@ -140,9 +140,19 @@ Die Musterdokumente werden mit einer isolierten Testdatenbank und fiktiven Daten
 - **Spaltenoption `strong`**: ganze Spalte fett (Menge „Dieses Aufmaß“ in Aufmaßnachweis und bewertetem Aufmaß).
 - **Bewertetes Aufmaß** mit einer Abrechnungsgrundlage: Summenzeile „Nettosumme dieses Aufmaßes“ direkt unter der Tabelle statt Abschnitt „Summen“; mehrere Grundlagen behalten die Übersicht.
 - **Rapport**: Informationsblock mit Rapportnummer, Eingereicht am, Leistungsdatum, Kundennummer, Auftrag (nur Nummer), Objekt; Auftragstitel als Projektüberschrift; Objekt, Einsatzort und Ansprechpartner als Angabenblock.
-- **Bestätigungsblock** (`confirmationBlock`): Unterschrift, Name, Zeitpunkt, Art und Prüfsumme werden gemeinsam vermessen und nur gemeinsam auf die nächste Seite verschoben. Prüfsumme vollständig in 6,5 pt, gedämpft, mit Umbruch statt Kürzung und Bezug („Prüfsumme der eingereichten Nachweisdaten zu Rapport … (SHA-256)“).
+- **Bestätigungsblock** (`confirmationBlock`): Unterschrift, Name, Zeitpunkt, Art und Prüfsumme werden gemeinsam vermessen und nur gemeinsam auf die nächste Seite verschoben. Prüfsumme vollständig in 7,5 pt, gedämpft, mit Umbruch statt Kürzung und Bezug („Prüfsumme der eingereichten Nachweisdaten zu Rapport … (SHA-256)“).
 - **Grundregel für alle Dokumente**: Im Informationsblock stehen nur Nummern (Auftrag, Objekt, Kostenstelle, Angebot), nie „Nummer · Bezeichnung“. Auftrags- und Objektbezeichnungen stehen im Angabenblock unter der Projektüberschrift („Auftrag“, „Objekt“), sofern die Überschrift sie nicht bereits nennt. Gilt für Rapport, Aufmaß, Gesamtaufmaß, Tagesbericht, Leistungsaufstellung, Rechnung (neue Rechnungen; ausgestellte sind festgeschrieben), Bestellung und Angebot.
 - **Tagesbericht**: Informationsblock mit Berichtsdatum, Revision, Kundennummer, Auftrags- bzw. Kostenstellennummer und Objektnummer; Projektüberschrift = Berichtstitel, sonst Auftragstitel; Auftragstitel, Kostenstellen- und Objektbezeichnung sowie „Erstellt von“ im Angabenblock (ohne Wiederholung der Überschrift).
-- **Angebot und Nachtrag**: Informationsblock mit Belegnummer, Datum und Objektnummer, Objektbezeichnung im Angabenblock (beides nur bei „Objektangaben anzeigen“). Spaltenköpfe „EP netto“ und „Gesamt netto“; Titelsummen und „Rechnerischer Titelwert“ brechen rechtsbündig um statt gekürzt zu werden. Positionen, Berechnung und Angebotseditor unverändert.
+- **Angebot und Nachtrag**: Informationsblock mit Angebots-Nr. bzw. Nachtrags-Nr., Datum und Objektnummer, Objektbezeichnung im Angabenblock (beides nur bei „Objektangaben anzeigen“). Spaltenköpfe „EP netto“ und „Gesamt netto“; Titelsummen und „Rechnerischer Titelwert“ brechen rechtsbündig um statt gekürzt zu werden. Positionen, Berechnung und Angebotseditor unverändert.
 - Archivierte Originale bleiben unverändert: Ein vor 5.7.4 archivierter Rapport, ein freigegebener Tagesbericht oder ein abgegebenes Angebot zeigt den früheren Aufbau; neu erzeugt werden nur Entwürfe, Vorschauen und neue Freigaben bzw. Abgaben.
 - Fachliche Zusammenfassung: `BILLING_MEASUREMENT_CONCEPT.md` 28.
+
+## RC3: Feinschliff (RC-044 bis RC-066)
+
+- **Keine Kürzung:** Kein Text wird mit „…“ abgeschnitten; Zellen, Köpfe, Folgeseitenkopf und Rücksendezeile brechen um oder verkleinern die Schrift.
+- **Beschriftungen** nur an Wortgrenzen umbrechen und als Kurzform: Kunden-Nr., Lieferanten-Nr., Bestell-Nr., Aufmaß-Nr., Rapport-Nr., Rechnungs-Nr., Angebots-/Nachtrags-Nr.
+- **Zahl und Einheit** sind durch ein geschütztes Leerzeichen verbunden.
+- **Optionale Spalten** (`optional`) entfallen, wenn keine Zeile einen Wert hat (Rapport: Tätigkeitsart, Tagesbericht: Tätigkeit).
+- **Titelsummen** einheitlich „Summe Titel n: Bezeichnung“, im Angebot mit einer Linie.
+- **Seitenumbruch:** Kurze Tabellen beginnen bei knappem Platz auf der aktuellen Seite (mindestens Kopf und erste Zeile), Absätze bis vier Zeilen bleiben ungeteilt.
+- Änderungen wirken nur auf neu erzeugte Dokumente; archivierte Originale und Prüfsummen bleiben unverändert.
