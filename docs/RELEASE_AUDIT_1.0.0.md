@@ -1011,3 +1011,10 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 - Eigenständiger Start ohne Quellcode-Mount: `/health` liefert vor `migrate` 503 als JSON und danach 200; Login 200; der Status wechselt auf „healthy“; Pflicht-Mount-Prüfung mit Exitcode 64; `apache2ctl -t` ohne Warnung.
 - Befund und Korrektur: Gleichzeitige erste Zugriffe auf eine neue Datenbank (Healthcheck und Anfrage) scheiterten mit „database is locked“; die WAL-Umschaltung wird jetzt kurz wiederholt (`ConnectionFactory`, Test in `HealthCheckTest`).
 - Offen: Umstellung auf `calight-dev`, Ersteinrichtung `calight`, Wiederherstellungsprobe.
+
+**Sitzungswarnungen im Testlauf (30.12.2026):**
+- Ursache: `PermissionMatrixTest` meldet einen deaktivierten Benutzer mit gesetztem `$_SESSION`, aber ohne gestartete Sitzung ab; unter der CLI ist die Ausgabe bereits gesendet. `Session::logout()` setzte dann ein Löschcookie (Warnung „headers already sent“) und zerstörte eine nie gestartete Sitzung.
+- Korrektur: `logout()` leert immer die Daten. Sitzung und Cookie werden nur bei aktiver Sitzung zerstört bzw. gelöscht; das Löschcookie wird nur gesetzt, solange die Header noch nicht gesendet sind. Bei HTTP-Anfragen ist die Sitzung stets aktiv (Verhalten unverändert). Das Löschcookie trägt jetzt auch `SameSite`. Keine Unterdrückung von Warnungen, keine Änderung an Sitzungsdauer, Cookie-Attributen oder Strict Mode.
+- Tests: `SecurityTest::testLogoutWithoutActiveSessionOnlyClearsDataWithoutWarnings` und `testLogoutDestroysAnActiveSessionOnTheServer` (eigener Prozess, Sitzungsdatei wird gelöscht).
+- Der Testläufer wertet unerwartete PHP-Meldungen jetzt als Fehlschlag; dabei kam außer diesem Befund keine weitere Meldung zutage.
+- Abnahmestand lokal (PHP 8.5.13): 551 Tests, 0 Fehler, ohne PHP-Warnungen im Protokoll. Container-Lauf auf OMV mit 551 Tests ausstehend.

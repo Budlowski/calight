@@ -14,10 +14,12 @@ Abhängigkeiten. `bun` dient nur als Laufzeit für Syntaxprüfung und Tests der 
 
 ```sh
 cd app && for f in $(git ls-files '*.php') bin/console; do php -l "$f" >/dev/null || echo "$f"; done
-cd app && php tests/run.php          # Stand 30.12.2026: 548 Tests, 0 Fehler (PHP 8.5.13, SQLite 3.55)
+cd app && php tests/run.php          # Stand 30.12.2026: 551 Tests, 0 Fehler (PHP 8.5.13, SQLite 3.55)
 composer check-platform-reqs          # in app/, einschließlich require-dev (ext-gd, ext-sodium)
 sh tools/check-local.sh
 ```
+
+**Strenger Testläufer:** `tests/run.php` fängt PHP-Warnungen, -Hinweise und Deprecations ab und lässt den gerade laufenden Test mit „Unerwartete PHP-Meldung(en)“ fehlschlagen, statt sie nur ins Protokoll zu schreiben. Mit `@` bewusst unterdrückte Meldungen zählen nicht. Absichtlich erzeugte Betriebsmeldungen über `error_log()` (z. B. „Calight: Archivierung … fehlgeschlagen“ in Fehlerfalltests) sind keine PHP-Warnungen und bleiben sichtbar.
 
 Die PHP-Tests arbeiten ausschließlich mit temporären Datenbanken und Verzeichnissen unter `sys_get_temp_dir()` (lokal `/tmp`,
 außerhalb der SMB-Freigabe); die Datenordner der Arbeitskopie (`database/`, `offers/`, `documents/`, `backups/`) werden weder
