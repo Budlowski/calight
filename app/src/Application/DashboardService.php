@@ -231,7 +231,7 @@ final class DashboardService
         $oldest = null;
         foreach ($awaiting['items'] as $offer) {
             $volume = $volume->plus((string) ($offer['netTotal'] ?? '0'));
-            $since = $offer['submittedAt'] ?? null;
+            $since = $offer['handedOverOn'] ?? null;
             if ($since !== null && ($oldest === null || $since < $oldest)) {
                 $oldest = (string) $since;
             }
@@ -243,7 +243,7 @@ final class DashboardService
             $rows[] = $this->row(
                 $isChange ? 'Nachtrag' : 'Angebot', (string) ($offer['offerNumber'] ?: 'Entwurf'), (string) $offer['title'], (string) $offer['customerName'],
                 (string) ($offer['objectName'] ?? ''), $submitted ? 'In Entscheidung' : (self::OFFER_STATUS[$offer['status']] ?? (string) $offer['status']), 'status-' . $offer['status'],
-                $submitted ? ($offer['submittedAt'] ?? null) : $offer['updatedAt'], $submitted ? 'abgegeben' : 'geändert',
+                $submitted ? ($offer['handedOverOn'] ?? null) : $offer['updatedAt'], $submitted ? 'abgegeben' : 'geändert',
                 $commercial ? (string) $offer['netTotal'] : null, '/offers/' . rawurlencode((string) $offer['id']), (string) $offer['updatedAt'],
             );
         }
@@ -805,7 +805,7 @@ final class DashboardService
         } elseif ($offers !== null && $offers['submitted'] > 0) {
             $first = $offers['awaitingItems'][0];
             if ($offers['submitted'] === 1) {
-                $since = ($first['submittedAt'] ?? null) !== null ? 'Abgegeben am ' . self::germanDate((string) $first['submittedAt']) . ' (vor ' . self::count(self::daysSince((string) $first['submittedAt'], $now), 'Tag', 'Tagen') . ')' : '';
+                $since = ($first['handedOverOn'] ?? null) !== null ? 'Abgegeben am ' . self::germanDate((string) $first['handedOverOn']) . ' (vor ' . self::count(self::daysSince((string) $first['handedOverOn'], $now), 'Tag', 'Tagen') . ')' : '';
                 $add(130, 'info', 'file-text', 'Angebot wartet auf Entscheidung', self::join([$first['offerNumber'], $first['title'], $first['customerName']]),
                     self::join([$since, $commercial && $first['netTotal'] !== null ? self::money((string) $first['netTotal']) . ' netto' : '']), '/offers/' . rawurlencode((string) $first['id']), 'Nachfassen');
             } else {

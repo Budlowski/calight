@@ -23,6 +23,7 @@ final class BaselineMigrationTest extends TestCase
     private const MIGRATIONS = __DIR__ . '/../../migrations';
     private const CLEANUP = '0002_cleanup';
     private const DST = '0003_time_entries_dst';
+    private const HANDOVER = '0004_offer_handover_date';
     /** Durch 0002_cleanup entfernte Strukturen. */
     private const REMOVED_TABLES = ['customer_addresses', 'customer_contacts'];
     private const REMOVED_INDEXES = ['idx_contact_remote_book', 'idx_customer_addresses_customer', 'idx_customer_contacts_customer',
@@ -32,7 +33,7 @@ final class BaselineMigrationTest extends TestCase
     public function testFreshInstallationUsesBaselineAndCleanupWithAllStartData(): void
     {
         $pdo = ConnectionFactory::create(':memory:');
-        $this->assertSame([LegacyMigrations::BASELINE, self::CLEANUP, self::DST], (new Migrator($pdo, self::MIGRATIONS))->migrate());
+        $this->assertSame([LegacyMigrations::BASELINE, self::CLEANUP, self::DST, self::HANDOVER], (new Migrator($pdo, self::MIGRATIONS))->migrate());
         $this->assertSame([], (new Migrator($pdo, self::MIGRATIONS))->migrate());
         $this->assertSame('ok', (string) $pdo->query('PRAGMA integrity_check')->fetchColumn());
         $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
@@ -93,7 +94,7 @@ final class BaselineMigrationTest extends TestCase
 
         // Danach regulär weiter: 0002_cleanup ohne Verlust von Geschäfts- oder Kontaktdaten.
         $rows = self::tableRows($pdo);
-        $this->assertSame([self::CLEANUP, self::DST], (new Migrator($pdo, self::MIGRATIONS))->migrate());
+        $this->assertSame([self::CLEANUP, self::DST, self::HANDOVER], (new Migrator($pdo, self::MIGRATIONS))->migrate());
         $after = self::tableRows($pdo);
         $this->assertSame(self::projectedRows($rows, $after, $pdo), self::projectedRows($after, $after, $pdo), 'Daten nach 0002 unverändert.');
         $this->assertSame([], (new Migrator($pdo, self::MIGRATIONS))->migrate());
@@ -101,7 +102,7 @@ final class BaselineMigrationTest extends TestCase
         // Einmalig: ein zweiter Lauf erkennt den übernommenen Stand und ändert nichts.
         $this->assertSame('baseline', $adoption->check()['state']);
         $this->assertThrows(\RuntimeException::class, fn () => $adoption->adopt());
-        $this->assertSame([LegacyMigrations::BASELINE, self::CLEANUP, self::DST], $pdo->query('SELECT version FROM schema_migrations ORDER BY version')->fetchAll(PDO::FETCH_COLUMN));
+        $this->assertSame([LegacyMigrations::BASELINE, self::CLEANUP, self::DST, self::HANDOVER], $pdo->query('SELECT version FROM schema_migrations ORDER BY version')->fetchAll(PDO::FETCH_COLUMN));
     }
 
     public function testIncompleteOrIncompatibleDevelopmentDatabasesAreRefusedUnchanged(): void
@@ -142,11 +143,11 @@ final class BaselineMigrationTest extends TestCase
             file_put_contents($directory . '/0099_future_test.sql', "ALTER TABLE users ADD COLUMN future_test TEXT;\n");
 
             $fresh = ConnectionFactory::create(':memory:');
-            $this->assertSame([LegacyMigrations::BASELINE, self::CLEANUP, self::DST, '0099_future_test'], (new Migrator($fresh, $directory))->migrate());
+            $this->assertSame([LegacyMigrations::BASELINE, self::CLEANUP, self::DST, self::HANDOVER, '0099_future_test'], (new Migrator($fresh, $directory))->migrate());
 
             $adopted = $this->legacyDatabase(withData: true);
             (new BaselineAdoption($adopted, $directory))->adopt();
-            $this->assertSame([self::CLEANUP, self::DST, '0099_future_test'], (new Migrator($adopted, $directory))->migrate());
+            $this->assertSame([self::CLEANUP, self::DST, self::HANDOVER, '0099_future_test'], (new Migrator($adopted, $directory))->migrate());
             $this->assertSame(SchemaSnapshot::of($fresh), SchemaSnapshot::of($adopted), 'Übernommene und neue Installation sind gleich aufgebaut.');
         } finally {
             foreach (glob($directory . '/*') ?: [] as $file) {
@@ -163,7 +164,16 @@ final class BaselineMigrationTest extends TestCase
         $before = $this->schemaParts($pdo);
         $runs = $pdo->query('SELECT * FROM contact_migration_runs ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
 
-        $this->assertSame([self::CLEANUP, self::DST], (new Migrator($pdo, self::MIGRATIONS))->migrate());
+        // Nur die Bereinigung und ihre Vorgänger prüfen; spätere Migrationen (z. B. 0004) ergänzen eigene Objekte.
+        $upTo = sys_get_temp_dir() . '/calight-cleanup-upto-' . bin2hex(random_bytes(6));
+        mkdir($upTo, 0700);
+        foreach (['0001_initial', self::CLEANUP, self::DST] as $version) copy(self::MIGRATIONS . '/' . $version . '.sql', $upTo . '/' . $version . '.sql');
+        try {
+            $this->assertSame([self::CLEANUP, self::DST], (new Migrator($pdo, $upTo))->migrate());
+        } finally {
+            foreach (glob($upTo . '/*') ?: [] as $file) unlink($file);
+            rmdir($upTo);
+        }
         $this->assertSame('ok', (string) $pdo->query('PRAGMA integrity_check')->fetchColumn());
         $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
         $this->assertSame('1', (string) $pdo->query('PRAGMA foreign_keys')->fetchColumn(), 'Fremdschlüsselprüfung wieder aktiv.');

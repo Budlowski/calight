@@ -54,7 +54,7 @@ final class SystemPurgePlanner
     private const TABLE_AREAS = [
         'customers' => 'customers',
         'objects' => 'objects', 'object_legacy_customers' => 'objects', 'object_contacts' => 'objects',
-        'offers' => 'offers', 'offer_events' => 'offers',
+        'offers' => 'offers', 'offer_events' => 'offers', 'offer_handover_corrections' => 'offers',
         'orders' => 'orders', 'order_deletions' => 'orders', 'order_status_history' => 'orders', 'order_billing_history' => 'orders', 'order_object_history' => 'orders', 'order_employees' => 'orders', 'order_addenda' => 'orders', 'order_contacts' => 'orders',
         'measurements' => 'measurements', 'measurement_items' => 'measurements', 'measurement_source_totals' => 'measurements',
         'work_reports' => 'work_reports', 'work_report_labor' => 'work_reports', 'work_report_materials' => 'work_reports', 'work_report_billing_items' => 'work_reports',
@@ -80,7 +80,7 @@ final class SystemPurgePlanner
     /** Verständliche Tabellenbezeichnungen für die Vorschau. */
     public const TABLE_LABELS = [
         'customers' => 'Kunden',
-        'objects' => 'Objekte', 'object_legacy_customers' => 'Frühere Kundenbezüge von Objekten', 'object_contacts' => 'Ansprechpartner von Objekten', 'offers' => 'Angebote/Nachträge (alle Revisionen)', 'offer_events' => 'Statusverlauf von Angeboten', 'order_deletions' => 'Protokoll gelöschter Aufträge', 'orders' => 'Aufträge',
+        'objects' => 'Objekte', 'object_legacy_customers' => 'Frühere Kundenbezüge von Objekten', 'object_contacts' => 'Ansprechpartner von Objekten', 'offers' => 'Angebote/Nachträge (alle Revisionen)', 'offer_events' => 'Statusverlauf von Angeboten', 'offer_handover_corrections' => 'Korrekturen des Abgabedatums', 'order_deletions' => 'Protokoll gelöschter Aufträge', 'orders' => 'Aufträge',
         'order_status_history' => 'Auftragsstatusverlauf', 'order_billing_history' => 'Verlauf des kaufmännischen Abschlusses', 'order_object_history' => 'Objektverlauf von Aufträgen', 'order_employees' => 'Mitarbeiterzuordnungen zu Aufträgen', 'order_addenda' => 'Angenommene Nachträge', 'order_contacts' => 'Ansprechpartner von Aufträgen',
         'measurements' => 'Aufmaße', 'measurement_items' => 'Aufmaßpositionen', 'measurement_source_totals' => 'Aufmaßsummen',
         'work_reports' => 'Rapporte', 'work_report_labor' => 'Rapport-Stundenpositionen', 'work_report_materials' => 'Rapport-Materialpositionen',
@@ -335,11 +335,13 @@ final class SystemPurgePlanner
                 // Nachträge sind Angebotsdokumente eines Auftrags.
                 $this->add('offers', "document_type = 'change_order'");
                 $this->add('offer_events', 'offer_id IN ' . $in('offers'));
+                $this->add('offer_handover_corrections', 'offer_id IN ' . $in('offers'));
                 $this->add('order_deletions');
                 break;
             case 'offers':
                 $this->add('offers', "document_type = 'offer'");
                 $this->add('offer_events', 'offer_id IN ' . $in('offers'));
+                $this->add('offer_handover_corrections', 'offer_id IN ' . $in('offers'));
                 break;
             case 'measurements':
                 $this->add('measurements');

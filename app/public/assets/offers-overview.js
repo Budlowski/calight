@@ -42,7 +42,7 @@
         <span>${esc(offer.customerName)}</span>
         <span>${esc(offer.objectName || "Ohne Objekt")}</span>
         <span>${format.money(offer.netTotal)} netto</span>
-        <span>${format.dateTime(offer.updatedAt)}</span>
+        <span>${offer.handedOverOn && offer.status !== "draft" ? `Abgegeben ${format.date(offer.handedOverOn)}` : format.dateTime(offer.updatedAt)}</span>
         ${validity(offer)}
       </div>
       ${canWrite ? `<div class="overview-card-actions">${actions(offer)}</div>` : ""}
@@ -52,7 +52,7 @@
     <thead><tr>
       ${header("number", "Nummer", "cell-number")}${header("title", "Bezeichnung", "cell-title")}${header("customer", "Kunde", "cell-text")}${header("object", "Objekt", "cell-text")}
       <th class="cell-type">Dokumentart</th>${header("status", "Status", "cell-status")}${header("net", "Nettosumme", "cell-money")}
-      ${header("updated", "Geändert", "cell-datetime")}${canWrite ? '<th class="cell-actions">Aktionen</th>' : ""}
+      ${header("handover", "Abgegeben", "cell-date")}${header("updated", "Geändert", "cell-datetime")}${canWrite ? '<th class="cell-actions">Aktionen</th>' : ""}
     </tr></thead>
     <tbody>${offers.map((offer) => `
       <tr tabindex="0" data-href="${href(offer)}">
@@ -63,6 +63,7 @@
         <td class="cell-type">${isChangeOrder(offer) ? "Nachtrag" : "Angebot"}</td>
         <td class="cell-status">${badge(offer)}${validity(offer)}</td>
         <td class="cell-money">${format.money(offer.netTotal)}</td>
+        <td class="cell-date">${offer.handedOverOn && offer.status !== "draft" ? format.date(offer.handedOverOn) : "–"}</td>
         <td class="cell-datetime">${format.dateTime(offer.updatedAt)}</td>
         ${canWrite ? `<td class="cell-actions">${actions(offer)}</td>` : ""}
       </tr>`).join("")}</tbody>`;
@@ -82,6 +83,8 @@
     defaultSort: "updated",
     sorts: {
       updated: { label: "Zuletzt geändert", type: "date", dir: "desc" },
+      // Tatsächliches Abgabedatum (korrigierbar); Entwürfe ohne Abgabe stehen am Ende.
+      handover: { label: "Abgegeben", type: "date", dir: "desc" },
       number: { label: "Nummer", dir: "asc" },
       title: { label: "Bezeichnung", dir: "asc" },
       customer: { label: "Kunde", dir: "asc" },

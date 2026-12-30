@@ -288,6 +288,43 @@ final class DashboardTest extends TestCase
         });
     }
 
+    public function testOfferAgeUsesTheActualHandoverDate(): void
+    {
+        $this->withApplication(function (Application $application, PDO $pdo): void {
+            // Migration 0004: Alter und Nachfassen nach dem tatsächlichen Abgabedatum, nicht nach der Festschreibung.
+            $customer = self::insertCustomer($pdo, ['customer_number' => '20001', 'company_name' => 'Übernahme GmbH']);
+            $today = new \DateTimeImmutable('today');
+            $offer = $pdo->prepare("INSERT INTO offers(id,customer_id,storage_key,offer_number,status,draft_relative_path,draft_etag,revision_root_id,revision_number,document_type,list_title,list_net_total,list_etag,submitted_at,handed_over_on,created_at,updated_at)
+                VALUES(:id,:customer,:id,:number,'submitted',:path,'etag',:id,0,'offer',:title,'100.00','etag',:submitted,:handover,:submitted,:submitted)");
+            $submitted = $today->setTime(9, 0)->format(DATE_ATOM);
+            $handover = $today->modify('-3 days')->format('Y-m-d');
+            $offer->execute(['id' => 'offer-h1', 'customer' => $customer, 'number' => 'AN-H1', 'path' => 'offer-h1.json', 'title' => 'Übernommen', 'submitted' => $submitted, 'handover' => $handover]);
+            $item = $this->attentionItem($this->overview($application, 'office'), 'Angebot wartet auf Entscheidung');
+            $german = substr($handover, 8, 2) . '.' . substr($handover, 5, 2) . '.' . substr($handover, 0, 4);
+            $this->assertTrue(str_contains((string) $item['meta'], 'Abgegeben am ' . $german . ' (vor 3 Tagen)'), (string) $item['meta']);
+
+            // Über den Jahreswechsel: ältestes offenes Angebot vor mehr als einem Jahr abgegeben, heute festgeschrieben.
+            $old = $today->modify('-400 days')->format('Y-m-d');
+            $offer->execute(['id' => 'offer-h2', 'customer' => $customer, 'number' => 'AN-H2', 'path' => 'offer-h2.json', 'title' => 'Alt übernommen', 'submitted' => $submitted, 'handover' => $old]);
+            $data = $this->overview($application, 'office');
+            $item = $this->attentionItem($data, '2 Angebote warten auf Entscheidung');
+            $this->assertTrue(str_contains((string) $item['meta'], 'Ältestes seit 400 Tagen'), (string) $item['meta']);
+            $dates = [];
+            $collect = static function (array $node) use (&$collect, &$dates): void {
+                if (isset($node['number'], $node['dateLabel']) && in_array($node['number'], ['AN-H1', 'AN-H2'], true)) $dates[$node['number']] = [$node['date'], $node['dateLabel']];
+                foreach ($node as $child) if (is_array($child)) $collect($child);
+            };
+            $collect($data['open']);
+            ksort($dates);
+            $this->assertSame(['AN-H1' => [$handover, 'abgegeben'], 'AN-H2' => [$old, 'abgegeben']], $dates, 'Offene Vorgänge zeigen das Abgabedatum.');
+
+            // Ohne gespeichertes Abgabedatum (Bestand aus rc.1): Kalenderdatum der Festschreibung.
+            $pdo->exec("UPDATE offers SET handed_over_on = NULL WHERE id = 'offer-h2'");
+            $item = $this->attentionItem($this->overview($application, 'office'), '2 Angebote warten auf Entscheidung');
+            $this->assertTrue(str_contains((string) $item['meta'], 'Ältestes seit 3 Tagen'), (string) $item['meta']);
+        });
+    }
+
     private function scenario(PDO $pdo): void
     {
         $now = '2026-11-01T08:00:00Z';

@@ -291,6 +291,7 @@ final readonly class OfferService
             'title' => $row['list_title'] ?? 'Angebotsdokument nicht lesbar',
             'updatedAt' => $row['updated_at'],
             'submittedAt' => $row['submitted_at'] ?? null,
+            'handedOverOn' => self::handoverDate($row),
             'documentDate' => $row['document_date'] ?? null,
             'revision' => (int) ($row['revision_number'] ?? 0),
             'documentType' => $row['document_type'] ?? 'offer',
@@ -443,7 +444,7 @@ final readonly class OfferService
         $rootId=(string)($metadata['revision_root_id']??$metadata['id']);$items=[];$open=null;
         foreach($this->offers->revisions($rootId) as $item){
             $entry=['id'=>(string)$item['id'],'revision'=>(int)$item['revision_number'],'status'=>(string)$item['status'],
-                'offerNumber'=>$item['effective_offer_number']??null,'submittedAt'=>$item['submitted_at']??null,
+                'offerNumber'=>$item['effective_offer_number']??null,'submittedAt'=>$item['submitted_at']??null,'handedOverOn'=>self::handoverDate($item),
                 'documentDate'=>$item['document_date']??null,'updatedAt'=>(string)$item['updated_at'],
                 'hasPdf'=>($item['submitted_pdf_sha256']??null)!==null,'current'=>(string)$item['id']===$offerId];
             if($entry['status']==='draft')$open=$entry;$items[]=$entry;
@@ -452,7 +453,7 @@ final readonly class OfferService
     }
 
     /** @return array<string,mixed> */
-    public function submitOffer(string $offerId,string $expectedEtag,?string $manualNumber,string $documentDate,bool $confirmIncomplete,?callable $writeGuard=null):array
+    public function submitOffer(string $offerId,string $expectedEtag,?string $manualNumber,string $documentDate,bool $confirmIncomplete,?callable $writeGuard=null,?string $handoverDate=null):array
     {
         if($this->numberRanges===null||$this->pdfService===null)throw new RuntimeException('Angebotsabschluss ist nicht konfiguriert.');
         if($manualNumber!==null&&mb_strlen(trim($manualNumber))>100)throw new OfferValidationException(['Die manuelle Angebotsnummer darf höchstens 100 Zeichen lang sein.']);
@@ -465,11 +466,14 @@ final readonly class OfferService
         $this->assertChangeOrderWritable($metadata);
         $date=DateTimeImmutable::createFromFormat('!Y-m-d',$documentDate);
         if($date===false||$date->format('Y-m-d')!==$documentDate)throw new OfferValidationException(['Das Dokumentdatum ist ungültig.']);
+        // Tatsächliches Abgabedatum (Migration 0004): Standard heute, nie in der Zukunft, nicht vor dem Vorgängerstand.
+        $handoverDate=$handoverDate===null||trim($handoverDate)===''?(new DateTimeImmutable())->format('Y-m-d'):trim($handoverDate);
+        $this->assertHandoverDate($handoverDate,$metadata,null);
         $objectId=(string)$metadata['storage_key'];
         $this->pdo->exec('BEGIN IMMEDIATE');$published=false;
         try{
             if($writeGuard!==null)$writeGuard();
-            return$this->store->withExclusiveLock($objectId,$offerId,function()use($offerId,$expectedEtag,$manualNumber,$documentDate,$confirmIncomplete,$objectId,&$published):array{
+            return$this->store->withExclusiveLock($objectId,$offerId,function()use($offerId,$expectedEtag,$manualNumber,$documentDate,$confirmIncomplete,$objectId,$handoverDate,&$published):array{
                 $metadata=$this->offers->find($offerId);
                 if($metadata===null)throw new RuntimeException('Angebot wurde nicht gefunden.');
                 if($metadata['status']!=='draft'){
@@ -508,10 +512,121 @@ final readonly class OfferService
                 $calculated=$this->calculator->calculate($calculated);(new OfferValidator())->validate($calculated);
                 $pdf=$this->pdfService->render($calculated);
                 $files=$this->store->publishSubmission($objectId,$offerId,$calculated,$pdf);$published=true;
-                if(!$this->offers->markSubmitted($offerId,$expectedEtag,$number,$calculated['submittedAt'],$documentDate,$files))throw new OfferConflictException('Das Angebot wurde zwischenzeitlich abgeschlossen.');
-                $this->pdo->commit();return['submitted'=>true,'idempotent'=>false,'offerNumber'=>$number,'revision'=>$revision,'status'=>'submitted','submittedAt'=>$calculated['submittedAt'],'documentDate'=>$documentDate,'snapshotSha256'=>$files['snapshotHash'],'pdfSha256'=>$files['pdfHash']];
+                if(!$this->offers->markSubmitted($offerId,$expectedEtag,$number,$calculated['submittedAt'],$documentDate,$files,$handoverDate))throw new OfferConflictException('Das Angebot wurde zwischenzeitlich abgeschlossen.');
+                $this->pdo->commit();return['submitted'=>true,'idempotent'=>false,'offerNumber'=>$number,'revision'=>$revision,'status'=>'submitted','submittedAt'=>$calculated['submittedAt'],'handedOverOn'=>$handoverDate,'documentDate'=>$documentDate,'snapshotSha256'=>$files['snapshotHash'],'pdfSha256'=>$files['pdfHash']];
             });
         }catch(Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();if($published)$this->store->removePublishedSubmission($objectId,$offerId);if($e instanceof PDOException&&str_starts_with((string)$e->getCode(),'23'))throw new OfferValidationException(['Die Angebotsnummer ist bereits vergeben.']);throw$e;}
+    }
+
+    /**
+     * Tatsächliches Abgabedatum eines abgegebenen Stands (Y-m-d): erfasst bzw. korrigiert (handed_over_on), sonst wie
+     * bis 1.0.0-rc.1 das Kalenderdatum der Festschreibung (submitted_at) in der Zeitzone der Installation. Maßgeblich für
+     * Übersicht, Sortierung, Dashboard, Alter und Nachfassen; submitted_at bleibt der technische Festschreibungszeitpunkt.
+     *
+     * @param array<string,mixed> $row
+     */
+    public static function handoverDate(array $row): ?string
+    {
+        $date = $row['handed_over_on'] ?? null;
+        if (is_string($date) && $date !== '') return $date;
+        $submitted = $row['submitted_at'] ?? null;
+        return is_string($submitted) && $submitted !== '' ? Clock::localDate($submitted) : null;
+    }
+
+    /**
+     * Abgabedatum nachträglich korrigieren (z. B. Übernahme bestehender Angebote). Keine neue Revision; Nummer,
+     * Dokumentdatum, Gültigkeit, Festschreibungszeitpunkt, Snapshot, Kalkulation, Archiv-PDF, Prüfsumme und
+     * Auftragsverknüpfung bleiben unverändert. Auch bei angenommenen oder abgelehnten Ständen, solange das Datum
+     * nicht nach der Entscheidung bzw. dem Auftragsdatum und nicht außerhalb der Revisionsfolge liegt.
+     *
+     * @param array<string,mixed> $actor
+     * @return array{handedOverOn:string,previous:string}
+     */
+    public function correctHandoverDate(string $offerId, string $date, string $reason, array $actor): array
+    {
+        if (!\App\Security\RolePermissions::allows((string) ($actor['role'] ?? ''), 'offers.write')) {
+            throw new \App\Http\AccessDeniedException('offers.write');
+        }
+        $userId = (string) ($actor['id'] ?? '');
+        if ($userId === '') throw new OfferValidationException(['Anmeldung erforderlich.']);
+        $reason = trim($reason);
+        if (mb_strlen($reason) > 500) throw new OfferValidationException(['Der Grund darf höchstens 500 Zeichen lang sein.']);
+        $date = trim($date);
+        $this->pdo->exec('BEGIN IMMEDIATE');
+        try {
+            $metadata = $this->offers->find($offerId);
+            if ($metadata === null) throw new OfferValidationException(['Angebot wurde nicht gefunden.']);
+            if (($metadata['submitted_at'] ?? null) === null || !in_array($metadata['status'], ['submitted', 'commissioned', 'rejected'], true)) {
+                throw new OfferValidationException(['Das Abgabedatum lässt sich nur bei abgegebenen, angenommenen oder abgelehnten Ständen korrigieren.']);
+            }
+            $previous = (string) self::handoverDate($metadata);
+            $this->assertHandoverDate($date, $metadata, $metadata);
+            if ($date === $previous) throw new OfferValidationException(['Das Abgabedatum ist unverändert.']);
+            if (!$this->offers->correctHandoverDate($offerId, $previous, $date, $reason, $userId, Clock::now())) {
+                throw new OfferConflictException('Das Angebot wurde zwischenzeitlich geändert. Bitte neu laden.');
+            }
+            $this->pdo->commit();
+            return ['handedOverOn' => $date, 'previous' => $previous];
+        } catch (Throwable $exception) {
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            throw $exception;
+        }
+    }
+
+    /** @return list<array{previousDate:string,newDate:string,reason:string,userName:string,createdAt:string}> */
+    public function handoverCorrections(string $offerId): array
+    {
+        return array_map(static fn (array $row): array => ['previousDate' => (string) $row['previous_date'], 'newDate' => (string) $row['new_date'],
+            'reason' => (string) $row['reason'], 'userName' => (string) ($row['user_name'] ?? ''), 'createdAt' => (string) $row['created_at']],
+            $this->offers->handoverCorrections($offerId));
+    }
+
+    /**
+     * Fachliche Grenzen des Abgabedatums: gültiges Datum, nicht in der Zukunft, nicht vor dem Abgabedatum des
+     * vorherigen abgegebenen Stands der Kette und nicht nach dem des folgenden; bei Korrektur außerdem nicht nach
+     * der Entscheidung (angenommen/abgelehnt) und nicht nach dem Datum eines daraus entstandenen Auftrags.
+     *
+     * @param array<string,mixed> $metadata
+     * @param array<string,mixed>|null $submitted abgegebener Stand (Korrektur) oder null (Abgabe)
+     */
+    private function assertHandoverDate(string $date, array $metadata, ?array $submitted): void
+    {
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        if ($parsed === false || $parsed->format('Y-m-d') !== $date) throw new OfferValidationException(['Das Abgabedatum ist ungültig.']);
+        $today = (new DateTimeImmutable())->format('Y-m-d');
+        if ($date > $today) throw new OfferValidationException(['Das Abgabedatum darf nicht in der Zukunft liegen.']);
+        $format = static fn (string $value): string => substr($value, 8, 2) . '.' . substr($value, 5, 2) . '.' . substr($value, 0, 4);
+        $revision = (int) ($metadata['revision_number'] ?? 0);
+        foreach ($this->offers->revisions((string) ($metadata['revision_root_id'] ?? $metadata['id'])) as $other) {
+            if ((string) $other['id'] === (string) $metadata['id'] || ($other['submitted_at'] ?? null) === null) continue;
+            $otherDate = (string) self::handoverDate($other);
+            if ((int) $other['revision_number'] < $revision && $date < $otherDate) {
+                throw new OfferValidationException(['Das Abgabedatum darf nicht vor dem Abgabedatum des vorherigen Stands (' . $format($otherDate) . ') liegen.']);
+            }
+            if ((int) $other['revision_number'] > $revision && $date > $otherDate) {
+                throw new OfferValidationException(['Das Abgabedatum darf nicht nach dem Abgabedatum einer späteren Revision (' . $format($otherDate) . ') liegen.']);
+            }
+        }
+        if ($submitted === null) return;
+        if (in_array($submitted['status'], ['commissioned', 'rejected'], true)) {
+            foreach ($this->offers->events((string) $submitted['id']) as $event) {
+                if ($event['action'] !== 'status_changed' || $event['new_status'] !== $submitted['status']) continue;
+                $decided = Clock::localDate((string) $event['created_at']);
+                if ($date > $decided) {
+                    throw new OfferValidationException(['Das Abgabedatum darf nicht nach der Entscheidung („' . ($submitted['status'] === 'commissioned' ? 'angenommen' : 'abgelehnt') . '“ am ' . $format($decided) . ') liegen.']);
+                }
+                break;
+            }
+        }
+        $order = $this->offers->chainOrder((string) ($submitted['revision_root_id'] ?? $submitted['id']));
+        if ($order !== null && (string) $order['source_offer_id'] === (string) $submitted['id']) {
+            $statement = $this->pdo->prepare('SELECT order_date FROM orders WHERE id = :id');
+            $statement->execute(['id' => $order['id']]);
+            $orderDate = (string) $statement->fetchColumn();
+            if ($orderDate !== '' && $date > $orderDate) {
+                throw new OfferValidationException(['Das Abgabedatum darf nicht nach dem Auftragsdatum von ' . $order['order_number'] . ' (' . $format($orderDate) . ') liegen.']);
+            }
+        }
     }
 
     /** @return array<string,mixed> */

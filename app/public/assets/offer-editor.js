@@ -1371,7 +1371,7 @@
     }
     const isRevision = Number(offer.revision || 0) > 0,
       form = modalForm(
-      `<div class="global-modal-selection"><label>Dokumentdatum<input name="documentDate" type="date" value="${localDateValue()}" required></label>${isRevision ? `<label>${isChangeOrder ? "Nachtragsnummer" : "Angebotsnummer"}<input value="${esc(offer.offerNumber)}" readonly></label>` : `<label>Nummernvergabe<select name="numberMode"><option value="auto">Automatisch</option><option value="manual">Manuell</option></select></label><label class="span-all" data-manual-number hidden>${isChangeOrder ? "Nachtragsnummer" : "Angebotsnummer"}<input name="offerNumber" maxlength="100" autocomplete="off"></label>`}</div><p class="notice">Der ${isChangeOrder ? "Nachtragsstand" : "Angebotsstand"} wird einschließlich Preisen und Kalkulation unveränderlich gespeichert. Spätere Änderungen sind nur über eine neue Revision möglich.</p>`,
+      `<div class="global-modal-selection"><label>Dokumentdatum<input name="documentDate" type="date" value="${localDateValue()}" required></label><label>Tatsächlich abgegeben am<input name="handoverDate" type="date" value="${localDateValue()}" max="${localDateValue()}" required></label>${isRevision ? `<label>${isChangeOrder ? "Nachtragsnummer" : "Angebotsnummer"}<input value="${esc(offer.offerNumber)}" readonly></label>` : `<label>Nummernvergabe<select name="numberMode"><option value="auto">Automatisch</option><option value="manual">Manuell</option></select></label><label class="span-all" data-manual-number hidden>${isChangeOrder ? "Nachtragsnummer" : "Angebotsnummer"}<input name="offerNumber" maxlength="100" autocomplete="off"></label>`}</div><p class="notice">Der ${isChangeOrder ? "Nachtragsstand" : "Angebotsstand"} wird einschließlich Preisen und Kalkulation unveränderlich gespeichert. Spätere Änderungen sind nur über eine neue Revision möglich.</p>`,
     );
     const mode = form.elements.numberMode,
       manualRow = form.querySelector("[data-manual-number]"),
@@ -1394,6 +1394,8 @@
     if (!proceed) return;
     const payload = {
       documentDate: form.elements.documentDate.value,
+      // Tatsächliches Abgabedatum (z. B. bei der Übernahme bestehender Angebote); nachträglich korrigierbar.
+      handoverDate: form.elements.handoverDate.value,
       offerNumber: isRevision ? null : mode.value === "manual" ? manualInput.value.trim() : null,
       confirmIncomplete: false,
     };
@@ -1574,6 +1576,45 @@
     }
     location.reload();
   }
+  // Tatsächliches Abgabedatum nachträglich korrigieren (Migration 0004). Keine neue Revision; Nummer, Dokumentdatum,
+  // Gültigkeit, Festschreibung, Kalkulation und Archiv-PDF bleiben unverändert. Grenzen prüft der Server.
+  async function correctHandoverDate(event) {
+    const current = event.currentTarget.dataset.correctHandover;
+    const form = document.createElement("form");
+    form.className = "form-stack";
+    form.innerHTML = `<p>Maßgeblich für Übersicht, Sortierung, Nachfassen und Alter offener ${isChangeOrder ? "Nachträge" : "Angebote"}. Nummer, Dokumentdatum, Gültigkeit, festgeschriebener Stand und archiviertes PDF bleiben unverändert; die Korrektur wird protokolliert.</p>
+      <label>Tatsächlich abgegeben am<input name="date" type="date" value="${esc(current)}" max="${localDateValue()}" required></label>
+      <label>Grund (optional)<textarea name="reason" rows="2" maxlength="500" placeholder="z. B. Übernahme aus der bisherigen Software"></textarea></label>`;
+    form.addEventListener("submit", (submitEvent) => submitEvent.preventDefault());
+    let failure = "";
+    const result = await CalightModal.open({
+      title: "Abgabedatum korrigieren",
+      size: "sm",
+      content: form,
+      initialFocus: '[name="date"]',
+      actions: [
+        { label: "Abbrechen", value: false },
+        {
+          label: "Abgabedatum speichern", value: true, primary: true, validate: true,
+          onClick: async () => {
+            const response = await fetch(`/api/offers/${encodeURIComponent(root.dataset.offerId)}/handover-date`, {
+                method: "POST", credentials: "same-origin",
+                headers: { "Content-Type": "application/json", "X-CSRF-Token": root.dataset.csrf },
+                body: JSON.stringify({ date: form.elements.date.value, reason: form.elements.reason.value }),
+              }),
+              payload = await responsePayload(response);
+            if (!response.ok) failure = (payload.details || []).join(" ") || payload.error || "Das Abgabedatum konnte nicht gespeichert werden.";
+          },
+        },
+      ],
+    });
+    if (!result) return;
+    if (failure) {
+      report(failure, "error");
+      return;
+    }
+    location.reload();
+  }
   async function reactivateOffer() {
     const confirmed = await CalightModal.confirm({
       title: "Als Entwurf reaktivieren",
@@ -1593,6 +1634,7 @@
     }
   }
   root.querySelector("[data-discard-offer]")?.addEventListener("click", discardOffer);
+  root.querySelector("[data-correct-handover]")?.addEventListener("click", correctHandoverDate);
   root.querySelector("[data-reactivate-offer]")?.addEventListener("click", reactivateOffer);
   root.querySelector("[data-submit-offer]")?.addEventListener("click", submitOffer);
   root.querySelector("[data-copy-current]")?.addEventListener("click", copyCurrentOffer);

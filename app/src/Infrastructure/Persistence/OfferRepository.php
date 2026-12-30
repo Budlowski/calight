@@ -61,7 +61,7 @@ final readonly class OfferRepository
     }
 
     /** Sortierbare Spalten der Angebotsübersicht mit natürlicher Richtung. */
-    public const LIST_SORTS = ['updated' => 'desc', 'number' => 'asc', 'title' => 'asc', 'customer' => 'asc', 'object' => 'asc', 'status' => 'asc', 'net' => 'desc'];
+    public const LIST_SORTS = ['updated' => 'desc', 'handover' => 'desc', 'number' => 'asc', 'title' => 'asc', 'customer' => 'asc', 'object' => 'asc', 'status' => 'asc', 'net' => 'desc'];
     public const LIST_FILTERS = ['status', 'type'];
 
     /** ETag des Dokumentstands, den die Listenansicht zeigt (abgegeben: Snapshot, sonst Entwurf). */
@@ -127,7 +127,7 @@ final readonly class OfferRepository
         }
 
         return $page->fetch(
-            "o.id, o.object_id, o.customer_id, o.status, o.updated_at, o.submitted_at, o.document_date, o.revision_number,
+            "o.id, o.object_id, o.customer_id, o.status, o.updated_at, o.submitted_at, o.handed_over_on, o.document_date, o.revision_number,
              o.document_type, o.order_id, o.list_title, o.list_net_total, o.list_valid_until, o.discarded_at, o.discard_reason,
              {$number} AS effective_offer_number,
              p.name AS object_name, p.object_number, {$customer} AS customer_name, ord.order_number",
@@ -137,6 +137,9 @@ final readonly class OfferRepository
              LEFT JOIN orders ord ON ord.id = o.order_id',
             [
                 'updated' => 'o.updated_at',
+                // Tatsächliches Abgabedatum (korrigierbar, Migration 0004); ohne Eintrag das Kalenderdatum der
+                // Festschreibung (submitted_at mit Ortszeit-Versatz gespeichert). Entwürfe zuletzt.
+                'handover' => "CASE WHEN o.submitted_at IS NULL THEN '' ELSE COALESCE(o.handed_over_on, substr(o.submitted_at, 1, 10)) END",
                 'number' => "{$number} COLLATE NOCASE",
                 'title' => 'o.list_title COLLATE NOCASE',
                 'customer' => "{$customer} COLLATE NOCASE",
@@ -220,15 +223,15 @@ final readonly class OfferRepository
     }
 
     /** @param array{snapshotPath:string,snapshotHash:string,pdfPath:string,pdfHash:string} $files */
-    public function markSubmitted(string $id,string $expectedEtag,string $number,string $submittedAt,string $documentDate,array $files):bool
+    public function markSubmitted(string $id,string $expectedEtag,string $number,string $submittedAt,string $documentDate,array $files,?string $handedOverOn=null):bool
     {
         $statement=$this->pdo->prepare('UPDATE offers SET offer_number=CASE WHEN revision_number=0 THEN :number ELSE NULL END,status=:submitted,snapshot_relative_path=:snapshot_path,
             snapshot_etag=:snapshot_hash,submitted_pdf_relative_path=:pdf_path,submitted_pdf_sha256=:pdf_hash,
-            submitted_at=:submitted_at,document_date=:document_date,updated_at=:updated_at
+            submitted_at=:submitted_at,document_date=:document_date,handed_over_on=:handed_over_on,updated_at=:updated_at
             WHERE id=:id AND status=:draft AND draft_etag=:etag');
         $statement->execute(['number'=>$number,'submitted'=>'submitted','snapshot_path'=>$files['snapshotPath'],'snapshot_hash'=>$files['snapshotHash'],
             'pdf_path'=>$files['pdfPath'],'pdf_hash'=>$files['pdfHash'],'submitted_at'=>$submittedAt,'document_date'=>$documentDate,
-            'updated_at'=>$submittedAt,'id'=>$id,'draft'=>'draft','etag'=>$expectedEtag]);
+            'handed_over_on'=>$handedOverOn,'updated_at'=>$submittedAt,'id'=>$id,'draft'=>'draft','etag'=>$expectedEtag]);
         return$statement->rowCount()===1;
     }
 
@@ -254,6 +257,31 @@ final readonly class OfferRepository
             WHERE id = :id AND status = 'discarded'");
         $statement->execute(['now' => $now, 'user' => $userId, 'updated' => $now, 'id' => $id]);
         return $statement->rowCount() === 1;
+    }
+
+    /**
+     * Korrigiert das tatsächliche Abgabedatum eines abgegebenen Stands (Migration 0004) und protokolliert alt/neu.
+     * submitted_at, Snapshot, Archiv-PDF, Prüfsumme, Nummer, Dokumentdatum und updated_at bleiben unverändert.
+     */
+    public function correctHandoverDate(string $id, string $previous, string $new, string $reason, string $userId, string $now): bool
+    {
+        $statement = $this->pdo->prepare("UPDATE offers SET handed_over_on = :new WHERE id = :id AND submitted_at IS NOT NULL
+            AND status IN ('submitted', 'commissioned', 'rejected')");
+        $statement->execute(['new' => $new, 'id' => $id]);
+        if ($statement->rowCount() !== 1) return false;
+        $this->pdo->prepare('INSERT INTO offer_handover_corrections (id, offer_id, previous_date, new_date, reason, user_id, created_at)
+            VALUES (:id, :offer, :previous, :new, :reason, :user, :now)')
+            ->execute(['id' => Uuid::v4(), 'offer' => $id, 'previous' => $previous, 'new' => $new, 'reason' => $reason, 'user' => $userId, 'now' => $now]);
+        return true;
+    }
+
+    /** @return list<array<string,mixed>> Korrekturen des Abgabedatums, neueste zuerst. */
+    public function handoverCorrections(string $offerId): array
+    {
+        $statement = $this->pdo->prepare('SELECT c.*, u.display_name AS user_name FROM offer_handover_corrections c LEFT JOIN users u ON u.id = c.user_id
+            WHERE c.offer_id = :id ORDER BY c.created_at DESC, c.rowid DESC');
+        $statement->execute(['id' => $offerId]);
+        return $statement->fetchAll();
     }
 
     public function addEvent(string $offerId, string $action, string $previous, string $new, string $reason, string $userId, string $now): void

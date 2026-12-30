@@ -31,7 +31,7 @@ final class MigrationUpdateTest extends TestCase
             $config = $this->config($tmp . '/a');
             $pdo = ConnectionFactory::create($config->databasePath);
             $result = $this->update($pdo, $config, self::MIGRATIONS);
-            $this->assertSame(['0001_initial', '0002_cleanup', '0003_time_entries_dst'], $result['applied']);
+            $this->assertSame(['0001_initial', '0002_cleanup', '0003_time_entries_dst', '0004_offer_handover_date'], $result['applied']);
             $this->assertSame(null, $result['backup'], 'Neuinstallation: keine Sicherung.');
             $this->assertSame(true, $result['newInstallation']);
             $this->assertSame([], $this->backups($config));
@@ -49,7 +49,7 @@ final class MigrationUpdateTest extends TestCase
             $config = $this->config($tmp . '/a');
             $pdo = $this->existingInstallation($config);
             $result = $this->update($pdo, $config, self::MIGRATIONS, '1.0.0-rc.2');
-            $this->assertSame(['0002_cleanup', '0003_time_entries_dst'], $result['applied']);
+            $this->assertSame(['0002_cleanup', '0003_time_entries_dst', '0004_offer_handover_date'], $result['applied']);
             $this->assertTrue($result['backup'] !== null, 'Sicherung vor der Migration erstellt.');
             $manifest = json_decode((string) file_get_contents($result['backup']['path'] . '/manifest.json'), true);
             $this->assertSame('vor-migration', $manifest['reason']);
@@ -68,7 +68,7 @@ final class MigrationUpdateTest extends TestCase
             $pdo = $this->existingInstallation($config);
             file_put_contents($config->backupsPath, 'x');
             $this->assertThrows(BackupException::class, fn () => $this->update($pdo, $config, self::MIGRATIONS));
-            $this->assertSame(['0002_cleanup', '0003_time_entries_dst'], (new Migrator($pdo, self::MIGRATIONS))->pending(), 'Ohne Sicherung keine Migration.');
+            $this->assertSame(['0002_cleanup', '0003_time_entries_dst', '0004_offer_handover_date'], (new Migrator($pdo, self::MIGRATIONS))->pending(), 'Ohne Sicherung keine Migration.');
 
             // Parallel laufender Migrationslauf hält die Sperre.
             $config = $this->config($tmp . '/b');
@@ -78,7 +78,7 @@ final class MigrationUpdateTest extends TestCase
             try {
                 $this->assertThrows(MigrationBusyException::class, fn () => $this->update($pdo, $config, self::MIGRATIONS));
                 $this->assertSame([], $this->backups($config), 'Kein zweiter Lauf, keine Sicherung.');
-                $this->assertSame(['0002_cleanup', '0003_time_entries_dst'], (new Migrator($pdo, self::MIGRATIONS))->pending());
+                $this->assertSame(['0002_cleanup', '0003_time_entries_dst', '0004_offer_handover_date'], (new Migrator($pdo, self::MIGRATIONS))->pending());
             } finally {
                 flock($lock, LOCK_UN);
                 fclose($lock);

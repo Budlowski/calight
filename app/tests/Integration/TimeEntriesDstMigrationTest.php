@@ -41,7 +41,13 @@ final class TimeEntriesDstMigrationTest extends TestCase
             $rows = self::tableRows($pdo);
             $indexes = $pdo->query("SELECT type, name, sql FROM sqlite_master WHERE type IN ('index', 'trigger') ORDER BY name")->fetchAll(PDO::FETCH_ASSOC);
 
-            $this->assertSame(['0003_time_entries_dst'], (new Migrator($pdo, self::MIGRATIONS))->migrate());
+            // Nur diese Migration prüfen (spätere Migrationen ändern andere Tabellen): Stand bis 0003.
+            $upTo = $tmp . '/upto';
+            mkdir($upTo, 0700);
+            foreach (['0001_initial', '0002_cleanup', '0003_time_entries_dst'] as $version) {
+                copy(self::MIGRATIONS . '/' . $version . '.sql', $upTo . '/' . $version . '.sql');
+            }
+            $this->assertSame(['0003_time_entries_dst'], (new Migrator($pdo, $upTo))->migrate());
             $this->assertSame($rows, self::tableRows($pdo), 'Keine Datenänderung, keine Neuberechnung bestehender Buchungen.');
             $this->assertSame($indexes, $pdo->query("SELECT type, name, sql FROM sqlite_master WHERE type IN ('index', 'trigger') ORDER BY name")->fetchAll(PDO::FETCH_ASSOC), 'Indizes und Trigger unverändert.');
             $this->assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
@@ -54,8 +60,10 @@ final class TimeEntriesDstMigrationTest extends TestCase
                 $this->assertThrows(\PDOException::class, fn () => $insert->execute(['id' => $id, 'date' => '2026-11-02', 'start' => '22:00', 'end' => '06:00', 'next' => 1, 'break' => 0, 'net' => $net]));
             }
         } finally {
-            foreach (glob($tmp . '/before/*') ?: [] as $file) unlink($file);
-            if (is_dir($tmp . '/before')) rmdir($tmp . '/before');
+            foreach (['before', 'upto'] as $directory) {
+                foreach (glob($tmp . '/' . $directory . '/*') ?: [] as $file) unlink($file);
+                if (is_dir($tmp . '/' . $directory)) rmdir($tmp . '/' . $directory);
+            }
             foreach (glob($tmp . '/*') ?: [] as $file) unlink($file);
             rmdir($tmp);
         }

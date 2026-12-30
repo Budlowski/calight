@@ -376,13 +376,14 @@ $relationRow = static function (array $relation, bool $actions) use ($escape, $t
                 <?php if ($offers === []): ?><p class="empty-state contact-empty">Noch keine Angebote für diesen Kunden.</p><?php else: ?>
                     <div class="offer-detail-list">
                         <?php foreach ($offers as $item):
-                            $displayDate = $item['status'] === 'draft' || empty($item['submittedAt']) ? $item['updatedAt'] : $item['submittedAt'];
+                            $handover = $item['status'] === 'draft' ? null : ($item['handedOverOn'] ?? null); // tatsächliches Abgabedatum (Migration 0004)
+                            $displayDate = $handover ?? $item['updatedAt'];
                             $object = trim(($item['objectNumber'] ?? '') . ' · ' . ($item['objectName'] ?? ''), ' ·'); ?>
                             <div class="offer-detail-row">
                                 <a class="offer-detail-main" href="/offers/<?= $escape(rawurlencode($item['id'])) ?>"><strong><?= $escape($item['title']) ?></strong><small><?= $escape($item['offerNumber'] ?: 'Entwurf ohne Nummer') ?><?= ($item['revision'] ?? 0) > 0 ? ' · Revision ' . $escape((string) $item['revision']) : '' ?><?= $object !== '' ? ' · Objekt ' . $escape($object) : '' ?></small></a>
                                 <span class="status-badge status-<?= $escape($item['status']) ?>"><?= $escape($offerStatusLabels[$item['status']] ?? $item['status']) ?></span>
                                 <span><?= ($item['documentType'] ?? 'offer') === 'change_order' ? 'Nachtrag' : 'Angebot' ?></span>
-                                <time datetime="<?= $escape($displayDate) ?>"><?= $escape((new DateTimeImmutable($displayDate))->format('d.m.Y H:i')) ?></time>
+                                <time datetime="<?= $escape($displayDate) ?>"><?= $escape((new DateTimeImmutable($displayDate))->format($handover !== null ? 'd.m.Y' : 'd.m.Y H:i')) ?></time>
                             </div>
                         <?php endforeach; ?>
                     </div>

@@ -385,6 +385,9 @@ final readonly class Application
             $draft['revisionHistory']=$this->offerService->revisionHistory($parameters['id']);
             $draft['partnerSelection']=$this->offerService->partnerSelection($parameters['id']);
             $draft['lifecycle']=$this->offerService->lifecycle($parameters['id']);
+            // Tatsächliches Abgabedatum und Korrekturverlauf (Migration 0004).
+            $draft['handedOverOn']=\App\Application\OfferService::handoverDate($draft['metadata']);
+            $draft['handoverCorrections']=$this->offerService->handoverCorrections($parameters['id']);
             $draft['breadcrumbObject']=$draft['metadata']['object_id']!==null
                 ? $this->objects->find((string)$draft['metadata']['object_id'])
                 : null;
@@ -397,7 +400,7 @@ final readonly class Application
             return Response::json(
                 ['offer' => $visibleOffer, 'etag' => $draft['etag'], 'lifecycleStatus'=>$draft['metadata']['status'],
                     'revisionHistory'=>$this->offerService->revisionHistory($parameters['id']),
-                    'submittedAt'=>$draft['metadata']['submitted_at']??null,'documentDate'=>$draft['metadata']['document_date']??null],
+                    'submittedAt'=>$draft['metadata']['submitted_at']??null,'handedOverOn'=>\App\Application\OfferService::handoverDate($draft['metadata']),'documentDate'=>$draft['metadata']['document_date']??null],
                 headers: ['ETag' => '"' . $draft['etag'] . '"'],
             );
         }));
@@ -432,9 +435,15 @@ final readonly class Application
             $this->requireOfferLock($request,$parameters['id']);
             $etag=trim((string)($request->headers['if-match']??''),'"');if($etag==='')return Response::json(['error'=>'If-Match-Header fehlt.'],428);
             $documentDate=trim((string)($data['documentDate']??date('Y-m-d')));$manual=isset($data['offerNumber'])?trim((string)$data['offerNumber']):null;
-            $result=$this->offerService->submitOffer($parameters['id'],$etag,$manual,$documentDate,filter_var($data['confirmIncomplete']??false,FILTER_VALIDATE_BOOL),fn()=>$this->requireOfferLock($request,$parameters['id']));
+            $handover=isset($data['handoverDate'])?trim((string)$data['handoverDate']):null;
+            $result=$this->offerService->submitOffer($parameters['id'],$etag,$manual,$documentDate,filter_var($data['confirmIncomplete']??false,FILTER_VALIDATE_BOOL),fn()=>$this->requireOfferLock($request,$parameters['id']),$handover);
             $status=($result['submitted']??false)?200:((($result['validation']['errors']??[])!==[])?422:409);
             return Response::json($result,$status);
+        }));
+        // Tatsächliches Abgabedatum nachträglich korrigieren (Migration 0004); Berechtigung offers.write (Route und Dienst).
+        $this->router->add('POST','/api/offers/{id}/handover-date',fn(Request $request,array $parameters):Response=>$this->protected(function()use($request,$parameters):Response{
+            $this->requireCsrf($request,$request->headers['x-csrf-token']??null);$data=$this->jsonBody($request);
+            return Response::json($this->offerService->correctHandoverDate($parameters['id'],(string)($data['date']??''),(string)($data['reason']??''),Session::user()??[]));
         }));
         $this->router->add('PATCH','/api/offers/{id}/status',fn(Request $request,array $parameters):Response=>$this->protected(function()use($request,$parameters):Response{
             $this->requireCsrf($request,$request->headers['x-csrf-token']??null);$data=$this->jsonBody($request);

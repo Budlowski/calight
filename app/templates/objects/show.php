@@ -120,13 +120,14 @@ $legacy = $object['legacyCustomer'];
             <?php else: ?>
                 <div class="offer-detail-list">
                     <?php foreach ($offers as $item):
-                        $displayDate = $item['status'] === 'draft' || empty($item['submittedAt']) ? $item['updatedAt'] : $item['submittedAt'];
+                        $handover = $item['status'] === 'draft' ? null : ($item['handedOverOn'] ?? null); // tatsächliches Abgabedatum (Migration 0004)
+                            $displayDate = $handover ?? $item['updatedAt'];
                         $isChangeOrder = ($item['documentType'] ?? 'offer') === 'change_order'; ?>
                         <div class="offer-detail-row">
                             <a class="offer-detail-main" href="/offers/<?= $escape(rawurlencode($item['id'])) ?>"><strong><?= $escape($item['title']) ?></strong><small><?= $escape($item['offerNumber'] ?: 'Entwurf ohne Nummer') ?><?= ($item['revision'] ?? 0) > 0 ? ' · Revision ' . $escape((string) $item['revision']) : '' ?> · Kunde <?= $escape($customerLabel(['customerName' => $item['customerName'], 'customerNumber' => null])) ?></small></a>
                             <span class="status-badge status-<?= $escape($item['status']) ?>"><?= $escape($offerStatusLabels[$item['status']] ?? $item['status']) ?></span>
                             <span><?= $isChangeOrder ? 'Nachtrag' : 'Angebot' ?></span>
-                            <time datetime="<?= $escape($displayDate) ?>"><?= $escape((new DateTimeImmutable($displayDate))->format('d.m.Y H:i')) ?></time>
+                            <time datetime="<?= $escape($displayDate) ?>"><?= $escape((new DateTimeImmutable($displayDate))->format($handover !== null ? 'd.m.Y' : 'd.m.Y H:i')) ?></time>
                         </div>
                     <?php endforeach; ?>
                 </div>
