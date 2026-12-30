@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "f4bafc339123d03dff6ac804918ff63f",
+    "content-hash": "65b1213fff1de202db5e6c8bf072e7bf",
     "packages": [
         {
             "name": "brick/math",
@@ -71,25 +71,25 @@
             "name": "sabre/uri",
             "version": "3.1.0",
             "source": {
-                "url": "https://github.com/sabre-io/uri.git",
                 "type": "git",
+                "url": "https://github.com/sabre-io/uri.git",
                 "reference": "a926c749dddfb289b8a9b5218d16ac06affdc631"
             },
             "dist": {
-                "url": "https://api.github.com/repos/sabre-io/uri/zipball/a926c749dddfb289b8a9b5218d16ac06affdc631",
                 "type": "zip",
-                "shasum": "",
-                "reference": "a926c749dddfb289b8a9b5218d16ac06affdc631"
+                "url": "https://api.github.com/repos/sabre-io/uri/zipball/a926c749dddfb289b8a9b5218d16ac06affdc631",
+                "reference": "a926c749dddfb289b8a9b5218d16ac06affdc631",
+                "shasum": ""
             },
             "require": {
                 "php": "^8.2"
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.95",
+                "phpstan/extension-installer": "^1.4",
                 "phpstan/phpstan": "^2.1",
                 "phpstan/phpstan-phpunit": "^2.0",
                 "phpstan/phpstan-strict-rules": "^2.0",
-                "phpstan/extension-installer": "^1.4",
                 "phpunit/phpunit": "^10.5",
                 "rector/rector": "^2.4"
             },
@@ -117,46 +117,45 @@
             "description": "Functions for making sense out of URIs.",
             "homepage": "http://sabre.io/uri/",
             "keywords": [
-                "url",
+                "rfc3986",
                 "uri",
-                "rfc3986"
+                "url"
             ],
             "support": {
                 "forum": "https://groups.google.com/group/sabredav-discuss",
                 "issues": "https://github.com/sabre-io/uri/issues",
                 "source": "https://github.com/fruux/sabre-uri"
             },
-            "funding": [],
             "time": "2026-04-26T04:19:03+00:00"
         },
         {
             "name": "sabre/vobject",
             "version": "5.0.0",
             "source": {
-                "url": "https://github.com/sabre-io/vobject.git",
                 "type": "git",
+                "url": "https://github.com/sabre-io/vobject.git",
                 "reference": "2533eb0d67b2030e4f2bdacac972beb556d50e0d"
             },
             "dist": {
-                "url": "https://api.github.com/repos/sabre-io/vobject/zipball/2533eb0d67b2030e4f2bdacac972beb556d50e0d",
                 "type": "zip",
-                "shasum": "",
-                "reference": "2533eb0d67b2030e4f2bdacac972beb556d50e0d"
+                "url": "https://api.github.com/repos/sabre-io/vobject/zipball/2533eb0d67b2030e4f2bdacac972beb556d50e0d",
+                "reference": "2533eb0d67b2030e4f2bdacac972beb556d50e0d",
+                "shasum": ""
             },
             "require": {
-                "php": "^8.2",
-                "ext-mbstring": "*",
                 "ext-json": "*",
+                "ext-mbstring": "*",
+                "php": "^8.2",
                 "sabre/xml": "^3.0 || ^4.0"
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.95",
+                "phpstan/extension-installer": "^1.4",
                 "phpstan/phpstan": "^2.2",
                 "phpstan/phpstan-phpunit": "^2.0",
                 "phpstan/phpstan-strict-rules": "^2.0",
-                "phpstan/extension-installer": "^1.4",
-                "phpunit/phpunit": "^11.5",
                 "phpunit/php-invoker": "^5.0",
+                "phpunit/phpunit": "^11.5",
                 "rector/rector": "^2.4"
             },
             "suggest": {
@@ -204,69 +203,68 @@
             "description": "The VObject library for PHP allows you to easily parse and manipulate iCalendar and vCard objects",
             "homepage": "http://sabre.io/vobject/",
             "keywords": [
-                "iCalendar",
-                "vCard",
-                "ics",
-                "ical",
-                "recurrence",
-                "jCard",
-                "jCal",
                 "availability",
-                "rfc6350",
-                "rfc5545",
-                "vcf",
-                "xCard",
-                "xCal",
                 "freebusy",
+                "iCalendar",
+                "ical",
+                "ics",
+                "jCal",
+                "jCard",
+                "recurrence",
                 "rfc2425",
                 "rfc2426",
                 "rfc2739",
                 "rfc4770",
+                "rfc5545",
                 "rfc5546",
                 "rfc6321",
+                "rfc6350",
                 "rfc6351",
                 "rfc6474",
                 "rfc6638",
                 "rfc6715",
                 "rfc6868",
-                "vCalendar"
+                "vCalendar",
+                "vCard",
+                "vcf",
+                "xCal",
+                "xCard"
             ],
             "support": {
                 "forum": "https://groups.google.com/group/sabredav-discuss",
                 "issues": "https://github.com/sabre-io/vobject/issues",
                 "source": "https://github.com/fruux/sabre-vobject"
             },
-            "funding": [],
             "time": "2026-07-07T03:29:53+00:00"
         },
         {
             "name": "sabre/xml",
             "version": "4.1.0",
             "source": {
-                "url": "https://github.com/sabre-io/xml.git",
                 "type": "git",
+                "url": "https://github.com/sabre-io/xml.git",
                 "reference": "bec83cbe2f4e1e1ca4254ed8d7caa7e32cc74b05"
             },
             "dist": {
-                "url": "https://api.github.com/repos/sabre-io/xml/zipball/bec83cbe2f4e1e1ca4254ed8d7caa7e32cc74b05",
                 "type": "zip",
-                "shasum": "",
-                "reference": "bec83cbe2f4e1e1ca4254ed8d7caa7e32cc74b05"
+                "url": "https://api.github.com/repos/sabre-io/xml/zipball/bec83cbe2f4e1e1ca4254ed8d7caa7e32cc74b05",
+                "reference": "bec83cbe2f4e1e1ca4254ed8d7caa7e32cc74b05",
+                "shasum": ""
             },
             "require": {
-                "php": "^8.2",
-                "ext-xmlwriter": "*",
-                "ext-xmlreader": "*",
                 "ext-dom": "*",
+                "ext-xmlreader": "*",
+                "ext-xmlwriter": "*",
                 "lib-libxml": ">=2.6.20",
+                "php": "^8.2",
                 "sabre/uri": ">=2.0,<4.0.0"
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.95",
+                "phpstan/extension-installer": "^1.4",
                 "phpstan/phpstan": "^2.1",
                 "phpstan/phpstan-phpunit": "^2.0",
                 "phpstan/phpstan-strict-rules": "^2.0",
-                "phpstan/extension-installer": "^1.4",
                 "phpunit/phpunit": "^10.5",
                 "rector/rector": "^2.4"
             },
@@ -300,17 +298,16 @@
             "description": "sabre/xml is an XML library that you may not hate.",
             "homepage": "https://sabre.io/xml/",
             "keywords": [
-                "xml",
-                "dom",
                 "XMLReader",
-                "XMLWriter"
+                "XMLWriter",
+                "dom",
+                "xml"
             ],
             "support": {
                 "forum": "https://groups.google.com/group/sabredav-discuss",
                 "issues": "https://github.com/sabre-io/xml/issues",
                 "source": "https://github.com/fruux/sabre-xml"
             },
-            "funding": [],
             "time": "2026-04-27T10:56:01+00:00"
         }
     ],
@@ -328,6 +325,9 @@
         "ext-pdo": "*",
         "ext-pdo_sqlite": "*"
     },
-    "platform-dev": {},
+    "platform-dev": {
+        "ext-gd": "*",
+        "ext-sodium": "*"
+    },
     "plugin-api-version": "2.11.0"
 }
