@@ -253,9 +253,11 @@ final readonly class OrderService
   * @param array<string,mixed> $actor
   */
  public function changeStatus(string $id,string $expected,string $next,bool $confirmOpen=false,array $actor=[]):array{
-  if((OrderWorkRules::FORWARD[$expected]??null)!==$next)throw new OrderValidationException(['Dieser Statuswechsel ist nicht zulässig.']);
   $this->pdo->exec('BEGIN IMMEDIATE');
   try{
+   // Zulässige Wechsel zentral aus OrderWorkRules (RC-009: offene Regieaufträge auch direkt abschließen).
+   $current=$this->orders->find($id);
+   if($current===null||!in_array($next,OrderWorkRules::forwardTargets(['status'=>$expected,'order_type'=>$current['order_type']]),true))throw new OrderValidationException(['Dieser Statuswechsel ist nicht zulässig.']);
    // Operativer Abschluss: nur bestätigbare Vorgänge (Erfassung, Mengen, Restleistungen); kaufmännisch Offenes hindert nie.
    $items=in_array($next,OrderWorkRules::CHECK_OPEN_ITEMS,true)?$this->closure->operative($id,$actor):[];
    if($items!==[]&&!$confirmOpen)throw new OrderOpenItemsException($items);

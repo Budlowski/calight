@@ -40,6 +40,12 @@ final class OrderWorkRules
     public const CHANGE_STATUSES = ['open', 'in_progress', 'completed'];
     public const FORWARD = ['open' => 'in_progress', 'in_progress' => 'completed'];
     public const REVERT = ['completed' => 'in_progress'];
+    /**
+     * RC-009: Offene Regieaufträge dürfen direkt operativ abgeschlossen werden (z. B. nachträglich erfasste, bereits
+     * erledigte Regiearbeiten); eine Freigabe für Monteure („In Bearbeitung“) wird nicht erzwungen. Die
+     * Abschlussprüfung offener Vorgänge gilt unverändert; eine Abrechnung ändert den Status nie.
+     */
+    public const DIRECT_COMPLETION_TYPES = ['regie'];
     /** Vor diesen Zielstatus werden offene Vorgänge geprüft. */
     public const CHECK_OPEN_ITEMS = ['completed'];
 
@@ -55,6 +61,23 @@ final class OrderWorkRules
     ];
     public const CLOSABLE_KINDS = ['complete', 'no_billing'];
     public const BILLING_OPEN_LABEL = 'Kaufmännisch offen';
+
+    /**
+     * Zulässige Zielstatus vorwärts für eine Auftragszeile (order_type/orderType, status).
+     *
+     * @param array<string,mixed> $order
+     * @return list<string>
+     */
+    public static function forwardTargets(array $order): array
+    {
+        $status = (string) ($order['status'] ?? '');
+        $targets = isset(self::FORWARD[$status]) ? [self::FORWARD[$status]] : [];
+        $type = (string) ($order['order_type'] ?? $order['orderType'] ?? '');
+        if ($status === 'open' && in_array($type, self::DIRECT_COMPLETION_TYPES, true)) {
+            $targets[] = 'completed';
+        }
+        return $targets;
+    }
 
     /** @param array<string,mixed>|string $order Auftragszeile/-daten oder (nur für neue Leistungen) der Status */
     public static function acceptsNewWork(array|string $order): bool

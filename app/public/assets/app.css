@@ -2596,7 +2596,7 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
   .dash-ledger:is(.dash-kpis-5, .dash-kpis-6) .dash-kpi:first-child, .dash-ledger:is(.dash-kpis-5, .dash-kpis-6) .dash-kpi:last-child { border-radius: 0; }
 }
 /* RC-001: Einrichtungs-Checkliste (kompakt, zweispaltig auf breiten Bildschirmen). */
-.dash-setup .section-heading p { margin: 2px 0 0; }
+.dash-setup-progress { margin: 0; }
 .dash-setup-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-2) var(--space-4); margin: 0; padding: 0; list-style: none; }
 .dash-setup-step { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; }
 .dash-setup-step a { font-weight: 600; }
@@ -2953,6 +2953,9 @@ details.card[open].order-history-card > summary.section-heading { margin-bottom:
 /* Einheitliche Listenzeilen in allen Auftragsabschnitten: Text, Status, Betrag/Menge, Datum, Aktion. */
 .order-list-row { grid-template-columns: minmax(220px, 1fr) minmax(90px, auto) minmax(110px, auto) 82px auto; }
 .order-list-row > * { min-width: 0; }
+.order-list-badges { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.status-badge-link { border: 0; font-family: inherit; line-height: inherit; cursor: pointer; }
+.status-badge-link:hover { text-decoration: underline; }
 .order-measurement-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 4px; }
 .order-measurement-row .offer-detail-main { flex: 1 1 260px; }
 .measurement-billing-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 320px; }

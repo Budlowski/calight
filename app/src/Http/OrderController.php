@@ -83,6 +83,8 @@ final readonly class OrderController
    'orderObjects'=>$orderObjects,
    'commercial'=>Session::can('commercial.read'),
    'closureCheck'=>$closureCheck,
+   // RC-009: „Auftrag löschen“ nur, wenn keine Folgedaten bestehen (Server prüft beim Löschen erneut).
+   'orderDeletable'=>Session::can('orders.write')&&$order['status']==='open'?$this->service->deletionCheck($id)['deletable']:false,
    'modulesActive'=>['work_tracking'=>$workTracking,'procurement'=>$procurement],
    // Mengenentscheidungen (Phase 5.5.1): nur mit Abrechnungsrecht und aktivem Modul; Sperre bei Abschluss prüft der Dienst.
    'canDecideQuantities'=>Session::can('billing.write')&&Session::can('commercial.read')&&($this->modules===null||$this->modules->isEnabled('billing'))&&($orderProgress['totals']['commercial']??false)===true,

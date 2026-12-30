@@ -14,6 +14,7 @@ $acceptsChanges=(bool)($order['acceptsChanges']??true);
 $offerLabels=['draft'=>'Entwurf','submitted'=>'Abgegeben','commissioned'=>'Angenommen','rejected'=>'Abgelehnt','discarded'=>'Verworfen'];
 // Statusregeln zentral (OrderWorkRules): neue Leistungen nur bei offen/in Bearbeitung, Rücknahme nur Administratoren.
 $next=\App\Application\OrderWorkRules::FORWARD;
+$forwardTargets=\App\Application\OrderWorkRules::forwardTargets($order);
 $revert=\App\Application\OrderWorkRules::REVERT;
 $acceptsNewWork=(bool)($order['acceptsNewWork']??true);
 $isAdmin=(\App\Http\Session::user()['role']??'')==='admin';
@@ -42,11 +43,13 @@ $money=static function(?string $value):string{
             </div>
             <div class="order-detail-actions">
                 <?php if($canWriteOrders): ?><button class="button button-light" type="button" data-edit-order data-icon="square-pen">Bearbeiten</button><?php endif; ?>
-                <?php if($canWriteOrders&&isset($next[$order['status']])): ?><button class="button" type="button" data-next-status="<?= $escape($next[$order['status']]) ?>" data-next-status-label="<?= $escape($labels[$next[$order['status']]]) ?>" data-icon="<?= $next[$order['status']]==='completed'?'clipboard-check':'refresh-cw' ?>"><?= $escape($next[$order['status']]==='completed'?'Auftrag abschließen':$labels[$next[$order['status']]].' setzen') ?></button><?php endif; ?>
+                <?php // RC-009: offene Regieaufträge zusätzlich direkt abschließen (Hauptaktion), „In Bearbeitung“ bleibt wählbar.
+                if($canWriteOrders): foreach($forwardTargets as $target): $direct=$target==='completed'&&$order['status']==='open'; ?><button class="button<?= $direct||count($forwardTargets)===1?'':' button-light' ?>" type="button" data-next-status="<?= $escape($target) ?>" data-next-status-label="<?= $escape($labels[$target]) ?>"<?= $target==='completed'?' data-complete-order':'' ?> data-icon="<?= $target==='completed'?'clipboard-check':'refresh-cw' ?>"><?= $escape($target==='completed'?'Auftrag abschließen':$labels[$target].' setzen') ?></button><?php endforeach; endif; ?>
                 <?php if($canCloseBilling): ?><button class="button" type="button" data-billing-close data-icon="clipboard-check">Kaufmännisch abschließen</button><?php endif; ?>
                 <?php if($billingClosed&&$isAdmin&&$billingClosure['kind']!==null): ?><button class="button button-light" type="button" data-billing-reopen="<?= $escape($billingClosure['kind']) ?>" data-icon="undo-2">Abrechnung wieder öffnen</button><?php endif; ?>
                 <?php if($canWriteOrders&&$isAdmin&&!$billingClosed&&$acceptsChanges&&isset($revert[$order['status']])): ?><button class="button button-light" type="button" data-revert-status="<?= $escape($revert[$order['status']]) ?>" data-revert-status-label="<?= $escape($labels[$revert[$order['status']]]) ?>" data-icon="undo-2">Zurück auf „<?= $escape($labels[$revert[$order['status']]]) ?>“</button><?php endif; ?>
-                <?php if($canWriteOrders&&$order['status']==='open'&&!$billingClosed): ?><button class="button button-danger-light" type="button" data-delete-order data-order-number="<?= $escape((string)$order['orderNumber']) ?>" data-icon="trash">Auftrag löschen</button><?php endif; ?>
+                <?php // RC-009: Löschen nur anbieten, wenn keine Folgedaten bestehen (Prüfung OrderService::deletionCheck; der Server prüft erneut).
+                if($canWriteOrders&&$order['status']==='open'&&!$billingClosed&&($orderDeletable??true)): ?><button class="button button-danger-light" type="button" data-delete-order data-order-number="<?= $escape((string)$order['orderNumber']) ?>" data-icon="trash">Auftrag löschen</button><?php endif; ?>
             </div>
         </div>
         <?php if(!$acceptsNewWork): ?><details class="notice notice-warning order-status-notice notice-compact"><summary>Auftrag <?= $escape(mb_strtolower($labels[$order['status']])) ?>: keine neuen Erfassungen</summary><p>Dieser Auftrag ist <?= $escape(mb_strtolower($labels[$order['status']])) ?>. Neue Zeitbuchungen, Tagesberichte, Rapporte, Aufmaße und Materialanforderungen sind nicht mehr möglich. <?= $acceptsChanges?'Bestehende Entwürfe und Korrekturen bleiben möglich':'Der Auftrag ist kaufmännisch abgeschlossen: Rapportbewertungen, Korrekturen, Aufmaßabschlüsse und Nachträge sind gesperrt' ?>; Lieferantenrechnungen, Gutschriften, Lieferungen und Kostenkorrekturen bleiben zulässig.</p></details><?php endif; ?>
@@ -108,12 +111,21 @@ $canBillServices=$positionBilling!==null&&($billingOverview['permissions']['crea
 $measurementBilling=[];
 foreach($positionBilling['measurements']??[] as $entry)$measurementBilling[$entry['id']]=$entry;
 $reportBilling=$billingOverview['workReportBilling']['totals']??null;
+$reportBillingStates=array_column($billingOverview['workReportBilling']['reports']??[],null,'id');
 $hasReportBilling=($billingOverview['workReportBilling']['reports']??[])!==[];
 // „Jetzt abrechenbar“ (Phase 5.5.2.2): überall dieselbe Summe wie im Abrechnungsreiter – Aufmaße plus Rapporte.
 $measurementAvailable=(string)($positionBilling['availableValue']??'0.00');
 $reportAvailable=$hasReportBilling?(string)($reportBilling['availableAmount']??'0.00'):'0.00';
 $nowAvailable=(string)\Brick\Math\BigDecimal::of($measurementAvailable)->plus($reportAvailable)->toScale(2);
 $nowParts=[];
+// RC-010: Herleitung der bewerteten Rapportleistung (abrechenbar, nicht abrechenbar, ausgebucht) – Werte aus WorkReportBillingState.
+$reportValueHint=static function(array $t)use($money):string{
+    $parts=['davon abrechenbar '.$money($t['billableAmount'])];
+    $notBillable=(float)$t['evaluatedAmount']-(float)$t['billableAmount'];
+    if($notBillable>0.004)$parts[]='nicht abrechenbar '.$money((string)\Brick\Math\BigDecimal::of($t['evaluatedAmount'])->minus($t['billableAmount'])->toScale(2));
+    if((float)$t['waivedAmount']>0)$parts[]='ausgebucht '.$money($t['waivedAmount']);
+    return implode(' · ',$parts);
+};
 if((float)$measurementAvailable>0)$nowParts[]='Aufmaße '.$money($measurementAvailable);
 if((float)$reportAvailable>0)$nowParts[]='Rapporte '.$money($reportAvailable);
 // Auftragsprognose (Phase 5.5.2.3): Vertrags-/Mengenprognose plus erwarteter Erlös aus zusätzlich abrechenbaren
@@ -147,8 +159,13 @@ elseif($progress!==null)foreach($progress['sources'] as $source)if(!$source['add
 // Ziele: „bereich:abschnitt[:filter]“ (order-detail.js) oder „#selector“ für Kopfaktionen.
 $attention=[];
 $add=static function(string $level,string $icon,string $title,string $detail,string $target,string $action)use(&$attention):void{$attention[]=compact('level','icon','title','detail','target','action');};
-if($order['status']==='open'&&$canWriteOrders&&count(array_filter($workReports??[],static fn(array $r):bool=>$r['status']!=='draft'))>0)
-    $add('warning','user-check','Auftrag noch nicht freigegeben','Es liegen eingereichte Rapporte vor; Monteure sehen den Auftrag erst ab „In Bearbeitung“.','#next-status','Status prüfen');
+if($order['status']==='open'&&$canWriteOrders&&count(array_filter($workReports??[],static fn(array $r):bool=>$r['status']!=='draft'))>0){
+    // RC-009: Bereits vollständig abgerechnete Regiearbeiten brauchen keine Freigabe mehr, sondern den Abschluss.
+    $regieBilled=$order['orderType']==='regie'&&$reportBilling!==null&&$hasReportBilling&&(float)$reportAvailable===0.0&&(float)($reportBilling['reservedAmount']??0)===0.0
+        &&(float)($reportBilling['billedAmount']??0)>0&&count(array_filter($workReports??[],static fn(array $r):bool=>$r['status']==='submitted'))===0;
+    if($regieBilled)$add('info','clipboard-check','Regiearbeiten vollständig abgerechnet','Der Auftrag kann direkt abgeschlossen werden; eine Freigabe für Monteure ist dafür nicht nötig.','#complete-order','Abschließen');
+    else $add('warning','user-check','Auftrag noch nicht freigegeben','Es liegen eingereichte Rapporte vor; Monteure sehen den Auftrag erst ab „In Bearbeitung“.'.($order['orderType']==='regie'?' Erledigte Regiearbeiten können auch direkt abgeschlossen werden.':''),'#next-status','Status prüfen');
+}
 // Kaufmännische Mengensicht (Phase 5.5.1): Handlungsbedarf aus Mengenentscheidungen statt bloßer Überschreitung.
 $qc=($totals['commercial']??false)===true;
 $qcc=$qc?$totals['commercialCounts']:[];
@@ -212,7 +229,7 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
             if((float)($billingSummary['unassignedNetTotal']??0)>0)$nowHint[]='ohne Zuordnung '.$money($billingSummary['unassignedNetTotal']);
             if((float)$totals['unclarifiedOverrunValue']>0)$nowHint[]='ungeklärt '.$money($totals['unclarifiedOverrunValue']);
             $nowLabel=(float)$measurementAvailable>0&&(float)$reportAvailable>0?'Aufmaße und Rapporte':((float)$measurementAvailable>0?'Aus Aufmaßen':((float)$reportAvailable>0?'Aus Rapporten':'Keine offenen Leistungen'));
-            $kpis[]=['Jetzt abrechenbar',$money($nowAvailable),implode(' · ',[$nowLabel,...$nowHint]),'billing',implode(' · ',[...$nowParts,...$nowHint])?:$nowLabel];
+            $kpis[]=['Noch abrechenbar',$money($nowAvailable),implode(' · ',[$nowLabel,...$nowHint]),'billing',implode(' · ',[...$nowParts,...$nowHint])?:$nowLabel];
         }
         if($billingSummary!==null)$kpis[]=['Bereits abgerechnet',$money($billingSummary['invoicedNetTotal']),$invoicedHint,'billing'];
         if($determinable&&$qc){
@@ -226,8 +243,8 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
         }elseif($determinable)$kpis[]=['Prognostizierter Auftragswert',$money($orderForecast),$forecastLabel((float)$totals['overrunValue']>0,(float)$reportForecast>0,false),'services:lv:overrun',implode(' · ',array_filter([(float)$totals['overrunValue']>0?'Mehrmengen +'.$money($totals['overrunValue']):'',(float)$reportForecast>0?'Rapporte +'.$money($reportForecast):'']))?:'Entspricht dem Auftragswert'];
     }elseif($commercial){
         if($reportBilling!==null&&$hasReportBilling){
-            $kpis[]=['Bewertete Rapporte',$money($reportBilling['evaluatedAmount']),'davon abrechenbar '.$money($reportBilling['billableAmount']),'execution:work-reports'];
-            $kpis[]=['Jetzt abrechenbar',$money($nowAvailable),'aus bewerteten Rapporten','billing'];
+            $kpis[]=['Bewertete Rapporte',$money($reportBilling['evaluatedAmount']),$reportValueHint($reportBilling),'execution:work-reports'];
+            $kpis[]=['Noch abrechenbar',$money($nowAvailable),'aus bewerteten Rapporten','billing'];
         }
         if($billingSummary!==null)$kpis[]=['Bereits abgerechnet',$money($billingSummary['invoicedNetTotal']),$invoicedHint,'billing'];
     }
@@ -650,7 +667,10 @@ $attentionLevel=in_array('warning',array_column($attention,'level'),true)?'warni
         <div class="offer-detail-list"><?php foreach($workReports as $workReport): ?>
             <div class="offer-detail-row order-list-row">
                 <a class="offer-detail-main" href="/work-reports/<?= $escape(rawurlencode((string)$workReport['id'])) ?>"><strong><?= $escape($workReport['reportNumber']?:'Entwurf ohne Nummer') ?></strong><small><?= $escape($workReport['creatorName']) ?> · <?= $escape($hours((string)$workReport['totalHours'])) ?><?= $workReport['confirmationStatus']==='confirmed'?' · vom Kunden bestätigt':'' ?><?= $workReport['correctedNumber']?' · Korrektur zu '.$escape((string)$workReport['correctedNumber']):'' ?></small></a>
-                <span class="status-badge status-work-<?= $escape($workReport['status']) ?>"><?= $escape($workReportLabels[$workReport['status']]??$workReport['status']) ?></span>
+                <span class="order-list-badges"><span class="status-badge status-work-<?= $escape($workReport['status']) ?>"><?= $escape($workReportLabels[$workReport['status']]??$workReport['status']) ?></span><?php
+                // RC-011: Abrechnungsstatus aus WorkReportBillingState (nur mit Abrechnungs- und Preisrecht, kein eigener Status).
+                $reportBillingState=$reportBillingStates[(string)$workReport['id']]??null;
+                if($reportBillingState!==null&&$workReport['status']==='processed'): ?><button class="status-badge status-report-billing-<?= $escape($reportBillingState['billingStatus']) ?> status-badge-link" type="button" data-order-tab-link="billing" title="Abrechnungsstand im Reiter „Abrechnung“"><?= $escape($reportBillingState['billingStatus']==='billable'?'Noch nicht abgerechnet':$reportBillingState['billingStatusLabel']) ?></button><?php endif; ?></span>
                 <strong class="order-list-amount"><?= array_key_exists('netTotal',$workReport)&&$workReport['netTotal']!==null?$escape($money($workReport['netTotal'])):'' ?></strong>
                 <time datetime="<?= $escape($workReport['workDate']) ?>"><?= $escape((new DateTimeImmutable($workReport['workDate']))->format('d.m.Y')) ?></time>
                 <a class="table-action" data-icon="eye" href="/work-reports/<?= $escape(rawurlencode((string)$workReport['id'])) ?>">Öffnen</a>

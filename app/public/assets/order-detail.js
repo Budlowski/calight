@@ -160,7 +160,7 @@
   const jsonHeaders={'Content-Type':'application/json','X-CSRF-Token':root.dataset.csrf};
   const showError=async message=>{await CalightModal.open({title:'Statuswechsel fehlgeschlagen',content:message,actions:[{label:'Schließen',primary:true}]});};
   // Statuswechsel vorwärts: offene Vorgänge (409) werden angezeigt und nur nach ausdrücklicher Bestätigung übergangen.
-  root.querySelector('[data-next-status]')?.addEventListener('click',async event=>{
+  root.querySelectorAll('[data-next-status]').forEach(statusButton=>statusButton.addEventListener('click',async event=>{
     const button=event.currentTarget,next=button.dataset.nextStatus,nextLabel=button.dataset.nextStatusLabel;
     if(!await CalightModal.confirm({title:'Auftragsstatus ändern',content:`Den Auftrag auf „${nextLabel}“ setzen? Der Wechsel wird dauerhaft im Statusverlauf gespeichert.`,confirmLabel:`${nextLabel} setzen`}))return;
     button.disabled=true;
@@ -180,7 +180,7 @@
       }
       button.disabled=false;
     }
-  });
+  }));
   // Rücknahme um einen Schritt: nur Administratoren (Server prüft), Begründung Pflicht.
   root.querySelector('[data-revert-status]')?.addEventListener('click',async event=>{
     const button=event.currentTarget,label=button.dataset.revertStatusLabel;

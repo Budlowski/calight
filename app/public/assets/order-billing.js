@@ -69,21 +69,33 @@
   }
 
   // --- 1. Kennzahlen -----------------------------------------------------------------------------------
+  /** Herleitung der bewerteten Rapportleistung (Serverwerte, nur Anzeige): abrechenbar, nicht abrechenbar, ausgebucht. */
+  function reportValueHint(t) {
+    const parts = [`davon abrechenbar ${B.money(t.billableAmount)}`];
+    const notBillable = cents(t.evaluatedAmount) - cents(t.billableAmount);
+    if (notBillable > 0) parts.push(`nicht abrechenbar ${B.money((notBillable / 100).toFixed(2))}`);
+    if (nonZero(t.waivedAmount)) parts.push(`ausgebucht ${B.money(t.waivedAmount)}`);
+    return parts.join(" · ");
+  }
+
   /** Kompakte Kennzahlenleiste wie in der Auftragsübersicht; irrelevante Kennzahlen entfallen. */
   function kpis(s) {
     const isOffer = services?.order?.type === "offer" || !!data.positionBilling;
-    const reports = services?.workReports?.reports?.length ? services.workReports.totals : null;
+    const reportSource = services?.workReports?.reports?.length ? services.workReports : data.workReportBilling;
+    const reports = reportSource?.reports?.length ? reportSource.totals : null;
     const fromMeasurements = isOffer ? services?.totals?.availableValue ?? data.positionBilling?.availableValue ?? null : null;
     const fromReports = reports ? reports.availableAmount : null;
     const tiles = [];
-    if (fromMeasurements !== null) tiles.push(["Aus Aufmaßen", money(fromMeasurements), "verfügbar, netto"]);
-    if (fromReports !== null) tiles.push(["Aus Rapporten", money(fromReports), "verfügbar, netto"]);
+    // RC-010: Leistungsstand statt doppelter Restwerte – bewertete Rapportleistung mit Herleitung, der noch abrechenbare
+    // Rest steht nur in der letzten Kennzahl (Aufteilung nach Herkunft nur, wenn beide Quellen vorkommen).
+    if (fromMeasurements !== null && fromReports !== null) tiles.push(["Aus Aufmaßen", money(fromMeasurements), "noch abrechenbar, netto"]);
+    if (reports) tiles.push(["Bewertete Rapporte", money(reports.evaluatedAmount), reportValueHint(reports)]);
     tiles.push(["Vorbereitet", money(s.preparedNetTotal), format.count(s.counts.prepared, "Abrechnung", "Abrechnungen")]);
     // Phase 5.6: Abschläge sind Erlös ohne Leistungsbezug – noch nicht verrechnete Abschläge im Hinweis, kein eigener Wert.
     tiles.push(["Abgerechnet", money(s.invoicedNetTotal), `${format.count(s.counts.invoices ?? s.counts.booked, "Rechnung", "Rechnungen")}${s.invoicedComplete ? "" : " · bekannte Teilsumme"}${nonZero(s.openProgressNetTotal) ? ` · davon Abschläge offen ${B.money(s.openProgressNetTotal)}` : ""}`]);
     if (services) {
       const total = (cents(fromMeasurements) + cents(fromReports)) / 100;
-      tiles.push(["Jetzt abrechenbar", money(total.toFixed(2)), "netto"]);
+      tiles.push(["Noch abrechenbar", money(total.toFixed(2)), fromMeasurements !== null && fromReports !== null ? `netto · davon Rapporte ${B.money(fromReports)}` : "netto"]);
     }
     return `<div class="order-ledger kpis-${tiles.length} billing-kpis">${tiles.map(([label, value, hint], index) => `
       <div class="order-kpi${index === tiles.length - 1 && services ? " is-total" : ""}"><span class="order-kpi-label">${esc(label)}</span><strong class="order-kpi-value">${value}</strong><span class="order-kpi-hint">${esc(hint)}</span></div>`).join("")}</div>`;

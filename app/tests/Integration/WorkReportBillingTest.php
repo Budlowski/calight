@@ -91,6 +91,49 @@ final class WorkReportBillingTest extends TestCase
         });
     }
 
+    /**
+     * RC-009/RC-011: Nachträglich erfasste, bereits abgerechnete Regiearbeiten – der Auftrag bleibt durch die Abrechnung
+     * „Offen“, kann aber direkt abgeschlossen werden; Löschen ist ausgeschlossen; der Rapport zeigt seinen Abrechnungsstand.
+     */
+    public function testOpenRegieOrderWithBilledReportCanBeCompletedDirectlyButNotDeleted(): void
+    {
+        $this->withEnvironment(function (array $env): void {
+            ['billing' => $billing, 'orders' => $orders, 'office' => $office, 'customer' => $customer, 'pdo' => $pdo] = $env;
+            // Rapport ohne Auftrag; beim Einreichen wird der Regieauftrag automatisch angelegt und bleibt „Offen“.
+            $service = $env['reports'];
+            $draft = $service->create(['customerId' => $customer, 'workDate' => '2026-10-29'], $office);
+            $saved = $service->update($draft['id'], ['version' => $draft['version'], 'workDate' => '2026-10-29', 'workDateTo' => '', 'contactPerson' => '', 'notes' => '',
+                'description' => 'Montage', 'materials' => [], 'labor' => [['employeeId' => $env['employee'], 'hours' => '6', 'workDate' => '2026-10-29', 'activity' => 'Montage']]], $office);
+            $submitted = $service->submit($saved['id'], ['version' => $saved['version'], 'createOrder' => true], $office);
+            $order = (string) $submitted['orderId'];
+            $this->assertSame('open', (string) $pdo->query('SELECT status FROM orders WHERE id = ' . $pdo->quote($order))->fetchColumn());
+            $priced = $service->saveBilling($submitted['id'], ['version' => $submitted['version'], 'items' => [['type' => 'labor', 'description' => 'Arbeitszeit Monteur', 'quantity' => '6', 'unit' => 'h', 'unitPrice' => '60.00']]], $office);
+            $report = $service->process($submitted['id'], ['version' => $priced['version']], $office);
+            $draft = $billing->fromWorkReports(['orderId' => $order, 'reportIds' => [$report['id']]], $office);
+            $prepared = $billing->prepare($draft['id'], ['version' => $draft['version']], $office);
+            $billing->book($prepared['id'], ['version' => $prepared['version'], 'externalNumber' => 'RE-REGIE-1', 'externalDate' => '2026-11-05', 'externalNetTotal' => '360'], null, $office);
+
+            $this->assertSame('open', (string) $pdo->query('SELECT status FROM orders WHERE id = ' . $pdo->quote($order))->fetchColumn(), 'Keine Statusänderung allein durch die Abrechnung.');
+            $overview = $billing->orderOverview($order, $office);
+            $this->assertSame(['billed', 'Vollständig abgerechnet'], [$overview['workReportBilling']['reports'][0]['billingStatus'], $overview['workReportBilling']['reports'][0]['billingStatusLabel']]);
+            $totals = $overview['workReportBilling']['totals'];
+            $this->assertSame(['360.00', '360.00', '0.00'], [$totals['evaluatedAmount'], $totals['billedAmount'], $totals['availableAmount']], 'Kennzahlen „Bewertete Rapporte“ und „Noch abrechenbar“.');
+
+            $check = $orders->deletionCheck($order);
+            $this->assertTrue(!$check['deletable'] && in_array('Abrechnungen vorhanden (1).', $check['blockers'], true), 'Auftrag mit erfasster Rechnung ist nicht löschbar.');
+            $this->assertSame(['in_progress', 'completed'], \App\Application\OrderWorkRules::forwardTargets(['status' => 'open', 'order_type' => 'regie']));
+            $this->assertSame(['in_progress'], \App\Application\OrderWorkRules::forwardTargets(['status' => 'open', 'orderType' => 'offer']), 'Angebotsaufträge weiterhin über „In Bearbeitung“.');
+            $this->assertSame(['completed'], \App\Application\OrderWorkRules::forwardTargets(['status' => 'in_progress', 'order_type' => 'regie']));
+
+            $completed = $orders->changeStatus($order, 'open', 'completed', true, $office);
+            $this->assertSame('completed', $completed['status'], 'Direkter operativer Abschluss ohne Zwischenstatus.');
+            $history = $pdo->query("SELECT previous_status, new_status, change_kind FROM order_status_history WHERE order_id = " . $pdo->quote($order) . " ORDER BY changed_at, rowid")->fetchAll(PDO::FETCH_NUM);
+            $this->assertSame(['open', 'completed', 'advance'], end($history), 'Im Statusverlauf protokolliert.');
+            $this->assertSame(null, $pdo->query('SELECT billing_closed_at FROM orders WHERE id = ' . $pdo->quote($order))->fetchColumn() ?: null, 'Kaufmännischer Abschluss bleibt getrennt.');
+            $this->assertThrows(OrderValidationException::class, fn () => $orders->changeStatus($order, 'open', 'completed', true, $office), 'Veralteter Ausgangsstatus.');
+        });
+    }
+
     /** Abnahmefall (Alternative): Rapport nachträglich der bereits erfassten Rechnung RE202611001 zuordnen. */
     public function testAllocationToRecordedInvoiceKeepsInvoiceAndWorksAfterClosure(): void
     {
