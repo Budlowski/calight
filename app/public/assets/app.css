@@ -1309,7 +1309,11 @@ input:disabled, select:disabled, textarea:disabled, input[readonly], textarea[re
 .billing-lines-edit input[readonly] { background: var(--surface-sunken); }
 .work-report-billing-state { padding: var(--space-3); border: 1px solid var(--hairline); border-radius: var(--radius-md); display: grid; gap: var(--space-3); }
 .work-report-billing-state h3 { margin: 0; }
-.work-report-mode select { min-width: 16rem; }
+.work-report-mode select { width: auto; min-width: 16rem; }
+/* Abrechnungsart links in der Leiste, Bezeichnung neben dem Auswahlfeld; Hinweis und Aktionen rechts. */
+.work-report-billing-bar > .work-report-mode { margin-right: auto; }
+.work-report-mode label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.work-report-mode label .field-label { margin: 0; }
 .work-report-billing-total small { display: block; text-align: right; }
 .billing-discarded { opacity: .78; }
 .billing-discarded .overview-card-title, .billing-discarded td.cell-title > span { text-decoration: line-through; text-decoration-color: var(--muted); }
@@ -3363,7 +3367,7 @@ details.billing-evidence:not([open]) > summary { border-bottom: 0; }
 .work-report-billing-table .wr-col-qty { width: 96px; }
 .work-report-billing-table .wr-col-unit { width: 72px; }
 .work-report-billing-table .wr-col-price { width: 96px; }
-.work-report-billing-table .wr-col-mode { width: 170px; }
+.work-report-billing-table .wr-col-mode { width: 250px; }
 .work-report-billing-table .wr-col-total { width: 110px; }
 .work-report-billing-table .wr-col-actions { width: 100px; }
 .work-report-billing-table td { vertical-align: middle; overflow-wrap: anywhere; }
@@ -3371,7 +3375,7 @@ details.billing-evidence:not([open]) > summary { border-bottom: 0; }
 .work-report-billing-table input, .work-report-billing-table select { width: 100%; min-width: 0; }
 .work-report-billing-table input.m-num { text-align: right; }
 .work-report-billing-table th { white-space: normal; }
-@media (max-width: 1100px) { .work-report-billing-table.is-editable { min-width: 980px; } .work-report-billing-table:not(.is-editable) { min-width: 760px; } }
+@media (max-width: 1100px) { .work-report-billing-table.is-editable { min-width: 1060px; } .work-report-billing-table:not(.is-editable) { min-width: 760px; } }
 
 /* Phase 5.5.2.2: Zuordnungsdialog (Mitarbeiter) – Suche und Liste wie bei Ansprechpartnern. */
 .assign-picker { width: min(480px, 100%); }
