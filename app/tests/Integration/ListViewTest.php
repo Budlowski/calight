@@ -54,6 +54,27 @@ final class ListViewTest extends TestCase
         $this->assertSame(['KNX', 'Müller'], $named->searchTerms());
     }
 
+    /** RC-041: NULL und leere Zeichenkette gelten gleichermaßen als leer und stehen in beiden Richtungen am Ende. */
+    public function testPaginatorSortsEmptyValuesLastInBothDirectionsAndNumbersNumerically(): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->exec("CREATE TABLE t (id TEXT PRIMARY KEY, city TEXT, amount TEXT)");
+        foreach ([['a', 'Bonn', '9.50'], ['b', '', '100.00'], ['c', null, '-5.00'], ['d', 'Aachen', null], ['e', 'Celle', '10.00']] as $row) {
+            $pdo->prepare('INSERT INTO t VALUES (?, ?, ?)')->execute($row);
+        }
+        $sorts = ['city' => 'asc', 'amount' => 'desc'];
+        $ids = function (string $sort, string $dir) use ($pdo, $sorts): array {
+            $query = ListQuery::fromArray(['sort' => $sort, 'dir' => $dir], $sorts, 'city');
+            $page = (new \App\Infrastructure\Persistence\Paginator($pdo))
+                ->fetch('t.id', 't', ['city' => 't.city COLLATE NOCASE', 'amount' => 'CAST(t.amount AS REAL)'], 't.id', $query);
+            return array_column($page['items'], 'id');
+        };
+        $this->assertSame(['d', 'a', 'e', 'c', 'b'], $ids('city', 'asc'));
+        $this->assertSame(['e', 'a', 'd', 'b', 'c'], $ids('city', 'desc'), 'Leere Werte bleiben auch absteigend am Ende (stabil nach Tie-Breaker).');
+        $this->assertSame(['b', 'e', 'a', 'c', 'd'], $ids('amount', 'desc'), 'Beträge numerisch, nicht als Text (100 > 10 > 9,50).');
+        $this->assertSame(['c', 'a', 'e', 'b', 'd'], $ids('amount', 'asc'));
+    }
+
     public function testOffersListOnlyLatestRevisionWithCachedTitlesAndTotals(): void
     {
         $this->withDatabase(function (PDO $pdo, string $tmp): void {
@@ -79,6 +100,8 @@ final class ListViewTest extends TestCase
             $byNumber = $offerService->page(['sort' => 'number', 'dir' => 'desc']);
             $this->assertSame($cheap, $byNumber['items'][1]['id'], 'Entwürfe ohne Nummer stehen in beiden Richtungen am Ende.');
             $this->assertTrue($byNumber['items'][0]['offerNumber'] !== null);
+            $byNumberAsc = $offerService->page(['sort' => 'number', 'dir' => 'asc']);
+            $this->assertSame($cheap, $byNumberAsc['items'][1]['id']);
 
             // Der Listen-Cache folgt Änderungen am Entwurf ohne gesonderten Schreibpfad.
             $this->setPrice($offerService, $cheap, '999.00', 'Umbenannt');

@@ -140,7 +140,8 @@ final readonly class OfferRepository
                 // Tatsächliches Abgabedatum (korrigierbar, Migration 0004); ohne Eintrag das Kalenderdatum der
                 // Festschreibung (submitted_at mit Ortszeit-Versatz gespeichert). Entwürfe zuletzt.
                 'handover' => "CASE WHEN o.submitted_at IS NULL THEN '' ELSE COALESCE(o.handed_over_on, substr(o.submitted_at, 1, 10)) END",
-                'number' => "{$number} COLLATE NOCASE",
+                // Revisionen derselben Angebotsnummer in Revisionsreihenfolge (ohne Nummer bleibt der Ausdruck NULL).
+                'number' => "({$number} || printf('-%06d', COALESCE(o.revision_number, 0))) COLLATE NOCASE",
                 'title' => 'o.list_title COLLATE NOCASE',
                 'customer' => "{$customer} COLLATE NOCASE",
                 'object' => 'p.name COLLATE NOCASE',

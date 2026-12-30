@@ -92,9 +92,10 @@ final class Paginator
 
         $expression = $sortExpressions[$query->sort];
         $direction = $query->direction === 'desc' ? 'DESC' : 'ASC';
-        // Leere Werte (z. B. Entwürfe ohne Nummer) stehen unabhängig von der Richtung am Ende;
-        // der eindeutige Tie-Breaker macht die Reihenfolge bei gleichen Werten stabil.
-        $orderBy = "({$expression}) IS NULL, {$expression} {$direction}, {$tieBreaker} {$direction}";
+        // Leere Werte (NULL oder leere Zeichenkette, z. B. Entwürfe ohne Nummer, Objekte ohne Ort)
+        // stehen unabhängig von der Richtung am Ende; der eindeutige Tie-Breaker macht die
+        // Reihenfolge bei gleichen Werten stabil.
+        $orderBy = "NULLIF(({$expression}), '') IS NULL, {$expression} {$direction}, {$tieBreaker} {$direction}";
 
         $items = [];
         if ($total > 0) {

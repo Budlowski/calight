@@ -412,6 +412,12 @@
 
     // Scrollposition beim Verlassen merken und nach der Rückkehr (gleicher Listenstatus) einmalig
     // wiederherstellen; die übrigen Werte stehen in der URL.
+    // Auf breiten Bildschirmen scrollt der Inhaltsbereich (main.content), sonst das Dokument.
+    const scroller = () => {
+      const main = root.closest("main");
+      return main && main.scrollHeight > main.clientHeight && ["auto", "scroll"].includes(getComputedStyle(main).overflowY)
+        ? main : document.scrollingElement;
+    };
     let scrollPending = true;
     function restoreScroll() {
       if (!scrollPending) return;
@@ -419,11 +425,11 @@
       try {
         const saved = JSON.parse(sessionStorage.getItem(scrollKey) || "null");
         sessionStorage.removeItem(scrollKey);
-        if (saved && saved.search === location.search && saved.y > 0) requestAnimationFrame(() => window.scrollTo(0, saved.y));
+        if (saved && saved.search === location.search && saved.y > 0) requestAnimationFrame(() => { scroller().scrollTop = saved.y; });
       } catch { /* ignorieren */ }
     }
     window.addEventListener("pagehide", () => {
-      try { sessionStorage.setItem(scrollKey, JSON.stringify({ search: location.search, y: Math.round(window.scrollY) })); } catch { /* ignorieren */ }
+      try { sessionStorage.setItem(scrollKey, JSON.stringify({ search: location.search, y: Math.round(scroller().scrollTop) })); } catch { /* ignorieren */ }
     });
 
     // Browser-Zurück/Vorwärts stellt den Listenstatus aus der URL wieder her.

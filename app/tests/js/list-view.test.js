@@ -29,6 +29,14 @@ same(parseState("?sort=net", config).dir, "desc", "natural direction of a field"
 same(serializeState({ ...defaults, sort: "title", dir: "asc" }, config), "sort=title&dir=asc", "non-default sort is written");
 same(serializeState({ ...defaults, q: "Müller & Söhne" }, config), "q=M%C3%BCller+%26+S%C3%B6hne", "search is encoded");
 
+// RC-041: Sortieren erhält Suche und Filter; die Sortierauswahl ("schlüssel:richtung")
+// entspricht dem Zustand, aus dem Spaltenkopf und URL abgeleitet werden.
+const filtered = parseState("?q=Halle&status=active&type=offer&page=3", config);
+const sortedState = { ...filtered, sort: "net", dir: "asc", page: 1 };
+same(serializeState(sortedState, config), "q=Halle&status=active&type=offer&sort=net&dir=asc", "sorting keeps search and filters, resets page");
+same(parseState(`?${serializeState(sortedState, config)}`, config), sortedState, "back/forward restores the sorted, filtered state");
+same(`${parseState("?sort=title&dir=desc", config).sort}:${parseState("?sort=title&dir=desc", config).dir}`, "title:desc", "select value format");
+
 // Kompakte Seitenauswahl.
 same(pageNumbers(1, 1), [1], "single page");
 same(pageNumbers(1, 3), [1, 2, 3], "few pages");
