@@ -939,7 +939,13 @@ Die Grundmigration `0001_initial` ist eingefroren.
 - `sh tools/check-local.sh`: `git diff --check`, JS-Syntax, alle JS-Tests, Shell-Skripte, JSON;
 - `0002_cleanup` mit sqlite3 3.55: neue Installation, Datenbestand der Datenbereinigungstests mit Zeilenvergleich aller Tabellen, Abbruchfälle.
 
-PHP-Tests und die Umstellung stehen auf OMV aus ([migrations.md](migrations.md) Abschnitt 8).
+**OMV-Abnahme (30.12.2026):**
+- `bin/check.sh`: PHP 8.4.27, SQLite 3.46.1, alle Erweiterungen einschließlich `gd`/`sodium`, Syntax und Composer OK, alle 546 Tests ohne Fehler (nach dem Nachziehen zweier Tests, `3c19140`);
+- Sicherung `vor-0002` (`calight-backup-20261229-193623-2b12b3`);
+- `0002_cleanup` angewendet;
+- `db:verify`: 0 Fehler, 0 Warnungen, Migrationsstand 2;
+- `documents:verify`: 18 von 18 bestätigt;
+- Sicherung `nach-0002` (`calight-backup-20261230-070414-da61c4`) erstellt und geprüft.
 
 | Bereich | Maßnahme |
 |---|---|
