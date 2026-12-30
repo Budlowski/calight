@@ -1074,7 +1074,7 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 
 **OMV-Abnahme 5.9.5c (30.12.2026):** PHP 8.4.27, SQLite 3.46.1; 562 Tests, 0 Fehler; Versionsanzeige in CLI und Büro korrekt; Zeitzone Europe/Berlin; keine offenen Migrationen, `migrate` erzeugt bei aktuellem Stand keine Sicherung; alle acht vorhandenen Sicherungen unverändert, `vor-baseline`, `vor-0002` und `vor-containerumstellung` korrekt als geschützt erkannt; `db:verify` ohne Befund, `documents:verify` 18/18, `secrets:status` ok, Container healthy.
 
-## 24. Vorbereitung 1.0.0-rc.1 und Abschlussprüfung (Stand 30.12.2026, OMV-Prüfung offen)
+## 24. Vorbereitung 1.0.0-rc.1 und Abschlussprüfung (Stand 30.12.2026, auf OMV abgenommen)
 
 **Zeitumstellung in der Zeiterfassung (Entscheidung des Betreibers):**
 - Zeitblöcke mit Uhrzeiten zählen die tatsächlich verstrichene Zeit in Europe/Berlin; Nachtschicht 22:00–06:00 = 7 h (Sommerzeitumstellung), 9 h (Winterzeitumstellung), sonst 8 h, jeweils abzüglich Pause.
@@ -1106,9 +1106,17 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 | Dokumentation | aktualisiert |
 
 **Verbleibende Release-Blocker vor dem Tag `v1.0.0-rc.1`:**
-1. OMV-Prüfung dieses Stands im Image `calight:dev`: `check.sh` (567 Tests), `migrate` auf `calight-dev` mit automatischer Sicherung vor `0003_time_entries_dst`, danach `db:verify`, `documents:verify`, Freigabe der Updatesicherung.
-2. Tag durch den Betreiber, Export, Build, Prüfung von `RELEASE` (`CHANNEL=release-candidate`) und Labels.
+1. ~~OMV-Prüfung dieses Stands~~ – erledigt (siehe unten).
+2. Darstellungskorrektur tagesübergreifender Kalenderblöcke (nach der Abnahme, 568 Tests lokal): Sichtprüfung im Image.
+3. Tag durch den Betreiber, Export, Build, Prüfung von `RELEASE` (`CHANNEL=release-candidate`) und Labels.
 
 **Vor 1.0.0 (nach dem RC-Tag):** Praxisabnahme nach Abschnitt 14 in einer getrennten, leeren Instanz (darin UI-021/UI-022 prüfen); Produktionsinstanz `calight` mit eigenem Schlüssel, OMV-Aufgabe 02:00 und verschlüsseltem Borg-Job 03:30.
 
 **Bewusst nach 1.0.0 verschoben (genehmigt):** DATA-008b (Phase 6), UI-010, UI-011, UI-013, UI-017, UI-018, UI-023; ferner die Punkte „P3 – nach 1.0.0“ (Abschnitt 15) und HTTPS über Caddy, sofern der Zugriff im LAN bleibt.
+
+**OMV-Abnahme RC1-Stand und Rollback-Probe (30.12.2026):**
+- 567 Tests, 0 Fehler (PHP 8.4.27, SQLite 3.46.1).
+- `migrate` auf `calight-dev`: automatische Sicherung `vor-migration` erstellt und geschützt, `0003_time_entries_dst` erfolgreich; Startsperre während der offenen Migration bestätigt, danach automatisch healthy; `db:verify` ohne Befund, `documents:verify` 18/18, Schlüssel ok.
+- Echte Rollback-Probe mit zwei Images: Die `vor-migration`-Sicherung des neuen Images `calight:dev` (mit 0003) wurde im alten Image `calight:dev-vor-0003` (Stand 0002) in einem isolierten temporären Container ohne Netzwerk und ohne Quellcode-Mount wiederhergestellt: Datenbank und 31 Dateien vollständig, Migrationsstand `0002_cleanup`, keine offenen Migrationen, alle Integritätsprüfungen erfolgreich, Exitcode 0. Damit ist der in diesem Abschnitt beschriebene Rückweg praktisch bestätigt.
+
+**Nachtrag – Darstellung tagesübergreifender Buchungen (Praxisprüfung):** Kalenderblöcke zeigten bei einer Buchung über Mitternacht in beiden Blöcken die gesamte Nettozeit (Berechnung und Summen waren korrekt). Jetzt zeigt jeder Block den Anteil seines Kalendertags (`dayShares` aus derselben Aufteilung wie Summen und Auswertungen, Pause anteilig, Zeitumstellung berücksichtigt), z. B. 30.12. 22:00–24:00 2:00 h und 31.12. 00:00–06:00 6:00 h. Fortsetzung dezent gekennzeichnet (→ bzw. ↳), Tooltip mit Gesamtzeit und Tagesanteil, Detaildialog mit beiden Datumsangaben und Tagesanteilen; Bearbeiten und Löschen betreffen weiter die ganze Buchung (auch aus dem Fortsetzungsblock). Büro (Tag, Woche) und mobil (Tagesstrahl, Liste). Tests: `TimeTrackingTest::testBlocksAcrossMidnightCarryTheShareOfEachCalendarDay`, `tests/js/time-calendar.test.js`. Lokal 568 Tests ohne Fehler.

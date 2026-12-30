@@ -14,7 +14,7 @@ Abhängigkeiten. `bun` dient nur als Laufzeit für Syntaxprüfung und Tests der 
 
 ```sh
 cd app && for f in $(git ls-files '*.php') bin/console; do php -l "$f" >/dev/null || echo "$f"; done
-cd app && php tests/run.php          # Stand 30.12.2026: 567 Tests, 0 Fehler (PHP 8.5.13, SQLite 3.55)
+cd app && php tests/run.php          # Stand 30.12.2026: 568 Tests, 0 Fehler (PHP 8.5.13, SQLite 3.55)
 composer check-platform-reqs          # in app/, einschließlich require-dev (ext-gd, ext-sodium)
 sh tools/check-local.sh
 ```
