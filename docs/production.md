@@ -56,7 +56,7 @@ Die Vorlagen enthalten keine systemeigenen Pfade (keine OMV-UUID), keine Zugangs
     └── calight-build/<Version>/   exportierte Build-Kontexte (Abschnitt 3)
 ```
 
-- `database/`, `documents/` und `offers/` legt Calight beim ersten `migrate` an. `data/backups/` erscheint leer als Einhängepunkt; die Sicherungen liegen auf dem Host in `APPDATA/calight/backups/`.
+- `database/`, `documents/`, `offers/` und `sessions/` legt der Container beim Start an, falls sie fehlen (www-data); vorhandene Ordner bleiben unverändert. `data/backups/` erscheint leer als Einhängepunkt; die Sicherungen liegen auf dem Host in `APPDATA/calight/backups/`.
 - **Fehlende Hostverzeichnisse:** Alle Einbindungen verwenden `create_host_path: false`, und der Entrypoint prüft die Pflicht-Mounts (`CALIGHT_REQUIRED_MOUNTS`). Fehlt ein Verzeichnis oder ist das Laufwerk nicht eingehängt, startet der Container **nicht** (Meldung im Containerprotokoll), statt still eine leere Installation im Containerdateisystem anzulegen.
 - **Schlüssel:** gehört root, Gruppe www-data (33), Rechte 0440, nur lesend eingebunden. www-data kann ihn lesen, aber weder ändern noch ersetzen. Er liegt außerhalb der Datenverzeichnisse (Calight lehnt eine Schlüsseldatei darin ab) und ist **nicht** Teil der Gesamtsicherung; eine Kopie wird offline aufbewahrt (`docs/backup.md` Abschnitt 7).
 

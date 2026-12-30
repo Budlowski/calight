@@ -8,7 +8,7 @@ FROM ${COMPOSER_IMAGE} AS composer
 FROM ${PHP_IMAGE}
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libonig-dev libsqlite3-dev libjpeg62-turbo-dev libpng-dev tzdata \
+    && apt-get install -y --no-install-recommends libonig-dev libsqlite3-dev libjpeg62-turbo-dev libpng-dev tzdata curl unzip \
     && docker-php-ext-configure gd --with-jpeg \
     && docker-php-ext-install mbstring pdo_sqlite gd opcache \
     && a2enmod headers rewrite \
@@ -27,9 +27,17 @@ RUN chmod 0755 /usr/local/bin/calight-entrypoint
 
 WORKDIR /var/www/app
 COPY --from=composer /usr/bin/composer /usr/bin/composer
+ENV COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_HOME=/tmp/composer
+# Abhängigkeiten in eigener Schicht (nur bei geänderter composer.json/composer.lock neu); Pakete als dist-Zip
+# (unzip), ohne Git. Der Autoloader entsteht erst, wenn der Anwendungscode im Image liegt.
 COPY app/composer.json app/composer.lock ./
-RUN composer install --no-dev --no-interaction --no-progress --prefer-dist --classmap-authoritative
+RUN composer install --no-dev --no-interaction --no-progress --prefer-dist --no-autoloader --no-scripts \
+    && rm -rf /tmp/composer
 COPY app/ ./
+RUN composer dump-autoload --no-dev --classmap-authoritative --no-interaction \
+    && composer check-platform-reqs --no-dev \
+    && rm -rf /tmp/composer \
+    && php -r 'require "vendor/autoload.php"; exit(class_exists(App\\Application\\Bootstrap::class) && class_exists(Sabre\\VObject\\Reader::class) && class_exists(Brick\\Math\\BigDecimal::class) ? 0 : 1);'
 RUN mkdir -p /var/www/data/database /var/www/data/offers /var/www/data/documents /var/www/data/backups /var/www/data/sessions \
     && chown -R www-data:www-data /var/www/data /var/www/app/var \
     && chmod 700 /var/www/data/backups /var/www/data/sessions
