@@ -160,6 +160,14 @@ Zählt ein Skript die Überschrift hoch, gehört der Text in ein eigenes `<span>
 
 - **Dokumente:** Die zentrale Seite „Dokumente“ ist nur lesend (keine Upload- oder Löschaktionen). Hochladen geschieht im Bereich „Dokumente“ des Geschäftsobjekts (`templates/partials/document-section.php`, `document-section.js`); kein Ordner- oder Baumlayout.
 
+### Karten der Übersichten (RC-042)
+
+Gemeinsamer Aufbau `.overview-card`: Kopf mit Nummer (ohne Nummer „Noch ohne Nummer“, nie zusätzlich „Entwurf“) und Status rechts; Bezeichnung; Kunde und Objekt gruppiert (gleichlautend nur einmal); nachrangige Angaben; Fuß `.overview-card-foot` mit Datumsangaben, hervorgehobenem Betrag (nur mit Preisrecht) und Aktionen rechts. Ein leerer Fuß entfällt. Weitere Status (Lieferung, Zahlung, Abrechnungsstand) stehen im Fuß, nie ein Status doppelt. Karte und Tabellenzeile zeigen dieselben wesentlichen Angaben.
+
+### Sortierung (RC-041)
+
+Leere Werte (NULL und leere Zeichenkette) stehen in beiden Richtungen am Ende (`Paginator`). Beträge, Mengen und Stunden werden numerisch (`CAST … AS REAL`), Datumsangaben über ISO-Werte sortiert. Spaltenkopf, Sortierauswahl und URL zeigen denselben Zustand; Sortieren erhält Suche und Filter und setzt auf Seite 1 zurück. Die Scrollposition wird beim Zurückkehren aus einer Detailansicht im tatsächlich scrollenden Bereich (`main.content` bzw. Dokument) wiederhergestellt.
+
 ## Status und Meldungen
 
 Status-Badges (`.status-badge`) nutzen eine gemeinsame Palette (`--status-*` in `app.css`) und immer eine Textbezeichnung, nie nur Farbe:

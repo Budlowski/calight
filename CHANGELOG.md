@@ -11,13 +11,26 @@ Neue Einträge zunächst unter „Unveröffentlicht“ sammeln und beim Release 
 
 ### Geändert
 - Übersichten (RC-015 bis RC-037): gemeinsame Spaltenbreiten, nachrangige Spalten unter 1500 px ausgeblendet, zweizeilige Zellen, Tooltips nur bei gekürztem Text; Kontakte, Aufträge, Tagesberichte, Rapporte, Bestellungen, Aufmaße und Artikelstamm mit aussagekräftigeren Spalten.
-- Abrechnungsübersicht (RC-040): „Noch abrechenbar“ bei offenen Abschlägen gekennzeichnet; Berechnung unverändert.
+- Abrechnungsübersicht: „Noch abrechenbar“ bei offenen Abschlägen gekennzeichnet; Berechnung unverändert.
 - Dokumente (RC-025): Angebotsrevisionen mit Nummer der Ursprungsfassung, Spalte „Stand vom“, erläuterter Integritäts-Tooltip.
 - PDF (RC-044 bis RC-065): keine Kürzungen mit „…“ mehr; Fußzeile vollständig (vier Spalten oder Raster, IBAN in Vierergruppen), Folgeseitenkopf umbrechend, Beschriftungen als Kurzform (Kunden-Nr., Rapport-Nr. …), Zahl und Einheit geschützt verbunden, leere optionale Spalten entfallen, Titelsummen „Summe Titel n: …“, Stundennachweis und Aufmaß überarbeitet, bessere Seitenumbrüche. Bereits archivierte PDFs bleiben unverändert.
+
+- Abrechnung (RC-040): dezenter Hinweis bei offenen Abschlagsrechnungen beim Anlegen einer Rechnung, in der Leistungsauswahl und im Rechnungsentwurf (Nummer, Datum, Betrag, verrechnet, verbleibend; „noch nicht verrechnet“ bzw. „teilweise verrechnet“). Keine automatische Verrechnung, keine Sperre, keine zusätzliche Bestätigung; Zahlungseingänge werden weiterhin nicht erfasst.
+- Angebot (RC-028): schreibgeschützte Stände als Dokumentansicht – Aktionen in einer Leiste („Neue Revision“ als Hauptaktion, „Kopieren“ im Menü), keine Ziehpunkte und leeren Editoren, Nummern mit Randabstand, Spaltenköpfe „Art / Status · Menge · EP netto · Gesamt netto“; Bearbeitungsstand der Kalkulation nur im Entwurf.
+- Angebotseditor: Ziehpunkte am Rand, Summen und Trennlinien verschachtelter Positionen fluchten mit den Titeln, Aktionsspalte ohne Überlauf auch auf schmalen Bildschirmen.
+- Karten (RC-024, RC-027, RC-030, RC-035, RC-042, RC-043): gemeinsamer Aufbau aus Kopf (Nummer, Status), Bezeichnung, Kunde/Objekt und Fuß (Daten, Betrag, Aktionen) für Angebote, Aufträge, Objekte, Rapporte, Aufmaße, Bestellungen und Tagesberichte; kein doppelter Status.
+- Rapporte (RC-034, RC-035): Abrechnungsstand je Zeile (nur mit Preisrecht) und ausführende Mitarbeiter getrennt vom Ersteller.
+- Abrechnungsübersicht (RC-039): vorläufige Prognose als Text gekennzeichnet, „+n“ auf Badgehöhe, aufklappbare Begriffserklärung.
+- Kontakte (RC-022): Telefon/E-Mail einzeilig mit Tooltip, Hauptansprechpartner unter dem Namen, Brotkrümel mit Auslassung langer Namen, Reiter „Rollen & Beziehungen“ ohne „(0)“ und mit Tooltip.
+- Listen (RC-041): leere Werte (auch leere Texte) stehen in beiden Sortierrichtungen am Ende; Angebotsrevisionen in Revisionsreihenfolge.
+- Tagesbericht-PDF: Fotos (JPEG und PNG) als Raster mit Rahmen, Titel und Hochladedatum; Empfänger mit Anschrift.
+- PDF: Tabellenzeilen mit mittig zwischen den Linien stehendem Text, Titel im Angebot mit derselben Trennlinie wie Positionen, überlange Wörter (Doppelnamen, Artikelnummern) bevorzugt am Binde- oder Schrägstrich getrennt, Absätze nutzen den Platz bis zum Seitenende genauer.
 
 ### Behoben
 - Angebots-PDF: doppelte Linie an Titelsummen.
 - Abrechnungsdetail: sporadisch großer Abstand zwischen Menü und Inhalt.
+- Angebot: Positionen aus älteren Ständen ohne gespeicherten eigenen Einheitspreis wurden als „Eigener EP 0,00“ angezeigt.
+- Listen: Die Rückkehr aus einer Detailansicht stellte die Scrollposition nicht wieder her (der Inhaltsbereich scrollt, nicht das Fenster).
 
 ## [1.0.0-rc.2] – Release Candidate
 

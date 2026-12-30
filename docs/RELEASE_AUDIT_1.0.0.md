@@ -1178,17 +1178,28 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 
 ## 26. RC3: UI- und PDF-Feinschliff (Stand 30.12.2026, lokal geprüft)
 
-Keine Migration, keine Änderung an Geschäftslogik, Archiven, Prüfsummen oder Schutz-Triggern. Testlauf lokal: 581 Tests, 0 Fehler; `tools/check-local.sh` ohne Befund.
+Keine Migration, keine Änderung an Archiven, Prüfsummen, Snapshots oder Schutz-Triggern. Geschäftslogik nur ergänzt um den reinen Hinweis RC-040 (keine Berechnung, keine Buchung, keine Sperre). Testlauf lokal: 585 Tests, 0 Fehler; `tools/check-local.sh` ohne Befund. Referenz-PDFs vorher/nachher außerhalb von Git: `/mnt/omv/DOCKER_DATA/calight-rc3-pdf-review/` (mit `nachher/logo-test`, `nachher/extremfaelle`).
 
-| ID | Befund | Umsetzung |
-|---|---|---|
-| RC-014–RC-021, RC-023, RC-026, RC-029, RC-031–RC-034, RC-036, RC-037 | Übersichten uneinheitlich, Spalten gekürzt | Gemeinsame Spaltenbreiten, `is-optional`, Tooltips nur bei Kürzung; RC-034 teilweise |
-| RC-025 | Dokumentverweise redundant | Ursprungsnummer bei Revisionen, „Stand vom“, Tooltip |
-| RC-038 | Sperre 29.12. | Analyse: Widerspruch in Demodaten (offener Tagesbericht und Urlaub), Sperre fachlich korrekt; UI unverändert |
-| RC-040 | „Noch abrechenbar“ missverständlich | Kennzeichnung bei offenen Abschlägen; Warnung bei Rechnungsstellung mit offenen Abschlägen ist fachliche Änderung, Rücksprache offen |
-| RC-022, RC-024, RC-027, RC-028, RC-030, RC-035, RC-039, RC-041–RC-043 | – | Offen bzw. nur durch globale Änderungen teilweise abgedeckt |
-| RC-044–RC-052, RC-054–RC-062, RC-064, RC-065 | Kürzungen, Fußzeile, Umbrüche, Beschriftungen, Dokumentdetails | Siehe `pdf-templates.md` Abschnitt „RC3“; Regressionstests in `PdfLayoutTest` |
-| RC-053, RC-063 | Logo/Wasserzeichen, Komponenten | Unverändert (Seitenverhältnis bereits gewahrt); Logovarianten nicht visuell geprüft |
-| RC-066 | Sichtprüfung | 38 Referenz-PDFs vorher/nachher außerhalb von Git verglichen; „…“ in allen Dokumenten 0; Seitenzahl: Muster-Angebot 3→2, Stundennachweis 2→1, übrige unverändert |
+| ID | Befund | Umsetzung | Status |
+|---|---|---|---|
+| RC-014 | db:verify meldet reguläre Rapportentwürfe | Prüfung präzisiert | Umgesetzt und geprüft |
+| RC-015–RC-021, RC-023, RC-026, RC-029, RC-031–RC-033, RC-036, RC-037 | Übersichten uneinheitlich, Spalten gekürzt | Gemeinsame Spaltenbreiten, `is-optional`, Tooltips nur bei Kürzung | Umgesetzt und geprüft |
+| RC-022 | Kontaktdetail | Kommunikationslinks einzeilig mit Tooltip, Brotkrümel mit Auslassung, Beziehungszeilen mit Hauptansprechpartner unter dem Namen, Reiterzahl erläutert | Umgesetzt und geprüft |
+| RC-024, RC-027, RC-030, RC-035, RC-042, RC-043 | Karten, Status | Gemeinsamer Kartenaufbau in allen Modulen, kein doppelter Status, Badges mit Text (nicht nur Farbe) | Umgesetzt und geprüft |
+| RC-025 | Dokumentverweise | Ursprungsnummer, „Stand vom“, Tooltip | Umgesetzt und geprüft |
+| RC-028 | Schreibgeschützte Angebotsansicht | Dokumentansicht, Aktionsleiste, Randabstand der Nummern | Umgesetzt und geprüft |
+| RC-034 | Rapporte | Abrechnungsstand je Zeile (Preisrecht), ausführende Mitarbeiter | Umgesetzt und geprüft |
+| RC-038 | Zeiterfassung | Sperre 29.12. fachlich korrekt (Widerspruch in Demodaten); Tooltips, Legende, Hinweis/Sperrfehler, Stundenformat geprüft | Bewusst unverändert (Logik); visuell geprüft |
+| RC-039 | Abrechnungsübersicht | „vorläufig“, „+n“, Begriffserklärung | Umgesetzt und geprüft |
+| RC-040 | Offene Abschläge | Kennzeichnung „Noch abrechenbar“ und Hinweis beim Anlegen/im Entwurf (Stand je Abschlag) | Umgesetzt und geprüft |
+| RC-041 | Sortierung/Filter | Modulübergreifend geprüft (10 Listen); leere Werte, Revisionen, Scrollposition behoben; Regressionstests | Umgesetzt und geprüft |
+| RC-044 | Schriftverkleinerung | Dokumentiert (`pdf-templates.md`), Mindestgröße 7 pt für Inhalte getestet; nur Rücksendezeile und freier Fußzeilentext bis 6 pt | Umgesetzt und geprüft |
+| RC-045, RC-047, RC-049, RC-051, RC-052, RC-054–RC-062, RC-065 | Kürzungen, Fußzeile, Umbrüche, Beschriftungen | Siehe `pdf-templates.md` Abschnitt „RC3“ | Umgesetzt und geprüft |
+| RC-046 | „Nachweise“ allein auf Seite 2 | Analyse: rund 15 pt fehlen; nur über Abstände unter Standard lösbar | Bewusst unverändert mit Begründung |
+| RC-048, RC-050 | Schriftgrößen und Abstände | Vergleich aller 38 Dokumente, keine ungewollten Unterschiede; Absatzreserve korrigiert | Umgesetzt und geprüft |
+| RC-053 | Logo/Wasserzeichen | 7 Logovarianten × 2 Vorlagen, ENTWURF/MUSTER visuell geprüft | Bereits vorher korrekt |
+| RC-063 | Komponenten | Gemeinsame Bausteine decken alle Dokumente ab | Bewusst unverändert mit Begründung |
+| RC-064 | Extremfälle | Trennung am Bindestrich, Extremfalltest | Umgesetzt und geprüft |
+| RC-066 | Sichtprüfung | Referenz-PDFs aktualisiert; „…“ überall 0; Seitenzahl: Muster-Angebot 3→2, übrige unverändert | Umgesetzt und geprüft |
 
-Bekannte Grenzen: Angebot AG202612018 (klassisch) bleibt wegen DIN-Geometrie zweiseitig; im Muster-Leistungsnachweis (klassisch) steht „Nachweise“ mangels Platz auf Seite 2; „Leistungszeitraum“ bricht im klassischen Informationsblock um (DIN-Zone).
+Bekannte Grenzen: Angebot AG202612018 (klassisch) zweiseitig (DIN-Geometrie); Muster-Leistungsaufstellung (klassisch) mit „Nachweise“ auf Seite 2; Wochenansicht der Zeiterfassung auf Smartphones kürzt Uhrzeiten in den schmalen Spalten (Tagesansicht empfohlen); Prüfung im Docker-Container (`app/bin/check.sh`) und Zoomstufen 125/150 % nur stichprobenhaft.

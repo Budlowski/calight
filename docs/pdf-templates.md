@@ -157,6 +157,15 @@ Die Musterdokumente werden mit einer isolierten Testdatenbank und fiktiven Daten
 - **Seitenumbruch:** Kurze Tabellen beginnen bei knappem Platz auf der aktuellen Seite (mindestens Kopf und erste Zeile), Absätze bis vier Zeilen bleiben ungeteilt.
 - Änderungen wirken nur auf neu erzeugte Dokumente; archivierte Originale und Prüfsummen bleiben unverändert.
 
+- **Tabellenzeilen:** Text steht mittig zwischen den Trennlinien (Grundlinie `0,87 × Schrift + 4 pt` unter der oberen, Linie `0,15 × Schrift + 4 pt` unter der Grundlinie); im Angebot tragen Titel dieselbe Trennlinie wie Positionen; nach der Akzentlinie des Tabellenkopfs etwas mehr Luft.
+- **Absätze** reservieren unter der letzten Zeile nur die Unterlänge, nicht einen ganzen Zeilenabstand (kein einzelner Schlussabsatz mehr auf einer Folgeseite, wenn er passt).
+- **Überlange Wörter** (Doppelnamen, Artikelnummern) werden bevorzugt nach dem letzten passenden Binde- oder Schrägstrich getrennt, erst dann zeichenweise.
+- **Tagesbericht:** Fotoanhänge (JPEG und PNG) erscheinen als zweispaltiges Raster mit Rahmen, Dateiname als Titel und Hochladedatum, höchstens 150 pt hoch, je Zeile ungeteilt; nicht lesbare Bilder als Platzhalter „Bilddatei nicht verfügbar“. Der Empfänger enthält die Hauptanschrift des Kunden (wie beim Rapport). Beides gilt nur für neue Freigaben; freigegebene Tagesberichte bleiben unverändert.
+- **Logo und Wasserzeichen (RC-053):** Sichtprüfung ohne Logo sowie mit quadratischem, sehr breitem, hochformatigem, transparentem, niedrig und hoch aufgelöstem Logo in beiden Vorlagen und mit den Wasserzeichen „ENTWURF“ und „MUSTER“: Seitenverhältnis gewahrt, keine Überschneidung mit Informationsblock oder Titel, Transparenz erhalten; ohne Codeänderung.
+- **RC-046:** Im Muster der Leistungsaufstellung (klassisch) fehlen für „Nachweise“ auf Seite 1 rund 15 pt (Abstand, Überschrift, Linie, eine Zeile). Schließen ließe sich das nur durch kleinere Abschnittsabstände als im übrigen Dokument oder Kürzung; beides bewusst nicht umgesetzt. Kompakt bleibt einseitig.
+- **RC-048/RC-050:** Schriftgrößen aller 38 Referenzdokumente verglichen: dieselben Stufen in allen Renderern; Unterschiede nur gewollt zwischen den Vorlagen (Dokumentart 17,5 bzw. 14,5 pt, Rücksendezeile nur klassisch). Abstände kommen einheitlich aus `LetterheadPdf`; das Angebot nutzt dieselben Zeilenmaße.
+- **RC-063:** Kein eigener Komponentenumbau; die gemeinsamen Bausteine (`section`, `facts`, `table`, `totals`, `sumLine`, `confirmationBlock`, `photoGrid`) decken alle Dokumente ab.
+
 ### RC-044: Schriftverkleinerung und Mindestgrößen
 
 Grundsatz: Umbruch vor Verkleinerung, Verkleinerung nur in festen Grenzen, nie Kürzung mit „…“. Die Grundschrift ist auf 9–10,5 pt begrenzt (`BASE_FONT_MIN`/`BASE_FONT_MAX`).
