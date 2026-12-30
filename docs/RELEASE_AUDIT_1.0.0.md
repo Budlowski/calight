@@ -1032,3 +1032,40 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 - Offen in 5.9.5b: Container-Testlauf mit dem aktuellen Stand, Prüfung bestehender geplanter OMV-Aufgaben. Die Produktionsinstanz `calight` wird bewusst noch nicht eingerichtet.
 
 **Phase 5.9.5b abgenommen (30.12.2026):** `bin/check.sh` in `calight-dev` (PHP 8.4.27, SQLite 3.46.1) vollständig ohne Befund, 552 Tests, 0 Fehler (einschließlich `SecretsStatusTest`). Keine geplanten Aufgaben mit altem oder neuem Containernamen in `/etc/cron.d/`, `/etc/crontab` und `/var/spool/cron/`. Damit sind OPS-001, OPS-003, OPS-004 (ohne Release-Tag), OPS-006, OPS-011 (dokumentiert), OPS-013, SEC-004 und SEC-009 erledigt; SEC-003 bleibt bis HTTPS offen.
+
+## 23. Umsetzungsstand 5.9.5c – Updateprozess, Versionierung, Zeitzonen (Stand 30.12.2026, OMV-Prüfung offen)
+
+**BAK-002 – Sicherung vor Migrationen** (`MigrationUpdate`, `bin/console migrate`):
+- Nur bei bestehender Installation (`0001_initial` angewendet) **und** offenen Migrationen wird zuerst eine Gesamtsicherung mit Anlass `vor-migration` erstellt; neue Installationen und Läufe ohne offene Migration sichern nicht.
+- Schlägt die Sicherung fehl, wird nicht migriert. Eine Dateisperre verhindert parallele `migrate`-Läufe (Exitcode 4); die Sicherung selbst nutzt Sicherungs- und Schreibsperre.
+- Updatesicherungen (Anlass `vor-…`) sind von `--keep` ausgenommen, bis `backup:release` sie freigibt (Markierung `<Name>.released`, Sicherung unverändert).
+- Tests: `MigrationUpdateTest` (neue/aktuelle Installation ohne Sicherung, Sicherung vor Migration, Abbruch bei fehlgeschlagener Sicherung und paralleler Sperre, fehlerhafte Migration mit Rücksicherung in eine neue Installation und identischen Tabelleninhalten, Aufbewahrung und Freigabe).
+- Sicherungsplan dokumentiert (`production.md` Abschnitt 6, `backup.md` Abschnitt 6): 02:00 Calight `--keep=7`, 03:30 OMV-BorgBackup über `DOCKER/APPDATA` und `DOCKER/COMPOSE` mit verschlüsseltem Repository; keine eigene Borg-Anbindung, kein interner Scheduler.
+
+**OPS-005 – Versionierung:**
+- Einzige Quelle ist das Git-Tag; `export-release.sh` akzeptiert nur `vX.Y.Z` und `vX.Y.Z-rc.N`, verlangt den CHANGELOG-Abschnitt und schreibt `VERSION`/`CHANNEL`; Commits werden `git-<sha>`, das Entwicklungsimage `dev`.
+- `AppVersion` liest nur `APP_VERSION`; Anzeige im Benutzermenü (Büro, mobil), `bin/console version`, Sicherungsmanifest, `backup:list`. `CHANGELOG.md` im Wurzelverzeichnis.
+
+**OPS-014 – Zeitzonen und Jahreswechsel** (Installationszeitzone `APP_TIMEZONE`, Standard Europe/Berlin; Zeitstempel in UTC):
+- Behoben: Belegdaten wurden mit `substr(…, 0, 10)` aus UTC-Zeitstempeln gebildet; zwischen Mitternacht und 01:00/02:00 Uhr Ortszeit ergab das den Vortag, an Neujahr das Vorjahr. Betroffen: Datum des Leistungsnachweises (Text und PDF), Belegdatum in der Belegliste ohne externes Datum, Prüfung „Rechnungsdatum nicht vor dem Vorbereiten“, Abschlussgrenze für nachträglich erfasste Rechnungen. Neu: `Clock::localDate()`.
+- Behoben: Die Nummernkreis-Vorschau in den Einstellungen rechnete die Periode in UTC; die Vergabe selbst nutzte bereits Ortszeit. Jetzt einheitlich Ortszeit.
+- Geprüft ohne Befund: ISO-Kalenderwochen (`o`/`W`, KW 53/2026 vom 28.12.2026 bis 03.01.2027), Monats- und Berichtszeiträume (`periodRange`, `periodFor`), Tagesdifferenzen über die Zeitumstellung.
+- Bewusste Festlegung: Die Zeiterfassung rechnet mit Uhrzeiten (Wanduhr). Ein Zeitblock über die Umstellung (z. B. 22:00–06:00 in der Nacht zum 25.10.) zählt 8 statt real 9 Stunden (im März 7 statt 8). Für den Handwerksbetrieb selten; Korrektur über die Pause oder einen zusätzlichen Zeitblock. Keine Änderung vor 1.0.0.
+- Tests: `TimeZoneBoundaryTest`, `NumberRangeManagementTest::testYearlyResetFollowsTheLocalYearAtNewYearsEve`.
+
+**Bereinigung offener Punkte:**
+- TEST-001 und TEST-007 erledigt: Suite auf OMV mehrfach ohne Fehler (zuletzt 552 Tests im Image), Laufzeitmessung in 5.9.3.
+- SEC-002 erledigt (Abschnitt 20). Der Hinweis „offen“ in der Zusammenfassung oben beschreibt den Stand 5.9.4.
+
+**Empfehlungen (nicht umgesetzt):**
+
+| Punkt | Empfehlung | Begründung |
+|---|---|---|
+| DATA-008a | **vor 1.0.0**, nur Dokumentation: „Ist-Material nur aus Bestellungen und Lieferantenrechnungen“ festlegen | Keine Migration nötig. Eine spätere optionale Artikelzuordnung je Materialzeile bleibt additiv möglich. |
+| DATA-008b | **nach 1.0.0** (Phase 6 Nachkalkulation) | Die angenommenen Revisionen sind unveränderlich, die Daten gehen also nicht verloren. |
+| DATA-008c | erledigt (SMALL-012) | – |
+| UI-021, UI-022 | in der **RC-Praxisabnahme prüfen**; vor 1.0.0 nur bei konkretem Befund beheben | Bisher nur Annahmen, kein bestätigter Fehler. |
+| UI-013 | **nach 1.0.0** (oder bei Berührung) | Rein optisch; XS. |
+| UI-010, UI-011 | **nach 1.0.0**, schrittweise je Modul | Großflächige CSS-Änderungen bergen ohne vollständige Sichtprüfung ein hohes Risiko. |
+| UI-017, UI-018 | **nach 1.0.0** | Größere Umstellung der Listen; die Funktion ist gegeben. |
+| UI-023 | **nach 1.0.0** bei Berührung | Dashboard bereits gekennzeichnet; Rechnungs-PDFs weisen Netto/Brutto aus. |
