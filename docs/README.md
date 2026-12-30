@@ -196,7 +196,7 @@ docker exec -u www-data -w /var/www/app calight php bin/console migrate
 docker exec -u www-data -w /var/www/app calight php bin/console user:create admin "Administrator"
 ```
 
-Vor Updates und täglich per OMV-Zeitplan erstellt `php bin/console backup:create` eine geprüfte Gesamtsicherung; Prüfung, Wiederherstellung und Aufbewahrung beschreibt [backup.md](backup.md). Den Produktionsbetrieb (versioniertes Image, Container `calight`, Port 85, Verzeichnisse unter OMV `COMPOSE`/`APPDATA`, zweistufiger Release-Build, Healthcheck `/health`) beschreibt [production.md](production.md), die Umstellung der Entwicklungsinstanz `kalkulationssoftware` auf `calight-dev` [dev-migration.md](dev-migration.md); danach heißt der Entwicklungscontainer in allen Befehlen `calight-dev`. Wer stattdessen ein Host-Verzeichnis einbindet, muss es **außerhalb des Projektordners** anlegen; Aufbau, Prüfung (`php bin/console storage:check`) und Umzug beschreibt [storage.md](storage.md). Regeln für eine einheitliche Oberfläche stehen in [ui-guidelines.md](ui-guidelines.md). Die optionale CardDAV-Anbindung (Schlüsseldatei, Compose-Ergänzung, erste Verbindung mit Radicale) (einschließlich erstem Abgleich und optionalem Zeitplan `contacts:sync`) beschreibt [carddav.md](carddav.md).
+Vor Updates und täglich per OMV-Zeitplan erstellt `php bin/console backup:create` eine geprüfte Gesamtsicherung; Prüfung, Wiederherstellung und Aufbewahrung beschreibt [backup.md](backup.md). Den Produktionsbetrieb (versioniertes Image, Container `calight`, Port 85, Verzeichnisse unter OMV `COMPOSE`/`APPDATA`, zweistufiger Release-Build, Healthcheck `/health`) beschreibt [production.md](production.md), die abgeschlossene Umstellung der Entwicklungsinstanz auf `calight-dev` (Container `calight-dev`, Port 8085, Image `calight:dev`, Verwaltung über die OMV-Compose-Oberfläche) [dev-migration.md](dev-migration.md). Wer stattdessen ein Host-Verzeichnis einbindet, muss es **außerhalb des Projektordners** anlegen; Aufbau, Prüfung (`php bin/console storage:check`) und Umzug beschreibt [storage.md](storage.md). Regeln für eine einheitliche Oberfläche stehen in [ui-guidelines.md](ui-guidelines.md). Die optionale CardDAV-Anbindung (Schlüsseldatei, Compose-Ergänzung, erste Verbindung mit Radicale) (einschließlich erstem Abgleich und optionalem Zeitplan `contacts:sync`) beschreibt [carddav.md](carddav.md).
 
 Für den Betrieb hinter HTTPS muss `APP_SECURE_COOKIES=1` in der `.env` des Compose-Projekts gesetzt werden. Dort wird auch der Host-Port über `CALIGHT_PORT` festgelegt. Zugangsdaten gehören nicht in Compose-Dateien oder das Git-Repository.
 
@@ -252,10 +252,10 @@ find app/public/assets -name '*.js' -print0 | xargs -0 -n1 node --check
 
 Dieselben Prüfungen laufen über den GitHub-Actions-Workflow `Quality`.
 
-In einer laufenden Docker-Installation (Container `kalkulationssoftware`) lassen sich die Tests ohne Eingriff in die Produktivdaten so ausführen:
+In einer laufenden Docker-Installation (Container `calight-dev`) lassen sich die Tests ohne Eingriff in die Produktivdaten so ausführen:
 
 ```bash
-docker exec -u www-data -w /var/www/app kalkulationssoftware php tests/run.php
+docker exec -u www-data -w /var/www/app calight-dev php tests/run.php
 ```
 
 Vollständige Prüfung einschließlich PHP-Erweiterungen, PHP-Syntax und Composer: `sh bin/check.sh` im Container; auf dem Entwicklungsrechner `sh tools/check-local.sh` (Git und JavaScript). Aufteilung und CI: [quality.md](quality.md).

@@ -1,5 +1,7 @@
 # Umstellung der Entwicklungsinstanz auf `calight-dev`
 
+> **Abgeschlossen am 30.12.2026.** Aktiv sind seither `APPDATA/calight-dev`, Container `calight-dev`, Image `calight:dev`, Port 8085, Arbeitsordner `/mnt/omv/DOCKER_DATA/calight-dev/`; verwaltet über die OMV-Compose-Oberfläche. Die Anleitung bleibt als Nachweis und für den Rückweg (Abschnitt 9) stehen.
+
 Anleitung zur einmaligen Umstellung der bisherigen Entwicklungsinstanz (Compose-Projekt und Container `kalkulationssoftware`, Ordner `APPDATA/Kalkulationssoftware`) auf das Compose-Projekt `calight-dev`. Der Betreiber führt alle Schritte selbst aus. Daten, Git-Repository und Schlüssel bleiben erhalten; es wird nichts gelöscht, bis die neue Instanz abgenommen ist.
 
 | | vorher | nachher |

@@ -5,7 +5,7 @@ Calight lässt sich nach dem Verlust des Containers oder des Servers aus einer G
 Alle Befehle laufen im Container als Webserver-Benutzer:
 
 ```bash
-C="docker exec -u www-data -w /var/www/app kalkulationssoftware"
+C="docker exec -u www-data -w /var/www/app calight-dev"
 ```
 
 ## 1. Was gesichert wird
@@ -111,7 +111,7 @@ sudo chown 33:33 /srv/calight/backups && sudo chmod 700 /srv/calight/backups   #
 **Geplanter Task:** In OMV unter *System → Geplante Aufgaben* täglich, z. B. um 02:15, als Benutzer `root`:
 
 ```bash
-docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/console backup:create --reason=scheduled --keep=14
+docker exec -u www-data -w /var/www/app calight-dev php bin/console backup:create --reason=scheduled --keep=14
 ```
 
 Mit aktivierter E-Mail-Benachrichtigung meldet OMV jede Ausgabe und jeden Fehler. Ein Exitcode ungleich 0 bedeutet: Die Sicherung nicht als erfolgreich betrachten und die Meldung lesen.
@@ -119,7 +119,7 @@ Mit aktivierter E-Mail-Benachrichtigung meldet OMV jede Ausgabe und jeden Fehler
 **Prüfung:** Wöchentlich als zweiten Task die jeweils neueste Sicherung prüfen:
 
 ```bash
-docker exec -u www-data -w /var/www/app kalkulationssoftware sh -c 'php bin/console backup:verify "$(ls -d /var/www/data/backups/full/calight-backup-* | tail -n 1)"'
+docker exec -u www-data -w /var/www/app calight-dev sh -c 'php bin/console backup:verify "$(ls -d /var/www/data/backups/full/calight-backup-* | tail -n 1)"'
 ```
 
 ## 6. Aufbewahrung

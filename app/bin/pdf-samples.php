@@ -16,11 +16,11 @@ declare(strict_types=1);
  * noch verändert. Die PDFs werden mit derselben PDF-Erzeugung wie im Betrieb erstellt.
  *
  * Aufruf auf OMV (Ausgabe unter var/pdf-samples/<Zeitstempel>/):
- *   docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/pdf-samples.php
+ *   docker exec -u www-data -w /var/www/app calight-dev php bin/pdf-samples.php
  * Ist var/ nicht beschreibbar, landen die Dateien unter /tmp/calight-pdf-samples/<Zeitstempel>/
  * (Ausgabe nennt den Pfad); herauskopieren mit docker cp.
  * Optional ein anderes Zielverzeichnis:
- *   docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/pdf-samples.php /tmp/calight-pdf
+ *   docker exec -u www-data -w /var/www/app calight-dev php bin/pdf-samples.php /tmp/calight-pdf
  */
 
 namespace App\Tests\Integration;

@@ -103,7 +103,7 @@ Eine vollständige Normkonformität wird nicht behauptet. Ein Probedruck in 100 
 ### Musterdokumente auf dem Server
 
 ```
-docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/pdf-samples.php
+docker exec -u www-data -w /var/www/app calight-dev php bin/pdf-samples.php
 ```
 
 Die Musterdokumente werden mit einer isolierten Testdatenbank und fiktiven Daten erzeugt und unter `var/pdf-samples/<Zeitstempel>/` abgelegt. Ein optionales Argument bestimmt das Zielverzeichnis. Produktive Daten werden nicht gelesen oder verändert. Jede Dokumentart liegt mit denselben Daten in beiden Vorlagen vor (Dateiname endet auf `_Klassisch` bzw. `_Kompakt`):

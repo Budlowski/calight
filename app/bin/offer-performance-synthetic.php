@@ -15,8 +15,8 @@ declare(strict_types=1);
  * Testdaten), die danach gelöscht wird; Betriebsdatenbank, Einstellungen und Archive werden nicht berührt.
  *
  * Aufruf auf OMV:
- *   docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/offer-performance-synthetic.php
- *   docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/offer-performance-synthetic.php --positions=300,1000,2000
+ *   docker exec -u www-data -w /var/www/app calight-dev php bin/offer-performance-synthetic.php
+ *   docker exec -u www-data -w /var/www/app calight-dev php bin/offer-performance-synthetic.php --positions=300,1000,2000
  */
 
 namespace App\Tests\Integration;

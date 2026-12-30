@@ -45,10 +45,10 @@ ohne `gd` werden Bilder nicht verarbeitet. Das Image enthält beide. `composer i
 Im laufenden Entwicklungscontainer:
 
 ```sh
-docker exec -u www-data -w /var/www/app kalkulationssoftware sh bin/check.sh
+docker exec -u www-data -w /var/www/app calight-dev sh bin/check.sh
 ```
 
-Nach der Umstellung ([dev-migration.md](dev-migration.md)) heißt der Container `calight-dev`. Release-Images enthalten keine Tests (`deploy/export-release.sh` lässt `app/tests` weg); geprüft wird deshalb immer in der Entwicklungsinstanz auf dem Commit, aus dem exportiert wird. Zusätzlich prüft `tools/check-local.sh` die Shell-Skripte unter `deploy/` und `docker/`.
+Release-Images enthalten keine Tests (`deploy/export-release.sh` lässt `app/tests` weg); geprüft wird deshalb immer in der Entwicklungsinstanz auf dem Commit, aus dem exportiert wird. Zusätzlich prüft `tools/check-local.sh` die Shell-Skripte unter `deploy/` und `docker/`.
 
 Das Skript prüft:
 

@@ -15,7 +15,7 @@ Stand: Phase 4.4.3 (Verbindungen, Adressbuchermittlung, Einbinden ganzer Adressb
 Benötigt werden die PHP-Erweiterungen `curl`, `sodium`, `dom`/`libxml`. Im offiziellen Image `php:8.4-apache` sind sie bereits enthalten; das `Dockerfile` muss **nicht** geändert werden. Prüfen:
 
 ```sh
-docker exec kalkulationssoftware php -m | grep -Ei '^(curl|sodium|dom|libxml)$'
+docker exec calight-dev php -m | grep -Ei '^(curl|sodium|dom|libxml)$'
 ```
 
 ## Schlüssel für Zugangsdaten
@@ -37,7 +37,7 @@ Eine vorhandene Datei nie überschreiben. Alternativ erzeugt Calight die Datei s
 
 ### 2. Compose-Konfiguration ergänzen
 
-Im Dienst des Containers `kalkulationssoftware` (eigene Compose-Datei, getrennt vom Anwendungsordner):
+Die Vorlagen unter `deploy/` enthalten diese Einträge bereits (`calight-dev`: `CALIGHT_DEV_SECRETS`, `calight`: `APPDATA/calight/secrets`). Für eine eigene Compose-Datei im Dienst ergänzen:
 
 ```yaml
     environment:
@@ -52,10 +52,10 @@ Im Dienst des Containers `kalkulationssoftware` (eigene Compose-Datei, getrennt 
 
 Danach den Container mit der neuen Konfiguration neu erstellen (kein Neubau des Images nötig):
 
+Danach das Compose-Projekt in der OMV-Compose-Oberfläche neu starten (**Up**), dann prüfen:
+
 ```sh
-cd <Compose-Verzeichnis>
-docker compose up -d
-docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/console secrets:status
+docker exec -u www-data -w /var/www/app calight-dev php bin/console secrets:status
 ```
 
 Erwartet: `Schluessel: ok` und ein Fingerabdruck.
@@ -71,7 +71,7 @@ Calight verweigert eine Schlüsseldatei in einem Datenverzeichnis (`APP_DATABASE
 
 - Ein fehlender Schlüssel wird nie automatisch neu erzeugt. Verbindungen zeigen „Zugangsdaten neu eingeben“; alles andere arbeitet normal.
 - Falscher Schlüssel (Fingerabdruck passt nicht): ursprüngliche Datei einbinden. Ist sie verloren: neuen Schlüssel erzeugen (Schritt 1), dann
-  `docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/console secrets:reset --confirm`
+  `docker exec -u www-data -w /var/www/app calight-dev php bin/console secrets:reset --confirm`
   und die Passwörter je Verbindung neu eingeben. Auf den Servern ändert sich nichts.
 
 ## Netzwerk und Sicherheit
@@ -88,8 +88,8 @@ Calight verweigert eine Schlüsseldatei in einem Datenverzeichnis (`APP_DATABASE
 
 1. **Erreichbarkeit klären.** Calight muss Radicale aus seinem Container erreichen:
    - über die LAN-Adresse des OMV-Hosts und den veröffentlichten Radicale-Port, z. B. `http://192.168.178.10:5232/`, oder
-   - über ein gemeinsames Docker-Netz und den Containernamen, z. B. `http://radicale:5232/` (beide Container im selben Compose-Netz oder `docker network connect <netz> kalkulationssoftware`).
-   Test aus dem Container: `docker exec kalkulationssoftware curl -sS -o /dev/null -w '%{http_code}\n' http://192.168.178.10:5232/` (erwartet z. B. `401` oder `200`).
+   - über ein gemeinsames Docker-Netz und den Containernamen, z. B. `http://radicale:5232/` (beide Container im selben Compose-Netz oder `docker network connect <netz> calight-dev`).
+   Test aus dem Container: `docker exec calight-dev curl -sS -o /dev/null -w '%{http_code}\n' http://192.168.178.10:5232/` (erwartet z. B. `401` oder `200`).
 2. **Modul aktivieren:** *Einstellungen → Module → CardDAV-Anbindung* einschalten.
 3. **Schlüssel prüfen:** unter *Einstellungen → Kontakte → CardDAV-Verbindungen* erscheint kein Schlüsselhinweis (sonst Abschnitt „Schlüssel“).
 4. **Verbindung hinzufügen:**
@@ -98,7 +98,7 @@ Calight verweigert eine Schlüsseldatei in einem Datenverzeichnis (`APP_DATABASE
    - Benutzername und Passwort des Radicale-Kontos
    - „Server im lokalen Netz“ anhaken (Hinweis lesen)
 5. **„Verbindung testen“** – Calight ermittelt Principal und Adressbücher und zeigt sie mit Rechten („Lesen und schreiben“ / „Nur lesen“). Dann speichern: Ein erfolgreicher Test mit unveränderten Angaben wird übernommen (Status „Verbunden“, Adressbücher sichtbar), ein erneuter Test ist nicht nötig.
-6. Optional aus der Konsole: `docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/console carddav:check` (Liste) bzw. `… carddav:check <ID>`.
+6. Optional aus der Konsole: `docker exec -u www-data -w /var/www/app calight-dev php bin/console carddav:check` (Liste) bzw. `… carddav:check <ID>`.
 
 Typische Meldungen: „Anmeldung abgelehnt (401)“ → Benutzername/Passwort; „Der Server liegt im lokalen Netz …“ → Freigabe anhaken; „Port … ist nicht freigegeben“ → `APP_DAV_PORTS`; „Server nicht erreichbar“ → Netzwerk/Docker-Netz; „kein CardDAV-Dienst gefunden“ → Adresse des Adressbuchs direkt eintragen.
 
@@ -143,7 +143,7 @@ cat > /etc/systemd/system/calight-contacts-sync.service <<'UNIT'
 Description=Calight: externe Kontaktbücher abgleichen
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/console contacts:sync
+ExecStart=/usr/bin/docker exec -u www-data -w /var/www/app calight-dev php bin/console contacts:sync
 UNIT
 cat > /etc/systemd/system/calight-contacts-sync.timer <<'UNIT'
 [Unit]
@@ -159,7 +159,7 @@ systemctl daemon-reload && systemctl enable --now calight-contacts-sync.timer
 systemctl list-timers calight-contacts-sync.timer
 ```
 
-Alternativ in OMV unter *System → Geplante Aufgaben* (Benutzer root, alle 15 Minuten) den Befehl `docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/console contacts:sync` eintragen. Ohne Optionen gleicht der Befehl nur fällige, aktive Bücher ab; pausierte Bücher und „Abgleich ausstehend“ werden übersprungen.
+Alternativ in OMV unter *System → Geplante Aufgaben* (Benutzer root, alle 15 Minuten) den Befehl `docker exec -u www-data -w /var/www/app calight-dev php bin/console contacts:sync` eintragen. Ohne Optionen gleicht der Befehl nur fällige, aktive Bücher ab; pausierte Bücher und „Abgleich ausstehend“ werden übersprungen.
 
 ## Konsolenbefehle
 

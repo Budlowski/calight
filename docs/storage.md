@@ -100,7 +100,7 @@ Beispiel mit einem neuen Datenverzeichnis `/srv/calight-data` (Pfad frei wählba
 Vorhandene Sicherungen **vor** dem Neuerstellen aus dem laufenden Container übernehmen (Host-Verzeichnis zuvor anlegen, Rechte `0700`, Eigentümer wie der Webserver-Benutzer `www-data`, im Image UID 33):
 
 ```bash
-docker cp kalkulationssoftware:/var/www/data/backups/. /srv/calight/backups/
+docker cp calight-dev:/var/www/data/backups/. /srv/calight/backups/
 sudo chown -R 33:33 /srv/calight/backups && sudo chmod 700 /srv/calight/backups
 ```
 
