@@ -211,6 +211,7 @@ final class DashboardTest extends TestCase
                 $this->assertTrue(!str_contains($html, $needle), 'Deaktiviertes Modul ausgeblendet: ' . $needle);
             }
             $this->assertTrue(str_contains($html, 'Angebote in Entscheidung'), 'Aktive Module bleiben sichtbar.');
+            $this->assertTrue(str_contains($html, '<small class="user-menu-version">Calight ' . \App\Application\AppVersion::fromEnvironment()->label() . '</small>'), 'Versionsanzeige im Benutzermenü (OPS-005).');
         }, ['procurement' => '0', 'work_tracking' => '0']);
         // Abrechnungsmodul aus: keine kaufmännischen Abrechnungsbereiche; bisherige Kennzahl aus den Auftragssummen.
         $this->withApplication(function (Application $application, PDO $pdo): void {

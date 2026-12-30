@@ -20,7 +20,10 @@ cd "$(dirname "$0")/.."
 COMMIT=$(git rev-parse --verify --quiet "$REF^{commit}") || { echo "Abbruch: $REF ist kein Tag oder Commit." >&2; exit 1; }
 if git show-ref --verify --quiet "refs/tags/$REF"; then
     case "$REF" in
-        v[0-9]*) VERSION=${REF#v} ;;
+        v[0-9]*) VERSION=${REF#v}
+            # Nur stabile Versionen (1.0.0) und Release Candidates (1.0.0-rc.1), wie AppVersion sie unterscheidet.
+            printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$' \
+                || { echo "Abbruch: Tag $REF ist keine Version der Form v1.0.0 oder v1.0.0-rc.1." >&2; exit 1; } ;;
         *) echo "Abbruch: Release-Tags heißen v<Version>, z. B. v1.0.0 oder v1.0.0-rc.1." >&2; exit 1 ;;
     esac
 else
@@ -30,6 +33,17 @@ if ! printf '%s' "$VERSION" | grep -Eq '^[0-9A-Za-z][0-9A-Za-z._-]{0,127}$' || [
     echo "Abbruch: '$VERSION' ist kein zulässiger Image-Tag." >&2
     exit 1
 fi
+
+# Release-Tags brauchen einen Abschnitt im CHANGELOG des exportierten Stands (Versionsnummer nur im Tag gepflegt).
+case "$VERSION" in
+    git-*) ;;
+    *)
+        if ! git show "$COMMIT:CHANGELOG.md" 2>/dev/null | grep -Fq "## [$VERSION]"; then
+            echo "Abbruch: CHANGELOG.md im Stand $REF enthält keinen Abschnitt „## [$VERSION]“." >&2
+            exit 1
+        fi
+        ;;
+esac
 
 TARGET="$BASE/$VERSION"
 if [ -e "$TARGET" ]; then
@@ -47,7 +61,12 @@ ODD=$(find "$WORK" ! -type f ! -type d -print | head -n 5)
 [ -z "$ODD" ] || { echo "Abbruch: symbolische Links oder Sonderdateien im Export: $ODD" >&2; exit 1; }
 
 CREATED=$(git show -s --format=%cI "$COMMIT")
-printf 'VERSION=%s\nCOMMIT=%s\nCREATED=%s\nREF=%s\n' "$VERSION" "$COMMIT" "$CREATED" "$REF" > "$WORK/RELEASE"
+case "$VERSION" in
+    git-*) CHANNEL=build ;;
+    *-rc.*) CHANNEL=release-candidate ;;
+    *) CHANNEL=stable ;;
+esac
+printf 'VERSION=%s\nCHANNEL=%s\nCOMMIT=%s\nCREATED=%s\nREF=%s\n' "$VERSION" "$CHANNEL" "$COMMIT" "$CREATED" "$REF" > "$WORK/RELEASE"
 (cd "$WORK" && find . -type f ! -path ./SHA256SUMS | LC_ALL=C sort | sed 's#^\./##' | while IFS= read -r file; do sha256sum "$file"; done > SHA256SUMS)
 
 mv "$WORK" "$TARGET"

@@ -44,6 +44,7 @@ if ($showShell): ?>
                     <button type="submit" form="user-menu-switch-mobile" data-icon="layout-grid" title="Wird als bevorzugte Oberfläche gespeichert">Zur mobilen Ansicht</button>
                     <?php endif; ?>
                     <button type="submit" form="user-menu-logout">Abmelden</button>
+                    <small class="user-menu-version">Calight <?= $escape(\App\Application\AppVersion::fromEnvironment()->label()) ?></small>
                 </div>
             </details>
             <?php if ($canSwitchInterface): ?>

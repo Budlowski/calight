@@ -53,6 +53,7 @@ $pageReadOnly = $pageModule !== null && !$moduleEnabled($pageModule);
                 <button type="submit" form="mobile-switch-office" data-icon="layout-dashboard">Zur Büroansicht</button>
                 <?php endif; ?>
                 <button type="submit" form="mobile-logout">Abmelden</button>
+                <small class="user-menu-version">Calight <?= $escape(\App\Application\AppVersion::fromEnvironment()->label()) ?></small>
             </div>
         </details>
         <?php if ($features['switchInterface'] ?? false): ?>
