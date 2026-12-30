@@ -127,7 +127,7 @@ final readonly class DailyReportPdfService
                 'note' => isset($attachment['createdAt']) ? 'Hochgeladen am ' . (new DateTimeImmutable((string) $attachment['createdAt']))->format('d.m.Y') : ''];
         }
         if ($photos !== []) {
-            $pdf->section('Fotos', 200);
+            $pdf->section('Fotos', $pdf->photoGridKeep($photos));
             foreach ($pdf->photoGrid($photos) as $failed) {
                 // Fehlende oder nicht lesbare Bilddatei: sichtbarer Platzhalter statt stillem Weglassen (Systemaudit F-13).
                 error_log(sprintf('Calight: Bilddatei für Tagesbericht %s, Anhang %s nicht verfügbar oder nicht lesbar.', (string) ($report['id'] ?? ''), $failed));

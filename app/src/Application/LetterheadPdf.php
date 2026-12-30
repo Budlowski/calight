@@ -572,7 +572,31 @@ final class LetterheadPdf
         return $this->font - .75;
     }
 
-    /**
+        /**
+     * RC-075: Platzbedarf der ersten Fotozeile (Rahmen, Bild, Bildunterschrift, Hinweis), damit die Überschrift
+     * „Fotos“ nie allein am Seitenende steht, auch bei mehrzeiligen Dateinamen.
+     *
+     * @param list<array{data:?string,caption:string,note?:string}> $photos
+     */
+    public function photoGridKeep(array $photos): float
+    {
+        return $photos === [] ? 0.0 : $this->photoRowHeight(array_slice($photos, 0, 2)) + 10;
+    }
+
+    /** @param list<array{data:?string,caption:string,note?:string}> $row */
+    private function photoRowHeight(array $row): float
+    {
+        $cell = ($this->width() - 12.0) / 2;
+        $caption = $this->font - .5;
+        $textHeight = 0.0;
+        foreach ($row as $photo) {
+            $lines = count($this->lines($photo['caption'], $cell - 10.0, $caption, true)) + (($photo['note'] ?? '') !== '' ? 1 : 0);
+            $textHeight = max($textHeight, $lines * $caption * 1.3);
+        }
+        return 5.0 + 150.0 + 5.0 + $textHeight + 5.0;
+    }
+
+/**
      * Fotos als zweispaltiges Raster: je Foto ein Rahmen mit proportional eingepasstem Bild (höchstens
      * 150 pt hoch), darunter Titel und optional ein Hinweis. Nicht lesbare Bilder erscheinen als Platzhalter
      * im Rahmen. Eine Zeile wandert als Ganzes auf die Folgeseite.
@@ -589,12 +613,7 @@ final class LetterheadPdf
         $caption = $this->font - .5;
         $failed = [];
         foreach (array_chunk($photos, 2) as $row) {
-            $textHeight = 0.0;
-            foreach ($row as $photo) {
-                $lines = count($this->lines($photo['caption'], $cell - 2 * $pad, $caption, true)) + (($photo['note'] ?? '') !== '' ? 1 : 0);
-                $textHeight = max($textHeight, $lines * $caption * 1.3);
-            }
-            $height = $pad + $imageHeight + $pad + $textHeight + $pad;
+            $height = $this->photoRowHeight($row);
             $this->ensure($height + 10);
             $top = $this->y;
             foreach ($row as $index => $photo) {

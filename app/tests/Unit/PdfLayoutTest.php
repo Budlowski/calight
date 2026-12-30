@@ -868,6 +868,42 @@ final class PdfLayoutTest extends TestCase
         }
     }
 
+    /**
+     * RC-075: Die Überschrift „Fotos“ steht nie allein am Seitenende, auch wenn die erste Fotozeile wegen langer
+     * Dateinamen höher ist; Bildunterschrift und Bild bleiben zusammen. Fehlende Bilddateien erhalten einen Platzhalter.
+     */
+    public function testPhotoHeadingStaysWithFirstPhotoRow(): void
+    {
+        $long = 'Sehr_langer_Dateiname_der_Baustellendokumentation_Untergeschoss_Technikraum_Nord_2026-12-22_Aufnahme_0001.jpg';
+        $moved = 0;
+        foreach ([PdfTemplates::CLASSIC, PdfTemplates::COMPACT] as $template) {
+            for ($repeat = 20; $repeat <= 60; $repeat++) {
+                $report = [
+                    'id' => 'tb-1', 'report_date' => '2026-12-22', 'title' => '', 'customer_id' => 'k1', 'customer_name' => 'Musterkunde GmbH', 'customer_number' => 'K-100',
+                    'order_id' => 'a1', 'order_number' => 'AU-7', 'order_title' => 'Halle 3', 'cost_center_id' => null,
+                    'object_id' => null, 'creator_name' => 'Max Muster', 'entries' => [], 'notes' => '',
+                    'activities' => str_repeat('Arbeiten im Technikraum ausgeführt, Leitungen verlegt und geprüft. ', $repeat),
+                    'attachments' => [['id' => 'f1', 'name' => $long, 'mimeType' => 'image/jpeg'], ['id' => 'f2', 'name' => 'Trasse.jpg', 'mimeType' => 'image/jpeg']],
+                ];
+                $previous = ini_set('error_log', '/dev/null');
+                $output = \App\Application\DailyReportPdfService::render($report, self::COMPANY, static fn (): ?string => null, null, null, $template)['pdf'];
+                ini_set('error_log', (string) $previous);
+                $follow = strpos($output, '(' . SimplePdf::encode('Tagesbericht · 22.12.2026') . ') Tj');
+                $page = static function (string $text) use ($output, $follow): int {
+                    $position = strpos($output, '(' . SimplePdf::encode($text) . ') Tj');
+                    if ($position === false) {
+                        throw new \RuntimeException('Text nicht gefunden: ' . $text);
+                    }
+                    return $follow === false || $position < $follow ? 1 : 2;
+                };
+                $this->assertSame($page('Fotos'), $page('Sehr_langer_Dateiname_der_'), $template . ' ' . $repeat . ': Überschrift mit erster Fotozeile.');
+                $this->assertSame($page('Sehr_langer_Dateiname_der_'), $page('Bilddatei nicht verfügbar'), $template . ' ' . $repeat . ': Bild und Unterschrift zusammen.');
+                $moved += $page('Fotos') === 2 && $page('Tätigkeiten') === 1 ? 1 : 0;
+            }
+        }
+        $this->assertTrue($moved > 0, 'Seitenwechsel vor den Fotos geprüft.');
+    }
+
     /** Nur die gesetzten Texte (Tj), nicht eingebettete Schrift- oder Bilddaten. */
     private function texts(string $pdf): string
     {
