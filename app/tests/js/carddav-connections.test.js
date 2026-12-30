@@ -55,3 +55,21 @@ same(bookPath("https://dav.test/user/kontakte/", "https://dav.test/"), "/user/ko
 same(bookPath("https://other.test/a/", "https://dav.test/"), "https://other.test/a/", "foreign host stays complete");
 
 console.log("carddav-connections ok");
+
+// RC-006: Hinweise je nach Lage – lokales Netz mit HTTPS ohne Klartextwarnung, http mit Klartextwarnung,
+// abgeschaltete Zertifikatsprüfung mit eigener Warnung.
+const { networkHints } = globalThis.CalightCardDav;
+const localHttps = networkHints({ baseUrl: "https://dav.home.arpa/", privateNetwork: true, tlsDisabled: false });
+same(localHttps.map((hint) => hint.level), ["info"], "local https: one info hint");
+assert(!localHttps[0].text.includes("Klartext") && localHttps[0].text.includes("HTTPS verschlüsselt") && localHttps[0].text.includes("CA-Zertifikat"), "local https text");
+const localHttp = networkHints({ baseUrl: "http://192.168.1.10:5232/", privateNetwork: true });
+same(localHttp.map((hint) => hint.level), ["warning", "warning"], "local http: network and plaintext warning");
+assert(localHttp[1].text.includes("Klartext") && !localHttp[0].text.includes("HTTPS"), "local http text");
+const noTls = networkHints({ baseUrl: "https://dav.home.arpa/", privateNetwork: true, tlsDisabled: true });
+assert(noTls.length === 2 && noTls[1].text.startsWith("Zertifikatsprüfung abgeschaltet") && !noTls[1].text.includes("Klartext"), "tls disabled warning");
+same(networkHints({ baseUrl: "https://cloud.example.de/", privateNetwork: false }), [], "public https: no hint");
+assert(networkHints({ baseUrl: "http://example.de/", tlsDisabled: true }).every((hint) => !hint.text.startsWith("Zertifikatsprüfung")), "http: certificate check irrelevant");
+const tlsCard = connectionCard({ id: "c2", name: "Radicale", baseUrl: "https://dav.home.arpa/", username: "anna", state: "ok", lastError: null, lastCheckedAt: null,
+  networkScope: "private", tlsVerify: false, secretSet: true, authScheme: "basic", pausedAt: null, books: [] }, { esc, dateTime, moduleEnabled: true });
+assert(tlsCard.includes("Zertifikatsprüfung abgeschaltet") && !tlsCard.includes("Klartext"), "card: tls hint without plaintext");
+console.log("carddav network hints passed");

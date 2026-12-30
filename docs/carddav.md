@@ -84,6 +84,24 @@ Calight verweigert eine Schlüsseldatei in einem Datenverzeichnis (`APP_DATABASE
 - TLS-Zertifikate werden geprüft. Für eine eigene CA (z. B. Radicale mit selbst ausgestelltem Zertifikat) unter *Erweiterte Einstellungen* den Pfad einer im Container eingebundenen CA-Datei angeben. Abschalten der Prüfung nur nach ausdrücklicher Bestätigung (nicht empfohlen).
 - Passwörter erscheinen nie in API-Antworten, Protokollen oder Fehlermeldungen.
 
+## Eigene Zertifizierungsstelle (z. B. Radicale hinter Caddy mit interner CA)
+
+In der RC1-Praxisabnahme erprobt: Radicale im lokalen Netz hinter Caddy, dessen interne Zertifizierungsstelle (`tls internal`) das Serverzertifikat ausstellt. Calight prüft das Zertifikat gegen diese CA; die Zertifikatsprüfung bleibt eingeschaltet.
+
+1. **Öffentliches Root-CA-Zertifikat aus Caddy übernehmen.** Caddy legt es unter seinem Datenverzeichnis ab, z. B. `…/caddy/pki/authorities/local/root.crt` (im Caddy-Container `/data/caddy/pki/authorities/local/root.crt`). Nur `root.crt` kopieren – **niemals** `root.key` oder `intermediate.key`: private Schlüssel der CA gehören ausschließlich zu Caddy.
+2. **Für den Container lesbar und schreibgeschützt bereitstellen.** Am einfachsten im ohnehin nur lesend eingebundenen Schlüsselverzeichnis (keine zusätzliche Einbindung, die Produktions-Compose behält ihre drei Einbindungen):
+   ```sh
+   sudo cp /pfad/zu/caddy/pki/authorities/local/root.crt "$CALIGHT_APPDATA/secrets/caddy-root.crt"   # Entwicklung: $CALIGHT_DEV_SECRETS
+   sudo chown 33:33 "$CALIGHT_APPDATA/secrets/caddy-root.crt" && sudo chmod 444 "$CALIGHT_APPDATA/secrets/caddy-root.crt"
+   docker exec -u www-data calight test -r /run/secrets/calight/caddy-root.crt && echo lesbar
+   ```
+   Das Zertifikat ist öffentlich und kein Geheimnis; es liegt dort nur, weil das Verzeichnis bereits schreibgeschützt eingebunden ist.
+3. **Pfad hinterlegen:** *Einstellungen → Kontakte → CardDAV-Verbindungen → Bearbeiten → Erweiterte Einstellungen → Eigenes CA-Zertifikat*: `/run/secrets/calight/caddy-root.crt`. Danach „Verbindung testen“.
+4. **Zertifikatsprüfung aktiviert lassen.** „Zertifikatsprüfung abschalten“ ist mit eigener CA nicht nötig; die Oberfläche warnt, solange sie abgeschaltet ist.
+5. **Wiederherstellung und Serverwechsel:** Das CA-Zertifikat ist – wie die Schlüsseldatei – **nicht** Teil der Calight-Gesamtsicherung (`backup:create` sichert Datenbank, Dokumente und Angebote). Es mit dem Schlüsselverzeichnis getrennt sichern und bei einer Wiederherstellung oder auf einem neuen Server unter demselben Pfad bereitstellen; der Pfad steht in der Verbindung (Datenbank) und wird mit ihr wiederhergestellt. Erneuert Caddy seine Root-CA (z. B. nach Löschen des Caddy-Datenverzeichnisses), die neue `root.crt` erneut übernehmen; bis dahin meldet der Verbindungstest einen Zertifikatsfehler, gespeicherte Kontakte bleiben lesbar.
+
+**Hinweise im Verbindungsdialog (RC-006):** Für „Server im lokalen Netz“ mit `https` erscheint nur der Hinweis zur Freigabe des lokalen Netzes und zum CA-Zertifikat, keine Klartextwarnung. Bei `http` warnt Calight zusätzlich, dass Passwort und Kontaktdaten im Klartext übertragen werden; bei abgeschalteter Zertifikatsprüfung, dass die Identität des Servers nicht geprüft wird. Die Sicherheitsprüfungen selbst (Freigabe lokaler Netze, gesperrte Adressbereiche, Ports, Zertifikatsprüfung) sind unverändert.
+
 ## Erste Verbindung mit Radicale (OMV)
 
 1. **Erreichbarkeit klären.** Calight muss Radicale aus seinem Container erreichen:

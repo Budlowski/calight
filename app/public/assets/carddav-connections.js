@@ -28,6 +28,27 @@
     }
   }
 
+  /**
+   * RC-006: Hinweise passend zur Verbindungsart (DOM-frei, für Tests exportiert). Die Sicherheitsprüfungen des
+   * Servers (Freigabe lokaler Netze, Zertifikatsprüfung, CA-Pfad) bleiben unverändert; hier geht es nur um den Text.
+   *
+   * @returns {{level: "warning"|"info", text: string}[]}
+   */
+  function networkHints({ baseUrl = "", privateNetwork = false, tlsDisabled = false } = {}) {
+    const http = isHttp(String(baseUrl).trim());
+    const hints = [];
+    if (privateNetwork) {
+      hints.push({ level: http ? "warning" : "info", text: "Calight darf damit diesen Server im lokalen Netz erreichen. Nur für vertrauenswürdige eigene Server verwenden."
+        + (http ? "" : " Die Verbindung ist per HTTPS verschlüsselt; bei einer eigenen Zertifizierungsstelle (z. B. Caddy) das öffentliche CA-Zertifikat unter „Erweiterte Einstellungen“ hinterlegen.") });
+    }
+    if (http) {
+      hints.push({ level: "warning", text: "Unverschlüsselte Verbindung (http): Passwort und Kontaktdaten werden im Klartext übertragen. Nur im eigenen lokalen Netz verwenden." });
+    } else if (tlsDisabled) {
+      hints.push({ level: "warning", text: "Zertifikatsprüfung abgeschaltet: Die Verbindung ist verschlüsselt, die Identität des Servers wird aber nicht geprüft. Besser das CA-Zertifikat hinterlegen und die Prüfung aktiviert lassen." });
+    }
+    return hints;
+  }
+
   /** Formularwerte → API-Daten (leeres Passwort = unverändert). */
   function payload(values, existing = null) {
     const data = {
@@ -123,6 +144,7 @@
       </dl>
       ${connection.lastError && connection.state !== "ok" ? `<p class="notice notice-error">${esc(connection.lastError)}</p>` : ""}
       ${http ? '<p class="carddav-http" data-icon="info" title="Passwort und Kontaktdaten werden im lokalen Netz im Klartext übertragen.">Unverschlüsselte Verbindung (http) – nur im eigenen Netz verwenden.</p>' : ""}
+      ${!http && connection.tlsVerify === false ? '<p class="carddav-http" data-icon="info" title="Die Identität des Servers wird nicht geprüft.">Zertifikatsprüfung abgeschaltet – besser das CA-Zertifikat hinterlegen.</p>' : ""}
       ${bookTable(connection, { esc, moduleEnabled })}
       <details class="carddav-technical"><summary>Technische Details</summary>
         <dl class="object-facts">
@@ -137,7 +159,7 @@
     </article>`;
   }
 
-  globalThis.CalightCardDav = Object.freeze({ STATES, ACCESS, stateLabel, serverLabel, payload, connectionCard, bookList, bookTable, bookPath });
+  globalThis.CalightCardDav = Object.freeze({ STATES, ACCESS, stateLabel, serverLabel, payload, connectionCard, bookList, bookTable, bookPath, networkHints });
 
   const root = typeof document === "undefined" ? null : document.querySelector("#carddav-app");
   if (!root) return;
@@ -182,7 +204,7 @@
       </div>
       ${connection?.secretSet ? '<label class="check-inline"><input type="checkbox" name="removePassword"> Gespeichertes Passwort entfernen</label>' : ""}
       <label class="check-inline"><input type="checkbox" name="privateNetwork"${connection?.networkScope === "private" ? " checked" : ""}> Server im lokalen Netz (z. B. Radicale auf dem eigenen Server)</label>
-      <p class="notice notice-warning" data-private-hint hidden>Calight darf damit diesen Server im lokalen Netz erreichen. Nur für vertrauenswürdige eigene Server verwenden. Unverschlüsseltes http überträgt das Passwort im Klartext im lokalen Netz.</p>
+
       <details class="carddav-advanced"><summary>Erweiterte Einstellungen</summary>
         <label><span class="field-label">Anmeldeverfahren</span><select name="authScheme">${Object.entries(AUTH).map(([key, label]) => `<option value="${key}"${(connection?.authScheme || "basic") === key ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label>
         <label><span class="field-label">Eigenes CA-Zertifikat (Pfad im Container, optional)</span><input name="caBundlePath" maxlength="500" value="${value("caBundlePath")}" placeholder="/var/www/secrets/radicale-ca.pem"></label>
@@ -190,19 +212,20 @@
       </details>
       <div class="carddav-test-result" data-test-result aria-live="polite"></div>
       <p class="field-error" data-dialog-error hidden></p>`;
+    // RC-006: Hinweise je nach Lage (lokal mit HTTPS, http, abgeschaltete Zertifikatsprüfung) unter dem Netzschalter.
     const privateBox = form.elements.privateNetwork;
-    const hint = form.querySelector("[data-private-hint]");
-    const syncHint = () => { hint.hidden = !privateBox.checked; };
-    // Bei http ist eine Zertifikatsprüfung gegenstandslos; stattdessen Hinweis auf die unverschlüsselte Übertragung.
-    const httpHint = document.createElement("p");
-    httpHint.className = "notice notice-warning";
-    httpHint.textContent = "Unverschlüsselte Verbindung (http): Passwort und Kontaktdaten werden im Klartext übertragen. Nur im eigenen lokalen Netz verwenden.";
-    form.elements.baseUrl.closest("label").after(httpHint);
-    const syncHttp = () => { httpHint.hidden = !isHttp(form.elements.baseUrl.value.trim()); };
-    form.elements.baseUrl.addEventListener("input", syncHttp);
-    syncHttp();
-    privateBox.addEventListener("change", syncHint);
-    syncHint();
+    const hintHost = document.createElement("div");
+    hintHost.className = "form-stack";
+    hintHost.dataset.networkHints = "";
+    privateBox.closest("label").after(hintHost);
+    const syncHints = () => {
+      hintHost.innerHTML = networkHints({ baseUrl: form.elements.baseUrl.value, privateNetwork: privateBox.checked, tlsDisabled: form.elements.tlsDisabled.checked })
+        .map((hint) => `<p class="notice ${hint.level === "warning" ? "notice-warning" : ""}">${esc(hint.text)}</p>`).join("");
+    };
+    for (const name of ["baseUrl", "privateNetwork", "tlsDisabled"]) {
+      form.elements[name].addEventListener(name === "baseUrl" ? "input" : "change", syncHints);
+    }
+    syncHints();
     const values = () => Object.fromEntries([...form.elements].filter((element) => element.name).map((element) => [element.name, element.type === "checkbox" ? element.checked : element.value]));
     const result = form.querySelector("[data-test-result]");
 
