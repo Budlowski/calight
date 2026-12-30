@@ -1129,7 +1129,7 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 - Sichtprüfung im echten Browser (Chromium headless) mit den echten Vorlagen, CSS und JS und API-Antworten aus einer temporären Testdatenbank bei 360, 390, 430 und 900 px (maximale Breite 760 px); keine Prüfung auf einem Mobilgerät.
 - Tests: `tests/js/mobile-times.test.js` (Fortsetzung, Start–Ende, ohne Uhrzeit, Zeitumstellung, Zeitraumwechsel), `TimeTrackingTest::testBlocksAcrossMidnightCarryTheShareOfEachCalendarDay`.
 
-## 25. Praxisabnahme 1.0.0-rc.1 und Vorbereitung 1.0.0-rc.2 (Stand 30.12.2026, lokal geprüft)
+## 25. Praxisabnahme 1.0.0-rc.1 und Vorbereitung 1.0.0-rc.2 (Stand 30.12.2026, lokal geprüft, Nacharbeit nach Rückmeldung)
 
 **Praxisabnahme RC1 (Betreiber):** Die RC1-Installation wurde mit echten Unternehmensdaten eingerichtet (Unternehmensdaten, Nummernkreise, Mitarbeiter, Kontakte) und ist in Benutzung; sie wird später auf rc.2 aktualisiert. CardDAV mit Radicale hinter Caddy und interner Zertifizierungsstelle wurde erfolgreich angebunden (Zertifikatsprüfung eingeschaltet, eigenes CA-Zertifikat; Anleitung in [carddav.md](carddav.md)).
 
@@ -1144,18 +1144,25 @@ Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichni
 | RC-005 | Eigene CA undokumentiert | [carddav.md](carddav.md) „Eigene Zertifizierungsstelle“ |
 | RC-006 | Klartextwarnung bei https im LAN | Hinweise je nach Adresse und Zertifikatsprüfung |
 | RC-007 | Standardkontaktbuch | Bereits vorhanden (`ContactBookService::makeDefault`) |
-| RC-008 | Kunden-/Lieferantennummer nicht änderbar | Änderbar mit Eindeutigkeitsprüfung; frühere Nummern bleiben in `assigned_numbers` reserviert (`entity_type` mit Suffix `:former`) und werden nie neu vergeben; Protokoll als `role_changed` mit alter und neuer Nummer; vCard unverändert |
+| RC-008 | Kunden-/Lieferantennummer nicht änderbar | Änderbar; aktuelle Nummern eindeutig; frühere Nummern bleiben in `assigned_numbers` reserviert (`entity_type` mit Suffix `:former`), automatisch nie neu vergeben, manuell nach ausdrücklicher Bestätigung wiederverwendbar (Warnhinweis); Tausch über freie Zwischennummer; Protokoll `role_changed` mit alter/neuer Nummer und früherer Zuordnung; vCard, Dokumente, Verknüpfungen unverändert |
 | RC-009 | Regieauftrag nicht abschließbar, ungültige Löschaktion | `OrderWorkRules::forwardTargets` (Regie direkt nach „Abgeschlossen“), Abschlussprüfung unverändert; Löschen nur ohne Folgedaten sichtbar |
 | RC-010 | Kennzahlen im Abrechnungsreiter | „Bewertete Rapporte“, „Noch abrechenbar“ aus `BillingService::orderOverview` |
 | RC-011 | Abrechnungsstand im Reiter „Ausführung“ | Badge aus `WorkReportBillingState` (nur mit Abrechnungs- und Preisrecht) |
-| RC-012 | Erinnerungen nicht abschaltbar | Zwei eigene Betriebseinstellungen; Arbeitszeitmodelle je Mitarbeiter in der Roadmap vorgemerkt |
+| RC-012 | Erinnerungen nicht abschaltbar | „An fehlende Arbeitszeiterfassung erinnern“ (abgeschaltet entfällt „Zeiterfassung unvollständig“ ganz, getestet) und „An ausstehende Zeitfreigaben erinnern“; Erinnerung an nicht eingereichte Zeiträume und Arbeitszeitmodelle je Mitarbeiter in der Roadmap vorgemerkt |
 
-**Migration und Update:** keine neue Migration. Neue Einstellungsschlüssel fallen ohne Eintrag auf den Standard zurück; rc.1 ignoriert sie. Reservierte frühere Nummern sind für rc.1 unschädlich. Da `migrate` ohne offene Migration nicht sichert, ist vor dem Imagewechsel eine manuelle, geschützte Sicherung vorgeschrieben ([production.md](production.md) Abschnitt 7). Rückweg: Image rc.1 eintragen.
+**Migration und Update:** keine neue Migration. Neue Einstellungsschlüssel fallen ohne Eintrag auf den Standard zurück; rc.1 ignoriert sie. Da `migrate` ohne offene Migration nicht sichert, ist vor dem Imagewechsel eine manuelle, geschützte Sicherung vorgeschrieben ([production.md](production.md) Abschnitt 7).
 
-**Offene Punkte und Festlegungen:**
-- Nummerntausch zwischen zwei Kunden ist wegen der dauerhaften Reservierung nicht möglich (bewusst streng; Entscheidung des Betreibers offen).
-- „Ausstehende Zeiteinreichungen“ betrifft eingereichte, noch nicht festgeschriebene Zeiträume; eine Erinnerung für nicht eingereichte Wochen gibt es nicht (Roadmap).
-- Widerspruch in [carddav.md](carddav.md) „Erster Abgleich“: externe Bücher „nie beschreibbar“ gegenüber der Schreibunterstützung aus Phase 4.4.3; zu klären.
-- Begriffe: „Jetzt abrechenbar“ (Übersicht, Listen) und „Noch abrechenbar“ (Auftrag) bezeichnen denselben Wert.
+**Rückweg auf rc.1 mit geändertem Datenbestand (praktisch geprüft):** Ein unveränderter Migrationsstand allein belegt keine Rückwärtskompatibilität. Deshalb wurde der Code des Tags `v1.0.0-rc.1` (separater Arbeitsbaum, gleiche Abhängigkeiten) gegen eine temporäre Datenbank betrieben, die zuvor mit rc.2 über die HTTP-Schnittstelle bearbeitet wurde: Kunden- und Lieferantennummern geändert, Tausch über eine Zwischennummer mit bestätigter Wiederverwendung, Erinnerungen abgeschaltet. Ergebnis mit rc.1:
+- keine offenen Migrationen; Übersicht, Kontaktliste, Kontaktdetail und Einstellungen laden; Kontaktdetail zeigt die geänderten Nummern;
+- Rollenbearbeitung (ohne Nummernfeld) und vier automatische Neuvergaben ohne Kollision, ohne frühere Nummern; Kundennummern eindeutig;
+- Speichern der Betriebseinstellungen erhält die rc.2-Schlüssel; `db:verify` ohne Befund (Exitcode 0);
+- manuelle Eingabe einer früher vergebenen Nummer bei der Rollenanlage: HTTP 500 (UNIQUE), vollständig zurückgerollt; vorbestehendes rc.1-Verhalten bei jeder doppelten manuellen Nummer, keine Datenänderung;
+- Datenbereinigung: Nummernkreise mit früheren Vergaben werden nicht zurückgesetzt („unbekannte Zuordnung“), sicherer Ausgang.
 
-**Tests:** `ContactManagementTest::testCustomerAndSupplierNumbersCanBeChangedWithoutReuseOrCollision`, `DashboardTest::testSetupChecklistAndRoleSpecificHintsForAdministrators`, `TimeApprovalTest::testMissingTimeRemindersStartWithTheEmployeeAndCanBeDisabled`, `WorkReportBillingTest::testOpenRegieOrderWithBilledReportCanBeCompletedDirectlyButNotDeleted`, `OrderDetailPageTest`, JS-Tests `carddav-connections`, `admin`. OMV-Prüfung im Container offen.
+**Einheitliche Begriffe:** „Jetzt abrechenbar“ (Übersicht, Abrechnungsübersicht, Filter) und „Noch abrechenbar“ (Auftrag) beruhen auf derselben Berechnung: verfügbare Aufmaßleistung (`PositionBillingState`, `availableValue`) plus verfügbare Rapportleistung (`WorkReportBillingState`, `availableAmount`), über `BillingService::orderFigures` bzw. `orderOverview`. Einheitlich „Noch abrechenbar“; Berechnung unverändert. Die Begriffe „Finanziell noch abrechenbar“ (BILLING_CONCEPT, Betragsebene) und der Rapportfilter „Noch abrechenbar“ bleiben eigene, dokumentierte Größen.
+
+**CardDAV-Dokumentation:** Widersprüche bereinigt (Einbinden „nie beschreibbar“ gegenüber Schreibzugriff seit 4.4.3; Schnellanlage in externe Bücher seit 4.5), Stand auf rc.2 gesetzt; [CONTACTS_CONCEPT.md](CONTACTS_CONCEPT.md) entsprechend gekennzeichnet.
+
+**Festlegungen:** Einrichtungs-Checkliste: browserlokale Ausblendung genügt für 1.0.0 (Betreiber). Erinnerung an nicht eingereichte Zeiträume nach 1.0.0.
+
+**Tests:** `ContactManagementTest::testCustomerAndSupplierNumbersCanBeChangedWithoutCollision`, `ContactManagementTest::testFormerNumbersCanBeReusedAfterConfirmationAndSwappedOverAFreeNumber`, `DashboardTest::testTimeHintsAreGroupedAndWeeksCanBeNavigated` (Hinweis entfällt ohne Erinnerung), `DashboardTest::testSetupChecklistAndRoleSpecificHintsForAdministrators`, `TimeApprovalTest::testMissingTimeRemindersStartWithTheEmployeeAndCanBeDisabled`, `WorkReportBillingTest::testOpenRegieOrderWithBilledReportCanBeCompletedDirectlyButNotDeleted`, `OrderDetailPageTest`, JS-Tests `carddav-connections`, `admin`. OMV-Prüfung im Container offen.

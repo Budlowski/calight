@@ -50,7 +50,7 @@ Calight ist eine schlanke, selbst gehostete Anwendung für **Angebots- und Auftr
 | 5.3.1 | Nachbesserung Abrechnung: zentrale Leistungszuordnung je Beleg (ohne/teilweise/vollständig), fachliche Einordnung von Rechnungsdifferenzen (Rundung, Preisnachlass, Kulanz, Teilabrechnung, Sonstiges; Bestand ungeklärt), Sperre „Zuordnung aufheben“ nach Abschluss, Storno freigebender Korrekturen nur bei verfügbarer Leistung, Leistungsnachweise je Rapport, eine Aktion „Rechnungskorrektur“, Verlauf mit Vorher/Nachher, Gesamtaufmaß ohne abgeleiteten Leistungszeitraum | Implementiert (`0072`; `BILLING_CONCEPT.md` Abschnitt 25), PHP-Tests und Migration auf OMV ausstehend |
 | 5.5–5.8.2 | Abrechnungsmanagement: Aufmaße, Schlussrechnungen, Leistungsnachweise, Übersicht, Dashboard | Implementiert (5.5–5.8.2); Testlauf, Sichtprüfung und Praxisabnahme ab 5.5.5 auf OMV ausstehend (Reihenfolge und Entscheidungen in `BILLING_CONCEPT.md` Abschnitte 17 und 18) |
 | 5.9–5.9.5 | Release-Audit und Qualitätssicherung für 1.0.0 (siehe Abschnitt „Releaseplanung 1.0.0“, Befunde in [`RELEASE_AUDIT_1.0.0.md`](RELEASE_AUDIT_1.0.0.md)) | Audit erstellt (29.12.2026); 5.9.4 und 5.9.5a auf OMV geprüft, Wiederherstellungsprobe erfolgreich (30.12.2026); Produktionsvorlage, Migrationskonsolidierung und technische Bereinigung (`0002_cleanup`) abgenommen; 5.9.5b umgesetzt, `calight-dev` abgenommen; übrige Punkte offen |
-| 1.0.0-RC2 | Praxisabnahme RC1 mit echten Daten (Einrichtung, CardDAV mit eigener CA): RC-001–RC-012, keine Migration (Audit Abschnitt 25) | Umgesetzt und lokal geprüft; OMV-Prüfung und Tag durch den Betreiber offen |
+| 1.0.0-RC2 | Praxisabnahme RC1 mit echten Daten (Einrichtung, CardDAV mit eigener CA): RC-001–RC-012, keine Migration, Rückweg auf rc.1 mit geändertem Datenbestand geprüft (Audit Abschnitt 25) | Umgesetzt und lokal geprüft; CHANGELOG `1.0.0-rc.2` vorbereitet; OMV-Prüfung und Tag durch den Betreiber offen |
 | 1.0.0 | Erste produktive Version: RC1 mit Praxisabnahme in getrennter, leerer Installation, danach Release | Geplant |
 | 6 | Nachkalkulation und Wirtschaftlichkeit (Soll-/Ist-Vergleich, Ist-Kosten, Erlöse, Deckungsbeiträge, Prognosen) | Geplant nach 1.0.0, setzt Phase 5 voraus; Datengrundlagen in 5.9.4 gesichert; **Festlegung DATA-008a:** Ist-Material nur aus erfassten Bestellungen (siehe Abschnitt Nachkalkulation) |
 | 7.1–7.2 | Einsatzplanung und optionale CalDAV-Anbindung (bisher Phase 5) | Geplant |
@@ -643,8 +643,7 @@ Ziel: erste stabile Version 1.0.0 als **getrennte, leere Produktivinstallation**
 
 **Nach 1.0.0 vorgemerkt (aus der RC1-Praxisabnahme):**
 - Individuelle Arbeitszeitmodelle je Mitarbeiter (Sollzeiten, Arbeitstage, Teilzeit) statt der betriebsweiten Arbeitszeitregeln (RC-012).
-- Optionale Erinnerung an noch nicht eingereichte Wochen der Mitarbeiter (die Einstellung „ausstehende Zeiteinreichungen“ betrifft in rc.2 eingereichte, noch nicht festgeschriebene Zeiträume).
-- Serverseitige statt browserlokaler Ausblendung der Einrichtungs-Checkliste.
+- Erinnerung an noch nicht eingereichte Zeiträume der Mitarbeiter (die rc.2-Einstellung „An ausstehende Zeitfreigaben erinnern“ betrifft eingereichte, noch nicht festgeschriebene Zeiträume).
 
 **Empfohlene Reihenfolge:** 5.9 (OMV-Lauf) → 5.9.1 → 5.9.4 → 5.9.3 → 5.9.2; 5.9.5 parallel, spätestens vor RC1 abgeschlossen. Die Nummern bleiben unverändert, damit Verweise stabil sind.
 

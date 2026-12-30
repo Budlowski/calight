@@ -240,7 +240,7 @@ Ein Begriff je Objekt, Zustand und Handlung. Neue Texte verwenden ausschließlic
 | **Rollen** | Administrator, Büro, Monteur (feste Rollen); Seite „Rollen und Berechtigungen“ | Rollen & Rechte, Benutzergruppe |
 | **Berechtigung** | einzelnes Recht einer Rolle (z. B. `orders.write`) | Recht (im UI) |
 | **Abschluss ausstehend** | operativ abgeschlossen, kaufmännisch offen | Abrechnung offen |
-| **Jetzt abrechenbar** | erbrachte, noch nicht abgerechnete Leistungen | offen zur Abrechnung |
+| **Noch abrechenbar** (bis 1.0.0-rc.1 „Jetzt abrechenbar“) | erbrachte, noch nicht abgerechnete Leistungen | offen zur Abrechnung |
 | **Vorbereitet** | Abrechnung vorbereitet, noch keine Rechnung erfasst | – |
 | **Kaufmännisch abschließen** | Handlung im Handlungsbedarf und am Auftrag | abrechnen (für den Abschluss) |
 | **netto** / **brutto** | kleingeschrieben hinter Beträgen („1.234,50 € netto“); als Spaltenkopf „Netto“/„Brutto“ | Netto im Fließtext |

@@ -217,7 +217,10 @@ $C php bin/console secrets:status
 ```
 
 - Schlüsselverzeichnis und ein eingebundenes CA-Zertifikat (z. B. `/run/secrets/calight/caddy-root.crt`, [carddav.md](carddav.md)) liegen außerhalb des Images und bleiben beim Imagewechsel unverändert; sie sind nicht Teil von `backup:create`.
-- Rückweg: `CALIGHT_IMAGE=calight:1.0.0-rc.1` eintragen und neu starten (kein Schemawechsel). Nach rc.2 geänderte Kunden-/Lieferantennummern bleiben bestehen; die Datenbereinigung in rc.1 zeigt reservierte frühere Nummern lediglich als unbekannte Zuordnung.
+- Rückweg: `CALIGHT_IMAGE=calight:1.0.0-rc.1` eintragen und neu starten (kein Schemawechsel, keine Wiederherstellung nötig). Geprüft mit einem unter rc.2 geänderten Datenbestand (Nummernänderung, Tausch über Zwischennummer, bestätigte Wiederverwendung, abgeschaltete Erinnerungen): rc.1 startet ohne offene Migration, zeigt die geänderten Nummern, vergibt automatisch weiter ohne Kollision und ohne frühere Nummern, speichert Einstellungen ohne Verlust der rc.2-Schlüssel, `db:verify` ohne Befund. Einschränkungen in rc.1:
+  - Die manuelle Eingabe einer früher vergebenen Nummer bei der Rollenanlage endet mit einem technischen Fehler (HTTP 500) und wird vollständig zurückgerollt; dasselbe Verhalten hatte rc.1 schon bei jeder doppelten manuellen Nummer.
+  - Die Datenbereinigung setzt Nummernkreise mit reservierten früheren Nummern nicht zurück („unbekannte Zuordnung“).
+  - rc.1 kennt keine Nummernänderung und keine Erinnerungseinstellungen (erinnert also immer, fehlende Zeiten auch vor Anlage des Mitarbeiters); die gespeicherten Werte bleiben erhalten und gelten nach einem erneuten Update wieder.
 
 Veröffentlichte Migrationen sind unveränderlich; jede Schemaänderung kommt als neue Migration.
 

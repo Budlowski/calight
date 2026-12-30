@@ -1,6 +1,6 @@
 # CardDAV-Anbindung – Einrichtung und Betrieb
 
-Stand: Phase 4.4.3 (Verbindungen, Adressbuchermittlung, Einbinden ganzer Adressbücher, lesender Abgleich und **schreibender Zugriff** auf ausdrücklich freigegebene Bücher). Fachliche Grundlage: [CONTACTS_CONCEPT.md](CONTACTS_CONCEPT.md) (Abschnitte 6, 7.5, 11.1, 15, 15.1, 23, 24, 26).
+Stand: 1.0.0-rc.2 (Verbindungen, Adressbuchermittlung, Einbinden ganzer Adressbücher, lesender Abgleich, **schreibender Zugriff** auf ausdrücklich freigegebene Bücher seit Phase 4.4.3, Standardbuch für neue Kontakte seit Phase 4.5, eigene Zertifizierungsstelle und lageabhängige Hinweise seit rc.2). Fachliche Grundlage: [CONTACTS_CONCEPT.md](CONTACTS_CONCEPT.md) (Abschnitte 6, 7.5, 11.1, 15, 15.1, 23, 24, 26).
 
 ## Überblick
 
@@ -127,8 +127,8 @@ Nextcloud: Serveradresse `https://cloud.example.de/` genügt (Ermittlung über `
 1. In der Verbindungskarte zeigt die Tabelle alle ermittelten Adressbücher mit Server-Recht und Status „Nicht eingebunden“. Fehlt ein Adressbuch, „Verbindung testen“ wählen.
 2. **„Einbinden“** beim gewünschten Adressbuch (z. B. „Geschäftlich Kontakte“):
    - *Name in Calight* ist mit dem Servernamen vorbelegt und kann später unabhängig geändert werden,
-   - *Recht der Rolle Büro*: „Lesen“ oder „Kein Zugriff“ (externe Bücher sind in Calight nie beschreibbar),
-   - das Server-Recht wird nur angezeigt; Calight nutzt ausschließlich lesende Anfragen.
+   - *Bürozugriff*: „Lesen“ oder „Kein Zugriff“. Ein neu eingebundenes Buch ist zunächst nur lesbar; „Lesen und schreiben“ und die Schreibfreigabe auf dem Server werden danach bewusst unter *Kontaktbücher → Bearbeiten* gesetzt (siehe [Schreibender Zugriff](#schreibender-zugriff-phase-443)),
+   - das Server-Recht wird angezeigt; Einbinden und Abgleich senden ausschließlich lesende Anfragen.
 3. **„Einbinden und abgleichen“** – das Buch wird angelegt und sofort vollständig geladen. Die Meldung fasst zusammen: neu, aktualisiert, entfernt, „Quelle fehlt“, fehlerhaft.
 4. Unter *Einstellungen → Kontakte → Kontaktbücher* stehen Quelle, Kontaktzahl, Büro-Recht, Abgleichstatus, letzter erfolgreicher Abgleich und Aktionen (*Jetzt aktualisieren*, *Bearbeiten*, *Pausieren/Fortsetzen*, *In lokales Buch umwandeln*, *Entfernen*).
 5. In *Kontakte* erscheinen die externen Kontakte mit gemeinsamer Suche; bei mehreren lesbaren Büchern stehen Buchfilter und Buchname zur Verfügung. Die Detailansicht zeigt Herkunft, letzten Abgleich und ggf. Prüfhinweise.
@@ -220,7 +220,7 @@ Nach jedem Schreiben lädt Calight die tatsächlich gespeicherte Fassung (Normal
 
 **Trennung.** Rollen, Nummern, kaufmännische Angaben, interne Notizen, Beziehungen, Dokument- und Vorgangsbezüge sowie interne Rechte werden nie übertragen. Archivieren ist eine reine Calight-Angabe (braucht kein erreichbares Netz); Geschäftsrollen beenden, Archivieren, Kontaktbuch entkoppeln (Umwandeln/Entfernen) und „Kontakt auf dem Server löschen“ sind getrennte Aktionen.
 
-**Nicht enthalten:** Verschieben zwischen zwei externen Büchern (bitte zuerst in ein lokales Buch übernehmen), Bearbeitung externer Kontakte über die bisherigen Kunden-/Lieferantenformulare, Schnellanlagen direkt in externe Bücher.
+**Nicht enthalten:** Verschieben zwischen zwei externen Büchern (bitte zuerst in ein lokales Buch übernehmen). Schnellanlagen in Vorgängen verwenden das Standardbuch für neue Kontakte, auch ein freigegebenes externes Buch (Abschnitt „Standardbuch und abgeschaltetes Modul“).
 
 ## Typen von Telefon, E-Mail und Anschriften
 
