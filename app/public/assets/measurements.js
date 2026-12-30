@@ -6,7 +6,8 @@
   const STATUS_LABELS = { draft: "Entwurf", completed: "Abgeschlossen" };
   const href = (measurement) => Calight.paths.measurement(measurement.id);
   const badge = (measurement) => `<span class="status-badge status-measurement-${esc(measurement.status)}">${STATUS_LABELS[measurement.status] || esc(measurement.status)}</span>`;
-  const number = (measurement) => measurement.measurementNumber || "Entwurf";
+  // RC-043: Status „Entwurf“ steht im Badge; ohne Nummer kein zweites „Entwurf“.
+  const number = (measurement) => measurement.measurementNumber || "Noch ohne Nummer";
   const total = (measurement) => (measurement.netTotal === null ? "–" : format.money(measurement.netTotal));
 
   /** Legt einen Entwurf an und öffnet ihn direkt; Mengen werden auf der Bearbeitungsseite erfasst. */
@@ -56,11 +57,11 @@
         <span>${Calight.format.count(measurement.itemCount, "Position", "Positionen")}</span>
         ${measurement.correctedNumber ? `<span>Korrektur zu ${esc(measurement.correctedNumber)}</span>` : ""}
       </div>
-      <div class="overview-card-foot">
+      ${measurement.billing || measurement.netTotal !== null || billingAction(measurement) ? `<div class="overview-card-foot">
         <span class="overview-card-state">${measurement.billing ? billingCell(measurement) : ""}</span>
         ${measurement.netTotal === null ? "" : `<strong class="overview-card-amount">${total(measurement)}</strong>`}
         ${billingAction(measurement)}
-      </div>
+      </div>` : ""}
     </article>`;
 
   const renderTable = (items, header) => `

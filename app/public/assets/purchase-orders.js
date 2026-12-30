@@ -25,6 +25,15 @@
       badge("payment", order.paymentStatus, LIST_PAYMENT[order.paymentStatus] || order.paymentLabel),
     ].join("");
   };
+  // RC-042: Karte – Bestellstatus im Kopf wie bei den übrigen Modulen, Liefer- und Zahlungsstatus im Fuß.
+  const cardStatus = (order) => {
+    if (order.status === "cancelled" || (order.status === "draft" && !order.placed)) return { head: badge("status", order.status, order.statusLabel), foot: "" };
+    return {
+      head: badge("status", order.status, order.status === "draft" ? "Neue Fassung (Entwurf)" : order.statusLabel),
+      foot: badge("delivery", order.deliveryStatus, LIST_DELIVERY[order.deliveryStatus] || order.deliveryLabel)
+        + badge("payment", order.paymentStatus, LIST_PAYMENT[order.paymentStatus] || order.paymentLabel),
+    };
+  };
   const jobLabel = (order) => (order.orderId ? `${order.jobNumber} · ${order.jobTitle}` : order.costCenterId ? `${order.costCenterNumber} · ${order.costCenterName}` : "Ohne Zuordnung");
   const money = (value) => (value === null || value === undefined || value === "" ? "–" : format.money(value));
   const today = () => {
@@ -95,7 +104,7 @@
 
   const renderCard = (order) => `
     <article class="overview-card${rowClass(order)}" tabindex="0" data-href="${href(order)}">
-      <div class="management-card-head"><span class="service-number">${esc(order.orderNumber)}</span><span class="management-card-badges">${originBadge(order)}</span></div>
+      <div class="management-card-head"><span class="service-number">${esc(order.orderNumber)}</span><span class="management-card-badges">${originBadge(order)}${cardStatus(order).head}</span></div>
       <div class="overview-card-title" title="${esc(order.supplierName)}">${esc(order.supplierName)}</div>
       ${titleLine(order)}
       <div class="overview-card-meta">
@@ -104,7 +113,7 @@
         ${order.externalReference ? `<span>Ref. ${esc(order.externalReference)}</span>` : ""}
         ${canCosts ? `<span>Bestellt ${money(order.expectedNetTotal)}${order.confirmedNetTotal ? ` · bestätigt ${money(order.confirmedNetTotal)}` : ""} · Ist ${money(order.actualNetTotal)}</span>` : ""}
       </div>
-      <div class="management-card-badges">${listStatus(order)}</div>
+      ${cardStatus(order).foot ? `<div class="management-card-badges overview-card-foot">${cardStatus(order).foot}</div>` : ""}
     </article>`;
 
   const renderTable = (items, header) => `

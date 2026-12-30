@@ -109,7 +109,7 @@
 
   const renderCard = (report) => `
     <article class="overview-card" tabindex="0" data-href="${href(report)}">
-      <div class="management-card-head"><span class="service-number">${format.date(report.report_date)}</span>${statusBadge(report)}<span>${format.hours(report.total_hours)}</span></div>
+      <div class="management-card-head"><span class="service-number">${format.date(report.report_date)}</span><span class="management-card-badges">${statusBadge(report)}<strong>${format.hours(report.total_hours)}</strong></span></div>
       <div class="overview-card-title" title="${esc(titleOf(report))}">${esc(titleOf(report))}</div>
       <div class="overview-card-meta">
         <span>${[assignmentOf(report), report.customer_name, report.object_name].filter(Boolean).map(esc).join(" · ")}</span>
