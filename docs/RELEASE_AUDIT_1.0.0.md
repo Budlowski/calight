@@ -969,8 +969,30 @@ Die Grundmigration `0001_initial` ist eingefroren.
 
 | Kat. | Befund | Empfehlung |
 |---|---|---|
-| C | `deploy/build.sh` setzt Git (sauberer Stand, Tag) **und** Docker auf derselben Maschine voraus. Auf Manjaro gibt es kein Docker, auf OMV kein Git. | Vor dem ersten Produktions-Build lösen (5.9.5b), z. B. Tag und Prüfung auf Manjaro, Build auf OMV aus einem exportierten Stand (`git archive`). Ein Vorschlag folgt mit der Releaseplanung. |
+| ~~C~~ erledigt (5.9.5b, Abschnitt 22) | `deploy/build.sh` setzte Git (sauberer Stand, Tag) **und** Docker auf derselben Maschine voraus. Auf Manjaro gibt es kein Docker, auf OMV kein Git. | Vor dem ersten Produktions-Build lösen (5.9.5b), z. B. Tag und Prüfung auf Manjaro, Build auf OMV aus einem exportierten Stand (`git archive`). Ein Vorschlag folgt mit der Releaseplanung. |
 | C | Die Abschnitte 6 und 7 in [migrations.md](migrations.md) nennen Git-Befehle auf OMV. Der Ablauf ist abgeschlossen und bleibt als Nachweis stehen. | Bei der nächsten Überarbeitung kennzeichnen |
 | C | JS-Tests laufen nur mit `bun`. Unter Node sind sie nicht geprüft. | belassen; `bun` ist das Werkzeug auf Manjaro und in der CI |
 | D | `customers`/`suppliers`-Altspalten, Übernahmetabellen | siehe oben |
 | — | Aufteilung von `BillingService` und `LetterheadPdf`, `!important`- und weitere CSS-Umbauten | bewusst nach 1.0.0 |
+
+## 22. Umsetzungsstand 5.9.5b – Produktionsumgebung und Docker-Infrastruktur (Stand 30.12.2026, OMV-Prüfung offen)
+
+Featurefreeze: keine neuen fachlichen Funktionen. Laufende Container, Verzeichnisse und Daten wurden nicht verändert; die Umstellung der Entwicklungsinstanz führt der Betreiber nach [dev-migration.md](dev-migration.md) aus.
+
+| Befund | Umsetzung |
+|---|---|
+| OPS-001 | `MaintenanceGate` sperrt zusätzlich bei ausstehenden Migrationsdateien (`Migrator::pending()`, ohne Schreibzugriff); `index.php` übergibt das Migrationsverzeichnis. Test `HealthCheckTest`. |
+| OPS-003 | `GET /health` vor Sitzung und Startsperre: Datenbank, Migrationen, Datenverzeichnisse; Antwort nur Prüfnamen und ok/Fehler (200/503). Docker-`HEALTHCHECK` per HTTP als www-data (keine root-eigenen SQLite-Dateien). |
+| SEC-004 | Sitzungen unter `/var/www/data/sessions`, Leerlauf bewusst 10 h, `use_strict_mode`, nur Cookies; getrennte Sitzungsnamen `calight_dev`/`calight_prod`/`calight_restore`. |
+| SEC-009 | `display_errors` aus, Fehlerprotokoll nach `docker logs`, `expose_php` aus, Apache `ServerTokens Prod`/`ServerSignature Off`, OPcache. |
+| SEC-003 | `APP_SECURE_COOKIES` bleibt bis HTTPS 0; Grenzen von HTTP, kein HSTS und Weg zu Caddy dokumentiert ([production.md](production.md) Abschnitte 8–9). Offen bis Caddy. |
+| OPS-004 | Basisimages `php:8.4.27-apache`, `composer:2.11` festgelegt; OCI-Labels Version/Revision/Erstellt; kein `latest`; Release-Images werden nie überschrieben. |
+| OPS-005 | `APP_VERSION` aus dem Release-Export gesetzt. Versionsanzeige in der Oberfläche und CHANGELOG weiterhin offen. |
+| OPS-006 | Compose-Projekte `calight-dev`, `calight`, `calight-restore` mit festen Container- und Sitzungsnamen, `.env`-Beispiele ohne systemeigene Pfade (UUID aus `prod.env.example` entfernt). |
+| OPS-011 | Upload-Grenze für den späteren Proxy dokumentiert. |
+| OPS-013 | [production.md](production.md) neu (Release-Build, Ersteinrichtung, Betrieb, Update, Rückweg, Netz), [dev-migration.md](dev-migration.md), [backup.md](backup.md) Abschnitt 9 auf `calight-restore`. |
+| OPS-014 | `TZ=Europe/Berlin` und `date.timezone` im Image (tzdata); Jahreswechsel weiter in der Praxisabnahme. |
+| Release-Build | `deploy/export-release.sh` (Manjaro, `git archive` eines exakten Tags/Commits, `RELEASE`, `SHA256SUMS`, Arbeitskopie unberührt) und `deploy/build-image.sh` (OMV, ohne Git, prüft Prüfsummen, verweigert vorhandene Tags; `--dev` für `calight:dev`) ersetzen `deploy/build.sh`. |
+| Leere Installation | Pflicht-Mounts mit `create_host_path: false` und Prüfung im Entrypoint: fehlende Hostverzeichnisse verhindern den Start statt einer stillen leeren Installation. Keine automatische Migration. |
+
+**Offen nach 5.9.5b:** OMV-Prüfung (Tests, Image-Bau, Umstellung `calight-dev`, Ersteinrichtung `calight`, Wiederherstellungsprobe), HTTPS über Caddy, Versionsanzeige und CHANGELOG (OPS-005), zweite Sicherungskopie.

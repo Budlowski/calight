@@ -31,7 +31,7 @@ for test in app/tests/js/*.test.js; do
 done
 
 step "Shell-Skripte"
-for script in tools/*.sh deploy/*.sh app/bin/*.sh; do
+for script in tools/*.sh deploy/*.sh docker/*.sh app/bin/*.sh; do
     [ -f "$script" ] || continue
     sh -n "$script" || fail "Syntax: $script"
 done

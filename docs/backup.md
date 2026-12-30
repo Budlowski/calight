@@ -181,61 +181,59 @@ Eine bestehende Installation wird nie überschrieben (Exitcode 5). Es gibt keine
    - Als `root` ausgeführt, übernimmt die Wiederherstellung den Eigentümer des Datenbankverzeichnisses. Gehört dieses `root`, meldet sie, dass `chown -R 33:33` nötig ist.
 8. Erst nach erfolgreicher Prüfung den Port freigeben bzw. DNS oder Reverse Proxy umstellen.
 
-## 9. Wiederherstellungsprobe auf OMV (dritte Instanz)
+## 9. Wiederherstellungsprobe auf OMV (dritte Instanz `calight-restore`)
 
 Ziel: Nachweis, dass eine echte Sicherung auf einer getrennten Instanz vollständig wiederherstellbar ist.
-- Entwicklungs- und Praxisinstanz bleiben unberührt.
-- Die Probeinstanz ist nur lokal erreichbar und wird danach entfernt.
+- Produktions- und Entwicklungsinstanz bleiben unberührt; es gibt keinen Mount auf deren Daten.
+- Die zu prüfende Sicherung wird nur lesend eingebunden (`/restore-source`).
+- Die Probe hat ein eigenes leeres Datenverzeichnis, den Sitzungsnamen `calight_restore` und ist nur über `127.0.0.1:8095` (SSH-Tunnel) erreichbar.
+- Das Probenverzeichnis liegt in keinem Ordner, der extern synchronisiert oder gesichert wird; es wird nach der Probe gelöscht.
+- Vorlage: `deploy/compose.restore-probe.yml` mit `deploy/restore-probe.env.example`. Image ist das Produktions-Image der zu prüfenden Version.
 
 ```bash
-# 1. Sicherung der laufenden Instanz erstellen und prüfen (nur lesend für die Praxisdaten)
-docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/console backup:create --reason=probe
-docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/console backup:list
+D=/srv/dev-disk-by-uuid-<UUID>/DOCKER
+C="docker exec -u www-data -w /var/www/app calight"
+
+# 1. Sicherung der Produktion erstellen und prüfen
+$C php bin/console backup:create --reason=probe
+$C php bin/console backup:list
 NAME=calight-backup-…        # Name aus backup:list
-docker exec -u www-data -w /var/www/app kalkulationssoftware php bin/console backup:verify /var/www/data/backups/full/$NAME
+$C php bin/console backup:verify /var/www/data/backups/full/$NAME
 
-# 2. Probeverzeichnis außerhalb aller Projekt- und Datenordner
-sudo mkdir -p /srv/calight-restore-probe/data /srv/calight-restore-probe/restore
-docker cp kalkulationssoftware:/var/www/data/backups/full/$NAME /srv/calight-restore-probe/restore/
-sudo chown -R 33:33 /srv/calight-restore-probe && sudo chmod -R go-rwx /srv/calight-restore-probe
+# 2. Leeres Probenverzeichnis
+test ! -e $D/APPDATA/calight-restore && mkdir -p $D/APPDATA/calight-restore/data
+chown -R 33:33 $D/APPDATA/calight-restore && chmod -R 0700 $D/APPDATA/calight-restore
+```
 
-# 3. Dritte Instanz, nur auf localhost, eigener Sitzungsname.
-#    Image: in Produktion das laufende Produktions-Image (z. B. calight:1.0.0; alternativ
-#    deploy/compose.restore-probe.yml). Für die Entwicklungsinstanz NICHT deren Image verwenden:
-#    sie bindet den Quellcode live ein, ihr Image enthält einen älteren Programmstand.
-#    Stattdessen ein Probe-Image aus dem aktuellen Stand bauen (ändert keine Instanz):
-cd /srv/dev-disk-by-uuid-ae80280b-9d9b-462e-8530-78a566de4a65/DOCKER/APPDATA/Kalkulationssoftware
-docker build -t calight:restore-probe .
-IMAGE=calight:restore-probe
-docker run -d --name calight-restore-probe -p 127.0.0.1:8095:80 \
-  -e APP_SESSION_NAME=calight_restore_probe \
-  -v /srv/calight-restore-probe/data:/var/www/data \
-  -v /srv/calight-restore-probe/restore:/restore:ro \
-  "$IMAGE"
-# Falls CardDAV-Zugangsdaten gesichert sind: zusätzlich
-#   -e APP_SECRET_KEY_FILE=/run/secrets/calight/calight.key -v /srv/calight-secrets:/run/secrets/calight:ro
+3. OMV-Compose-Plugin: Projekt **calight-restore**, Inhalt von `deploy/compose.restore-probe.yml`, `.env`:
+   ```text
+   CALIGHT_IMAGE=calight:1.0.0
+   CALIGHT_RESTORE_DIR=/srv/dev-disk-by-uuid-<UUID>/DOCKER/APPDATA/calight-restore
+   CALIGHT_RESTORE_SOURCE=/srv/dev-disk-by-uuid-<UUID>/DOCKER/APPDATA/calight/backups/full/<NAME>
+   ```
+   Speichern, **Up**. Sind CardDAV-Zugangsdaten gesichert und sollen mitgeprüft werden, die Schlüsselzeilen der Vorlage aktivieren; sonst `--allow-missing-key` verwenden.
 
+```bash
 # 4. Wiederherstellen und prüfen
-P="docker exec -u www-data -w /var/www/app calight-restore-probe"
-$P php bin/console backup:restore /restore/$NAME;  echo "Exitcode: $?"
+P="docker exec -u www-data -w /var/www/app calight-restore"
+$P php bin/console backup:restore /restore-source;  echo "Exitcode: $?"
 $P php bin/console db:verify
 $P php bin/console documents:verify
 $P php bin/console storage:check
 
-# 5. Stichprobe im Browser über SSH-Tunnel: ssh -L 8095:127.0.0.1:8095 root@omv → http://localhost:8095
+# 5. Stichprobe im Browser: ssh -L 8095:127.0.0.1:8095 root@<NAS> → http://localhost:8095
 #    Anmeldung mit den bekannten Zugangsdaten; ein Angebot, eine Rechnung, ein archiviertes PDF und einen
-#    Anhang öffnen; Nummernkreise unter Einstellungen mit der Praxisinstanz vergleichen.
+#    Anhang öffnen; Nummernkreise unter Einstellungen mit der Produktion vergleichen.
 
-# 6. Gegenprobe: Zweite Wiederherstellung in dieselbe Probeinstanz muss abgelehnt werden (Exitcode 5)
-$P php bin/console backup:restore /restore/$NAME;  echo "Exitcode: $?"
-
-# 7. Aufräumen (nur die Probeinstanz und ihr Image)
-docker rm -f calight-restore-probe
-docker image rm calight:restore-probe      # nur wenn in Schritt 3 gebaut
-sudo rm -rf /srv/calight-restore-probe
+# 6. Gegenprobe: zweite Wiederherstellung in dieselbe Probe muss abgelehnt werden (Exitcode 5)
+$P php bin/console backup:restore /restore-source;  echo "Exitcode: $?"
 ```
 
+7. Aufräumen: Projekt **calight-restore** im OMV-Compose-Plugin stoppen und löschen, dann `rm -rf $D/APPDATA/calight-restore`.
+
 Erwartung: Exitcode 0 in Schritt 4 (bzw. 1 nur mit erklärtem Hinweis), `db:verify` ohne Fehler, `documents:verify` mit allen Dokumenten bestätigt, Exitcode 5 in Schritt 6.
+
+Für eine Probe aus der Entwicklungsinstanz gilt dasselbe mit `calight:dev` bzw. einem Export des aktuellen Commits (`docs/production.md` Abschnitt 3) und `CALIGHT_RESTORE_SOURCE` auf `APPDATA/calight-dev/backups/full/<NAME>`.
 
 ## 10. Vorhandene Teilsicherungen
 
