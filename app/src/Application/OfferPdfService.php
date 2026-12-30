@@ -106,7 +106,7 @@ final readonly class OfferPdfService
    $size=$pdf->headerSize();$y=$pdf->y();$p=$pdf->pdf();
    $p->text($left,$y,$size,'Pos.',true,$muted);$p->text($textLeft,$y,$size,'Bezeichnung',true,$muted);
    $p->textRight($quantityRight,$y,$size,'Menge',true,$muted);$p->textRight($priceRight,$y,$size,'EP netto',true,$muted);$p->textRight($totalRight,$y,$size,'Gesamt netto',true,$muted);
-   $pdf->down(4);$p->rule($left,$pdf->y(),$right,$pdf->y(),.8,$pdf->accent());$pdf->down($font*.87+4.0);
+   $pdf->down(4);$p->rule($left,$pdf->y(),$right,$pdf->y(),.8,$pdf->accent());$pdf->down($font*.87+5.5);
    if($headerDrawn&&$openTitles!==[]){$title=$openTitles[count($openTitles)-1];$p->text($left,$pdf->y(),$font,$title['number'],true,$muted);$p->text($textLeft+$title['depth'],$pdf->y(),$font,$title['text'].' (Fortsetzung)',true,$muted);$pdf->down($font*1.28+3);}
    $headerDrawn=true;
   };

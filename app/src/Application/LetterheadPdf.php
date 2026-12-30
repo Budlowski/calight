@@ -327,7 +327,7 @@ final class LetterheadPdf
             }
             $this->y -= ($rows - 1) * $size * 1.15 + 4;
             $this->pdf->rule($this->left, $this->y, $this->right, $this->y, .8, $this->accent);
-            $this->y -= $this->font * .87 + 4.0;
+            $this->y -= $this->font * .87 + 5.5;
         };
         $this->ensure(30 + $this->rowHeight($columns, $rows[0] ?? ['cells' => []], $pitch));
         $header();
@@ -517,7 +517,7 @@ final class LetterheadPdf
         [$columns, $rows] = $this->withoutEmptyOptional($columns, $rows);
         $columns = $this->scaleColumns($columns, $rows);
         $pitch = $this->font * 1.28;
-        $height = $this->headerSize() + 4 + $this->font * .87 + 4.0 - ($this->font * .85 + 3.0)
+        $height = $this->headerSize() + 4 + $this->font * .87 + 5.5 - ($this->font * .85 + 3.0)
             + (max(array_map('count', $this->headerLines($columns))) - 1) * $this->headerSize() * 1.15;
         $start = null;
         foreach ($rows as $index => $row) {
