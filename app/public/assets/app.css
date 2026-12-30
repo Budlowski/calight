@@ -518,6 +518,7 @@ td { font-variant-numeric: tabular-nums; }
 
 /* RC-028: Schreibgeschützter Stand als Dokumentansicht – keine Ziehpunkte, keine leere Aktionsspalte, Bezeichnung als Text. */
 .offer-readonly .offer-drag { display: none; }
+.offer-readonly .offer-node-number { padding-left: 10px; }
 .offer-readonly .offer-row-drag { cursor: default; }
 .offer-readonly .offer-position-node > summary,
 .offer-readonly .offer-title-node > summary,
